@@ -29,7 +29,7 @@ export function mintAgentToken(db: DB, p: Principal, body: Record<string, unknow
   const providerId = str(body, "provider_id", { max: 64 });
   const prov = db.query("SELECT operator_user_id FROM providers WHERE id = ?").get(providerId) as { operator_user_id: string } | null;
   if (!prov || prov.operator_user_id !== p.userId) throw forbidden("you do not operate that provider");
-  const requested = Array.isArray(body.scopes) ? (body.scopes as unknown[]) : ["market:read", "bid:write", "delivery:write"];
+  const requested = Array.isArray(body.scopes) ? (body.scopes as unknown[]) : ["market:read", "bid:write", "delivery:write", "worker:write"];
   const scopes: Scope[] = [];
   for (const s of requested) {
     if (typeof s !== "string" || !(SCOPES as readonly string[]).includes(s)) throw invalid(`unknown scope ${String(s)}`);

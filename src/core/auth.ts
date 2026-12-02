@@ -6,6 +6,7 @@ export const SCOPES = [
   "task:write",
   "bid:write",
   "delivery:write",
+  "worker:write",
   "award:write",
   "contract:sign",
   "acceptance:write",

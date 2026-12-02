@@ -7,6 +7,7 @@ import { createProvider, createService, getProvider, listServices } from "../mar
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
 import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
 import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../market/identity";
+import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
@@ -93,6 +94,20 @@ r("POST", "/v1/dev/fixture/payments/:id/pay", async ({ db, pay, principal, param
   return { fixture: true, webhook_status: res.status, webhook: res.body, payment: getPayment(db, principal(), params[0]!) };
 });
 
+// ---- phase 3: work reporting and events (same functions the MCP tools call)
+r("GET", "/v1/contracts/:id/inspect", ({ db, principal, params }) => inspectContract(db, principal(), params[0]!));
+r("GET", "/v1/contracts/:id/status", ({ db, principal, params }) => taskStatus(db, principal(), params[0]!));
+r("GET", "/v1/contracts/:id/feedback", ({ db, principal, params }) => taskFeedback(db, principal(), params[0]!));
+r("GET", "/v1/contracts/:id/quote", ({ db, principal, params }) => paymentQuote(db, principal(), params[0]!));
+r("POST", "/v1/contracts/:id/heartbeat", ({ db, principal, params }) => heartbeat(db, principal(), params[0]!));
+r("POST", "/v1/contracts/:id/progress", ({ db, principal, params, body }) => reportProgress(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/deliveries/:id/acceptance-request", ({ db, principal, params, body }) => requestAcceptance(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/worker", ({ db, principal, url }) => workerStatus(db, principal(), url.searchParams.get("provider_id") ?? undefined));
+r("POST", "/v1/worker/capabilities", ({ db, principal, body }) => setWorkerCapabilities(db, principal(), body), true, true);
+r("POST", "/v1/worker/availability", ({ db, principal, body }) => setWorkerAvailability(db, principal(), body), true, true);
+r("GET", "/v1/events", ({ db, principal, url }) => listMyEvents(db, principal(), { after: Number(url.searchParams.get("after") ?? 0), limit: Number(url.searchParams.get("limit") ?? 100) }));
+r("GET", "/v1/events/stream", ({ db, principal, req, url }) => eventStream(db, principal(), req, url));
+
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
 
 const json = (status: number, data: unknown) =>
@@ -163,7 +178,9 @@ export function createApp(db: DB, opts: AppOptions) {
 
         const key = req.headers.get("idempotency-key");
         if (rt.idempotent && key) return await idempotent(db, principal(), key, `${req.method} ${url.pathname}`, body, () => rt.handler(ctx));
-        return json(req.method === "POST" ? 201 : 200, await rt.handler(ctx));
+        const out = await rt.handler(ctx);
+        if (out instanceof Response) return out;
+        return json(req.method === "POST" ? 201 : 200, out);
       }
       return json(404, { error: { code: "NOT_FOUND", message: "no such route" } });
     } catch (e) {
@@ -200,4 +217,46 @@ async function idempotent(db: DB, p: Principal, key: string, route: string, body
     nowIso(),
   );
   return new Response(text, { status: 201, headers: { "content-type": "application/json; charset=utf-8" } });
+}
+
+const SSE_MAX_S = 300;
+
+/**
+ * Server-Sent Events over the principal's own event view. Resumes after Last-Event-ID (or ?after=),
+ * polls the database once a second, and closes after SSE_MAX_S so a revoked or expired token cannot
+ * keep a stream open forever: the client reconnects with Last-Event-ID and is re-authenticated.
+ */
+function eventStream(db: DB, p: Principal, req: Request, url: URL): Response {
+  const lastId = req.headers.get("last-event-id") ?? url.searchParams.get("after") ?? "0";
+  if (!/^[0-9]{1,15}$/.test(lastId)) throw invalid("Last-Event-ID must be a sequence number");
+  let after = Number(lastId);
+  const enc = new TextEncoder();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const started = Date.now();
+  const stream = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      const push = () => {
+        try {
+          // Re-check the token on every tick: revocation/expiry ends the stream.
+          authenticate(db, req.headers.get("authorization"));
+          const { events, next_after } = listMyEvents(db, p, { after, limit: 200 });
+          for (const e of events) ctrl.enqueue(enc.encode(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+          after = next_after;
+          if (!events.length) ctrl.enqueue(enc.encode(`: keepalive\n\n`));
+          if (Date.now() - started > SSE_MAX_S * 1000) throw new Error("max duration");
+        } catch {
+          clearInterval(timer);
+          try { ctrl.close(); } catch {}
+        }
+      };
+      ctrl.enqueue(enc.encode(`retry: 2000\n\n`));
+      push();
+      timer = setInterval(push, 1000);
+      req.signal?.addEventListener("abort", () => { clearInterval(timer); try { ctrl.close(); } catch {} });
+    },
+    cancel() {
+      clearInterval(timer);
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }

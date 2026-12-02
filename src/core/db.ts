@@ -170,6 +170,62 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
 CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON contract_versions
   BEGIN SELECT RAISE(ABORT, 'contract versions are immutable'); END;
 
+-- ---------- Phase 3: work reporting, worker profile, execution grants. None of these is contractual. ----------
+CREATE TABLE IF NOT EXISTS acceptance_requests (
+  id           TEXT PRIMARY KEY,
+  contract_id  TEXT NOT NULL REFERENCES contracts(id),
+  delivery_id  TEXT NOT NULL UNIQUE REFERENCES deliveries(id),   -- one request per delivery
+  requested_by TEXT NOT NULL REFERENCES users(id),
+  via_token_id TEXT NOT NULL,
+  message      TEXT NOT NULL DEFAULT '',                          -- untrusted
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_live (
+  contract_id       TEXT PRIMARY KEY REFERENCES contracts(id),
+  last_heartbeat_at TEXT,
+  percent           INTEGER CHECK (percent BETWEEN 0 AND 100),
+  updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_runtime (
+  provider_id     TEXT PRIMARY KEY REFERENCES providers(id),
+  capabilities    TEXT NOT NULL DEFAULT '[]',
+  availability    TEXT NOT NULL CHECK (availability IN ('AVAILABLE','BUSY','OFFLINE')),
+  max_concurrent  INTEGER NOT NULL DEFAULT 1 CHECK (max_concurrent BETWEEN 1 AND 16),
+  available_until TEXT,
+  updated_at      TEXT NOT NULL
+);
+
+-- Issued only by the provider's human operator (provider:write, HUMAN_ONLY). Deny by default.
+CREATE TABLE IF NOT EXISTS execution_grants (
+  id          TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES providers(id),
+  contract_id TEXT NOT NULL REFERENCES contracts(id),
+  profile     TEXT NOT NULL CHECK (profile IN ('text-transform')),
+  limits      TEXT NOT NULL,                                       -- JSON {wall_s, mem_mb, out_bytes, nproc}
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL,
+  revoked_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS worker_runs (
+  id           TEXT PRIMARY KEY,
+  grant_id     TEXT NOT NULL REFERENCES execution_grants(id),
+  contract_id  TEXT NOT NULL REFERENCES contracts(id),
+  provider_id  TEXT NOT NULL REFERENCES providers(id),
+  started_by   TEXT NOT NULL REFERENCES users(id),
+  via_token_id TEXT NOT NULL,
+  status       TEXT NOT NULL CHECK (status IN ('RUNNING','SUCCEEDED','FAILED','TIMEOUT','CANCELLED','LIMIT_EXCEEDED')),
+  input_sha256 TEXT NOT NULL,
+  output_sha256 TEXT,
+  exit_code    INTEGER,
+  detail       TEXT NOT NULL DEFAULT '',
+  started_at   TEXT NOT NULL,
+  ended_at     TEXT
+);
+
 -- ---------- Phase 2: real payments (pey / CoDi). Never mixed with simulated escrow. ----------
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
