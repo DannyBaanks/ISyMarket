@@ -117,3 +117,38 @@ Append-only. Lo más nuevo al final.
 **Límites**
 - Dentro del constructor los trabajos comparten contenedor (S18 PARTIAL).
 - Los runs del worker de Fase 3 siguen necesitando `bwrap` en el host: en Docker fallan cerrado.
+
+## 2026-12-02 — Fase 4, pasos 2 y 3: versiones de sitio, hosting y asistente (D2 reducido)
+
+**Decisiones**
+- `7ea6f05`: versiones inmutables (`site_versions` + archivos, triggers), preview con token
+  (sólo hash, 24 h), `HostingProvider` (`local`, `netlify-mock` sin red), publicar = deploy y luego
+  puntero en una transacción, rollback sólo a versiones que estuvieron en línea. Las bases previas
+  copian su `site_files` a la versión 1 al abrirse (verificado con una base creada por `9e82a25`).
+  No existe adaptador real de Netlify: el mock fija el contrato y prueba la atomicidad.
+- `00e97b8`: asistente que **propone** (`POST /v1/sites/propose`); el servidor valida como entrada
+  humana y no guarda nada. Proveedor Claude con el SDK oficial (`@anthropic-ai/sdk` 1.16),
+  `claude-opus-5-5`, salida estructurada, esfuerzo `low` (extracción acotada), `fallbacks:
+  "default"` ante rechazos; clave propia `ISYMARKET_LLM_API_KEY`. Modelo fixture determinista para
+  pruebas y demo sin clave.
+- `f3b9aa4`: onboarding en 3 pasos en «Mi negocio», versiones/preview/rollback en el panel.
+
+**Experimentos**
+- `tests/site_versions.test.ts` (6) y `tests/assistant.test.ts` (6): 116/116 en total.
+- `scripts/ui_onboarding_check.ts` en Chrome: 16 comprobaciones, 0 errores de consola
+  (`evidence/phase4_onboarding/`).
+
+**Fallos propios**
+- Prefijos `sv`/`sd` no encajaban con el patrón de ids de rutas (3 letras): `ver`/`dep`.
+- La prueba del adaptador esperaba `x-api-key`; el SDK 1.16 manda la clave como
+  `Authorization: Bearer`. Se verificó (sin imprimir valores) que es la clave explícita y no la
+  ambiental; se corrigió la prueba.
+- El script de UI escribía `localStorage` desde `addInitScript` también en el preview en sandbox
+  (error de consola). Ahora se registra como comprobación: el preview no puede escribirlo.
+- Bug previo del panel encontrado por la UI: el `pattern` del slug era inválido con el flag `v` de
+  Chrome y la validación del navegador estaba apagada. Corregido.
+
+**Límites**
+- Asistente con Claude real: NOT_DEMONSTRATED (no hay clave; probado contra un servidor falso local).
+- El título del panel muestra el nombre del borrador aunque la versión en línea sea otra.
+- La captura del preview sale a media animación de entrada del tema.

@@ -18,6 +18,12 @@ Ningún servicio usa `unconfined`. La API construye sitios por el socket
 `/run/isymarket/builder.sock` (`ISYMARKET_BUILDER_SOCKET`); si el constructor no responde,
 publicar devuelve `422 BUILD_FAILED` y los archivos publicados antes no se tocan.
 
+Otras variables: `ISYMARKET_HOSTING=local|netlify-mock` (por defecto `local`; `netlify-mock` es una
+simulación sin red, sólo para pruebas) y el asistente de sitios `ISYMARKET_LLM=off|fixture|claude`
+(por defecto `off`) con `ISYMARKET_LLM_API_KEY` y `ISYMARKET_LLM_MODEL` (por defecto
+`claude-opus-5-5`). La clave del asistente es independiente de las de Pey; las variables
+`ANTHROPIC_*` del entorno se ignoran a propósito. El constructor sidecar no necesita ninguna.
+
 Pon un proxy TLS delante (Caddy, nginx) y define `ISYMARKET_PUBLIC_URL=https://…` (necesario para
 ligas de pago con tarjeta). Variables de Pey: `docs/PAYMENTS.md`. Secretos en `.env` (ignorado por
 git y por `.dockerignore`), nunca en la imagen.

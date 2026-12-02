@@ -59,6 +59,7 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 
 | Método y ruta | Auth | Scope | Notas |
 |---|---|---|---|
+| `POST /v1/sites/propose` | sí | `site:write` | `{description 20-2000}` ⇒ `{proposal{…SiteSpec, products}, model, fixture, stored:false}`; propuesta del asistente validada como entrada humana; **no guarda nada**. `503 ASSISTANT_DISABLED`, `422 PROPOSAL_INVALID`/`LLM_REFUSED`, `502 LLM_FAILED`; límite por usuario |
 | `POST /v1/sites` ★ | sí | `site:write` | `{provider_id, slug, name, tagline, about, theme, accent, contact{whatsapp?,email?,address?}, faq[]}`; texto con `<!--` o `javascript:` rechazado; slugs reservados |
 | `GET /v1/sites` · `GET /v1/sites/:id` | sí | — | sólo sitios de proveedores que operas; incluye archivos publicados con sha256 |
 | `POST /v1/sites/:id/spec` ★ | sí | `site:write` | reemplaza el `SiteSpec` (borrador) |

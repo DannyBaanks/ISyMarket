@@ -20,6 +20,7 @@
 | Intermediación | `src/web/` + API | panel de disputas | DISEÑADO |
 | Reputación | — | sólo conteos verificables (entregas aceptadas) | ROADMAP |
 | Sitios (Fase 4) | `src/commerce/{sitegen,build,sites}.ts`, `vendor/webbench/`, `builder/` | `SiteSpec` validado → app webbench → HTML materializado en `bwrap` o en el constructor sidecar → `/s/<slug>/` | IMPLEMENTADO (ADR-0003) |
+| Asistente de sitios (D2 reducido) | `src/commerce/assistant.ts` | descripción libre → propuesta de `SiteSpec` + productos, validada; el comerciante decide | IMPLEMENTADO con modelo fixture; Claude NOT_DEMONSTRATED en vivo (sin clave) |
 | Comercio (Fase 4) | `src/commerce/orders.ts`, `src/web/tienda.*` | catálogo público, pedidos en línea, caja (POS), cobro QR/push CoDi o liga de tarjeta Pey | IMPLEMENTADO con fixture |
 
 Regla de dependencias: `api`, `mcp` y `rae` dependen de `market`; `market` depende de `core`; `payments` depende de `core` y lee el estado del contrato, nunca al revés. Ningún módulo de `market` llama a un modelo de IA.
