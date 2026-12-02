@@ -53,3 +53,9 @@ Append-only. Lo más nuevo al final.
 
 **No demostrado**
 - Ninguna llamada a `api.pey.mx` real. Cabeceras `webhook-timestamp`/`webhook-signature` asumidas por la spec (pey no las nombra).
+
+### 2026-12-02 — Imagen Docker verificada
+
+- `docker build -t isymarket:dev .` rc=0, imagen 284 MB.
+- `docker run -p 127.0.0.1:18799:8787 isymarket:dev`: `GET /` 200, `GET /icon.svg` 200; arranca con `payments=off`, `dev_signup=false`; SQLite (WAL) creada en `/data` con dueño `bun`. El primer intento de conexión llega antes de que el servidor escuche (reset), el segundo responde.
+- No demostrado: despliegue público, TLS, pagos activados dentro del contenedor.
