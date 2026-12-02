@@ -8,7 +8,9 @@ bun install                     # sólo devDependencies (typescript, bun-types)
 bun test                        # todas las pruebas; deben pasar antes de cada commit
 bunx tsc --noEmit               # tipos; debe salir limpio
 bun run scripts/demo_slice.ts   # E2E HTTP real; escribe evidence/phase1_slice/*.json
-ISYMARKET_DEV_SIGNUP=1 bun run src/api/main.ts   # servidor en 127.0.0.1:8787
+ISYMARKET_DEV_SIGNUP=1 bun run src/api/main.ts   # servidor en 127.0.0.1:8787 (MCP HTTP en /mcp)
+ISYMARKET_DB=… ISYMARKET_TOKEN=ism_… bun run src/mcp/stdio.ts   # MCP stdio (logs sólo a stderr)
+scripts/security_evidence.sh [dir]   # todas las compuertas de seguridad + evidencia con SHA256SUMS
 ```
 
 ## Invariantes (no negociables)
@@ -21,6 +23,7 @@ ISYMARKET_DEV_SIGNUP=1 bun run src/api/main.ts   # servidor en 127.0.0.1:8787
 7. **Real vs simulado**: el escrow simulado vive en otra base, con ids `sim_`, y la UI lo rotula. Nunca compartas tablas.
 8. **Secretos** sólo en variables de entorno. Nunca en repo, logs, evidencia, ISyMem ni respuestas MCP.
 9. **Cada escritura**: transacción `.immediate()` + `appendEvent`. Los módulos de `src/market` son la única puerta; API y MCP sólo los llaman.
+11. **Worker**: nunca construyas un comando a partir de datos. Operaciones fijas en `src/worker/sandbox.ts`, entrada sólo por stdin, grant humano ligado al `terms_hash`. Sin bwrap el run falla cerrado.
 10. **No hagas pagos reales** sin autorización explícita del operador humano.
 
 ## Evidencia

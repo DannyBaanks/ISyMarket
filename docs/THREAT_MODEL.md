@@ -16,7 +16,10 @@
 HYPOTHESIS (sin prueba) · OBSERVED (visto a mano) · VERIFIED (prueba automatizada pasa) · DEMONSTRATED (demo reproducible extremo a extremo con evidencia guardada).
 Ninguna propiedad se marca DEMONSTRATED sólo porque existe el código.
 
-## Amenazas y estado (2026-12-02)
+## Amenazas y estado (2026-12-02, actualizado tras fase 3)
+
+Matriz S01–S15 con evidencia: `evidence/security/2026-12-02/MATRIX.md`.
+
 
 | # | Amenaza | Control | Evidencia |
 |---|---|---|---|
@@ -24,20 +27,20 @@ Ninguna propiedad se marca DEMONSTRATED sólo porque existe el código.
 | T2 | Suplantación de proveedor (ofertar/entregar por otro) | `actsForProvider`; tokens de agente ligados a un único proveedor | VERIFIED `› impersonation`, `› agent tokens` |
 | T3 | Modificación unilateral del contrato | versiones inmutables (trigger), firma por hash, activación sólo con ambas firmas | VERIFIED `› contract tamper` |
 | T4 | Alteración de importe o beneficiario | beneficiario/partes no enmendables; importe sólo vía nueva versión firmada por ambos | VERIFIED `› contract tamper` |
-| T5 | Doble adjudicación por carrera | `UPDATE … WHERE status='OPEN'` en transacción IMMEDIATE | VERIFIED `› race` (en proceso; multi-proceso: HYPOTHESIS) |
-| T6 | Encargos duplicados por reintento | `Idempotency-Key` por usuario con hash de petición | VERIFIED `› duplicate task` |
+| T5 | Doble adjudicación por carrera | `UPDATE … WHERE status='OPEN'` en transacción IMMEDIATE | VERIFIED `› race`; multi-proceso DEMONSTRATED (`scripts/race_multiprocess.ts`, 12 procesos) |
+| T6 | Encargos duplicados por reintento | `Idempotency-Key` por usuario con hash de petición, **reservada antes de ejecutar** (F04) | VERIFIED `› duplicate task`, `security_lab › S08`, multi-proceso |
 | T7 | Agente firma, acepta o adjudica | `HUMAN_ONLY` al emitir y al usar | VERIFIED `› agent tokens` |
 | T8 | Proveedor aprueba su propio trabajo | sólo BUYER decide; DETERMINISTIC lo decide el servidor | VERIFIED `slice.test.ts › DETERMINISTIC` |
 | T9 | Proveedor cambia las pruebas de aceptación | validadores dentro de los términos firmados | VERIFIED (por construcción + `› contract tamper`) |
 | T10 | Comprador oferta en su propio encargo | comprobación operador ≠ comprador | VERIFIED `› self-dealing` |
 | T11 | Entregable malicioso (XSS, path traversal, prompt injection) | contenido inerte, nombre sin separadores, UI con `textContent` | VERIFIED `› deliverables are inert`; XSS en UI: OBSERVED (Chrome headless) |
 | T12 | Manipulación del registro de auditoría | triggers + cadena de hashes | VERIFIED `› audit chain` |
-| T13 | Tokens robados/revocados | sólo hash en base; revocación inmediata | VERIFIED `› agent tokens` (revocación) |
+| T13 | Tokens robados/revocados | sólo hash en base; todo token caduca (humano/agente 30 d, delegado 7 d; sin caducidad = rechazo); revocación por HTTP que corta MCP y SSE en curso | VERIFIED `auth_tokens.test.ts`, `mcp.test.ts › revocation`, `work.test.ts › SSE` |
 | T14 | Webhook falso o alterado | Standard Webhooks, tolerancia 5 min, comparación en tiempo constante | VERIFIED `webhooks.test.ts` (vector de la spec) |
 | T15 | Repetición de webhooks | dedupe por `webhook-id` + PK de `transaction_id` (el mismo evento con otro `webhook-id` tampoco cuenta doble) | VERIFIED `payments.test.ts › webhook replay` |
 | T16 | Confirmación de pago falsa (cliente/agente dice "ya pagué") | sólo webhook firmado + `GET /transaction` PAID + transacción listada bajo nuestro QR; ninguna ruta acepta estados del cliente | VERIFIED `› forged…`, `› correctly signed webhook still cannot…`, `› no route lets a party…` (con pey fixture; contra pey real: NOT_DEMONSTRATED) |
-| T17 | Prompt injection contra evaluador IA | el evaluador sólo produce un informe; ninguna herramienta suya cambia estado | HYPOTHESIS (fase 3/4) |
-| T18 | Ejecución en la máquina del proveedor sin consentimiento | grants humanos ligados a `contract_id`+`terms_hash`, expiración, revocación; RAE nunca lanza agentes | HYPOTHESIS (fase 3) |
+| T17 | Prompt injection (agentes MCP; evaluador IA en fase 4) | ninguna herramienta MCP firma/acepta/adjudica/cobra; texto de terceros en `untrusted_content`; grants sólo humanos | VERIFIED `mcp.test.ts`; cliente real con inyección: OBSERVED (`evidence/mcp/claude-code/`). Evaluador IA: HYPOTHESIS (fase 4) |
+| T18 | Ejecución sin consentimiento / escape del worker | grants humanos ligados a `contract_id`+`terms_hash`, expiración, revocación; operaciones fijas; bwrap (sin red, pid ns, raíz RO, clearenv) + prlimit (AS, FSIZE, NOFILE, NPROC=1) | VERIFIED `worker.test.ts` (canarios, red, fork bomb, memoria, tiempo, salida, cancelación). PARTIAL: sin seccomp ni cgroups; sin bwrap en la imagen Docker (falla cerrado) |
 | T19 | Doble liberación de escrow simulado | idempotencia + invariante contable | HYPOTHESIS (fase 4) |
 | T20a | Mezcla de registros de pago reales y fixture | base fijada a un modo (`settings.payments_mode`), columna `live`, banner por modo | VERIFIED `› real and fixture records cannot share a database` |
 | T20 | Mezcla de fondos reales y simulados (escrow) | base de datos separada, ids `sim_`, sin rutas compartidas | HYPOTHESIS (fase 4) |
@@ -45,15 +48,19 @@ Ninguna propiedad se marca DEMONSTRATED sólo porque existe el código.
 | T25 | Segundo QR por reintento tras respuesta perdida (doble cobro) | estado `UNKNOWN` bloquea otro QR hasta expirar; adopción por metadata | VERIFIED `› pey failures` |
 | T26 | Pago doble o de importe distinto al mismo QR | `EXTRA` + `payment_anomalies`, una sola `SETTLEMENT` por solicitud (índice único) | VERIFIED `› webhook replay…`, `› wrong amount` |
 | T27 | Retención de datos bancarios del pagador | sólo hash del cuerpo del webhook | VERIFIED `› webhook stores only a hash` |
-| T21 | Identidad falsa (no hay KYC) | fuera del MVP; sign-up sólo con `ISYMARKET_DEV_SIGNUP=1` | RIESGO ABIERTO |
-| T22 | Abuso/spam de encargos | sin rate limiting todavía | RIESGO ABIERTO |
-| T23 | Secretos de pey filtrados | sólo variables de entorno; `pey_live_check` no imprime la key; la imagen Docker no los incluye | OBSERVED (revisión de código); sin prueba automatizada |
+| T21 | Identidad falsa (no hay KYC) | fuera del MVP; sign-up sólo con `ISYMARKET_DEV_SIGNUP=1` (**no funcionaba hasta `39e9e47`, F01**) | RIESGO ABIERTO (KYC); gate de registro VERIFIED |
+| T22 | Abuso, fuerza bruta, spam | límites en memoria por IP/usuario (`src/core/ratelimit.ts`) | PARTIAL: un solo proceso; requiere `trustProxy` detrás de un proxy |
+| T23 | Secretos de pey filtrados | sólo variables de entorno; `pey_live_check` no imprime la key; la imagen Docker no los incluye | VERIFIED `scripts/secret_scan.ts` (HEAD, historial, imagen); PARTIAL: formato de la key de pey desconocido |
+| T28 | Fuga de eventos entre usuarios (SSE/MCP) | visibilidad decidida en SQL por principal | VERIFIED `work.test.ts › events`, `security_lab › S01` |
+| T29 | DNS rebinding / CSRF contra `/mcp` | Bearer obligatorio; `Origin` ajeno → 403 | VERIFIED `mcp.test.ts › guards` |
+| T30 | Truncado de la cola de auditoría | ninguno sin ancla externa del hash cabeza | ABIERTO (F07); la prueba lo afirma |
+| T31 | Ransomware sobre la base | backup en caliente `VACUUM INTO` + restauración verificada por cadena | PARTIAL `scripts/backup_restore_check.ts`: sin calendario ni copia fuera del host |
 
-## Autorización de ejecución (fase 3, diseño)
+## Autorización de ejecución (fase 3, implementado)
 
 Aceptar un encargo comercialmente ≠ autorizar acceso al sistema. Un **grant** es una fila separada:
 `{grant_id, contract_id, terms_hash, operator_user_id, worker_id, capabilities[], workspace, network: none|allowlist, cpu/mem/disk/time limits, expires_at, revoked_at}`.
 - Lo crea sólo el operador humano del proveedor, en la web (scope `HUMAN_ONLY`).
 - Queda inválido si cambia la versión activa del contrato (hash distinto) o vence.
-- El worker de demostración lo consulta antes de cada paso; el aislamiento (workspace por encargo, sin red, sin credenciales personales, límites de cgroup) lo aplica el runtime, no el modelo.
+- Implementado en `src/worker/` (perfil `text-transform`): el grant se comprueba en cada run (proveedor, contrato, `terms_hash` activo, caducidad, revocación). El aislamiento lo aplica el runtime (bwrap + prlimit), no el modelo. Sin workspace persistente ni cgroups todavía (PARTIAL).
 - No existe ninguna herramienta pública de ejecución arbitraria.

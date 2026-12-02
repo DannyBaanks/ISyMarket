@@ -35,6 +35,26 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/webhooks/pey` | firma Standard Webhooks | — | cuerpo crudo ≤64 KiB; 401 firma inválida, 500 si pey no responde (reintentable) |
 | `GET /v1/config` | — | — | `{payments_mode, payments_real}` |
 | `POST /v1/dev/fixture/payments/:id/pay` | parte | — | **sólo `PEY_MODE=fixture`**; en otro modo 404 |
-| `GET /v1/audit/verify` | — | — | recomputa la cadena |
+| `GET /v1/audit/verify` | — | — | recomputa la cadena (público: expone conteo y hash cabeza, F08) |
+| `POST /v1/tokens/delegate` | humano | `token:write` | `{scopes?⊆[market:read,task:write], ttl_s?≤7d, label?}` ⇒ token de asistente del comprador |
+| `GET /v1/tokens` | humano | `token:write` | mis tokens (sin valores) |
+| `POST /v1/tokens/:id/revoke` | humano | `token:write` | sólo propios |
+| `GET /v1/contracts/:id/inspect` | parte | `market:read` | partes, importe, plazo, criterios (`untrusted_content`) |
+| `GET /v1/contracts/:id/status` | parte | `market:read` | estado, entregas, solicitudes de aceptación, heartbeat/progreso, pagos |
+| `GET /v1/contracts/:id/feedback` | parte | `market:read` | informes de validación y motivos (`untrusted_content`) |
+| `GET /v1/contracts/:id/quote` | parte | `market:read` | importe firmado; `moves_money: false` |
+| `POST /v1/contracts/:id/heartbeat` | proveedor | `worker:write` | ≤1 cada 30 s; no toca el contrato |
+| `POST /v1/contracts/:id/progress` ★ | proveedor | `worker:write` | `{percent 0..100, message?}`; evento, no toca el contrato |
+| `POST /v1/deliveries/:id/acceptance-request` ★ | proveedor | `delivery:write` | avisa al comprador; **no acepta ni firma** |
+| `GET /v1/worker` · `POST /v1/worker/capabilities` ★ · `POST /v1/worker/availability` ★ | operador/agente del proveedor | `market:read` / `worker:write` | perfil de enrutamiento y grants |
+| `GET /v1/events?after=&limit=` | sí | `market:read` | eventos visibles para el principal |
+| `GET /v1/events/stream` | sí | `market:read` | SSE; reanuda con `Last-Event-ID`; reautentica cada segundo; cierra a los 300 s |
+| `POST /v1/providers/:id/grants` ★ | operador humano | `provider:write` | `{contract_id, profile:"text-transform", limits?{wall_s≤10, mem_mb≤256, out_bytes≤65536}, ttl_s?≤7d}`; ligado al `terms_hash` activo |
+| `POST /v1/grants/:id/revoke` | operador humano | `provider:write` | aborta runs en curso de ese grant |
+| `POST /v1/contracts/:id/worker-runs` ★ | proveedor/agente | `worker:write` | `{grant_id, operation: uppercase\|lowercase\|word_count\|line_count\|sha256\|sort_lines, input ≤64 KiB}` ⇒ salida (`untrusted_content`) + recibo |
+| `POST /v1/worker-runs/:id/cancel` · `GET /v1/worker-runs/:id` | proveedor/agente | `worker:write` / — | |
+| `POST /mcp` | Bearer | según herramienta | MCP Streamable HTTP (ver `MCP.md`) |
 
-Códigos de conflicto: `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
+Todas las respuestas llevan `x-request-id`. 401/403/429 quedan en `denied_attempts` con ese id. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
+
+Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.

@@ -59,3 +59,31 @@ Append-only. Lo más nuevo al final.
 - `docker build -t isymarket:dev .` rc=0, imagen 284 MB.
 - `docker run -p 127.0.0.1:18799:8787 isymarket:dev`: `GET /` 200, `GET /icon.svg` 200; arranca con `payments=off`, `dev_signup=false`; SQLite (WAL) creada en `/data` con dueño `bun`. El primer intento de conexión llega antes de que el servidor escuche (reset), el segundo responde.
 - No demostrado: despliegue público, TLS, pagos activados dentro del contenedor.
+
+## 2026-12-02 — Fase 3 + Security Evidence Gate (Compose de ChatGPT `isymarket-fase3-security-gate-20261202`)
+
+**Discrepancias con el Compose, reportadas antes de implementar**
+- Commits alcanzables en `a0f6b64`: 7 (el resumen anterior decía 8; el error era mío).
+- Línea base reejecutada aquí: 33 pruebas y `tsc` limpio.
+- Faltaban: caducidad de tokens, ruta de revocación, token restringido de comprador, rate limiting, funciones de trabajo para MCP, SSE, el SDK de MCP, registro de denegaciones.
+
+**Hecho** (un commit por paso): `39e9e47` auth · `3b29fb6` trabajo + eventos/SSE · `a4d486c` MCP + idempotencia atómica · `1e32c99` worker · `28e641e` laboratorio S01–S15 + carreras multiproceso · `cac15e1` Docker + escáner de secretos + smoke · `f1f91de` XSS en Chrome · `57b46ec` cliente real · `9038767` runner + backup/restore · `4b7eda1` grant ligado al `terms_hash`.
+
+**Hallazgos** (detalle en `evidence/security/2026-12-02/MATRIX.md`)
+- F01 (alta): `devSignup=false` no bloqueaba el registro. `RegExp.source` escapa las barras (`^\/v1\/users$`), así que la comparación con `"^/v1/users$"` nunca era cierta. Venía de la fase 1; la evidencia negativa está en `evidence/security/2026-12-02/F01_signup_gate_bypass_baseline.json`.
+- F04: idempotencia de tipo consultar-luego-ejecutar; con handlers asíncronos (cobro) podía ejecutarse dos veces. Ahora la clave se reserva en la base antes de ejecutar.
+- F05: el Dockerfile no instalaba dependencias. Era inocuo sin dependencias de producción y fatal con el SDK de MCP.
+- Abiertos: F07 (truncado de cola sin ancla externa), F08 (`/v1/audit/verify` público), F09 (lecturas HTTP de contratos/pagos sin `market:read`), F10 (cancelación de runs sólo en el proceso dueño).
+
+**Fallos propios durante el trabajo**
+- La prueba XSS no encontraba tarjetas: el mercado sólo lista encargos OPEN y el mío estaba adjudicado. Se añadió un segundo encargo abierto (fallo del script, no de la app).
+- El escáner de la imagen se cortaba en 5000 archivos (`head`); ahora recorre sólo los árboles fuera del sistema operativo.
+- El stream crudo del cliente real incluía la salida de los hooks locales de la máquina: no se guardó; sólo una transcripción redactada.
+
+**No demostrado**
+- Pey en producción (bloqueado por el operador).
+- Seccomp/cgroups en el worker; worker dentro del contenedor (sin bwrap: falla cerrado).
+- Límites de peticiones compartidos entre procesos.
+- Backup fuera del host.
+- Otros clientes MCP.
+- Daemon local separado.
