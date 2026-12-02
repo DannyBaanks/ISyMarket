@@ -2,6 +2,7 @@ import { authenticate, listTokens, revokeToken, type Principal } from "../core/a
 import { withIdempotency } from "../core/idempotency";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "../mcp/tools";
+import { cancelRun, createGrant, getRun, revokeGrant, startRun } from "../worker/runs";
 import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
 import type { DB } from "../core/db";
@@ -31,7 +32,7 @@ export interface AppOptions {
 }
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$)/;
 
 type Handler = (ctx: { db: DB; pay: PaymentsConfig; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
@@ -114,6 +115,13 @@ r("POST", "/v1/worker/capabilities", ({ db, principal, body }) => setWorkerCapab
 r("POST", "/v1/worker/availability", ({ db, principal, body }) => setWorkerAvailability(db, principal(), body), true, true);
 r("GET", "/v1/events", ({ db, principal, url }) => listMyEvents(db, principal(), { after: Number(url.searchParams.get("after") ?? 0), limit: Number(url.searchParams.get("limit") ?? 100) }));
 r("GET", "/v1/events/stream", ({ db, principal, req, url }) => eventStream(db, principal(), req, url));
+
+// ---- phase 3: execution grants (human operator) and sandboxed demo worker runs (provider/agent)
+r("POST", "/v1/providers/:id/grants", ({ db, principal, params, body }) => createGrant(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/grants/:id/revoke", ({ db, principal, params }) => revokeGrant(db, principal(), params[0]!));
+r("POST", "/v1/contracts/:id/worker-runs", ({ db, principal, params, body }) => startRun(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/worker-runs/:id/cancel", ({ db, principal, params }) => cancelRun(db, principal(), params[0]!));
+r("GET", "/v1/worker-runs/:id", ({ db, principal, params }) => getRun(db, principal(), params[0]!));
 
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
 

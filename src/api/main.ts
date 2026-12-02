@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
 import { createApp } from "./server";
+import { reapOrphanRuns } from "../worker/runs";
 import { FixturePeyClient } from "../payments/fixture_pey";
 import { HttpPeyClient } from "../payments/pey_client";
 import { pinPaymentsMode, type PaymentsConfig, type PaymentsMode } from "../payments/payments";
@@ -26,6 +27,8 @@ const payments: PaymentsConfig = {
   qrExpirationS: Math.max(360, Number(process.env.PEY_QR_EXPIRATION_S ?? 900)),
 };
 pinPaymentsMode(db, mode);
+const orphans = reapOrphanRuns(db);
+if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
 const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web") }) });
 console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"}`);
