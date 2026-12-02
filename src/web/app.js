@@ -211,27 +211,53 @@ async function business() {
   if (!token()) { view.replaceChildren(h("p", {}, "Crea una cuenta para tener tu negocio.")); return; }
   const me = await api("GET", "/v1/me");
   const sites = await api("GET", "/v1/sites");
-  view.replaceChildren(
-    h("h2", {}, "Mis sitios"),
-    sites.length ? h("div", { class: "grid" }, sites.map((x) => h("div", { class: "card click", onclick: () => route("site", x.id) }, h("b", {}, "/" + x.slug), " ", state(x.status)))) : h("p", { class: "meta" }, "Aún no tienes sitios."),
-    me.providers.length ? h("form", { class: "stack", onsubmit: run(async (e) => { const d = formData(e.target);
+  const list = [h("h2", {}, "Mis sitios"),
+    sites.length ? h("div", { class: "grid" }, sites.map((x) => h("div", { class: "card click", onclick: () => route("site", x.id) }, h("b", {}, "/" + x.slug), " ", state(x.status)))) : h("p", { class: "meta" }, "Aún no tienes sitios.")];
+  if (!me.providers.length) { view.replaceChildren(...list, h("p", {}, "Paso 0: crea tu perfil en «Ser proveedor»; ese perfil es tu negocio.")); return; }
+  let proposedProducts = [];
+  const form = h("form", { class: "stack", id: "site-form", onsubmit: run(async (e) => { const d = formData(e.target);
       const r = await api("POST", "/v1/sites", { provider_id: d.provider_id, slug: d.slug, name: d.name, tagline: d.tagline, about: d.about, theme: d.theme, accent: d.accent || null, contact: { whatsapp: d.whatsapp, email: d.email, address: d.address } });
-      toast("Sitio creado"); route("site", r.id); }) },
-      h("h2", {}, "Crear sitio"),
-      h("label", {}, "Negocio", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, p.display_name)))),
-      h("label", {}, "Dirección web (/s/…)", h("input", { name: "slug", required: true, pattern: "[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" })),
-      h("label", {}, "Nombre", h("input", { name: "name", required: true })),
-      h("label", {}, "Frase", h("input", { name: "tagline" })),
-      h("label", {}, "Sobre nosotros", h("textarea", { name: "about" })),
-      h("label", {}, "Estilo", h("select", { name: "theme" }, ["conversion", "clean-commerce", "minimal", "dark", "editorial-luxury", "industrial-retail", "technical-dark"].map((t) => h("option", { value: t }, t)))),
-      h("label", {}, "Color (#rrggbb, opcional)", h("input", { name: "accent", pattern: "#[0-9a-fA-F]{6}" })),
-      h("label", {}, "WhatsApp", h("input", { name: "whatsapp" })), h("label", {}, "Correo", h("input", { name: "email", type: "email" })), h("label", {}, "Dirección", h("input", { name: "address" })),
-      h("button", { class: "primary" }, "Crear sitio")) : h("p", {}, "Primero crea tu perfil en «Ser proveedor»."));
+      if (proposedProducts.length) await api("POST", `/v1/sites/${r.id}/products`, { products: proposedProducts });
+      toast("Sitio creado (borrador). Siguiente: vista previa."); route("site", r.id); }) },
+    h("h3", {}, "Paso 2 · Revisa y crea tu sitio (borrador)"),
+    h("label", {}, "Negocio", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, p.display_name)))),
+    h("label", {}, "Dirección web (/s/…)", h("input", { name: "slug", required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,38}[a-z0-9]" })),
+    h("label", {}, "Nombre", h("input", { name: "name", required: true })),
+    h("label", {}, "Frase", h("input", { name: "tagline" })),
+    h("label", {}, "Sobre nosotros", h("textarea", { name: "about" })),
+    h("label", {}, "Estilo", h("select", { name: "theme" }, ["conversion", "clean-commerce", "minimal", "dark", "editorial-luxury", "industrial-retail", "technical-dark"].map((t) => h("option", { value: t }, t)))),
+    h("label", {}, "Color (#rrggbb, opcional)", h("input", { name: "accent", pattern: "#[0-9a-fA-F]{6}" })),
+    h("label", {}, "WhatsApp", h("input", { name: "whatsapp" })), h("label", {}, "Correo", h("input", { name: "email", type: "email" })), h("label", {}, "Dirección", h("input", { name: "address" })),
+    h("div", { id: "proposed-products" }),
+    h("button", { class: "primary" }, "Crear sitio (borrador)"));
+  const fill = (p) => {
+    const set = (n, v) => { const el = form.elements.namedItem(n); if (el) el.value = v ?? ""; };
+    set("name", p.name); set("tagline", p.tagline); set("about", p.about); set("theme", p.theme); set("accent", p.accent);
+    set("whatsapp", p.contact?.whatsapp); set("email", p.contact?.email); set("address", p.contact?.address);
+    if (!form.elements.namedItem("slug").value) set("slug", (p.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40));
+    proposedProducts = p.products || [];
+    $("#proposed-products").replaceChildren(proposedProducts.length ? h("div", { class: "card" }, h("b", {}, "Productos propuestos (se guardan al crear):"),
+      h("ul", {}, proposedProducts.map((x) => h("li", {}, x.name, " · ", money(x.price_cents))))) : "");
+  };
+  const desc = h("textarea", { rows: "6", maxlength: "2000", "aria-label": "Describe tu negocio", placeholder: "Ej.: Tacos Doña Lupe. Pastor y suadero desde 1990.\nTaco al pastor - $25\nAgua de horchata - $35" });
+  const notice = h("div");
+  const step1 = CONFIG.assistant
+    ? h("div", { class: "card" }, h("h3", {}, "Paso 1 · Cuéntanos de tu negocio (opcional)"),
+        h("p", { class: "meta" }, "Un asistente propone nombre, textos, estilo y productos. Tú revisas y decides; nada se guarda ni se publica sin tu clic."),
+        desc, h("div", { class: "row" }, h("button", { onclick: run(async () => {
+          const r = await api("POST", "/v1/sites/propose", { description: desc.value });
+          fill(r.proposal);
+          notice.replaceChildren(h("p", { class: r.fixture ? "fixture" : "meta" }, r.fixture ? "Propuesta del asistente de prueba (determinista, sin IA)." : `Propuesta generada por ${r.model}. Revísala: puede equivocarse.`));
+          toast("Propuesta lista: revisa el paso 2"); }) }, "Proponer mi sitio")), notice)
+    : h("p", { class: "meta" }, "Paso 1 · (El asistente de sitios no está configurado en este servidor: llena el formulario.)");
+  view.replaceChildren(...list, h("h2", {}, "Crear sitio en 3 pasos"), step1, form,
+    h("p", { class: "meta" }, "Paso 3 · En la página del sitio: genera la vista previa, revísala y publícala. Puedes volver a una versión anterior cuando quieras."));
 }
 
 async function site(id) {
   const s = await api("GET", `/v1/sites/${id}`);
   const orders = await api("GET", `/v1/sites/${id}/orders`);
+  const versions = await api("GET", `/v1/sites/${id}/versions`);
   const rows = h("textarea", { rows: "8", "aria-label": "Productos" }, s.products.map((p) => `${p.sku} | ${p.name} | ${(p.price_cents / 100).toFixed(2)} | ${p.category} | ${p.image_url}`).join("\n"));
   const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "Monto MXN", "aria-label": "Monto" });
   const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto" });
@@ -260,7 +286,15 @@ async function site(id) {
       h("button", { onclick: run(async () => {
         const products = rows.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku, name, price_cents: Math.round(Number(price) * 100), category, image_url }; });
         await api("POST", `/v1/sites/${id}/products`, { products }); toast("Productos guardados"); route("site", id); }) }, "Guardar productos"),
-      h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/sites/${id}/publish`); toast("Sitio publicado"); route("site", id); }) }, "Publicar sitio")),
+      h("button", { onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); window.open(v.preview_url, "_blank", "noopener"); toast(`Versión ${v.n} lista: revisa la vista previa`); route("site", id); }) }, "Vista previa")),
+    h("h3", {}, "Versiones"),
+    versions.length ? h("div", { class: "grid" }, versions.map((v) => h("div", { class: "card" },
+      h("div", { class: "row" }, h("b", {}, "v" + v.n), v.live ? state("EN LÍNEA") : null, h("span", { class: "meta" }, new Date(v.created_at).toLocaleString("es-MX"))),
+      h("div", { class: "hash" }, v.build_sha256.slice(0, 16), "…"),
+      h("div", { class: "row" },
+        h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); window.open(pl.preview_url, "_blank", "noopener"); }) }, "Ver"),
+        !v.live && h("button", { class: v.deploys ? "" : "primary", onclick: run(async () => {
+          await api("POST", `/v1/sites/${id}/${v.deploys ? "rollback" : "publish"}`, { version_id: v.id }); toast(v.deploys ? `De vuelta a v${v.n}` : `v${v.n} publicada`); route("site", id); }) }, v.deploys ? "Volver a esta versión" : "Publicar esta versión"))))) : h("p", { class: "meta" }, "Sin versiones: genera una vista previa."),
     h("h3", {}, "Caja (cobro en mostrador)"),
     h("div", { class: "row" }, amount, concept),
     h("div", { class: "row" }, h("button", { class: "primary", onclick: charge("QR") }, "QR CoDi en pantalla"), phone, h("button", { onclick: charge("PN") }, "Enviar cobro al celular"), h("button", { onclick: charge("LINK") }, "Link tarjeta")),

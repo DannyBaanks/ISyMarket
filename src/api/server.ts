@@ -102,7 +102,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay }) => ({ payments_mode: pay.mode, payments_real: pay.mode === "live" }), false);
+r("GET", "/v1/config", ({ pay, opts }) => ({ payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock } }), false);
 
 // FIXTURE ONLY: make the in-memory pey "pay" a request, then deliver the signed webhook to our own
 // handler exactly as pey would. Absent unless the server runs with PEY_MODE=fixture.
