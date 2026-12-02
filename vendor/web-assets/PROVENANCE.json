@@ -1,0 +1,26 @@
+[
+ {
+  "file": "src/web/showcase.js",
+  "bytes": 560437,
+  "sha256": "8edd2afae182f9829d6fa7f5d0906a714a313baf6371865ccfea393fc3bd7f7c",
+  "package": "three",
+  "version": "0.187.0",
+  "license": "MIT"
+ },
+ {
+  "file": "src/web/font-fraunces.woff2",
+  "bytes": 67304,
+  "sha256": "7234ed860a9cc83045413c4faee63c960a8f2d1917adcf728119307d56e0d783",
+  "package": "@fontsource-variable/fraunces",
+  "version": "5.3.0",
+  "license": "OFL-1.1"
+ },
+ {
+  "file": "src/web/font-inter.woff2",
+  "bytes": 48256,
+  "sha256": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+  "package": "@fontsource-variable/inter",
+  "version": "5.3.0",
+  "license": "OFL-1.1"
+ }
+]

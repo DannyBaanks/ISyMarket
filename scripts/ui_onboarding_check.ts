@@ -48,7 +48,7 @@ try {
   };
   watch(page);
   await page.goto(base + "/");
-  await page.getByRole("button", { name: "Mi negocio" }).click();
+  await page.locator("nav.main").getByRole("button", { name: "Mi negocio" }).click();
 
   // 1. describe -> proposal fills the form
   await page.getByLabel("Describe tu negocio").fill(DESC);
@@ -68,7 +68,7 @@ try {
   checks.products_saved = (db.query("SELECT count(*) AS n FROM site_products WHERE active = 1").get() as { n: number }).n;
 
   // 3. preview v1 (popup), publish it
-  const [pv1] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Vista previa" }).click()]);
+  const [pv1] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Generar vista previa" }).first().click()]);
   watch(pv1);
   await pv1.waitForLoadState();
   checks.preview_v1_url = new URL(pv1.url()).pathname.replace(/spv_[A-Za-z0-9_-]+/, "spv_…");
@@ -78,27 +78,30 @@ try {
   await pv1.screenshot({ path: join(out, "2_preview_v1.png"), fullPage: false });
   await pv1.close();
   await page.getByRole("button", { name: "Publicar esta versión" }).click();
-  await page.getByText("EN LÍNEA").waitFor();
+  await page.locator("dialog.confirm").getByRole("button", { name: /^Publicar versión/ }).click();
+  await page.locator(".chip.live", { hasText: "En línea" }).first().waitFor();
   checks.public_after_v1 = (await (await fetch(base + `/s/${checks.proposed_slug}/`)).text()).includes("Panadería La Espiga");
 
   // 4. v2 with a new name, publish, then roll back to v1 from the panel
   const siteId = (db.query("SELECT id FROM sites").get() as { id: string }).id;
   const spec = (await api("GET", `/v1/sites/${siteId}`, u.token)).json.spec;
   await api("POST", `/v1/sites/${siteId}/spec`, u.token, { ...spec, name: "La Espiga · v2" });
-  await page.getByRole("button", { name: "Mi negocio" }).click();
+  await page.locator("nav.main").getByRole("button", { name: "Mi negocio" }).click();
   await page.getByRole("heading", { name: "Mis sitios" }).waitFor();
   await page.locator(".card.click", { hasText: "/" + checks.proposed_slug }).click();
-  const [pv2] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Vista previa" }).click()]);
+  const [pv2] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Generar vista previa" }).first().click()]);
   watch(pv2);
   await pv2.waitForLoadState();
   checks.preview_v2_has_new_name = (await pv2.content()).includes("La Espiga · v2");
   checks.live_still_v1_during_preview = !(await (await fetch(base + `/s/${checks.proposed_slug}/`)).text()).includes("La Espiga · v2");
   await pv2.close();
   await page.getByRole("button", { name: "Publicar esta versión" }).click();
+  await page.locator("dialog.confirm").getByRole("button", { name: /^Publicar versión/ }).click();
   await page.getByRole("button", { name: "Volver a esta versión" }).waitFor();
   checks.public_after_v2 = (await (await fetch(base + `/s/${checks.proposed_slug}/`)).text()).includes("La Espiga · v2");
   await page.screenshot({ path: join(out, "3_versions.png"), fullPage: true });
   await page.getByRole("button", { name: "Volver a esta versión" }).click();
+  await page.locator("dialog.confirm").getByRole("button", { name: /^Volver a la versión/ }).click();
   await page.getByText("De vuelta a v1").waitFor();
   const after = await (await fetch(base + `/s/${checks.proposed_slug}/`)).text();
   checks.public_after_rollback_is_v1 = after.includes("Panadería La Espiga") && !after.includes("La Espiga · v2");

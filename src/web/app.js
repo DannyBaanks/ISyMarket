@@ -1,5 +1,6 @@
 // ISyMarket web client. Every string from the server is inserted as text (never innerHTML):
-// task descriptions, bids and deliverables are untrusted content.
+// task descriptions, bids, deliverables, product names and agent output are untrusted content.
+// Icons are CSS masks (no <svg>/<img> markup in #view), so injected markup stays detectable.
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -11,6 +12,7 @@ const store = {
 };
 const token = () => store.accounts[store.current]?.token;
 
+const keep = (k) => k != null && k !== false && k !== "";
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -19,15 +21,58 @@ function h(tag, attrs = {}, ...kids) {
     else if (k === "class") el.className = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat()) if (keep(k)) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
   return el;
 }
 // replaceChildren() turns null/false into the text "null"/"false"; fill() drops them like h() does.
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false).map((k) => (k instanceof Node ? k : String(k))));
-const money = (c) => h("span", { class: "money" }, (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" }));
-const kind = (k) => (k ? h("span", { class: "kind " + k }, k) : h("span", { class: "kind" }, "CUALQUIERA"));
-const state = (s) => h("span", { class: "state" }, s);
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3200); }
+const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(keep).map((k) => (k instanceof Node ? k : String(k))));
+const icon = (name, cls = "") => h("span", { class: `i i-${name} ${cls}`, "aria-hidden": "true" });
+const fmtMoney = (c) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+const money = (c) => h("span", { class: "money" }, fmtMoney(c));
+const KIND = { HUMAN: "Persona", COMPUTE: "Cómputo", AGENT: "Agente" };
+const kind = (k) => (k ? h("span", { class: "kind " + k, title: k }, KIND[k] || k) : h("span", { class: "kind" }, "Cualquiera"));
+const STATE = {
+  OPEN: "Abierto", AWARDED: "Asignado", CLOSED: "Cerrado", CANCELLED: "Cancelado", PROPOSED: "Propuesto", ACTIVE: "Activo", COMPLETED: "Completado",
+  NOT_STARTED: "Sin empezar", DELIVERED: "Entregado", ACCEPTED: "Aceptado", REJECTED: "Rechazado", PENDING_REVIEW: "En revisión", PENDING: "Pendiente",
+  HUMAN: "Revisión humana", HYBRID: "Híbrida", DETERMINISTIC: "Automática", DRAFT: "Borrador", PUBLISHED: "En línea", PAID: "Pagado", SUSPENDED: "Suspendido",
+};
+const TONE = { ACTIVE: "live", PUBLISHED: "live", PAID: "ok", ACCEPTED: "ok", COMPLETED: "ok", CONFIRMED: "ok", REJECTED: "danger", CANCELLED: "danger", FAILED: "danger", EXPIRED: "danger", PENDING_REVIEW: "warn", UNKNOWN: "warn" };
+const state = (s) => h("span", { class: "chip " + (TONE[s] || ""), title: s }, STATE[s] || s);
+const rtf = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
+function rel(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  const a = Math.abs(s);
+  if (a < 45) return "hace un momento";
+  if (a < 3600) return rtf.format(Math.round(s / 60), "minute");
+  if (a < 86400) return rtf.format(Math.round(s / 3600), "hour");
+  return rtf.format(Math.round(s / 86400), "day");
+}
+const when = (iso) => h("time", { datetime: iso, title: new Date(iso).toLocaleString("es-MX") }, rel(iso));
+
+let toastTimer = null;
+function toast(msg, kind = "") {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show " + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = kind), kind === "error" ? 6000 : 3200);
+}
+
+/** Modal confirmation for outward-facing or destructive actions. Focus starts on Cancel. */
+function confirmDialog({ title, body, confirm, danger = false }) {
+  return new Promise((resolve) => {
+    const cancel = h("button", { type: "button", class: "ghost" }, "Cancelar");
+    const ok = h("button", { type: "button", class: danger ? "danger" : "primary" }, confirm);
+    const d = h("dialog", { class: "confirm", "aria-labelledby": "dlg-t" }, h("h3", { id: "dlg-t" }, title), h("p", {}, body), h("div", { class: "actions" }, cancel, ok));
+    const done = (v) => { d.close(); d.remove(); resolve(v); };
+    cancel.addEventListener("click", () => done(false));
+    ok.addEventListener("click", () => done(true));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); done(false); });
+    document.body.append(d);
+    d.showModal();
+    cancel.focus();
+  });
+}
 
 async function api(method, path, body) {
   const headers = { "content-type": "application/json" };
@@ -35,50 +80,83 @@ async function api(method, path, body) {
   if (method === "POST") headers["idempotency-key"] = "web-" + crypto.randomUUID();
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error?.message || r.statusText);
+  if (!r.ok) { const e = new Error(j.error?.message || r.statusText); e.code = j.error?.code; e.status = r.status; throw e; }
   return j;
 }
-const run = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (err) { toast("⚠ " + err.message); } };
+/** Wraps a handler: busy state on the pressed button, errors as a toast (never swallowed). */
+const run = (fn) => async (e) => {
+  e?.preventDefault?.();
+  const btn = e?.currentTarget instanceof HTMLButtonElement ? e.currentTarget : e?.submitter ?? null;
+  if (btn?.getAttribute("aria-busy") === "true") return;
+  btn?.setAttribute("aria-busy", "true");
+  try { await fn(e); } catch (err) { toast(err.message, "error"); } finally { btn?.removeAttribute("aria-busy"); }
+};
 const formData = (f) => Object.fromEntries(new FormData(f).entries());
+const openPreview = (url) => window.open(url, "_blank", "noopener");
+const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${v.n}: abrí su vista previa en otra pestaña` : `Versión ${v.n} lista: se abrió la vista previa en otra pestaña`);
 
 // ---------- accounts ----------
 function renderAccounts() {
   const sel = $("#account"); fill(sel);
   const accs = store.accounts;
-  if (!Object.keys(accs).length) sel.append(h("option", { value: "" }, "sin cuenta"));
+  if (!Object.keys(accs).length) sel.append(h("option", { value: "" }, "Sin cuenta"));
   for (const handle of Object.keys(accs)) sel.append(h("option", { value: handle, selected: handle === store.current }, "@" + handle));
 }
 $("#account").addEventListener("change", (e) => { store.current = e.target.value; route(); });
 $("#signup").addEventListener("click", run(async () => {
-  const handle = prompt("Handle para la nueva cuenta (demo):");
+  const handle = prompt("Nombre de usuario para la cuenta de demostración:");
   if (!handle) return;
   const r = await api("POST", "/v1/users", { handle });
   store.accounts = { ...store.accounts, [r.user.handle]: { token: r.token, id: r.user.id } };
   store.current = r.user.handle; renderAccounts(); toast("Cuenta @" + r.user.handle + " creada"); route();
 }));
 
-// ---------- views ----------
+// ---------- routing ----------
 let current = "market";
-document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { current = b.dataset.view; route(); }));
-function route(name = current, arg) {
+let leaveGuard = null;       // set by editors with unsaved changes
+const cleanup = [];          // timers, 3D scene: disposed on every route change
+document.querySelectorAll("nav.main button").forEach((b) => b.addEventListener("click", () => route(b.dataset.view)));
+async function route(name = current, arg, opts) {
+  if (leaveGuard && !(await leaveGuard())) return;
+  leaveGuard = null;
+  for (const f of cleanup.splice(0)) { try { f(); } catch {} }
   current = name;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === name));
-  ({ market, publish, contracts, provider, task, contract, business, site })[name](arg);
+  const top = { task: "market", contract: "contracts", site: "business" }[name] || name;
+  document.querySelectorAll("nav.main button").forEach((b) => { b.classList.toggle("on", b.dataset.view === top); b.toggleAttribute("aria-current", b.dataset.view === top); });
+  try {
+    await ({ market, publish, contracts, provider, task, contract, business, site })[name](arg, opts);
+  } catch (err) {
+    fill(view, h("div", { class: "empty enter" }, icon("alert", "lg"), h("b", {}, "No pudimos cargar esta pantalla"), h("span", {}, err.message), h("button", { onclick: () => route(name, arg, opts) }, "Reintentar")));
+  }
 }
+const askLeave = () => confirmDialog({ title: "Tienes cambios sin guardar", body: "Si sales ahora, se pierden.", confirm: "Salir sin guardar", danger: true });
+window.addEventListener("beforeunload", (e) => { if (leaveGuard) e.preventDefault(); });
+const page = (...kids) => fill(view, h("div", { class: "enter" }, ...kids));
+const needAccount = () => page(h("div", { class: "empty" }, icon("lock", "lg"), h("b", {}, "Crea o elige una cuenta"), h("span", {}, "Usa «Nueva cuenta» arriba a la derecha.")));
+const goKey = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
 
+// ---------- market ----------
 async function market() {
   const [tasks, services] = await Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]);
-  fill(view, 
+  page(
+    h("section", { class: "hero-market" },
+      h("div", {}, h("div", { class: "eyebrow" }, "Mercado"), h("h1", {}, "Trabajo de personas, cómputo y agentes"),
+        h("p", {}, "Publica un encargo, elige una oferta, firma los términos exactos y paga con CoDi directo a quien hizo el trabajo. ISyMarket nunca toca el dinero.")),
+      h("div", { class: "kinds" },
+        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, oficios: lo que hace alguien con nombre."),
+        h("div", {}, h("b", {}, "Cómputo"), "Trabajos que corren en máquinas, con límites y aislamiento."),
+        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA operados por una persona responsable."))),
     h("h2", {}, "Encargos abiertos"),
-    tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click", onclick: () => route("task", t.id) },
+    tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
       h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
-      h("div", { class: "meta" }, "Presupuesto ", money(t.budget_cents), " · vence ", new Date(t.deadline).toLocaleDateString("es-MX"), " · @", t.buyer_handle))))
-      : h("div", { class: "empty" }, "Aún no hay encargos."),
+      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
+      : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos"), h("span", {}, "Sé el primero en publicar uno."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
     h("h2", {}, "Servicios"),
-    services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card" },
+    services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
       h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
-      h("div", { class: "meta" }, s.description), h("div", { class: "meta" }, money(s.price_cents), " · ", s.delivery_days, " días · validación ", s.validation_mode))))
-      : h("div", { class: "empty" }, "Aún no hay servicios."),
+      h("p", {}, s.description),
+      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
+      : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios"), h("span", {}, "Los proveedores publican aquí lo que ofrecen.")),
   );
 }
 
@@ -93,18 +171,19 @@ function publish() {
       acceptance, constraints: d.constraints });
     toast("Encargo publicado"); route("task", t.id);
   }) },
-    h("label", {}, "Título", h("input", { name: "title", required: true, maxlength: 120 })),
+    h("label", {}, "Título", h("input", { name: "title", required: true, maxlength: 120, placeholder: "Ej.: Logo para mi cafetería" })),
     h("label", {}, "Descripción", h("textarea", { name: "description", required: true })),
-    h("label", {}, "Presupuesto (MXN)", h("input", { name: "budget", type: "number", min: "0.01", step: "0.01", required: true })),
-    h("label", {}, "Fecha límite", h("input", { name: "deadline", type: "date", required: true })),
-    h("label", {}, "Tipo de proveedor", h("select", { name: "kind" }, h("option", { value: "" }, "Cualquiera"), ["HUMAN", "COMPUTE", "AGENT"].map((k) => h("option", { value: k }, k)))),
-    h("label", {}, "Entregables (uno por línea)", h("textarea", { name: "deliverables", required: true })),
-    h("label", {}, "Modo de aceptación", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, k)))),
-    h("label", {}, "Criterios de aceptación (uno por línea)", h("textarea", { name: "criteria" })),
-    h("label", {}, "Validador: el entregable debe contener (HYBRID/DETERMINISTIC)", h("input", { name: "contains" })),
+    h("div", { class: "fields" },
+      h("label", {}, "Presupuesto", h("div", { class: "input-affix" }, h("span", {}, "$"), h("input", { name: "budget", type: "number", min: "0.01", step: "0.01", required: true, inputmode: "decimal" }))),
+      h("label", {}, "Fecha límite", h("input", { name: "deadline", type: "date", required: true }))),
+    h("label", {}, "¿Quién puede hacerlo?", h("select", { name: "kind" }, h("option", { value: "" }, "Cualquiera"), ["HUMAN", "COMPUTE", "AGENT"].map((k) => h("option", { value: k }, KIND[k])))),
+    h("label", {}, h("span", {}, "Entregables ", h("span", { class: "hint" }, "(uno por línea)")), h("textarea", { name: "deliverables", required: true })),
+    h("label", {}, "Cómo se acepta", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, STATE[k])))),
+    h("label", {}, h("span", {}, "Criterios de aceptación ", h("span", { class: "hint" }, "(uno por línea)")), h("textarea", { name: "criteria" })),
+    h("label", {}, h("span", {}, "El entregable debe contener ", h("span", { class: "hint" }, "(aceptación híbrida o automática)")), h("input", { name: "contains" })),
     h("label", {}, "Restricciones", h("input", { name: "constraints" })),
-    h("button", { class: "primary", disabled: !token() }, token() ? "Publicar" : "Crea una cuenta primero"));
-  fill(view, h("h2", {}, "Publicar encargo"), f);
+    h("div", {}, h("button", { class: "primary", disabled: !token() }, token() ? "Publicar" : "Crea una cuenta primero")));
+  page(h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Nuevo encargo"), h("h1", {}, "Publicar encargo"), h("p", {}, "Describe qué necesitas y cómo vas a aceptarlo. Las ofertas llegan aquí; tú eliges.")), f);
 }
 
 async function task(id) {
@@ -113,10 +192,12 @@ async function task(id) {
   const isBuyer = me && me.user.id === t.buyer_user_id;
   const bids = me ? await api("GET", `/v1/tasks/${id}/bids`) : [];
   const box = h("div", {});
-  box.append(h("h2", {}, t.title), h("div", { class: "row" }, kind(t.provider_kind), state(t.status), money(t.budget_cents), h("span", { class: "meta" }, "@" + t.buyer_handle)),
+  box.append(h("button", { class: "back", onclick: () => route("market") }, icon("back"), "Mercado"),
+    h("div", { class: "page-head" }, h("div", { class: "row" }, kind(t.provider_kind), state(t.status)), h("h1", {}, t.title),
+      h("div", { class: "row" }, h("span", { class: "money", style: "font-size:1.375rem" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "publicado por @" + t.buyer_handle))),
     h("p", { class: "untrusted" }, t.description),
     h("div", { class: "meta" }, "Entregables: ", t.deliverables.join(" · ")),
-    h("div", { class: "meta" }, "Aceptación ", t.acceptance.mode, ": ", [...t.acceptance.criteria, ...t.acceptance.validators.map((v) => v.type + "=" + JSON.stringify(v.value))].join(" · ")),
+    h("div", { class: "meta" }, "Aceptación ", STATE[t.acceptance.mode] || t.acceptance.mode, ": ", [...t.acceptance.criteria, ...t.acceptance.validators.map((v) => v.type + "=" + JSON.stringify(v.value))].join(" · ")),
     h("h2", {}, "Ofertas"));
   if (!bids.length) box.append(h("div", { class: "empty" }, isBuyer ? "Sin ofertas todavía." : "No ves ofertas ajenas."));
   for (const b of bids) box.append(h("div", { class: "card row" }, kind(b.provider_kind), h("b", {}, b.provider_name), money(b.amount_cents), h("span", { class: "meta" }, b.eta_days + " días · " + b.message), state(b.status),
@@ -127,21 +208,23 @@ async function task(id) {
       await api("POST", `/v1/tasks/${id}/bids`, { provider_id: d.provider_id, amount_cents: Math.round(Number(d.amount) * 100), eta_days: Number(d.eta), message: d.message });
       toast("Oferta enviada"); route("task", id);
     }) },
-      h("label", {}, "Como", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, `${p.display_name} (${p.kind})`)))),
-      h("label", {}, "Monto (MXN)", h("input", { name: "amount", type: "number", step: "0.01", min: "0.01", required: true })),
-      h("label", {}, "Días", h("input", { name: "eta", type: "number", min: "1", required: true })),
+      h("label", {}, "Como", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, `${p.display_name} (${KIND[p.kind] || p.kind})`)))),
+      h("div", { class: "fields" },
+        h("label", {}, "Monto", h("div", { class: "input-affix" }, h("span", {}, "$"), h("input", { name: "amount", type: "number", step: "0.01", min: "0.01", required: true, inputmode: "decimal" }))),
+        h("label", {}, "Días", h("input", { name: "eta", type: "number", min: "1", required: true }))),
       h("label", {}, "Mensaje", h("input", { name: "message" })),
-      h("button", { class: "primary" }, "Enviar oferta")));
-  } else if (me && !isBuyer && !me.providers.length) box.append(h("p", { class: "meta" }, "Para ofertar, crea un perfil en «Ser proveedor»."));
-  fill(view, box);
+      h("div", {}, h("button", { class: "primary" }, "Enviar oferta"))));
+  } else if (me && !isBuyer && !me.providers.length) box.append(h("p", { class: "notice" }, "Para ofertar, crea un perfil en «Ser proveedor»."));
+  page(box);
 }
 
 async function contracts() {
-  if (!token()) return fill(view, h("div", { class: "empty" }, "Crea o elige una cuenta."));
+  if (!token()) return needAccount();
   const list = await api("GET", "/v1/contracts");
-  fill(view, h("h2", {}, "Mis contratos"), list.length ? h("div", { class: "grid" }, list.map((c) => h("div", { class: "card click", onclick: () => route("contract", c.id) },
-    h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "hash" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "—", " / última ", c.latest_version))))
-    : h("div", { class: "empty" }, "Sin contratos."));
+  page(h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Contratos"), h("h1", {}, "Mis contratos")),
+    list.length ? h("div", { class: "grid" }, list.map((c) => h("div", { class: "card click", role: "link", tabindex: "0", onclick: () => route("contract", c.id), onkeydown: goKey(() => route("contract", c.id)) },
+      h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "hash", style: "margin-top:8px" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "ninguna", " · última ", c.latest_version))))
+    : h("div", { class: "empty" }, h("b", {}, "Sin contratos"), h("span", {}, "Aparecen cuando eliges una oferta o te eligen a ti.")));
 }
 
 async function contract(id) {
@@ -149,11 +232,13 @@ async function contract(id) {
   const latest = c.versions[c.versions.length - 1];
   const t = latest.terms;
   const signed = (v, role) => c.signatures.some((s) => s.version === v && s.role === role);
+  const sig = (ok) => h("span", { class: "chip " + (ok ? "ok" : "") }, ok ? "firmó" : "pendiente");
   const box = h("div", {},
-    h("h2", {}, "Contrato · ", t.scope.title),
-    h("div", { class: "row" }, state(c.status), state("trabajo: " + c.work_status), h("span", { class: "meta" }, "tu rol: " + c.your_role), money(t.amount.value_cents)),
+    h("button", { class: "back", onclick: () => route("contracts") }, icon("back"), "Mis contratos"),
+    h("div", { class: "page-head" }, h("div", { class: "row" }, state(c.status), state(c.work_status), h("span", { class: "meta" }, "tu rol: " + ({ BUYER: "comprador", PROVIDER: "proveedor" }[c.your_role] || c.your_role))),
+      h("h1", {}, t.scope.title), h("div", {}, h("span", { class: "money", style: "font-size:1.375rem" }, fmtMoney(t.amount.value_cents)))),
     h("p", { class: "meta" }, "Versión ", latest.version, " · hash de términos:"), h("div", { class: "hash" }, latest.terms_hash),
-    h("p", { class: "meta" }, "Firmas v", latest.version, ": comprador ", signed(latest.version, "BUYER") ? "✔" : "—", " · proveedor ", signed(latest.version, "PROVIDER") ? "✔" : "—"),
+    h("p", { class: "row" }, "Firmas v", latest.version, ": comprador ", sig(signed(latest.version, "BUYER")), " proveedor ", sig(signed(latest.version, "PROVIDER"))),
     !signed(latest.version, c.your_role) && ["PROPOSED", "ACTIVE"].includes(c.status) && h("button", { class: "primary", onclick: run(async () => {
       await api("POST", `/v1/contracts/${id}/sign`, { version: latest.version, terms_hash: latest.terms_hash }); toast("Firmado"); route("contract", id); }) }, `Firmar versión ${latest.version} (acepto estos términos exactos)`),
     h("details", {}, h("summary", {}, "Términos completos (JSON canónico)"), h("pre", {}, JSON.stringify(t, null, 2))));
@@ -162,14 +247,14 @@ async function contract(id) {
       const d = formData(e.target); await api("POST", `/v1/contracts/${id}/deliveries`, d); toast("Entregado"); route("contract", id); }) },
       h("label", {}, "Nombre de archivo", h("input", { name: "filename", value: "entregable.txt" })),
       h("label", {}, "Contenido", h("textarea", { name: "content", required: true })),
-      h("label", {}, "Nota", h("input", { name: "note" })), h("button", { class: "primary" }, "Entregar")));
+      h("label", {}, "Nota", h("input", { name: "note" })), h("div", {}, h("button", { class: "primary" }, "Entregar"))));
   }
   box.append(h("h2", {}, "Entregas"));
   if (!c.deliveries.length) box.append(h("div", { class: "empty" }, "Sin entregas."));
   for (const d of c.deliveries) {
-    const card = h("div", { class: "card" }, h("div", { class: "row" }, state(d.status), h("b", {}, d.filename), h("span", { class: "meta" }, d.size_bytes + " B · v" + d.contract_version)), h("div", { class: "hash" }, "sha256 " + d.content_sha256));
-    if (d.validation_report) card.append(h("div", { class: "meta" }, "Validadores: ", d.validation_report.passed ? "✔ pasan" : "✘ fallan", " — ", d.validation_report.results.map((r) => `${r.validator.type}:${r.passed ? "ok" : "no"}`).join(", ")));
-    card.append(h("button", { class: "ghost", onclick: run(async () => { const x = await api("GET", "/v1/deliveries/" + d.id); card.append(h("pre", { class: "untrusted" }, x.content)); }) }, "Ver contenido (no confiable)"));
+    const card = h("div", { class: "card", style: "display:grid;gap:8px;margin-bottom:8px" }, h("div", { class: "row" }, state(d.status), h("b", {}, d.filename), h("span", { class: "meta" }, d.size_bytes + " B · v" + d.contract_version)), h("div", { class: "hash" }, "sha256 " + d.content_sha256));
+    if (d.validation_report) card.append(h("div", { class: "meta" }, "Validadores: ", d.validation_report.passed ? "pasan" : "fallan", " — ", d.validation_report.results.map((r) => `${r.validator.type}:${r.passed ? "ok" : "no"}`).join(", ")));
+    card.append(h("div", {}, h("button", { class: "ghost", onclick: run(async () => { const x = await api("GET", "/v1/deliveries/" + d.id); card.append(h("pre", { class: "untrusted" }, x.content)); }) }, icon("eye"), "Ver contenido (no confiable)")));
     if (c.your_role === "BUYER" && d.status === "PENDING_REVIEW") {
       card.append(h("div", { class: "row" },
         h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/deliveries/${d.id}/decision`, { decision: "ACCEPT", terms_hash: d.terms_hash }); toast("Aceptado"); route("contract", id); }) }, "Aceptar entregable"),
@@ -179,205 +264,602 @@ async function contract(id) {
   }
   if (c.work_status === "ACCEPTED") box.append(await paymentPanel(c));
   box.append(h("h2", {}, "Historial auditable"), h("ol", { class: "timeline" }, c.events.map((e) => h("li", {}, `${new Date(e.at).toLocaleString("es-MX")} · ${e.type} · ${e.actor}`))));
-  fill(view, box);
+  page(box);
 }
 
 async function provider() {
-  if (!token()) return fill(view, h("div", { class: "empty" }, "Crea o elige una cuenta."));
+  if (!token()) return needAccount();
   const me = await api("GET", "/v1/me");
-  fill(view, 
+  page(
+    h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Proveedor"), h("h1", {}, "Ser proveedor"), h("p", {}, "Un perfil es tu negocio o tu servicio. Un agente o recurso de cómputo siempre queda a tu nombre: tú eres la persona responsable.")),
     h("h2", {}, "Mis perfiles de proveedor"),
-    me.providers.length ? h("div", { class: "grid" }, me.providers.map((p) => h("div", { class: "card" }, kind(p.kind), h("h3", {}, p.display_name), h("div", { class: "hash" }, p.id)))) : h("div", { class: "empty" }, "Todavía no ofreces nada."),
+    me.providers.length ? h("div", { class: "grid" }, me.providers.map((p) => h("div", { class: "card" }, kind(p.kind), h("h3", {}, p.display_name), h("div", { class: "hash" }, p.id)))) : h("div", { class: "empty" }, h("b", {}, "Todavía no ofreces nada"), h("span", {}, "Crea tu primer perfil abajo.")),
     h("h2", {}, "Nuevo perfil"),
     h("form", { class: "stack", onsubmit: run(async (e) => { const d = formData(e.target);
       await api("POST", "/v1/providers", { kind: d.kind, display_name: d.display_name, bio: d.bio, capabilities: d.capabilities.split(",").map((s) => s.trim()).filter(Boolean) }); toast("Perfil creado"); route("provider"); }) },
-      h("label", {}, "Tipo", h("select", { name: "kind" }, ["HUMAN", "COMPUTE", "AGENT"].map((k) => h("option", { value: k }, k)))),
-      h("p", { class: "meta" }, "Un agente o recurso de cómputo siempre queda a tu nombre: tú eres el operador responsable."),
+      h("label", {}, "Tipo", h("select", { name: "kind" }, ["HUMAN", "COMPUTE", "AGENT"].map((k) => h("option", { value: k }, KIND[k])))),
       h("label", {}, "Nombre", h("input", { name: "display_name", required: true })),
       h("label", {}, "Descripción", h("textarea", { name: "bio" })),
-      h("label", {}, "Capacidades (separadas por coma)", h("input", { name: "capabilities" })),
-      h("button", { class: "primary" }, "Crear perfil")),
+      h("label", {}, h("span", {}, "Capacidades ", h("span", { class: "hint" }, "(separadas por coma)")), h("input", { name: "capabilities" })),
+      h("div", {}, h("button", { class: "primary" }, "Crear perfil"))),
     me.providers.length ? h("div", {}, h("h2", {}, "Publicar servicio"), h("form", { class: "stack", onsubmit: run(async (e) => { const d = formData(e.target);
       await api("POST", "/v1/services", { provider_id: d.provider_id, title: d.title, description: d.description, price_cents: Math.round(Number(d.price) * 100), delivery_days: Number(d.days), validation_mode: d.mode }); toast("Servicio publicado"); route("market"); }) },
       h("label", {}, "Perfil", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, p.display_name)))),
       h("label", {}, "Título", h("input", { name: "title", required: true })),
       h("label", {}, "Descripción", h("textarea", { name: "description", required: true })),
-      h("label", {}, "Precio (MXN)", h("input", { name: "price", type: "number", step: "0.01", min: "0.01", required: true })),
-      h("label", {}, "Días de entrega", h("input", { name: "days", type: "number", min: "1", required: true })),
-      h("label", {}, "Validación", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, k)))),
-      h("button", { class: "primary" }, "Publicar servicio"))) : null);
+      h("div", { class: "fields" },
+        h("label", {}, "Precio", h("div", { class: "input-affix" }, h("span", {}, "$"), h("input", { name: "price", type: "number", step: "0.01", min: "0.01", required: true, inputmode: "decimal" }))),
+        h("label", {}, "Días de entrega", h("input", { name: "days", type: "number", min: "1", required: true }))),
+      h("label", {}, "Validación", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, STATE[k])))),
+      h("div", {}, h("button", { class: "primary" }, "Publicar servicio")))) : null);
 }
 
-// ---------- business: sites (webbench) + counter (caja) ----------
+// ---------- business: sites + onboarding ----------
+const THEMES = { conversion: "Conversión", "clean-commerce": "Comercio limpio", minimal: "Mínimo", dark: "Oscuro", "editorial-luxury": "Editorial", "industrial-retail": "Industrial", "technical-dark": "Técnico" };
+const slugify = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+
 async function business() {
-  if (!token()) { fill(view, h("p", {}, "Crea una cuenta para tener tu negocio.")); return; }
-  const me = await api("GET", "/v1/me");
-  const sites = await api("GET", "/v1/sites");
-  const list = [h("h2", {}, "Mis sitios"),
-    sites.length ? h("div", { class: "grid" }, sites.map((x) => h("div", { class: "card click", onclick: () => route("site", x.id) }, h("b", {}, "/" + x.slug), " ", state(x.status)))) : h("p", { class: "meta" }, "Aún no tienes sitios.")];
-  if (!me.providers.length) { fill(view, ...list, h("p", {}, "Paso 0: crea tu perfil en «Ser proveedor»; ese perfil es tu negocio.")); return; }
+  if (!token()) return needAccount();
+  const [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
+  const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
+  const head = h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Mi negocio"), h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea"),
+    h("p", {}, "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi. Tú revisas cada versión antes de publicarla."));
+  const cards = h("div", { class: "sites" }, sites.map((s) => h("div", { class: "card click site-card", role: "link", tabindex: "0", onclick: () => route("site", s.id), onkeydown: goKey(() => route("site", s.id)) },
+    h("div", { class: "spread" }, state(s.status), icon("arrow")),
+    h("div", { class: "name" }, s.spec.name),
+    h("div", { class: "path" }, "/" + s.slug),
+    h("div", { class: "meta" }, `${s.products.length} ${s.products.length === 1 ? "producto" : "productos"}`, s.published_version ? ` · en línea la versión ${s.published_version}` : " · sin publicar"))));
+  if (!me.providers.length) {
+    return page(head, h("h2", {}, "Mis sitios"), sites.length ? cards : null,
+      h("div", { class: "empty" }, icon("store", "lg"), h("b", {}, "Primero crea el perfil de tu negocio"), h("span", {}, "Ese perfil es quien cobra y quien firma."), h("button", { class: "primary", onclick: () => route("provider") }, "Ir a «Ser proveedor»")));
+  }
+  const create = createSite(me);
+  page(head, h("h2", {}, "Mis sitios"),
+    sites.length ? cards : h("div", { class: "steps-intro" },
+      h("div", {}, h("b", {}, "Cuéntanos de tu negocio"), "Un asistente propone textos y productos; tú decides."),
+      h("div", {}, h("b", {}, "Revisa la vista previa"), "Cada cambio genera una versión privada."),
+      h("div", {}, h("b", {}, "Publica cuando quieras"), "Y vuelve a una versión anterior si algo no te gusta.")),
+    sites.length ? h("details", { style: "margin-top:32px" }, h("summary", {}, icon("plus"), "Crear otro sitio"), h("div", { style: "margin-top:16px" }, create)) : h("div", {}, h("h2", {}, "Crear sitio"), create));
+}
+
+function createSite(me) {
   let proposedProducts = [];
   const form = h("form", { class: "stack", id: "site-form", onsubmit: run(async (e) => { const d = formData(e.target);
       const r = await api("POST", "/v1/sites", { provider_id: d.provider_id, slug: d.slug, name: d.name, tagline: d.tagline, about: d.about, theme: d.theme, accent: d.accent || null, contact: { whatsapp: d.whatsapp, email: d.email, address: d.address } });
       if (proposedProducts.length) await api("POST", `/v1/sites/${r.id}/products`, { products: proposedProducts });
-      toast("Sitio creado (borrador). Siguiente: vista previa."); route("site", r.id); }) },
-    h("h3", {}, "Paso 2 · Revisa y crea tu sitio (borrador)"),
+      toast("Sitio creado como borrador. Siguiente: genera la vista previa."); route("site", r.id); }) },
     h("label", {}, "Negocio", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, p.display_name)))),
-    h("label", {}, "Dirección web (/s/…)", h("input", { name: "slug", required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,38}[a-z0-9]" })),
-    h("label", {}, "Nombre", h("input", { name: "name", required: true })),
-    h("label", {}, "Frase", h("input", { name: "tagline" })),
-    h("label", {}, "Sobre nosotros", h("textarea", { name: "about" })),
-    h("label", {}, "Estilo", h("select", { name: "theme" }, ["conversion", "clean-commerce", "minimal", "dark", "editorial-luxury", "industrial-retail", "technical-dark"].map((t) => h("option", { value: t }, t)))),
-    h("label", {}, "Color (#rrggbb, opcional)", h("input", { name: "accent", pattern: "#[0-9a-fA-F]{6}" })),
-    h("label", {}, "WhatsApp", h("input", { name: "whatsapp" })), h("label", {}, "Correo", h("input", { name: "email", type: "email" })), h("label", {}, "Dirección", h("input", { name: "address" })),
+    h("div", { class: "fields" },
+      h("label", {}, "Nombre", h("input", { name: "name", required: true, minlength: 2, maxlength: 60 })),
+      h("label", {}, h("span", {}, "Dirección web ", h("span", { class: "hint" }, "(/s/…)")), h("input", { name: "slug", required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,38}[a-z0-9]", placeholder: "mi-negocio" }))),
+    h("label", {}, "Frase", h("input", { name: "tagline", maxlength: 160 })),
+    h("label", {}, "Sobre nosotros", h("textarea", { name: "about", maxlength: 800 })),
+    h("div", { class: "fields" },
+      h("label", {}, "Estilo", h("select", { name: "theme" }, Object.entries(THEMES).map(([v, l]) => h("option", { value: v }, l)))),
+      h("label", {}, h("span", {}, "Color ", h("span", { class: "hint" }, "(#rrggbb, opcional)")), h("input", { name: "accent", pattern: "#[0-9a-fA-F]{6}", placeholder: "#0e5e55" }))),
+    h("div", { class: "fields" }, h("label", {}, "WhatsApp", h("input", { name: "whatsapp", inputmode: "tel" })), h("label", {}, "Correo", h("input", { name: "email", type: "email" }))),
+    h("label", {}, "Dirección", h("input", { name: "address" })),
     h("div", { id: "proposed-products" }),
-    h("button", { class: "primary" }, "Crear sitio (borrador)"));
+    h("div", {}, h("button", { class: "primary" }, "Crear sitio (borrador)")));
   const applyProposal = (p) => {
     const set = (n, v) => { const el = form.elements.namedItem(n); if (el) el.value = v ?? ""; };
     set("name", p.name); set("tagline", p.tagline); set("about", p.about); set("theme", p.theme); set("accent", p.accent);
     set("whatsapp", p.contact?.whatsapp); set("email", p.contact?.email); set("address", p.contact?.address);
-    if (!form.elements.namedItem("slug").value) set("slug", (p.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40));
+    if (!form.elements.namedItem("slug").value) set("slug", slugify(p.name));
     proposedProducts = p.products || [];
-    fill($("#proposed-products"), proposedProducts.length ? h("div", { class: "card" }, h("b", {}, "Productos propuestos (se guardan al crear):"),
-      h("ul", {}, proposedProducts.map((x) => h("li", {}, x.name, " · ", money(x.price_cents))))) : "");
+    fill(form.querySelector("#proposed-products"), proposedProducts.length ? h("div", { class: "card" }, h("b", {}, "Productos propuestos (se guardan al crear)"),
+      h("ul", { class: "meta" }, proposedProducts.map((x) => h("li", {}, x.name, " · ", money(x.price_cents))))) : null);
   };
-  const desc = h("textarea", { rows: "6", maxlength: "2000", "aria-label": "Describe tu negocio", placeholder: "Ej.: Tacos Doña Lupe. Pastor y suadero desde 1990.\nTaco al pastor - $25\nAgua de horchata - $35" });
+  form.elements.namedItem("name").addEventListener("input", (e) => { const s = form.elements.namedItem("slug"); if (!s.dataset.touched) s.value = slugify(e.target.value); });
+  form.elements.namedItem("slug").addEventListener("input", (e) => (e.target.dataset.touched = "1"));
+  const desc = h("textarea", { rows: "7", maxlength: "2000", "aria-label": "Describe tu negocio", placeholder: "Ej.: Tacos Doña Lupe. Pastor y suadero desde 1990.\nTaco al pastor - $25\nAgua de horchata - $35" });
   const notice = h("div");
-  const step1 = CONFIG.assistant
-    ? h("div", { class: "card" }, h("h3", {}, "Paso 1 · Cuéntanos de tu negocio (opcional)"),
-        h("p", { class: "meta" }, "Un asistente propone nombre, textos, estilo y productos. Tú revisas y decides; nada se guarda ni se publica sin tu clic."),
-        desc, h("div", { class: "row" }, h("button", { onclick: run(async () => {
+  const assist = CONFIG.assistant
+    ? h("div", { class: "assist card" }, h("div", { class: "eyebrow" }, "Paso 1 · opcional"), h("h3", { style: "margin:0" }, "Cuéntanos de tu negocio"),
+        h("p", { class: "meta", style: "margin:0" }, "Un asistente propone nombre, textos, estilo y productos. Tú revisas; nada se guarda ni se publica sin tu clic."),
+        desc, h("div", {}, h("button", { onclick: run(async () => {
           const r = await api("POST", "/v1/sites/propose", { description: desc.value });
           applyProposal(r.proposal);
-          fill(notice, h("p", { class: r.fixture ? "fixture" : "meta" }, r.fixture ? "Propuesta del asistente de prueba (determinista, sin IA)." : `Propuesta generada por ${r.model}. Revísala: puede equivocarse.`));
-          toast("Propuesta lista: revisa el paso 2"); }) }, "Proponer mi sitio")), notice)
-    : h("p", { class: "meta" }, "Paso 1 · (El asistente de sitios no está configurado en este servidor: llena el formulario.)");
-  fill(view, ...list, h("h2", {}, "Crear sitio en 3 pasos"), step1, form,
-    h("p", { class: "meta" }, "Paso 3 · En la página del sitio: genera la vista previa, revísala y publícala. Puedes volver a una versión anterior cuando quieras."));
+          fill(notice, h("p", { class: r.fixture ? "fixture" : "notice" }, r.fixture ? "Propuesta del asistente de prueba (determinista, sin IA)." : `Propuesta generada por ${r.model}. Revísala: puede equivocarse.`));
+          toast("Propuesta lista: revisa el formulario"); }) }, "Proponer mi sitio")), notice)
+    : h("div", { class: "assist notice" }, icon("alert"), "El asistente de sitios no está configurado en este servidor: llena el formulario.");
+  return h("div", { class: "create" }, assist, h("div", {}, h("div", { class: "eyebrow", style: "margin-bottom:12px" }, "Paso 2 · revisa y crea tu borrador"), form));
 }
 
-async function site(id) {
-  const s = await api("GET", `/v1/sites/${id}`);
-  const orders = await api("GET", `/v1/sites/${id}/orders`);
-  const versions = await api("GET", `/v1/sites/${id}/versions`);
-  const newest = versions.length ? versions[0].n : 0; // listVersions orders by n DESC
-  const rows = h("textarea", { rows: "8", "aria-label": "Productos" }, s.products.map((p) => `${p.sku} | ${p.name} | ${(p.price_cents / 100).toFixed(2)} | ${p.category} | ${p.image_url}`).join("\n"));
-  const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "Monto MXN", "aria-label": "Monto" });
-  const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto" });
-  const phone = h("input", { placeholder: "Celular del cliente (push CoDi)", inputmode: "numeric", "aria-label": "Celular" });
+// ---------- site ----------
+let siteTab = "catalog";
+async function site(id, opts = {}) {
+  const [s, versions, orders] = await Promise.all([api("GET", `/v1/sites/${id}`), api("GET", `/v1/sites/${id}/versions`), api("GET", `/v1/sites/${id}/orders`)]);
+  if (opts.tab) siteTab = opts.tab;
+  const newest = versions[0]; // listVersions orders by n DESC
+  const pending = newest && !newest.live && !newest.deploys && newest.n > (s.published_version ?? 0) ? newest : null;
+  const ctx = { id, s, versions, orders, pending, highlight: opts.highlight };
+  const accent = s.spec.accent || getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#0e5e55";
+
+  const generate = run(async () => {
+    const v = await api("POST", `/v1/sites/${id}/versions`);
+    openPreview(v.preview_url);
+    previewToast(v);
+    route("site", id, { tab: "versions", highlight: v.n });
+  });
+  const stage = pending ? 1 : s.published_version ? 2 : 0;
+  const flow = h("div", { class: "flow", role: "group", "aria-label": "Estado del sitio" },
+    h("div", { class: stage === 0 ? "now" : "" }, h("span", { class: "k" }, "Borrador"), h("b", {}, "Editable"), h("span", {}, "cambiado ", rel(s.updated_at))),
+    h("div", { class: stage === 1 ? "now" : "" }, h("span", { class: "k" }, "Vista previa"), h("b", {}, newest ? `Versión ${newest.n}` : "Ninguna"), h("span", {}, pending ? "lista para revisar" : newest ? rel(newest.created_at) : "genera la primera")),
+    h("div", { class: stage === 2 ? "now" : "" }, h("span", { class: "k" }, "En línea"), h("b", {}, s.published_version ? `Versión ${s.published_version}` : "Nada publicado"), h("span", {}, s.published_version ? "lo que ven tus clientes" : "tú decides cuándo")));
+  const vit = vitrina(s.products, accent);
+  const hero = h("section", { class: "site-hero" },
+    h("div", { class: "id" },
+      h("button", { class: "back", onclick: () => route("business") }, icon("back"), "Mi negocio"),
+      h("div", { class: "row" }, state(s.status), h("span", { class: "meta" }, "/" + s.slug)),
+      h("h1", {}, s.spec.name),
+      s.spec.tagline ? h("p", { class: "tagline" }, s.spec.tagline) : h("p", { class: "tagline meta" }, "Sin frase todavía: agrégala en «Textos y estilo»."),
+      flow,
+      h("div", { class: "actions" },
+        h("button", { class: "primary", onclick: generate }, icon("eye"), "Generar vista previa"),
+        pending && h("button", { onclick: () => publishVersion(ctx, pending) }, icon("publish"), `Publicar versión ${pending.n}`)),
+      h("div", { class: "links" },
+        s.published_version ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : h("span", { class: "meta" }, "Tu sitio y tu página de pedidos aparecen al publicar."),
+        s.published_version && h("a", { href: s.order_url, target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"))),
+    vit.el);
+
+  const panel = h("div", { role: "tabpanel", id: "site-panel", tabindex: "-1" });
+  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null]];
+  const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Secciones del sitio" });
+  const showTab = async (key, focus = false) => {
+    if (key !== siteTab && leaveGuard && !(await leaveGuard())) return;
+    leaveGuard = null;
+    siteTab = key;
+    for (const b of tablist.children) { const on = b.dataset.tab === key; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
+    panel.setAttribute("aria-labelledby", "tab-" + key);
+    vit.focus(-1);
+    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab }[key];
+    fill(panel, h("div", { class: "enter" }, await fn(ctx, vit)));
+  };
+  for (const [key, label, count] of TABS) tablist.append(h("button", { role: "tab", id: "tab-" + key, "data-tab": key, "aria-controls": "site-panel", onclick: () => showTab(key) }, label, count != null && h("span", { class: "count" }, count)));
+  tablist.addEventListener("keydown", (e) => {
+    const keys = TABS.map((t) => t[0]); const i = keys.indexOf(siteTab);
+    if (e.key === "ArrowRight") showTab(keys[(i + 1) % keys.length], true);
+    else if (e.key === "ArrowLeft") showTab(keys[(i - 1 + keys.length) % keys.length], true);
+  });
+  fill(view, h("div", { class: "enter" }, hero), tablist, panel);
+  await showTab(siteTab);
+}
+
+/** 3D showcase of the catalog, with a flat CSS fallback that is always rendered first. */
+function vitrina(products, accent) {
+  const flatTags = (list) => (list.length ? list.slice(0, 3) : [{ name: "Tu primer producto", price_cents: 0, category: "" }]).map((p) =>
+    h("div", { class: "tag" }, h("span", {}, (p.category || "Producto").toUpperCase()), h("b", {}, p.name), h("span", { class: "p" }, p.price_cents ? fmtMoney(p.price_cents) : "")));
+  const flat = h("div", { class: "flat", "aria-hidden": "true" }, flatTags(products));
+  const canvas = h("canvas", { "aria-hidden": "true" });
+  const hint = h("span", {});
+  const cap = h("figcaption", { class: "cap" }, h("span", {}, "Vitrina · así se ve tu catálogo"), hint);
+  const el = h("figure", { class: "vitrina", style: `--vacc:${accent}`, "data-mode": "flat", "aria-label": `Vitrina con ${products.length} productos del catálogo` }, flat, canvas, cap);
+  let scene = null, pendingFocus = -1, latest = products, dead = false;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const why = navigator.connection?.saveData ? "ahorro de datos" : navigator.deviceMemory && navigator.deviceMemory < 4 ? "memoria baja" : null;
+  if (why) el.dataset.mode = "flat:" + why;
+  else {
+    const io = new IntersectionObserver(async ([e]) => {
+      if (!e?.isIntersecting) return;
+      io.disconnect();
+      try {
+        const mod = await import("/showcase.js");
+        if (dead || !el.isConnected) return;
+        if (!mod.webglAvailable()) { el.dataset.mode = "flat:sin WebGL"; return; }
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        scene = mod.mountShowcase(canvas, { products: latest, accent, dark, reducedMotion: reduced });
+        el.dataset.mode = reduced ? "3d:estático" : "3d";
+        hint.textContent = reduced ? "" : "Arrastra para girar";
+        requestAnimationFrame(() => el.classList.add("ready"));
+        if (pendingFocus >= 0) scene.focus(pendingFocus);
+      } catch (err) { el.dataset.mode = "flat:error"; console.warn("vitrina 3D no disponible:", err?.message); }
+    });
+    io.observe(el);
+    cleanup.push(() => io.disconnect());
+  }
+  cleanup.push(() => { dead = true; scene?.dispose(); scene = null; });
+  return {
+    el,
+    update(list) { latest = list; fill(flat, flatTags(list)); el.setAttribute("aria-label", `Vitrina con ${list.length} productos del catálogo`); scene?.update(list); },
+    focus(i) { pendingFocus = i; scene?.focus(i); },
+  };
+}
+
+// ---- catalog editor
+function catalogTab(ctx, vit) {
+  const { id, s } = ctx;
+  const clone = (p) => ({ sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", price: (p.price_cents / 100).toFixed(2), image_url: p.image_url || "" });
+  const fresh = () => s.products.map((p) => ({ ...clone(p), orig: clone(p), state: "same", skuTouched: true }));
+  let rows = fresh();
+  const list = h("div", { class: "catalog" });
+  const count = h("span", {});
+  const savebar = h("div", { class: "savebar", hidden: true, role: "region", "aria-label": "Cambios sin guardar" }, count,
+    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { rows = fresh(); render(); } }, "Descartar"),
+      h("button", { class: "primary", onclick: run(save) }, icon("check"), "Guardar catálogo")));
+  const live = () => rows.filter((r) => r.state !== "removed");
+  const toCents = (v) => Math.round(Number(String(v).replace(/[^0-9.]/g, "")) * 100);
+  const changed = (r) => r.state === "added" || r.state === "removed" || ["sku", "name", "description", "category", "price", "image_url"].some((k) => String(r[k]) !== String(r.orig[k]));
+  const syncBar = () => {
+    const n = rows.filter(changed).length;
+    savebar.hidden = n === 0;
+    count.textContent = n === 1 ? "1 cambio sin guardar" : `${n} cambios sin guardar`;
+    leaveGuard = n ? askLeave : null;
+    vit.update(live().map((r) => ({ name: r.name || "Sin nombre", price_cents: toCents(r.price) || 0, category: r.category })));
+  };
+  const validate = () => {
+    const seen = new Set(); let bad = 0;
+    for (const r of rows) {
+      r.errors = {};
+      if (r.state === "removed") continue;
+      if (!r.name.trim()) r.errors.name = "Ponle nombre";
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(r.sku.trim())) r.errors.sku = "Clave: letras, números, - o _ (máx. 32)";
+      else if (seen.has(r.sku.trim().toUpperCase())) r.errors.sku = "Clave repetida";
+      seen.add(r.sku.trim().toUpperCase());
+      const c = toCents(r.price);
+      if (!(c >= 100 && c <= 10_000_000)) r.errors.price = "Entre $1 y $100,000";
+      if (r.image_url && !/^https?:\/\//.test(r.image_url)) r.errors.image_url = "Debe empezar con https://";
+      bad += Object.keys(r.errors).length;
+    }
+    return bad;
+  };
+  async function save() {
+    if (validate()) { render(); toast("Revisa los campos marcados", "error"); list.querySelector(".is-invalid")?.focus(); return; }
+    const products = live().map((r) => ({ sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), price_cents: toCents(r.price), image_url: r.image_url.trim() }));
+    await api("POST", `/v1/sites/${id}/products`, { products });
+    leaveGuard = null;
+    toast("Catálogo guardado. Genera una vista previa para verlo en tu sitio.");
+    route("site", id, { tab: "catalog" });
+  }
+  const categories = [...new Set(s.products.map((p) => p.category).filter(Boolean))];
+  const dl = h("datalist", { id: "cats" }, categories.map((c) => h("option", { value: c })));
+  function rowEl(r) {
+    const err = (k) => r.errors?.[k];
+    const label = r.name || "producto nuevo";
+    let skuEl = null;
+    const thumb = h("div", { class: "thumb", "aria-hidden": "true" });
+    const paintThumb = () => fill(thumb, /^https:\/\//.test(r.image_url) ? h("img", { src: r.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
+    const inp = (k, attrs) => {
+      const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null });
+      el.addEventListener("input", () => {
+        r[k] = el.value;
+        if (k === "name" && !r.skuTouched && skuEl) { r.sku = slugify(el.value).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
+        if (k === "sku") r.skuTouched = true;
+        if (k === "image_url" || k === "name") paintThumb();
+        el.classList.remove("is-invalid");
+        syncBar();
+      });
+      return el;
+    };
+    paintThumb();
+    skuEl = inp("sku", { class: "sku", "aria-label": `Clave de ${label}`, placeholder: "CLAVE", maxlength: 32, spellcheck: "false", disabled: r.state === "removed" });
+    const more = h("div", { class: "more", hidden: !(r.description || r.image_url || err("image_url")) },
+      h("label", {}, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
+      h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }), err("image_url") && h("span", { class: "field-error" }, err("image_url"))));
+    const removed = r.state === "removed";
+    return h("div", { class: `prow ${r.state === "added" ? "added" : ""} ${removed ? "removed" : ""}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      thumb,
+      h("div", { class: "main" },
+        inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80, disabled: removed }),
+        h("div", { class: "sub" }, skuEl, err("sku") && h("span", { class: "field-error" }, err("sku"))),
+        err("name") && h("span", { class: "field-error" }, err("name"))),
+      h("div", { class: "cat" }, inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40, disabled: removed })),
+      h("div", { class: "price" }, h("div", { class: "input-affix" }, h("span", {}, "$"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00", disabled: removed })), err("price") && h("span", { class: "field-error" }, err("price"))),
+      h("div", { class: "ops" },
+        !removed && h("button", { class: "ghost icon-only", "aria-label": `Más detalles de ${label}`, "aria-expanded": String(!more.hidden), onclick: (e) => { more.hidden = !more.hidden; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, icon("more")),
+        !removed && h("button", { class: "ghost icon-only danger", "aria-label": `Quitar ${label}`, onclick: () => {
+          if (r.state === "added") rows.splice(rows.indexOf(r), 1); else r.state = "removed";
+          render();
+        } }, icon("trash"))),
+      removed
+        ? h("div", { class: "removed-note" }, "Se quitará de la tienda al guardar. Los pedidos anteriores la conservan.", h("button", { class: "ghost", onclick: () => { r.state = "same"; render(); } }, icon("undo"), "Deshacer"))
+        : more);
+  }
+  function render() {
+    fill(list, rows.length ? rows.map(rowEl) : h("div", { class: "empty" }, icon("box", "lg"), h("b", {}, "Tu catálogo está vacío"), h("span", {}, "Agrega lo que vendes: aparece en tu sitio y en tu página de pedidos.")));
+    syncBar();
+  }
+  const add = () => { rows.push({ sku: "", name: "", description: "", category: "", price: "", image_url: "", orig: {}, state: "added", skuTouched: false }); render(); list.querySelector(".prow:last-child input.name")?.focus(); };
+  const bulk = h("textarea", { rows: 5, "aria-label": "Productos en bloque", placeholder: "CONCHA | Concha | 14.00 | Pan dulce | https://…" });
+  render();
+  return h("section", {},
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Catálogo"), h("p", {}, "Lo que vendes. Los cambios se ven en la vitrina al momento; en tu sitio, cuando generes y publiques una versión.")),
+      h("button", { class: "primary", onclick: add }, icon("plus"), "Agregar producto")),
+    rows.length ? h("div", { class: "catalog-head", "aria-hidden": "true" }, h("span", {}), h("span", {}, "Producto"), h("span", {}, "Categoría"), h("span", {}, "Precio"), h("span", {})) : null,
+    dl, list, savebar,
+    h("details", { class: "bulk", style: "margin-top:24px" }, h("summary", {}, "Opciones avanzadas: importar varios a la vez"),
+      h("div", { style: "display:grid;gap:8px;margin-top:8px" }, h("p", { class: "meta", style: "margin:0" }, "Una línea por producto: CLAVE | nombre | precio | categoría | imagen https. Se agregan a la lista; nada se guarda hasta que pulses «Guardar catálogo»."), bulk,
+        h("div", {}, h("button", { onclick: () => {
+          const added = bulk.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku: sku || slugify(name).toUpperCase(), name: name || "", price: price || "", category: category || "", image_url: image_url || "", description: "", orig: {}, state: "added", skuTouched: true }; });
+          rows.push(...added); bulk.value = ""; render(); toast(`${added.length} agregados a la lista: revisa y guarda`);
+        } }, "Agregar a la lista")))));
+}
+
+// ---- texts & style
+function textsTab(ctx) {
+  const { id, s } = ctx;
+  const spec = structuredClone(s.spec);
+  spec.contact ??= {};
+  spec.faq ??= [];
+  const bar = h("div", { class: "savebar", hidden: true }, h("span", {}, "Cambios sin guardar en textos y estilo"),
+    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { leaveGuard = null; route("site", id, { tab: "texts" }); } }, "Descartar"),
+      h("button", { class: "primary", onclick: run(async () => {
+        if (spec.accent && !/^#[0-9a-fA-F]{6}$/.test(spec.accent)) { toast("El color debe tener la forma #rrggbb", "error"); accentHex.focus(); return; }
+        await api("POST", `/v1/sites/${id}/spec`, { ...spec, faq: spec.faq.filter((f) => f.q.trim() || f.a.trim()) });
+        leaveGuard = null;
+        toast("Textos guardados en el borrador. Genera una vista previa para verlos.");
+        route("site", id, { tab: "texts" });
+      }) }, icon("check"), "Guardar textos")));
+  const mark = () => { bar.hidden = false; leaveGuard = askLeave; };
+  const field = (label, key, attrs = {}, area = false) => {
+    const ks = key.split(".");
+    const get = () => ks.reduce((o, k) => o?.[k], spec) ?? "";
+    const set = (v) => { let o = spec; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; };
+    const el = area ? h("textarea", { ...attrs, oninput: (e) => { set(e.target.value); mark(); } }, get()) : h("input", { ...attrs, value: get(), oninput: (e) => { set(e.target.value); mark(); } });
+    return h("label", {}, label, el);
+  };
+  const faqList = h("div", { style: "display:grid;gap:8px" });
+  const renderFaq = () => fill(faqList, spec.faq.map((f, i) => h("div", { class: "faq-row" },
+    h("input", { "aria-label": `Pregunta ${i + 1}`, placeholder: "Pregunta", value: f.q, maxlength: 160, oninput: (e) => { f.q = e.target.value; mark(); } }),
+    h("textarea", { "aria-label": `Respuesta ${i + 1}`, placeholder: "Respuesta", maxlength: 600, oninput: (e) => { f.a = e.target.value; mark(); } }, f.a),
+    h("div", { class: "ops" }, h("button", { class: "ghost icon-only danger", "aria-label": `Quitar pregunta ${i + 1}`, onclick: () => { spec.faq.splice(i, 1); renderFaq(); mark(); } }, icon("trash"))))),
+    spec.faq.length ? null : h("p", { class: "meta", style: "margin:0" }, "Sin preguntas frecuentes."));
+  renderFaq();
+  const accentHex = h("input", { value: spec.accent || "", placeholder: "El del estilo", pattern: "#[0-9a-fA-F]{6}", "aria-label": "Color en hexadecimal" });
+  const accentPick = h("input", { type: "color", value: spec.accent || "#0e5e55", "aria-label": "Color de acento", oninput: (e) => { spec.accent = e.target.value; accentHex.value = e.target.value; mark(); } });
+  accentHex.addEventListener("input", (e) => { const v = e.target.value.trim(); spec.accent = v || null; if (/^#[0-9a-fA-F]{6}$/.test(v)) accentPick.value = v; mark(); });
+  return h("section", {},
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Textos y estilo"), h("p", {}, "Lo que tus clientes leen en tu sitio. Se guarda en el borrador; tu sitio en línea no cambia hasta que publiques."))),
+    h("div", { class: "texts" },
+      h("section", {},
+        field("Nombre del negocio", "name", { maxlength: 60, required: true }),
+        field("Frase", "tagline", { maxlength: 160, placeholder: "Lo que te hace especial, en una línea" }),
+        field("Sobre nosotros", "about", { maxlength: 800, rows: 5 }, true),
+        h("div", { class: "fields" }, field("WhatsApp", "contact.whatsapp", { inputmode: "tel" }), field("Teléfono", "contact.phone", { inputmode: "tel" })),
+        h("div", { class: "fields" }, field("Correo", "contact.email", { type: "email" }), field("Dirección", "contact.address", { maxlength: 160 }))),
+      h("section", {},
+        h("div", {}, h("div", { class: "eyebrow", style: "margin-bottom:8px" }, "Estilo del sitio"),
+          h("div", { class: "swatches", role: "radiogroup", "aria-label": "Estilo del sitio" }, Object.entries(THEMES).map(([v, l]) => h("label", {}, h("input", { type: "radio", name: "theme-pick", value: v, checked: spec.theme === v, onchange: () => { spec.theme = v; mark(); } }), l)))),
+        h("label", {}, "Color de acento", h("div", { class: "color-field" }, accentPick, accentHex)),
+        h("div", { style: "display:grid;gap:8px" }, h("div", { class: "spread" }, h("div", { class: "eyebrow" }, "Preguntas frecuentes"),
+          h("button", { class: "ghost", onclick: () => { if (spec.faq.length >= 12) return toast("Máximo 12 preguntas", "error"); spec.faq.push({ q: "", a: "" }); renderFaq(); mark(); faqList.querySelector(".faq-row:last-child input")?.focus(); } }, icon("plus"), "Agregar pregunta")), faqList))),
+    bar);
+}
+
+// ---- versions
+async function publishVersion(ctx, v) {
+  const ok = await confirmDialog({ title: `¿Publicar la versión ${v.n}?`, body: `Tu sitio en línea pasará a mostrar esta versión${ctx.s.published_version ? ` en lugar de la versión ${ctx.s.published_version}` : ""}. Podrás volver a la anterior cuando quieras.`, confirm: `Publicar versión ${v.n}` });
+  if (!ok) return;
+  try {
+    await api("POST", `/v1/sites/${ctx.id}/publish`, { version_id: v.id });
+    toast(`v${v.n} publicada`);
+    route("site", ctx.id, { tab: "versions" });
+  } catch (err) { toast(err.message, "error"); }
+}
+function versionsTab(ctx) {
+  const { id, versions, s } = ctx;
+  const hosting = CONFIG.hosting ? `${CONFIG.hosting.name}${CONFIG.hosting.mock ? " (simulado)" : ""}` : "local";
+  if (!versions.length) return h("section", {}, h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"))),
+    h("div", { class: "empty" }, icon("layers", "lg"), h("b", {}, "Aún no hay versiones"), h("span", {}, "Una versión es una foto fija de tu borrador. La revisas en privado y decides si se publica."),
+      h("button", { class: "primary", onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); openPreview(v.preview_url); previewToast(v); route("site", id, { tab: "versions", highlight: v.n }); }) }, icon("eye"), "Generar vista previa")));
+  return h("section", {},
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"), h("p", {}, `Cada versión es inmutable. Publicar cambia lo que ven tus clientes; nada se publica solo. Destino: ${hosting}.`))),
+    h("ol", { class: "vlist" }, versions.map((v) => {
+      const isPending = ctx.pending?.id === v.id;
+      const tag = v.live ? h("span", { class: "chip live" }, "En línea")
+        : isPending ? h("span", { class: "chip warn" }, "Lista para revisar")
+        : v.deploys ? h("span", { class: "chip" }, "Estuvo en línea") : h("span", { class: "chip" }, "Sin publicar");
+      return h("li", { class: `vitem ${v.live ? "live" : ""} ${ctx.highlight === v.n ? "fresh" : ""}` },
+        h("span", { class: "dot", "aria-hidden": "true" }),
+        h("div", { style: "display:grid;gap:4px;min-width:0" },
+          h("div", { class: "title" }, h("b", {}, `Versión ${v.n}`), tag),
+          h("div", { class: "meta" }, "Generada ", when(v.created_at), ` · construida en ${v.build_ms} ms`),
+          h("details", {}, h("summary", {}, "Detalles técnicos"), h("div", { class: "hash" }, "build sha256 ", v.build_sha256))),
+        h("div", { class: "ops" },
+          h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); openPreview(pl.preview_url); }) }, icon("ext"), "Ver"),
+          !v.live && !v.deploys && h("button", { class: isPending ? "primary" : "ghost", onclick: () => publishVersion(ctx, v) }, icon("publish"), "Publicar esta versión"),
+          !v.live && v.deploys && h("button", { class: "ghost", onclick: async () => {
+            const ok = await confirmDialog({ title: `¿Volver a la versión ${v.n}?`, body: `Tu sitio en línea dejará de mostrar la versión ${s.published_version} y mostrará la ${v.n}, tal como estuvo publicada.`, confirm: `Volver a la versión ${v.n}` });
+            if (!ok) return;
+            try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a v${v.n}`); route("site", id, { tab: "versions" }); } catch (err) { toast(err.message, "error"); }
+          } }, icon("rollback"), "Volver a esta versión")));
+    })));
+}
+
+// ---- agent workshop ("Taller del agente")
+// A headless agent edits the DRAFT through four tools and builds previews; publishing stays a button
+// the merchant presses in Versiones. Agent text and tool data are shown as text.
+const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
+const BACKEND_BOX = {
+  fixture: "Corre en el servidor, sin red y sin IA: siempre hace lo mismo.",
+  nim: "El modelo corre en NVIDIA; las herramientas corren aquí, en el servidor.",
+  codex: "CLI oficial con tu sesión, sandbox de solo lectura y sin shell. Sólo ve estas cuatro herramientas.",
+  "claude-code": "CLI oficial con tu sesión, sin herramientas propias. Sólo ve estas cuatro herramientas.",
+};
+const SESSION = { RUNNING: ["Trabajando", "warn"], DONE: ["Terminó", "ok"], FAILED: ["Falló", "danger"], CANCELLED: ["Detenido", ""] };
+const FIELD = { name: "nombre", tagline: "frase", about: "sobre nosotros", faq: "preguntas frecuentes", contact: "contacto", theme: "estilo", accent: "color" };
+const parseMaybe = (v) => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
+const PROGRESSIVE = { Leyó: "Leyendo", Editó: "Editando", Actualizó: "Actualizando", Generó: "Generando" };
+
+async function workshopTab(ctx) {
+  const { id } = ctx;
+  let backends = [];
+  try { backends = (await api("GET", "/v1/agent/backends")).backends; } catch {}
+  const sessions = await api("GET", `/v1/sites/${id}/agent-sessions`).catch(() => []);
+  const head = h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Taller del agente"), h("p", {}, "Dile qué cambiar. El agente edita tu borrador y genera una vista previa; publicar sigue siendo tu decisión.")));
+  if (!backends.length) return h("section", { class: "workbench" }, head, h("div", { class: "empty" }, icon("bot", "lg"), h("b", {}, "No hay agentes configurados en este servidor"), h("span", {}, "El operador puede activar el agente de prueba o NVIDIA NIM.")));
+
+  const chat = h("div", { class: "chat", role: "log", "aria-live": "polite", "aria-label": "Conversación con el agente" });
+  const sel = h("select", { "aria-label": "Motor del agente" }, backends.map((b) => h("option", { value: b.id }, `${BACKEND_LABEL[b.id] || b.id} · ${b.model}`)));
+  const task = h("textarea", { rows: "3", maxlength: "2000", "aria-label": "Instrucción para el agente", placeholder: "Ej.: Cambia la frase a algo más cálido, agrega una pregunta frecuente sobre horarios y genera la vista previa." });
+  const send = h("button", { class: "primary", onclick: run(async () => {
+    if (task.value.trim().length < 5) { toast("Escribe una instrucción un poco más larga", "error"); task.focus(); return; }
+    const s = await api("POST", `/v1/sites/${id}/agent-sessions`, { backend: sel.value, task: task.value });
+    task.value = "";
+    sessions.unshift(s);
+    await follow(s.id);
+  }) }, icon("arrow"), "Poner a trabajar al agente");
+  task.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send.click(); });
+  const statusLine = h("div", { class: "status-line" });
+  const boxNote = h("p", { class: "meta", style: "margin:0" });
+  const syncBox = () => (boxNote.textContent = BACKEND_BOX[sel.value] || "");
+  sel.addEventListener("change", syncBox); syncBox();
+  const hist = h("div", { class: "hist" });
+  const side = h("aside", { class: "side" },
+    h("section", {}, h("div", { class: "eyebrow" }, "Lo que puede hacer"),
+      h("ul", {}, ["Leer tu sitio", "Editar textos y preguntas", "Editar el catálogo", "Generar una vista previa"].map((t) => h("li", {}, icon("check", "sm"), t)),
+        h("li", { class: "no" }, icon("x", "sm"), "Publicar ni cobrar"))),
+    h("section", {}, h("div", { class: "eyebrow" }, "Dónde corre"), boxNote),
+    h("section", {}, h("div", { class: "eyebrow" }, "Sesiones"), hist));
+
+  // --- rendering of one session's events
+  let after = 0, following = null, acts = null, pendingActs = [];
+  const versionButtons = (r) => h("div", { class: "result-actions" },
+    h("button", { onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${r.version_id}/preview`); openPreview(pl.preview_url); }) }, icon("ext", "sm"), `Ver versión ${r.version}`),
+    h("button", { class: "ghost", onclick: () => route("site", id, { tab: "versions", highlight: r.version }) }, "Ir a Versiones"));
+  const describe = (name, args, res) => {
+    const err = res && typeof res === "object" && res.error;
+    if (err) return { ok: false, title: name === "site_publish" ? "Intentó publicar: rechazado" : `Intentó «${name}»: rechazado`, detail: name === "site_publish" ? "El agente no puede publicar. Eso sólo lo haces tú." : String(err.message || err.code || err) };
+    switch (name) {
+      case "site_get": return { ok: true, title: "Leyó tu sitio" };
+      case "site_update_spec": { const ks = Object.keys(args?.patch || {}); return { ok: true, title: "Editó textos" + (ks.length ? ": " + ks.map((k) => FIELD[k] || k).join(", ") : "") }; }
+      case "site_set_products": return { ok: true, title: "Actualizó el catálogo" + (res?.active_products ? ` (${res.active_products} productos)` : "") };
+      case "site_build_preview": return { ok: true, title: res?.version ? `Generó la versión ${res.version}` : "Generó una vista previa", extra: res?.version_id ? versionButtons(res) : null };
+      default: return { ok: true, title: `Usó «${name}»` };
+    }
+  };
+  const ensureActs = () => { if (!acts) { acts = h("div", { class: "acts" }); chat.append(acts); } return acts; };
+  function addEvent(e) {
+    if (e.kind === "text") { acts = null; chat.append(h("div", { class: "msg-agent" }, e.data.text)); }
+    else if (e.kind === "tool_call") {
+      const title = describe(e.data.name, e.data.arguments, null).title.replace(/^(Leyó|Editó|Actualizó|Generó)/, (m) => PROGRESSIVE[m]);
+      const item = h("div", { class: "act" }, h("span", { class: "ico" }, icon("clock")), h("div", { class: "what" }, h("b", {}, title)));
+      ensureActs().append(item);
+      pendingActs.push({ item, name: e.data.name, args: e.data.arguments });
+    } else if (e.kind === "tool_result") {
+      const p = pendingActs.shift();
+      const res = parseMaybe(e.data.result);
+      const d = describe(e.data.name || p?.name || "", p?.args, res);
+      const item = h("div", { class: "act " + (d.ok ? "done" : "err") }, h("span", { class: "ico" }, icon(d.ok ? "check" : "x")),
+        h("div", { class: "what" }, h("b", {}, d.title), d.detail && h("span", { class: "meta" }, d.detail), d.extra,
+          h("details", {}, h("summary", {}, "Ver datos"), h("pre", {}, JSON.stringify({ argumentos: p?.args ?? {}, resultado: res }, null, 2)))));
+      if (p) p.item.replaceWith(item); else ensureActs().append(item);
+    } else if (e.kind === "error") { acts = null; chat.append(h("div", { class: "act err" }, h("span", { class: "ico" }, icon("alert")), h("div", { class: "what" }, h("b", {}, "Error"), h("span", { class: "meta" }, e.data.message)))); }
+  }
+  let timer = null;
+  cleanup.push(() => clearTimeout(timer));
+  async function follow(sid) {
+    clearTimeout(timer);
+    if (sid !== following) { following = sid; after = 0; acts = null; pendingActs = []; }
+    const s = await api("GET", `/v1/agent-sessions/${sid}?after=${after}`);
+    if (after === 0) fill(chat, h("div", { class: "msg-user" }, s.task));
+    for (const e of s.events) { after = e.seq; addEvent(e); }
+    const i = sessions.findIndex((x) => x.id === sid); if (i >= 0) sessions[i] = { ...sessions[i], status: s.status };
+    renderHist();
+    const [label, tone] = SESSION[s.status] || [s.status, ""];
+    const running = s.status === "RUNNING";
+    fill(statusLine, h("span", { class: "chip " + tone }, label), running && h("span", { class: "typing", role: "img", "aria-label": "trabajando" }, h("i"), h("i"), h("i")),
+      h("span", {}, `${BACKEND_LABEL[s.backend] || s.backend} · ${s.tool_calls} ${s.tool_calls === 1 ? "acción" : "acciones"}`),
+      running && h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/agent-sessions/${sid}/cancel`); await follow(sid); }) }, icon("stop", "sm"), "Detener"),
+      s.status === "DONE" && h("button", { class: "ghost", onclick: () => route("site", id, { tab: "versions" }) }, "Ver versiones"));
+    send.disabled = running;
+    chat.scrollTop = chat.scrollHeight;
+    if (running) timer = setTimeout(() => { if (chat.isConnected && following === sid) follow(sid).catch(() => {}); }, 1000);
+  }
+  function renderHist() {
+    fill(hist, sessions.length ? sessions.slice(0, 6).map((x) => h("button", { class: "ghost", "aria-current": String(x.id === following), onclick: () => follow(x.id) }, h("span", {}, x.task), h("span", { class: "chip " + (SESSION[x.status]?.[1] || "") }, SESSION[x.status]?.[0] || x.status)))
+      : h("span", { class: "meta" }, "Aún no hay sesiones."));
+  }
+  renderHist();
+  if (sessions[0]) await follow(sessions[0].id);
+  else chat.append(h("div", { class: "empty" }, icon("bot", "lg"), h("b", {}, "Pídele algo a tu agente"), h("span", {}, "Por ejemplo: «Agrega una pregunta frecuente sobre envíos y genera la vista previa».")));
+  return h("section", { class: "workbench" }, head,
+    h("div", { class: "workshop" },
+      h("div", {}, chat, statusLine, h("div", { class: "composer" }, task, h("div", { class: "bar" }, sel, send))),
+      side));
+}
+
+// ---- counter (caja) & orders
+function tillTab(ctx) {
+  const { id, s, orders } = ctx;
+  const ticket = new Map();
+  const off = CONFIG.payments_mode === "off";
+  const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "0.00", inputmode: "decimal", "aria-label": "Monto libre en pesos" });
+  const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto", maxlength: 30 });
+  const phone = h("input", { placeholder: "Celular a 10 dígitos", inputmode: "numeric", maxlength: 10, "aria-label": "Celular del cliente" });
+  const lines = h("div", { class: "lines" });
+  const total = h("div", { class: "total" }, fmtMoney(0));
   const sale = h("div");
+  const sum = () => [...ticket].reduce((t, [sku, q]) => t + q * (s.products.find((p) => p.sku === sku)?.price_cents || 0), 0);
+  const paint = () => {
+    fill(lines, [...ticket].map(([sku, q]) => { const p = s.products.find((x) => x.sku === sku); return h("div", {}, h("span", {}, `${q} × ${p.name}`), h("span", { class: "row" }, money(q * p.price_cents), h("button", { class: "ghost icon-only", "aria-label": `Quitar un ${p.name}`, onclick: () => { q > 1 ? ticket.set(sku, q - 1) : ticket.delete(sku); paint(); } }, icon("x", "sm")))); }),
+      ticket.size ? null : h("span", { class: "meta" }, "Toca productos o escribe un monto libre."));
+    total.textContent = fmtMoney(ticket.size ? sum() : Math.round(Number(amount.value || 0) * 100));
+    amount.disabled = ticket.size > 0;
+  };
+  amount.addEventListener("input", paint);
   const charge = (method) => run(async () => {
-    const o = await api("POST", `/v1/sites/${id}/pos-orders`, { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value });
+    const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value };
+    if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
+    const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
     const r = await api("POST", `/v1/orders/${o.order.id}/pay`, method === "PN" ? { method, phone_number: phone.value.replace(/\D/g, "") } : { method });
     showSale(r);
   });
   const showSale = (o) => {
     const p = o.payment || {};
-    fill(sale, h("div", { class: "card" }, h("div", { class: "row" }, state(o.status), money(o.total_cents)),
+    fill(sale, h("div", { class: "ticket", style: "margin-top:16px" },
+      h("div", { class: "spread" }, state(o.status), money(o.total_cents)),
       p.qr_image && o.status === "OPEN" ? h("img", { class: "qr", src: p.qr_image, alt: "QR CoDi" }) : null,
-      p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta" }, "Link de pago (tarjeta): ", p.link_url) : null,
-      o.status === "PAID" ? h("p", {}, "✔ Pago confirmado por pey") : h("div", { class: "row" },
+      p.method === "PN" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Se envió la solicitud CoDi al celular del cliente.") : null,
+      p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Link de pago con tarjeta: ", p.link_url) : null,
+      o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey") : h("div", { class: "row" },
         h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, "Consultar a pey"),
         !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (fixture)"))));
   };
-  fill(view, 
-    h("h2", {}, s.spec.name, " ", state(s.status)),
-    h("p", { class: "meta" }, "Sitio: ", h("a", { href: s.url, target: "_blank", rel: "noopener" }, s.url), " · Pedidos: ", h("a", { href: s.order_url, target: "_blank", rel: "noopener" }, s.order_url)),
-    s.build_sha256 && h("div", { class: "hash" }, "build sha256 ", s.build_sha256),
-    h("h3", {}, "Productos (una línea: SKU | nombre | precio | categoría | imagen https)"), rows,
-    h("div", { class: "row" },
-      h("button", { onclick: run(async () => {
-        const products = rows.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku, name, price_cents: Math.round(Number(price) * 100), category, image_url }; });
-        await api("POST", `/v1/sites/${id}/products`, { products }); toast("Productos guardados"); route("site", id); }) }, "Guardar productos"),
-      h("button", { onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); window.open(v.preview_url, "_blank", "noopener"); toast(v.reused ? `Sin cambios desde v${v.n}: abro su vista previa` : `Versión ${v.n} lista: revisa la vista previa`); route("site", id); }) }, "Vista previa")),
-    h("h3", {}, "Versiones"),
-    // One primary action: publishing the newest version, and only if it is not live yet.
-    versions.length ? h("div", { class: "grid" }, versions.map((v) => h("div", { class: "card" },
-      h("div", { class: "row" }, h("b", {}, "v" + v.n), v.live ? state("EN LÍNEA") : null, h("span", { class: "meta" }, new Date(v.created_at).toLocaleString("es-MX"))),
-      h("div", { class: "hash" }, v.build_sha256.slice(0, 16), "…"),
-      h("div", { class: "row" },
-        h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); window.open(pl.preview_url, "_blank", "noopener"); }) }, "Ver"),
-        !v.live && h("button", { class: v.n === newest && !v.deploys ? "primary" : "ghost", onclick: run(async () => {
-          await api("POST", `/v1/sites/${id}/${v.deploys ? "rollback" : "publish"}`, { version_id: v.id }); toast(v.deploys ? `De vuelta a v${v.n}` : `v${v.n} publicada`); route("site", id); }) }, v.deploys ? "Volver a esta versión" : "Publicar esta versión"))))) : h("p", { class: "meta" }, "Sin versiones: genera una vista previa."),
-    await workbench(id),
-    h("h3", {}, "Caja (cobro en mostrador)"),
-    h("div", { class: "row" }, amount, concept),
-    h("div", { class: "row" }, h("button", { class: "primary", onclick: charge("QR") }, "QR CoDi en pantalla"), phone, h("button", { onclick: charge("PN") }, "Enviar cobro al celular"), h("button", { onclick: charge("LINK") }, "Link tarjeta")),
-    sale,
-    h("h3", {}, "Pedidos"),
-    orders.length ? h("div", { class: "grid" }, orders.map((o) => h("div", { class: "card" }, h("div", { class: "row" }, state(o.status), money(o.total_cents)), h("div", { class: "meta" }, `${o.channel} · ${o.concept} · ${new Date(o.created_at).toLocaleString("es-MX")}`)))) : h("p", { class: "meta" }, "Sin pedidos."));
+  paint();
+  const ORDER = { OPEN: "Pendiente", PAID: "Pagado", CANCELLED: "Cancelado" };
+  return h("section", {},
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Caja"), h("p", {}, "Cobra en el mostrador con CoDi. El dinero va directo a la cuenta del negocio; un cobro sólo cuenta como pagado cuando pey lo confirma."))),
+    off ? h("p", { class: "notice" }, icon("lock"), "Los cobros están apagados en este servidor: puedes preparar el ticket, pero no cobrar.") : !CONFIG.payments_real ? h("p", { class: "fixture" }, "Modo prueba: los cobros son simulados y no se mueve dinero.") : null,
+    h("div", { class: "till" },
+      h("div", { style: "display:grid;gap:16px;align-content:start" },
+        s.products.length ? h("div", { class: "quick" }, s.products.map((p) => h("button", { "aria-label": `Agregar ${p.name} al ticket`, onclick: () => { ticket.set(p.sku, (ticket.get(p.sku) || 0) + 1); paint(); } }, h("b", {}, p.name), money(p.price_cents)))) : h("p", { class: "meta" }, "Agrega productos en «Catálogo» para cobrarlos con un toque."),
+        h("div", { class: "fields" }, h("label", {}, "Monto libre", h("div", { class: "input-affix" }, h("span", {}, "$"), amount)), h("label", {}, "Concepto", concept))),
+      h("div", {}, h("div", { class: "ticket" }, h("div", { class: "eyebrow" }, "Ticket"), lines, total,
+        h("div", { class: "pay-methods" },
+          h("button", { class: "primary", disabled: off, onclick: charge("QR") }, icon("qr"), "Cobrar con QR CoDi"),
+          h("div", { class: "row", style: "flex-wrap:nowrap" }, phone, h("button", { disabled: off, onclick: charge("PN"), style: "white-space:nowrap" }, icon("phone"), "Enviar al celular")),
+          h("button", { class: "ghost", disabled: off, onclick: charge("LINK") }, icon("card"), "Link de pago con tarjeta"))), sale)),
+    h("h2", {}, "Pedidos"),
+    orders.length ? h("div", { class: "table-wrap" }, h("table", { class: "orders" }, h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", { style: "text-align:right" }, "Total"))),
+      h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", { class: "num" }, money(o.total_cents)))))))
+      : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página.")));
 }
 
-// ---------- agent workbench ("Taller del agente") ----------
-// A headless agent harness: the merchant writes an instruction, an agent edits the DRAFT through four
-// tools and builds a preview; publishing stays a button the merchant presses. Agent text is shown as text.
-const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
-let agentTimer = null;
-async function workbench(siteId) {
-  const box = h("section", { class: "card workbench", "aria-label": "Taller del agente" }, h("h3", {}, "Taller del agente"));
-  let backends = [];
-  try { backends = (await api("GET", "/v1/agent/backends")).backends; } catch {}
-  if (!backends.length) return box.append(h("p", { class: "meta" }, "No hay agentes configurados en este servidor.")), box;
-  const sel = h("select", { "aria-label": "Motor del agente" }, backends.map((b) => h("option", { value: b.id }, `${BACKEND_LABEL[b.id] || b.id} · ${b.model}`)));
-  const task = h("textarea", { rows: "3", "aria-label": "Instrucción para el agente", placeholder: "Ej.: Cambia el eslogan a algo más cálido, agrega una pregunta frecuente sobre horarios y genera la vista previa." });
-  const log = h("div", { class: "term", role: "log", "aria-live": "polite" });
-  const status = h("div", { class: "row" });
-  box.append(h("p", { class: "meta" }, "El agente sólo edita el borrador de este sitio y genera vistas previas. No puede publicar: tú decides en Versiones."),
-    h("div", { class: "row" }, sel), task, h("div", { class: "row" }, h("button", { class: "primary", onclick: run(async () => {
-      const s = await api("POST", `/v1/sites/${siteId}/agent-sessions`, { backend: sel.value, task: task.value });
-      follow(s.id);
-    }) }, "Poner a trabajar al agente")), status, log);
-  const line = (cls, ...kids) => log.append(h("div", { class: "ln " + cls }, ...kids));
-  const short = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 240 ? t.slice(0, 240) + "…" : t; };
-  let after = 0, following = null;
-  async function follow(id) {
-    clearTimeout(agentTimer);
-    if (id !== following) { following = id; after = 0; }
-    const s = await api("GET", `/v1/agent-sessions/${id}?after=${after}`);
-    if (after === 0) { fill(log); line("task", "› ", s.task); }
-    for (const e of s.events) {
-      after = e.seq;
-      if (e.kind === "text") line("text", e.data.text);
-      else if (e.kind === "tool_call") line("call", "⚙ ", e.data.name, " ", short(e.data.arguments ?? {}));
-      else if (e.kind === "tool_result") line(e.data.result && e.data.result.error ? "err" : "res", "  ↳ ", short(e.data.result));
-      else if (e.kind === "error") line("err", "✖ ", e.data.message);
-    }
-    log.scrollTop = log.scrollHeight;
-    fill(status, state(s.status), h("span", { class: "meta" }, `${BACKEND_LABEL[s.backend] || s.backend} · ${s.model} · ${s.tool_calls} herramientas`),
-      s.status === "RUNNING" ? h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/agent-sessions/${id}/cancel`); }) }, "Detener") : "",
-      s.status === "DONE" ? h("button", { onclick: () => route("site", siteId) }, "Ver versiones") : "");
-    if (s.status === "RUNNING") agentTimer = setTimeout(() => { if (current === "site" && document.body.contains(log) && following === id) follow(id).catch(() => {}); }, 1000);
-  }
-  const last = (await api("GET", `/v1/sites/${siteId}/agent-sessions`))[0];
-  if (last) await follow(last.id);
-  return box;
-}
-
-// ---------- payments ----------
+// ---------- payments (contracts) ----------
 let CONFIG = { payments_mode: "off", payments_real: false };
 const PAY_LABEL = { CREATING: "creando cobro…", REQUESTED: "esperando que pagues", AWAITING_BANK: "esperando confirmación del banco", UNKNOWN: "resultado incierto: no generes otro cobro, espera", FAILED: "pey rechazó el cobro", EXPIRED: "expiró sin pago", CONFIRMED: "pago confirmado por pey" };
-let pollTimer = null;
 
 async function paymentPanel(c) {
-  const box = h("div", { class: "card" }, h("h2", {}, "Cobro CoDi"));
-  if (CONFIG.payments_mode === "off") return box.append(h("p", { class: "meta" }, "Los cobros no están configurados en este servidor. Aceptado ≠ pagado.")), box;
+  const box = h("div", { class: "card", style: "display:grid;gap:12px;margin-top:24px" }, h("h2", { style: "margin:0" }, "Cobro CoDi"));
+  if (CONFIG.payments_mode === "off") return box.append(h("p", { class: "notice" }, "Los cobros no están configurados en este servidor. Aceptado no es lo mismo que pagado.")), box;
   const pays = await api("GET", `/v1/contracts/${c.id}/payments`);
   const open = [...pays].reverse().find((p) => !["FAILED", "EXPIRED"].includes(p.status));
   if (!CONFIG.payments_real) box.append(h("p", { class: "fixture" }, "MODO FIXTURE · cobros sintéticos · no se mueve dinero"));
   if (!open) {
     if (c.your_role !== "BUYER") return box.append(h("p", { class: "meta" }, "Esperando a que el comprador genere el cobro.")), box;
-    box.append(h("p", { class: "meta" }, "El trabajo fue aceptado. Paga directo a la cuenta del proveedor desde tu app bancaria: ISyMarket no recibe ni guarda el dinero."),
+    box.append(h("p", { class: "meta", style: "margin:0" }, "El trabajo fue aceptado. Paga directo a la cuenta del proveedor desde tu app bancaria: ISyMarket no recibe ni guarda el dinero."),
       h("div", { class: "row" },
-        h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "QR" }); route("contract", c.id); }) }, "Pagar con QR CoDi"),
-        h("input", { id: "pn-phone", placeholder: "Celular (10 dígitos)", inputmode: "numeric", maxlength: "10", style: "width:180px" }),
-        h("button", { onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "PN", phone_number: $("#pn-phone").value.trim() }); route("contract", c.id); }) }, "Enviar cobro a mi celular")));
+        h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "QR" }); route("contract", c.id); }) }, icon("qr"), "Pagar con QR CoDi"),
+        h("input", { id: "pn-phone", placeholder: "Celular (10 dígitos)", inputmode: "numeric", maxlength: "10", style: "width:200px" }),
+        h("button", { onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "PN", phone_number: $("#pn-phone").value.trim() }); route("contract", c.id); }) }, icon("phone"), "Enviar cobro a mi celular")));
     return box;
   }
   const p = await api("GET", "/v1/payments/" + open.id);
   box.append(h("div", { class: "row" }, state(p.status), money(p.amount_cents), h("span", { class: "meta" }, PAY_LABEL[p.status] || p.status)));
   if (p.qr_image && ["REQUESTED", "AWAITING_BANK"].includes(p.status) && c.your_role === "BUYER") {
     const src = p.qr_image.startsWith("data:") ? p.qr_image : "data:image/png;base64," + p.qr_image;
-    box.append(h("img", { class: "qr", src, alt: "QR CoDi para pagar" }), h("p", { class: "meta" }, "Escanéalo con la app de tu banco (sección CoDi). Vence ", new Date(p.expires_at).toLocaleTimeString("es-MX")));
+    box.append(h("img", { class: "qr", src, alt: "QR CoDi para pagar" }), h("p", { class: "meta", style: "margin:0" }, "Escanéalo con la app de tu banco (sección CoDi). Vence ", new Date(p.expires_at).toLocaleTimeString("es-MX")));
   }
   if (p.method === "PN" && p.status === "REQUESTED") box.append(h("p", { class: "meta" }, "Revisa la notificación CoDi en la app de tu banco y apruébala."));
   if (p.status !== "CONFIRMED") {
@@ -385,11 +867,11 @@ async function paymentPanel(c) {
       h("button", { onclick: run(async () => { await api("POST", `/v1/payments/${p.id}/refresh`); route("contract", c.id); }) }, "Consultar a pey"),
       !CONFIG.payments_real && c.your_role === "BUYER" && ["REQUESTED", "AWAITING_BANK"].includes(p.status) &&
         h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/dev/fixture/payments/${p.id}/pay`); toast("Fixture: webhook firmado entregado"); route("contract", c.id); }) }, "Simular pago del banco (fixture)")));
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(() => { if (current === "contract") route("contract", c.id); }, 5000);
+    const t = setTimeout(() => { if (current === "contract") route("contract", c.id); }, 5000);
+    cleanup.push(() => clearTimeout(t));
   } else {
     const r = await api("GET", `/v1/payments/${p.id}/receipt`);
-    box.append(h("p", {}, "✔ Pago confirmado por pey (webhook verificado + consulta de la transacción)."),
+    box.append(h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey (webhook verificado + consulta de la transacción)."),
       h("div", { class: "hash" }, "transacción pey ", r.receipt.pey.transaction_id), h("div", { class: "hash" }, "recibo sha256 ", r.receipt_sha256),
       h("details", {}, h("summary", {}, "Recibo (JSON canónico)"), h("pre", {}, JSON.stringify(r.receipt, null, 2))));
   }
@@ -401,7 +883,7 @@ async function boot() {
   try { CONFIG = await api("GET", "/v1/config"); } catch {}
   const b = $("#mode-banner");
   b.className = "banner " + CONFIG.payments_mode;
-  b.textContent = { off: "Cobros desactivados en este servidor: contratos, entregas y aceptación funcionan; aceptado ≠ pagado.",
+  b.textContent = { off: "Contratos, entregas y aceptación funcionan; aceptado no es lo mismo que pagado.",
     fixture: "MODO FIXTURE: los cobros CoDi son sintéticos y no mueven dinero. Úsalo solo para ensayar.",
     live: "Cobros reales CoDi vía pey. El dinero va del banco del comprador a la cuenta del proveedor; ISyMarket no lo custodia." }[CONFIG.payments_mode];
   renderAccounts();

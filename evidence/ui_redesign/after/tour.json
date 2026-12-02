@@ -1,0 +1,16 @@
+{
+ "base_url_redacted": true,
+ "webgl": true,
+ "reduced_motion": false,
+ "shots": [
+  "desktop_1_market.png",
+  "desktop_2_business.png",
+  "desktop_3_site.png",
+  "desktop_4_store.png",
+  "mobile_1_market.png",
+  "mobile_2_business.png",
+  "mobile_3_site.png",
+  "mobile_4_store.png"
+ ],
+ "errors": []
+}

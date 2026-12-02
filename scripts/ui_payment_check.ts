@@ -53,7 +53,7 @@ try {
   await page.locator("img.qr").waitFor();
   await page.screenshot({ path: join(out, "1_qr.png"), fullPage: true });
   await page.getByRole("button", { name: "Simular pago del banco (fixture)" }).click();
-  await page.getByText("✔ Pago confirmado por pey").waitFor();
+  await page.getByText("Pago confirmado por pey (").waitFor();
   await page.screenshot({ path: join(out, "2_confirmed.png"), fullPage: true });
   const pays = await api("GET", `/v1/contracts/${c.id}/payments`, buyer.token);
   const contract = await api("GET", `/v1/contracts/${c.id}`, buyer.token);
