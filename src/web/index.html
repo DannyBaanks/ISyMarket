@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ISyMarket</title>
 <link rel="stylesheet" href="app.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 </head>
 <body>
 <header>
-  <div class="brand">ISy<b>Market</b> <span class="tag">v0.1 · fase 1</span></div>
+  <div class="brand">ISy<b>Market</b> <span class="tag">v0.2 · fase 2</span></div>
   <nav>
     <button data-view="market" class="on">Mercado</button>
     <button data-view="publish">Publicar encargo</button>
@@ -20,7 +21,7 @@
     <button id="signup" class="ghost">+ cuenta</button>
   </div>
 </header>
-<div class="banner">Fase 1: los contratos, entregas y aceptación son reales en esta instancia. <b>Todavía no hay cobros</b> (CoDi llega en la fase 2).</div>
+<div class="banner" id="mode-banner">Cargando…</div>
 <main id="view"></main>
 <div id="toast" role="status"></div>
 <script src="app.js" type="module"></script>

@@ -175,7 +175,7 @@ async function contract(id) {
     }
     box.append(card);
   }
-  if (c.work_status === "ACCEPTED") box.append(h("p", { class: "banner" }, "Trabajo aceptado. El cobro CoDi se habilita en la fase 2: aceptado ≠ pagado."));
+  if (c.work_status === "ACCEPTED") box.append(await paymentPanel(c));
   box.append(h("h2", {}, "Historial auditable"), h("ol", { class: "timeline" }, c.events.map((e) => h("li", {}, `${new Date(e.at).toLocaleString("es-MX")} · ${e.type} · ${e.actor}`))));
   view.replaceChildren(box);
 }
@@ -206,5 +206,58 @@ async function provider() {
       h("button", { class: "primary" }, "Publicar servicio"))) : null);
 }
 
-renderAccounts();
-route();
+// ---------- payments ----------
+let CONFIG = { payments_mode: "off", payments_real: false };
+const PAY_LABEL = { CREATING: "creando cobro…", REQUESTED: "esperando que pagues", AWAITING_BANK: "esperando confirmación del banco", UNKNOWN: "resultado incierto: no generes otro cobro, espera", FAILED: "pey rechazó el cobro", EXPIRED: "expiró sin pago", CONFIRMED: "pago confirmado por pey" };
+let pollTimer = null;
+
+async function paymentPanel(c) {
+  const box = h("div", { class: "card" }, h("h2", {}, "Cobro CoDi"));
+  if (CONFIG.payments_mode === "off") return box.append(h("p", { class: "meta" }, "Los cobros no están configurados en este servidor. Aceptado ≠ pagado.")), box;
+  const pays = await api("GET", `/v1/contracts/${c.id}/payments`);
+  const open = [...pays].reverse().find((p) => !["FAILED", "EXPIRED"].includes(p.status));
+  if (!CONFIG.payments_real) box.append(h("p", { class: "fixture" }, "MODO FIXTURE · cobros sintéticos · no se mueve dinero"));
+  if (!open) {
+    if (c.your_role !== "BUYER") return box.append(h("p", { class: "meta" }, "Esperando a que el comprador genere el cobro.")), box;
+    box.append(h("p", { class: "meta" }, "El trabajo fue aceptado. Paga directo a la cuenta del proveedor desde tu app bancaria: ISyMarket no recibe ni guarda el dinero."),
+      h("div", { class: "row" },
+        h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "QR" }); route("contract", c.id); }) }, "Pagar con QR CoDi"),
+        h("input", { id: "pn-phone", placeholder: "Celular (10 dígitos)", inputmode: "numeric", maxlength: "10", style: "width:180px" }),
+        h("button", { onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "PN", phone_number: $("#pn-phone").value.trim() }); route("contract", c.id); }) }, "Enviar cobro a mi celular")));
+    return box;
+  }
+  const p = await api("GET", "/v1/payments/" + open.id);
+  box.append(h("div", { class: "row" }, state(p.status), money(p.amount_cents), h("span", { class: "meta" }, PAY_LABEL[p.status] || p.status)));
+  if (p.qr_image && ["REQUESTED", "AWAITING_BANK"].includes(p.status) && c.your_role === "BUYER") {
+    const src = p.qr_image.startsWith("data:") ? p.qr_image : "data:image/png;base64," + p.qr_image;
+    box.append(h("img", { class: "qr", src, alt: "QR CoDi para pagar" }), h("p", { class: "meta" }, "Escanéalo con la app de tu banco (sección CoDi). Vence ", new Date(p.expires_at).toLocaleTimeString("es-MX")));
+  }
+  if (p.method === "PN" && p.status === "REQUESTED") box.append(h("p", { class: "meta" }, "Revisa la notificación CoDi en la app de tu banco y apruébala."));
+  if (p.status !== "CONFIRMED") {
+    box.append(h("div", { class: "row" },
+      h("button", { onclick: run(async () => { await api("POST", `/v1/payments/${p.id}/refresh`); route("contract", c.id); }) }, "Consultar a pey"),
+      !CONFIG.payments_real && c.your_role === "BUYER" && ["REQUESTED", "AWAITING_BANK"].includes(p.status) &&
+        h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/dev/fixture/payments/${p.id}/pay`); toast("Fixture: webhook firmado entregado"); route("contract", c.id); }) }, "Simular pago del banco (fixture)")));
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(() => { if (current === "contract") route("contract", c.id); }, 5000);
+  } else {
+    const r = await api("GET", `/v1/payments/${p.id}/receipt`);
+    box.append(h("p", {}, "✔ Pago confirmado por pey (webhook verificado + consulta de la transacción)."),
+      h("div", { class: "hash" }, "transacción pey ", r.receipt.pey.transaction_id), h("div", { class: "hash" }, "recibo sha256 ", r.receipt_sha256),
+      h("details", {}, h("summary", {}, "Recibo (JSON canónico)"), h("pre", {}, JSON.stringify(r.receipt, null, 2))));
+  }
+  if (p.anomalies.length) box.append(h("div", { class: "untrusted" }, h("b", {}, "Anomalías registradas"), h("ul", {}, p.anomalies.map((a) => h("li", {}, `${a.kind}: ${a.detail}`)))));
+  return box;
+}
+
+async function boot() {
+  try { CONFIG = await api("GET", "/v1/config"); } catch {}
+  const b = $("#mode-banner");
+  b.className = "banner " + CONFIG.payments_mode;
+  b.textContent = { off: "Cobros desactivados en este servidor: contratos, entregas y aceptación funcionan; aceptado ≠ pagado.",
+    fixture: "MODO FIXTURE: los cobros CoDi son sintéticos y no mueven dinero. Úsalo solo para ensayar.",
+    live: "Cobros reales CoDi vía pey. El dinero va del banco del comprador a la cuenta del proveedor; ISyMarket no lo custodia." }[CONFIG.payments_mode];
+  renderAccounts();
+  route();
+}
+boot();

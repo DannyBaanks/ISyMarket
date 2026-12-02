@@ -1,0 +1,110 @@
+{
+  "run": "phase2_payment_fixture",
+  "at": "2026-12-02T16:33:37.781Z",
+  "bun": "1.4.2",
+  "mode": "FIXTURE (no money moved)",
+  "result": "PASS",
+  "payment": {
+    "status": "CONFIRMED",
+    "method": "QR",
+    "amount_cents": 45000,
+    "payout_route": "OWN_ACCOUNT",
+    "live": false,
+    "anomalies": [
+      "EXTRA_PAYMENT"
+    ]
+  },
+  "contract": {
+    "status": "CLOSED",
+    "work_status": "ACCEPTED"
+  },
+  "receipt_sha256": "52743562309775fd88ad46ef8b276a4d798daf21b46d8c7d4983fa6cdd5aea85",
+  "audit": {
+    "ok": true,
+    "count": 16,
+    "brokenAt": null,
+    "head": "1951a48ab2c358eec28f7b4e733bb28e03423ee29dbe9929fa992438a4c452e5"
+  },
+  "steps": [
+    {
+      "step": "buyer signs up",
+      "status": 201
+    },
+    {
+      "step": "provider (pey account holder) signs up",
+      "status": 201
+    },
+    {
+      "step": "provider profile",
+      "status": 201
+    },
+    {
+      "step": "task",
+      "status": 201
+    },
+    {
+      "step": "bid",
+      "status": 201
+    },
+    {
+      "step": "award",
+      "status": 201
+    },
+    {
+      "step": "buyer signs",
+      "status": 201
+    },
+    {
+      "step": "provider signs",
+      "status": 201
+    },
+    {
+      "step": "payment before acceptance refused",
+      "status": 409
+    },
+    {
+      "step": "deliver",
+      "status": 201
+    },
+    {
+      "step": "accept",
+      "status": 201
+    },
+    {
+      "step": "buyer requests CoDi QR",
+      "status": 201
+    },
+    {
+      "step": "forged webhook",
+      "status": 401,
+      "note": "{\"error\":\"invalid signature\"}"
+    },
+    {
+      "step": "signed webhook from 'pey'",
+      "status": 200,
+      "note": "{\"ok\":true,\"outcome\":\"CONFIRMED\"}"
+    },
+    {
+      "step": "same webhook replayed",
+      "status": 200,
+      "note": "{\"ok\":true,\"duplicate\":true}"
+    },
+    {
+      "step": "QR paid a second time",
+      "status": 200,
+      "note": "{\"ok\":true,\"outcome\":\"EXTRA\"}"
+    },
+    {
+      "step": "payment state",
+      "status": 200
+    },
+    {
+      "step": "contract state",
+      "status": 200
+    },
+    {
+      "step": "receipt",
+      "status": 200
+    }
+  ]
+}

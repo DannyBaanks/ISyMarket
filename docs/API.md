@@ -27,6 +27,14 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/contracts/:id/deliveries` ★ | proveedor | `delivery:write` | `{content (≤256 KiB texto), filename?, note?}` |
 | `GET /v1/deliveries/:id` | parte | — | `untrusted: true` |
 | `POST /v1/deliveries/:id/decision` ★ | comprador humano | `acceptance:write` | `{decision: ACCEPT\|REJECT, reason (obligatorio al rechazar), terms_hash}` |
+| `POST /v1/contracts/:id/payments` ★ | comprador humano | `payment:write` | `{method: QR\|PN, phone_number?}`; sólo con trabajo ACCEPTED; devuelve el cobro abierto si ya existe |
+| `GET /v1/contracts/:id/payments` | parte | — | |
+| `GET /v1/payments/:id` | parte | — | estado, `qr_image`, transacciones, anomalías, `live` |
+| `POST /v1/payments/:id/refresh` | parte | — | el servidor consulta a pey; no acepta estados del cliente |
+| `GET /v1/payments/:id/receipt` | parte | — | sólo CONFIRMED; `{receipt, receipt_sha256}` |
+| `POST /v1/webhooks/pey` | firma Standard Webhooks | — | cuerpo crudo ≤64 KiB; 401 firma inválida, 500 si pey no responde (reintentable) |
+| `GET /v1/config` | — | — | `{payments_mode, payments_real}` |
+| `POST /v1/dev/fixture/payments/:id/pay` | parte | — | **sólo `PEY_MODE=fixture`**; en otro modo 404 |
 | `GET /v1/audit/verify` | — | — | recomputa la cadena |
 
-Códigos de conflicto: `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`.
+Códigos de conflicto: `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.

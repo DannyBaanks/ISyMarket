@@ -32,3 +32,7 @@ ol.timeline { padding-left:20px; font-size:13px; } ol.timeline li { margin:2px 0
 #toast { position:fixed; bottom:16px; right:16px; background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; opacity:0; transition:opacity .2s; max-width:420px; }
 #toast.show { opacity:1; }
 .empty { color:var(--mute); padding:20px; text-align:center; border:1px dashed var(--line); border-radius:12px; }
+.banner.live { background:color-mix(in srgb, var(--acc) 14%, transparent); }
+.banner.fixture, .fixture { background:repeating-linear-gradient(45deg, color-mix(in srgb, var(--warn) 18%, transparent) 0 12px, transparent 12px 24px); font-weight:600; }
+p.fixture { padding:6px 10px; border-radius:8px; color:var(--warn); }
+img.qr { width:240px; height:auto; background:#fff; border-radius:8px; border:1px solid var(--line); margin:8px 0; display:block; }

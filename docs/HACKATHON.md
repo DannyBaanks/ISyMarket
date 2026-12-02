@@ -5,8 +5,9 @@ Fechas (CDMX): postulación **10 dic 23:59** · entrega **12 dic 23:59** · resu
 ## Requisitos obligatorios
 - [ ] Integrante adulto como Integradora con cuenta en pey.build — HUMANO
 - [ ] **Solicitar acceso productivo pey ya** (persona moral o física con actividad empresarial, CLABE a su nombre) — HUMANO, ruta crítica
-- [ ] Pregunta a legal@pey.mx: ¿registrar CLABEs de proveedores bajo la API key de la plataforma? (§7.7) — HUMANO
-- [ ] Generar ≥1 mensaje de cobro CoDi vía API en producción y reaccionar a su webhook (§6.2, §6.3) — fase 2
+- [ ] Pregunta a legal@pey.mx: autorización §5.4 de los términos del API (plataforma cuyos proveedores cobran en cuentas propias) (§7.7). Sin ella, sólo la Integradora puede cobrar — HUMANO
+- [x] Código para generar mensajes de cobro CoDi (QR y push) y reaccionar al webhook — fase 2, verificado en fixture
+- [ ] Ejecutarlo en producción con credenciales reales (§6.2, §6.3) — necesita acceso pey + autorización
 - [ ] Postular el proyecto antes del 10 dic con integrantes vinculados (§4.3, §5.4) — HUMANO
 
 ## Entregables (§10.1)

@@ -60,3 +60,17 @@ No leído todavía: /docs/webhooks/codi/pn/, /docs/webhooks/payment-link/status-
 3. **No custodia:** `bankAccountId` permite que el cobro llegue directo a la CLABE del proveedor. Si registrar CLABEs de terceros bajo la API key de la plataforma está permitido es una **pregunta abierta para legal@pey.mx** (§7.7). Plan B: en la demo, el proveedor cobrado es la propia cuenta de la Integradora.
 4. **Confirmación de pago = webhook verificado + consulta `GET /transaction/{id}` con `status: PAID`**, nunca la palabra de un cliente, trabajador o agente.
 5. **QR multi-pago:** un QR puede pagarse varias veces; hay que fijar `amount`, poner `expiration`, y tratar pagos extra como anomalía auditable.
+
+## 5. Lecturas adicionales (2026-12-02, fase 2)
+
+| Hecho | Fuente |
+|---|---|
+| Webhook push: `type: "codi.pn.payment_received"`, campos `amount`, `apiKeyId`, `bankAccountId`, `concept`, `datePaid`, `metadata`, `numRef`, `transactionId`. Payload plano, sin `data` | docs.pey.mx/docs/webhooks/codi/pn/ |
+| Webhook QR: cada pago del mismo QR envía su propio evento con `transactionId` distinto | /docs/webhooks/codi/qr/ |
+| `metadata` del webhook incluye datos del pagador (`clabe`, `bankCode`, `trackingKey`) y nuestra metadata bajo `externalMetadata` | ejemplos en /docs/webhooks/codi/qr/ y /pn/ |
+| `bank.account.updated`: sólo al pasar a `ACTIVE`; campos `bankAccountId`, `name`, `ownerType`, `ownerId`, `taxId`, `codiStatus`, `clabe`, `entity` | /docs/webhooks/bank-account/updated/ |
+| `GET /transaction/:id`: 404 si no existe o es de otra API key; «un QR CoDi no es una transacción» | /docs/api/get-transaction/ |
+| Ejemplo oficial de verificación responde 200 si es válido y 500 si no | /docs/webhooks/introduction/ |
+| **Términos del API** (13 oct 2026): Koshi es proveedor tecnológico, no custodia fondos (§2.3, §2.4); prohibido cobrar a favor de cuentas de terceros salvo autorización escrita bajo §5.4 (§3.3); prohibido actuar como intermediario/agregador/dispersor (§5.2(d)); §5.4 permite plataformas cuyos comercios se registran, validan y cobran en cuentas propias, prohibida la cuenta concentradora; §3.8 proveedor tecnológico con credenciales de la Integradora | pey.mx/legal/terminos-api (cláusulas ≥12.3 y anexos sólo en resumen) |
+| No documentado: nombres de `webhook-timestamp`/`webhook-signature` en pey, reintentos, `payableId` | — |
+| `/docs/types/` devuelve 404 | — |

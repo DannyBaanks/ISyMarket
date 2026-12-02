@@ -28,3 +28,28 @@ Append-only. Lo más nuevo al final.
 - Entregables: sólo texto ≤256 KiB.
 - La UI no tiene todavía pantallas de pago, MCP, notificaciones ni intermediación.
 - No leídas: secciones 12–18 completas del reglamento, Documento de Premios, webhooks de push/payment-link, términos del API de pey.
+
+## 2026-12-02 — Fase 2 (pagos pey/CoDi)
+
+**Hallazgos que cambiaron el diseño** (fuentes en `docs/RESEARCH.md` §5)
+- Términos del API de pey §3.3/§5.2(d)/§5.4: no se puede cobrar a favor de terceros sin autorización escrita; prohibida la cuenta concentradora. ⇒ rutas `OWN_ACCOUNT` y `PLATFORM_5_4` (con bandera de autorización); todo lo demás se rechaza.
+- `payableId` no está documentado ⇒ la transacción se ata al QR con `GET /transaction/codi/qr/{IDC}`.
+- El payload del webhook trae la CLABE del pagador ⇒ sólo se guarda el hash del cuerpo.
+- `/docs/types/` devuelve 404.
+
+**Decisiones**
+- Un cobro abierto por contrato (índice único parcial). Respuesta perdida al crear ⇒ `UNKNOWN`, sin segundo QR.
+- `payment:write` es `HUMAN_ONLY`.
+- Modo `fixture` con pey en memoria para ensayar; la base queda fijada a un modo.
+- Dependencias de desarrollo añadidas: `standardwebhooks` 1.3.0 (MIT, verificación cruzada), `playwright-core` (prueba de UI con el Chrome del sistema).
+
+**Fallos encontrados y corregidos**
+- La prueba esperaba 404 para un agente pidiendo cobro; la API da 403 (falta de scope se evalúa primero). Se corrigió la expectativa, no el código.
+- La prueba de UI marcó un 404 en consola: faltaba favicon. Añadido `icon.svg`.
+- Selector ambiguo en la prueba de UI («Pago confirmado» aparecía dos veces).
+
+**Verificado**
+- 33 pruebas, `tsc` limpio. E2E HTTP fixture PASS (19 pasos). UI en Chrome PASS sin errores de consola; capturas revisadas a mano.
+
+**No demostrado**
+- Ninguna llamada a `api.pey.mx` real. Cabeceras `webhook-timestamp`/`webhook-signature` asumidas por la spec (pey no las nombra).

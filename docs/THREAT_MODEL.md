@@ -34,15 +34,20 @@ Ninguna propiedad se marca DEMONSTRATED sólo porque existe el código.
 | T12 | Manipulación del registro de auditoría | triggers + cadena de hashes | VERIFIED `› audit chain` |
 | T13 | Tokens robados/revocados | sólo hash en base; revocación inmediata | VERIFIED `› agent tokens` (revocación) |
 | T14 | Webhook falso o alterado | Standard Webhooks, tolerancia 5 min, comparación en tiempo constante | VERIFIED `webhooks.test.ts` (vector de la spec) |
-| T15 | Repetición de webhooks | dedupe por `webhook-id` | HYPOTHESIS (fase 2) |
-| T16 | Confirmación de pago falsa (cliente/agente dice "ya pagué") | sólo webhook verificado + `GET /transaction` PAID | HYPOTHESIS (fase 2) |
+| T15 | Repetición de webhooks | dedupe por `webhook-id` + PK de `transaction_id` (el mismo evento con otro `webhook-id` tampoco cuenta doble) | VERIFIED `payments.test.ts › webhook replay` |
+| T16 | Confirmación de pago falsa (cliente/agente dice "ya pagué") | sólo webhook firmado + `GET /transaction` PAID + transacción listada bajo nuestro QR; ninguna ruta acepta estados del cliente | VERIFIED `› forged…`, `› correctly signed webhook still cannot…`, `› no route lets a party…` (con pey fixture; contra pey real: NOT_DEMONSTRATED) |
 | T17 | Prompt injection contra evaluador IA | el evaluador sólo produce un informe; ninguna herramienta suya cambia estado | HYPOTHESIS (fase 3/4) |
 | T18 | Ejecución en la máquina del proveedor sin consentimiento | grants humanos ligados a `contract_id`+`terms_hash`, expiración, revocación; RAE nunca lanza agentes | HYPOTHESIS (fase 3) |
 | T19 | Doble liberación de escrow simulado | idempotencia + invariante contable | HYPOTHESIS (fase 4) |
-| T20 | Mezcla de fondos reales y simulados | base de datos separada, ids `sim_`, sin rutas compartidas | HYPOTHESIS (fase 4) |
+| T20a | Mezcla de registros de pago reales y fixture | base fijada a un modo (`settings.payments_mode`), columna `live`, banner por modo | VERIFIED `› real and fixture records cannot share a database` |
+| T20 | Mezcla de fondos reales y simulados (escrow) | base de datos separada, ids `sim_`, sin rutas compartidas | HYPOTHESIS (fase 4) |
+| T24 | Cobro a favor de terceros (prohibido por pey §3.3) / cuenta concentradora | `payoutRoute`: sólo titular de la cuenta o modelo §5.4 autorizado con cuenta propia ACTIVE | VERIFIED `› payment gates` |
+| T25 | Segundo QR por reintento tras respuesta perdida (doble cobro) | estado `UNKNOWN` bloquea otro QR hasta expirar; adopción por metadata | VERIFIED `› pey failures` |
+| T26 | Pago doble o de importe distinto al mismo QR | `EXTRA` + `payment_anomalies`, una sola `SETTLEMENT` por solicitud (índice único) | VERIFIED `› webhook replay…`, `› wrong amount` |
+| T27 | Retención de datos bancarios del pagador | sólo hash del cuerpo del webhook | VERIFIED `› webhook stores only a hash` |
 | T21 | Identidad falsa (no hay KYC) | fuera del MVP; sign-up sólo con `ISYMARKET_DEV_SIGNUP=1` | RIESGO ABIERTO |
 | T22 | Abuso/spam de encargos | sin rate limiting todavía | RIESGO ABIERTO |
-| T23 | Secretos de pey filtrados | sólo variables de entorno; nunca en repo, logs, ISyMem, MCP | HYPOTHESIS (fase 2) |
+| T23 | Secretos de pey filtrados | sólo variables de entorno; `pey_live_check` no imprime la key; la imagen Docker no los incluye | OBSERVED (revisión de código); sin prueba automatizada |
 
 ## Autorización de ejecución (fase 3, diseño)
 
