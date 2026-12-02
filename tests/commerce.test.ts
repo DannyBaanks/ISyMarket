@@ -94,6 +94,11 @@ test("site spec: javascript: images, CSS in the accent, reserved slugs and dupli
   expect(await bad({ slug: "tienda" })).toBe(400);
   expect(await bad({ slug: s.slug })).toBe(409);
   expect(await bad({ contact: { email: "x<script>@a.b" } })).toBe(400);
+  // "<!--<script>" inside inlined JSON would swallow the page's real </script>: refused everywhere
+  expect(await bad({ name: "Tacos <!--<script>" })).toBe(400);
+  expect(await bad({ faq: [{ q: "x", a: "<!-- y" }] })).toBe(400);
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a<!--<script>", price_cents: 1000 }] })).status).toBe(400);
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a", description: "<!--", price_cents: 1000 }] })).status).toBe(400);
   const p = await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a", price_cents: 1000, image_url: "javascript:alert(1)" }] });
   expect(p.status).toBe(400);
   const p2 = await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a", price_cents: 1000, image_url: "data:image/svg+xml,<svg onload=alert(1)>" }] });

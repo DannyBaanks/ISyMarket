@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
 import { createApp } from "./server";
 import { reapOrphanRuns } from "../worker/runs";
+import { sandboxAvailable } from "../worker/sandbox";
 import { FixturePeyClient } from "../payments/fixture_pey";
 import { HttpPeyClient } from "../payments/pey_client";
 import { pinPaymentsMode, type PaymentsConfig, type PaymentsMode } from "../payments/payments";
@@ -30,5 +31,7 @@ pinPaymentsMode(db, mode);
 const orphans = reapOrphanRuns(db);
 if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
+// Site publishing and worker runs need bwrap; without it they fail closed. Say so at start.
+const sandbox = (await sandboxAvailable()) ? "ok" : "unavailable";
 const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"}`);
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox}`);

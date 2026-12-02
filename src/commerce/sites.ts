@@ -4,7 +4,7 @@ import type { DB } from "../core/db";
 import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, nowIso } from "../core/util";
 import { actsForProvider } from "../market/catalog";
 import { BuildError, materializeSite } from "./build";
-import { buildAppFiles, safeImageUrl, validateSpec, validSlug, type ProductRow, type SiteSpec } from "./sitegen";
+import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type SiteSpec } from "./sitegen";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -76,11 +76,7 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
     seen.add(sku);
     const price = o.price_cents;
     if (typeof price !== "number" || !Number.isInteger(price) || price < 100 || price > 10_000_000) throw invalid(`products[${i}].price_cents must be an integer 100..10000000`);
-    const t = (v: unknown, f: string, max: number, min = 0) => {
-      const s = typeof v === "string" ? v.trim() : v == null ? "" : null;
-      if (s === null || s.length < min || s.length > max) throw invalid(`products[${i}].${f} must be text of ${min}-${max} characters`);
-      return s;
-    };
+    const t = (v: unknown, f: string, max: number, min = 0) => siteText(v, `products[${i}].${f}`, max, min);
     return { sku, name: t(o.name, "name", 80, 1), description: t(o.description, "description", 600), category: t(o.category, "category", 40), price_cents: price, image_url: safeImageUrl(o.image_url, `products[${i}].image_url`) };
   });
   return db.transaction(() => {

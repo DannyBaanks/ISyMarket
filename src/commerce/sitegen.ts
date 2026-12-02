@@ -36,13 +36,20 @@ export interface ProductRow {
   image_url: string;
 }
 
-const text = (v: unknown, field: string, max: number, min = 0): string => {
+/**
+ * Merchant text. Control characters are dropped. "<!--" is refused: the materializer escapes "</"
+ * in the JSON it inlines into <script>, but "<!--<script>" inside script data would make the
+ * browser swallow the real </script> and break (deface) the page.
+ */
+export const siteText = (v: unknown, field: string, max: number, min = 0): string => {
   if (v === undefined || v === null) v = "";
   if (typeof v !== "string") throw invalid(`${field} must be a string`);
   const t = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
   if (t.length < min || t.length > max) throw invalid(`${field} must be ${min}-${max} characters`);
+  if (t.includes("<!--")) throw invalid(`${field} must not contain "<!--"`);
   return t;
 };
+const text = siteText;
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 const RESERVED = new Set(["admin", "api", "v1", "mcp", "www", "tienda", "pedido", "caja", "static", "assets", "isymarket", "pey", "codi"]);
