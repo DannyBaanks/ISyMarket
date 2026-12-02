@@ -25,6 +25,7 @@ import base64
 import contextlib
 import io
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -87,7 +88,10 @@ def main():
     app_id = req["app_id"]
     if not isinstance(app_id, str) or not app_id.isidentifier():
         fail("bad app_id")
-    work = Path("/tmp/w")
+    # The builder sidecar runs several jobs in one container: each gets its own dir under /tmp.
+    work = Path(os.environ.get("ISYMARKET_WORK", "/tmp/w"))
+    if not str(work).startswith("/tmp/") or ".." in work.parts:
+        fail("bad work dir")
     app_dir = work / "apps" / app_id
     files = req["files"]
     if len(files) > MAX_FILES:

@@ -1,0 +1,45 @@
+# ISyMarket: API + site builder sidecar. The builder runs under Docker's DEFAULT seccomp/AppArmor
+# profile with no network, read-only root, no capabilities and pids/memory limits; it holds no
+# secrets and no database. The API reaches it only through a Unix socket on a shared volume.
+# Nothing here relaxes a security profile. Secrets come from the environment (.env, not in repo).
+#   docker compose up -d --build
+services:
+  builder:
+    image: isymarket:dev
+    build: .
+    command: ["python3", "-I", "-B", "builder/isymarket_builder.py"]
+    environment:
+      ISYMARKET_BUILDER_SOCKET: /run/isymarket/builder.sock
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+    mem_limit: 768m
+    cpus: 1.0
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes: ["builder-sock:/run/isymarket"]
+    restart: unless-stopped
+
+  api:
+    image: isymarket:dev
+    depends_on: [builder]
+    environment:
+      ISYMARKET_BUILDER_SOCKET: /run/isymarket/builder.sock
+      ISYMARKET_PUBLIC_URL: ${ISYMARKET_PUBLIC_URL:-}
+      PEY_MODE: ${PEY_MODE:-off}
+      PEY_API_KEY: ${PEY_API_KEY:-}
+      PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-}
+      PEY_ACCOUNT_OWNER_HANDLE: ${PEY_ACCOUNT_OWNER_HANDLE:-}
+    ports: ["127.0.0.1:8787:8787"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    tmpfs: ["/tmp:size=32m"]
+    volumes: ["data:/data", "builder-sock:/run/isymarket"]
+    restart: unless-stopped
+
+volumes:
+  data:
+  builder-sock:

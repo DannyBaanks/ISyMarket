@@ -37,8 +37,43 @@ export interface BuiltFile {
 
 export class BuildError extends Error {}
 
-export async function materializeSite(appId: string, files: Record<string, string>): Promise<{ files: BuiltFile[]; buildSha256: string; durationMs: number }> {
-  const input = new TextEncoder().encode(JSON.stringify({ app_id: appId, files }));
+/** When set, builds go to the builder sidecar (builder/isymarket_builder.py) over this Unix socket. */
+export function builderSocket(): string | null {
+  const s = process.env.ISYMARKET_BUILDER_SOCKET;
+  return s && s.startsWith("/") ? s : null;
+}
+
+export async function builderHealthy(sock: string): Promise<boolean> {
+  try {
+    const r = await fetch("http://builder/health", { unix: sock, signal: AbortSignal.timeout(2000) } as RequestInit);
+    return r.ok && ((await r.json()) as { ok?: boolean }).ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Raw materializer JSON, either from the local bwrap sandbox or from the builder sidecar. */
+async function runMaterializer(input: Uint8Array): Promise<{ raw: Uint8Array; durationMs: number }> {
+  const sock = builderSocket();
+  if (sock) {
+    const t0 = performance.now();
+    let r: Response;
+    try {
+      r = await fetch("http://builder/build", { method: "POST", unix: sock, body: input, headers: { "content-type": "application/json" }, signal: AbortSignal.timeout((BUILD_LIMITS.wall_s + 5) * 1000) } as RequestInit);
+    } catch (e) {
+      throw new BuildError(`builder unreachable: ${(e as Error).name}`);
+    }
+    const raw = new Uint8Array(await r.arrayBuffer());
+    if (raw.length > BUILD_LIMITS.out_bytes) throw new BuildError("builder output too large");
+    if (r.status !== 200) {
+      let msg = `builder HTTP ${r.status}`;
+      try {
+        msg += ": " + String((JSON.parse(new TextDecoder().decode(raw)) as { error?: string }).error ?? "").slice(0, 300);
+      } catch {}
+      throw new BuildError(msg);
+    }
+    return { raw, durationMs: Math.round(performance.now() - t0) };
+  }
   const argv = sandboxArgv(BUILD_LIMITS, [PYTHON, "-I", "-B", "-S", join(VENDOR_DIR, "isymarket_build.py")], {
     roBinds: [VENDOR_DIR],
     tmpBytes: 16 * 1024 * 1024,
@@ -46,9 +81,15 @@ export async function materializeSite(appId: string, files: Record<string, strin
   });
   const r = await runSandboxed(argv, input, BUILD_LIMITS);
   if (r.status !== "SUCCEEDED") throw new BuildError(`materializer ${r.status} (exit ${r.exitCode}): ${r.stderrTail.slice(-300)}`);
+  return { raw: r.stdout, durationMs: r.durationMs };
+}
+
+export async function materializeSite(appId: string, files: Record<string, string>): Promise<{ files: BuiltFile[]; buildSha256: string; durationMs: number }> {
+  const input = new TextEncoder().encode(JSON.stringify({ app_id: appId, files }));
+  const r = await runMaterializer(input);
   let out: { ok: boolean; error?: string; files?: Record<string, string> };
   try {
-    out = JSON.parse(new TextDecoder().decode(r.stdout));
+    out = JSON.parse(new TextDecoder().decode(r.raw));
   } catch {
     throw new BuildError("materializer produced no JSON");
   }

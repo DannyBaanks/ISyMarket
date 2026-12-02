@@ -2,7 +2,9 @@
 //   A (defaults): sign-up must be refused, health/web up, /mcp needs a token, Origin refused.
 //   B (ISYMARKET_DEV_SIGNUP=1): sign-up, provider, agent token, MCP initialize + tools/list + a call;
 //     default container profile => bwrap cannot create namespaces => site publish fails closed (422).
-//   C (builder profile, BUILDER_OPTS): bwrap works inside; a site is materialized and served with CSP.
+//   C (builder sidecar, same flags as docker-compose.yml): the builder container runs under Docker's
+//     DEFAULT seccomp/AppArmor with --network none, --read-only, cap-drop ALL, pids/memory limits;
+//     the API (also default profile) builds through a Unix socket on a shared volume.
 //   bun run scripts/docker_smoke.ts [image]
 import { $ } from "bun";
 
@@ -11,10 +13,18 @@ const results: Record<string, unknown> = { image, image_id: (await $`docker imag
 const checks: Array<[string, boolean, unknown?]> = [];
 const check = (name: string, ok: boolean, detail?: unknown) => checks.push([name, ok, detail]);
 
-// Minimum relaxation measured on Ubuntu 24.04 + Docker for bwrap to nest: all three are required
-// (seccomp blocks unshare/clone(NEWUSER), AppArmor restricts userns, masked /proc blocks --proc).
-// Caps stay dropped, no-new-privileges, read-only root, non-root user. See docs/DEPLOY.md.
-const BUILDER_OPTS = ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined", "--security-opt", "systempaths=unconfined"];
+const SOCK_VOL = "isym-smoke-sock";
+const SOCK = "/run/isymarket/builder.sock";
+async function startBuilder(name: string) {
+  await $`docker rm -f ${name}`.quiet().nothrow();
+  await $`docker volume rm -f ${SOCK_VOL}`.quiet().nothrow();
+  await $`docker run -d --name ${name} --network none --read-only --tmpfs /tmp:size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 768m -e ISYMARKET_BUILDER_SOCKET=${SOCK} -v ${SOCK_VOL}:/run/isymarket ${image} python3 -I -B builder/isymarket_builder.py`.quiet();
+  for (let i = 0; i < 40; i++) {
+    if ((await $`docker exec ${name} test -S ${SOCK}`.quiet().nothrow()).exitCode === 0) return;
+    await Bun.sleep(250);
+  }
+  throw new Error(`${name} did not start: ${await $`docker logs ${name}`.nothrow().text()}`);
+}
 
 async function start(name: string, env: string[], extra: string[] = []) {
   await $`docker rm -f ${name}`.quiet().nothrow();
@@ -80,10 +90,19 @@ try {
   check("B default profile: publish fails closed 422 BUILD_FAILED", pubB.status === 422 && pubBJson.error?.code === "BUILD_FAILED", { status: pubB.status, code: pubBJson.error?.code });
   check("B unpublished site not served", (await fetch(b + "/s/smoke-b/")).status === 404);
 
-  // ---- C: builder profile (opt-in) — the webbench materializes inside bwrap inside the container
-  const c = await start("isym-smoke-c", ["ISYMARKET_DEV_SIGNUP=1"], BUILDER_OPTS);
+  // ---- C: builder sidecar, nothing unconfined (same flags as docker-compose.yml)
+  await startBuilder("isym-smoke-builder");
+  const sec = (await $`docker inspect isym-smoke-builder --format ${"{{json .HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}}"}`.text()).trim();
+  check("C builder: default seccomp/apparmor, network none, read-only, cap-drop ALL, pids 32", !/unconfined/.test(sec) && /\bnone\b/.test(sec) && /\btrue\b/.test(sec) && /"ALL"/.test(sec) && /\b32$/.test(sec), sec);
+  const egress = await $`docker exec isym-smoke-builder python3 -I -c ${"import socket;socket.create_connection(('1.1.1.1',53),2)"}`.quiet().nothrow();
+  check("C builder has no network (egress fails)", egress.exitCode !== 0);
+  const envB = (await $`docker exec isym-smoke-builder env`.text());
+  check("C builder holds no secrets (no PEY_* in env)", !/PEY_/.test(envB));
+  const c = await start("isym-smoke-c", ["ISYMARKET_DEV_SIGNUP=1", `ISYMARKET_BUILDER_SOCKET=${SOCK}`], ["-v", `${SOCK_VOL}:/run/isymarket`]);
   const logsC = await $`docker logs isym-smoke-c`.nothrow().text();
-  check("C builder profile reports sandbox=ok", /sandbox=ok/.test(logsC), logsC.split("\n")[0]);
+  check("C API (default profile) reports builder=socket-ok", /builder=socket-ok/.test(logsC), logsC.split("\n")[0]);
+  const apiSec = (await $`docker inspect isym-smoke-c --format ${"{{json .HostConfig.SecurityOpt}}"}`.text()).trim();
+  check("C API runs without any unconfined profile", !/unconfined/.test(apiSec), apiSec);
   const siteC = await makeSite(c, "smoke-c");
   const pubC = await fetch(c + `/v1/sites/${siteC.id}/publish`, { method: "POST", headers: { authorization: "Bearer " + siteC.token } });
   const pubCJson = (await pubC.json()) as any;
@@ -99,7 +118,8 @@ try {
 } catch (e) {
   check("smoke ran without exception", false, String(e));
 } finally {
-  await $`docker rm -f isym-smoke-a isym-smoke-b isym-smoke-c`.quiet().nothrow();
+  await $`docker rm -f isym-smoke-a isym-smoke-b isym-smoke-c isym-smoke-builder`.quiet().nothrow();
+  await $`docker volume rm -f ${SOCK_VOL}`.quiet().nothrow();
 }
 results.checks = checks.map(([name, ok, detail]) => ({ name, ok, ...(detail !== undefined ? { detail } : {}) }));
 results.verdict = checks.every((c) => c[1]) ? "PASS" : "FAIL";

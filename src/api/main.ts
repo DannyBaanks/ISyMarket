@@ -4,6 +4,7 @@ import { openDb } from "../core/db";
 import { createApp } from "./server";
 import { reapOrphanRuns } from "../worker/runs";
 import { sandboxAvailable } from "../worker/sandbox";
+import { builderHealthy, builderSocket } from "../commerce/build";
 import { FixturePeyClient } from "../payments/fixture_pey";
 import { HttpPeyClient } from "../payments/pey_client";
 import { pinPaymentsMode, type PaymentsConfig, type PaymentsMode } from "../payments/payments";
@@ -32,6 +33,9 @@ const orphans = reapOrphanRuns(db);
 if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
 // Site publishing and worker runs need bwrap; without it they fail closed. Say so at start.
+// With ISYMARKET_BUILDER_SOCKET, site builds go to the builder sidecar instead (docker-compose.yml).
 const sandbox = (await sandboxAvailable()) ? "ok" : "unavailable";
+const sock = builderSocket();
+const builder = sock ? ((await builderHealthy(sock)) ? "socket-ok" : "socket-down") : "local-bwrap";
 const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox}`);
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder}`);
