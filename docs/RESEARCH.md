@@ -74,3 +74,8 @@ No leído todavía: /docs/webhooks/codi/pn/, /docs/webhooks/payment-link/status-
 | **Términos del API** (13 oct 2026): Koshi es proveedor tecnológico, no custodia fondos (§2.3, §2.4); prohibido cobrar a favor de cuentas de terceros salvo autorización escrita bajo §5.4 (§3.3); prohibido actuar como intermediario/agregador/dispersor (§5.2(d)); §5.4 permite plataformas cuyos comercios se registran, validan y cobran en cuentas propias, prohibida la cuenta concentradora; §3.8 proveedor tecnológico con credenciales de la Integradora | pey.mx/legal/terminos-api (cláusulas ≥12.3 y anexos sólo en resumen) |
 | No documentado: nombres de `webhook-timestamp`/`webhook-signature` en pey, reintentos, `payableId` | — |
 | `/docs/types/` devuelve 404 | — |
+
+## 6. Observado contra api.pey.mx real (2026-12-02, sin credenciales)
+- `GET /transaction/api-key` con `Authorization: Bearer <key inválida>` → **403**, cuerpo sin `error.type` de pey (probablemente el authorizer del gateway). OBSERVED con `scripts/pey_live_check.ts`.
+- `POST /codi/qr` sin cabecera `Authorization` → **401**. OBSERVED con curl.
+- Consecuencia: `HttpPeyClient` clasifica 401/403 como `REJECTED` (cobro `FAILED`, reintentable), no como resultado incierto.
