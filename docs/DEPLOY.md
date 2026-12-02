@@ -24,6 +24,13 @@ simulación sin red, sólo para pruebas) y el asistente de sitios `ISYMARKET_LLM
 `claude-opus-5-5`). La clave del asistente es independiente de las de Pey; las variables
 `ANTHROPIC_*` del entorno se ignoran a propósito. El constructor sidecar no necesita ninguna.
 
+Taller del agente (desactivado si no defines ninguna): `ISYMARKET_AGENT_FIXTURE=1` (motor de
+prueba), `ISYMARKET_NIM_API_KEY` (+ `ISYMARKET_NIM_MODEL`, `ISYMARKET_NIM_BASE_URL`) para NVIDIA NIM,
+y sólo para demos del operador `ISYMARKET_AGENT_CODEX=1` / `ISYMARKET_AGENT_CLAUDE_CODE=1` (con
+`ISYMARKET_CODEX_BIN`, `ISYMARKET_CLAUDE_CODE_BIN`, `*_MODEL`), que exigen
+`ISYMARKET_OPERATOR_HANDLES=<handle,…>` y un `ISYMARKET_DB` en disco: esos CLI usan la sesión que el
+operador abrió con su login oficial y no se instalan en la imagen.
+
 Pon un proxy TLS delante (Caddy, nginx) y define `ISYMARKET_PUBLIC_URL=https://…` (necesario para
 ligas de pago con tarjeta). Variables de Pey: `docs/PAYMENTS.md`. Secretos en `.env` (ignorado por
 git y por `.dockerignore`), nunca en la imagen.

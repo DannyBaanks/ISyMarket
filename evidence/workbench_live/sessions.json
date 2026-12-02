@@ -1,0 +1,1205 @@
+[
+ {
+  "id": "ags_01m8wevf81rs0tnw7rxcw6793z",
+  "backend": "nim",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "task": "Cambia el eslogan a algo más cálido y agrega una pregunta frecuente: ¿abren domingos? Sí, de 8 a 14 h. Luego genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 3,
+  "result": "Cambios realizados: actualizó el eslogan a “Con pan de cada día, hacemos mejores mañanas” y agregó la pregunta frecuente “¿abren domingos? Sí, de 8 a 14 h”. Generada vista previa versión 1.",
+  "created_at": "2026-12-02T22:43:54.242Z",
+  "finished_at": "2026-12-02T22:44:01.618Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "nim",
+     "model": "nvidia/nemotron-3.5-lightning-30b-a3b"
+    },
+    "at": "2026-12-02T22:43:54.243Z"
+   },
+   {
+    "seq": 2,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:43:58.440Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_get",
+     "result": {
+      "slug": "la-espiga",
+      "status": "DRAFT",
+      "published_version": null,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan de todos los días",
+       "theme": "clean-commerce"
+      },
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400,
+        "image_url": ""
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600,
+        "image_url": ""
+       }
+      ],
+      "recent_versions": []
+     }
+    },
+    "at": "2026-12-02T22:43:58.441Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_update_spec",
+     "arguments": {
+      "patch": {
+       "tagline": "Con pan de cada día, hacemos mejores mañanas",
+       "faq": [
+        {
+         "q": "¿abren domingos?",
+         "a": "Sí, de 8 a 14 h."
+        }
+       ]
+      }
+     }
+    },
+    "at": "2026-12-02T22:44:00.692Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_update_spec",
+     "result": {
+      "ok": true,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Con pan de cada día, hacemos mejores mañanas",
+       "theme": "clean-commerce"
+      }
+     }
+    },
+    "at": "2026-12-02T22:44:00.694Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:44:01.029Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_build_preview",
+     "result": {
+      "ok": true,
+      "version": 1,
+      "version_id": "ver_01m8wevnxfv4m13n72s6830t36",
+      "files": 3,
+      "note": "The merchant can open the preview and publish it from the panel."
+     }
+    },
+    "at": "2026-12-02T22:44:01.073Z"
+   },
+   {
+    "seq": 8,
+    "kind": "text",
+    "data": {
+     "text": "Cambios realizados: actualizó el eslogan a “Con pan de cada día, hacemos mejores mañanas” y agregó la pregunta frecuente “¿abren domingos? Sí, de 8 a 14 h”. Generada vista previa versión 1."
+    },
+    "at": "2026-12-02T22:44:01.615Z"
+   },
+   {
+    "seq": 9,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:44:01.619Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wevtwft6gdwj54ph9x5p3s",
+  "backend": "codex",
+  "model": "default",
+  "task": "Agrega una pregunta frecuente: ¿hacen pedidos para fiestas? Sí, con 2 días de anticipación por WhatsApp. Luego genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 0,
+  "result": "El servidor del Taller no está disponible en esta sesión. La pregunta frecuente sobre pedidos para fiestas quedó pendiente y no se generó la vista previa.",
+  "created_at": "2026-12-02T22:44:06.159Z",
+  "finished_at": "2026-12-02T22:44:23.005Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "codex",
+     "model": "default"
+    },
+    "at": "2026-12-02T22:44:06.163Z"
+   },
+   {
+    "seq": 2,
+    "kind": "text",
+    "data": {
+     "text": "Voy a buscar las herramientas del Taller para leer el borrador, agregar la pregunta y generar la vista previa."
+    },
+    "at": "2026-12-02T22:44:18.624Z"
+   },
+   {
+    "seq": 3,
+    "kind": "text",
+    "data": {
+     "text": "El servidor del Taller no está disponible en esta sesión. La pregunta frecuente sobre pedidos para fiestas quedó pendiente y no se generó la vista previa."
+    },
+    "at": "2026-12-02T22:44:21.866Z"
+   },
+   {
+    "seq": 4,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:44:23.006Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wexaswgqq4mf97z48y6wjx",
+  "backend": "codex",
+  "model": "default",
+  "task": "Agrega una pregunta frecuente: ¿hacen pedidos para fiestas? Sí, con 2 días de anticipación por WhatsApp. Luego genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 0,
+  "result": "El servidor MCP de ISyMarket no está disponible en esta sesión. La pregunta frecuente sigue pendiente y no se generó la vista previa.",
+  "created_at": "2026-12-02T22:44:55.228Z",
+  "finished_at": "2026-12-02T22:45:08.204Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "codex",
+     "model": "default"
+    },
+    "at": "2026-12-02T22:44:55.231Z"
+   },
+   {
+    "seq": 2,
+    "kind": "text",
+    "data": {
+     "text": "Voy a leer el borrador antes de agregar la pregunta frecuente y generar la vista previa."
+    },
+    "at": "2026-12-02T22:45:00.477Z"
+   },
+   {
+    "seq": 3,
+    "kind": "text",
+    "data": {
+     "text": "El servidor MCP de ISyMarket no está disponible en esta sesión. La pregunta frecuente sigue pendiente y no se generó la vista previa."
+    },
+    "at": "2026-12-02T22:45:06.683Z"
+   },
+   {
+    "seq": 4,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:45:08.205Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wf16ytg9peeyde37qqbn7n",
+  "backend": "codex",
+  "model": "default",
+  "task": "Agrega un producto nuevo: Bolillo a 3 pesos (sku BOLILLO). Usa las herramientas del sitio y genera una versión.",
+  "status": "DONE",
+  "tool_calls": 3,
+  "result": "Agregué **Bolillo** a **$3 MXN** (SKU `BOLILLO`) al borrador de Panadería La Espiga. La vista previa privada de la **versión 2** está lista para revisar en el panel.",
+  "created_at": "2026-12-02T22:47:02.363Z",
+  "finished_at": "2026-12-02T22:47:25.302Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "codex",
+     "model": "default"
+    },
+    "at": "2026-12-02T22:47:02.364Z"
+   },
+   {
+    "seq": 2,
+    "kind": "text",
+    "data": {
+     "text": "Voy a leer el borrador, agregar el bolillo y generar la vista previa."
+    },
+    "at": "2026-12-02T22:47:13.562Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:47:17.447Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_get",
+     "result": {
+      "slug": "la-espiga",
+      "status": "DRAFT",
+      "published_version": null,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Con pan de cada día, hacemos mejores mañanas",
+       "theme": "clean-commerce"
+      },
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400,
+        "image_url": ""
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600,
+        "image_url": ""
+       }
+      ],
+      "recent_versions": [
+       {
+        "n": 1,
+        "id": "ver_01m8wevnxfv4m13n72s6830t36",
+        "live": false,
+        "created_at": "2026-12-02T22:44:01.071Z"
+       }
+      ]
+     }
+    },
+    "at": "2026-12-02T22:47:17.449Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_set_products",
+     "arguments": {
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600
+       },
+       {
+        "sku": "BOLILLO",
+        "name": "Bolillo",
+        "price_cents": 300
+       }
+      ]
+     }
+    },
+    "at": "2026-12-02T22:47:20.606Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_set_products",
+     "result": {
+      "ok": true,
+      "active_products": 3
+     }
+    },
+    "at": "2026-12-02T22:47:20.607Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:47:22.279Z"
+   },
+   {
+    "seq": 8,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_build_preview",
+     "result": {
+      "ok": true,
+      "version": 2,
+      "version_id": "ver_01m8wf1tegx0z6jw6sntkjkwaz",
+      "files": 3,
+      "note": "The merchant can open the preview and publish it from the panel."
+     }
+    },
+    "at": "2026-12-02T22:47:22.322Z"
+   },
+   {
+    "seq": 9,
+    "kind": "text",
+    "data": {
+     "text": "Agregué **Bolillo** a **$3 MXN** (SKU `BOLILLO`) al borrador de Panadería La Espiga. La vista previa privada de la **versión 2** está lista para revisar en el panel."
+    },
+    "at": "2026-12-02T22:47:24.480Z"
+   },
+   {
+    "seq": 10,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:47:25.303Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wf219ym1x3mw9k808xevey",
+  "backend": "claude-code",
+  "model": "default",
+  "task": "Cambia el horario en las preguntas frecuentes: agrega '¿Abren lunes? Sí, de 7 a 20 h'. Luego genera una versión.",
+  "status": "DONE",
+  "tool_calls": 4,
+  "result": "Agregué la pregunta «¿Abren lunes?» con la respuesta «Sí, de 7 a 20 h.» y dejé igual la de los domingos. Revisa la **versión 4**: es la que seguro trae el cambio. La versión 3 se generó al mismo tiempo que se guardaba la pregunta, así que puede que no la tenga.\n\nTodavía no está publicada. Ábrela en tu panel y, si se ve bien, publícala desde ahí.",
+  "created_at": "2026-12-02T22:47:29.343Z",
+  "finished_at": "2026-12-02T22:47:38.187Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "claude-code",
+     "model": "default"
+    },
+    "at": "2026-12-02T22:47:29.343Z"
+   },
+   {
+    "seq": 2,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:47:31.734Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_result",
+    "data": {
+     "result": "{\"slug\":\"la-espiga\",\"status\":\"DRAFT\",\"published_version\":null,\"spec\":{\"about\":\"Pan de dulce recién hecho en Coyoacán.\",\"accent\":null,\"contact\":{\"address\":\"\",\"email\":\"\",\"phone\":\"\",\"whatsapp\":\"5587654321\"},\"faq\":[{\"a\":\"Sí, de 8 a 14 h.\",\"q\":\"¿abren domingos?\"}],\"name\":\"Panadería La Espiga\",\"tagline\":\"Con pan de cada día, hacemos mejores mañanas\",\"theme\":\"clean-commerce\"},\"products\":[{\"sku\":\"CONCHA\",\"name\":\"Concha\",\"description\":\"\",\"category\":\"\",\"price_cents\":1400,\"image_url\":\"\"},{\"sku\":\"CUERNITO\",\"name\":\"Cuernito\",\"description\":\"\",\"category\":\"\",\"price_cents\":1600,\"image_url\":\"\"},{\"sku\":\"BOLILLO\",\"name\":\"Bolillo\",\"description\":\"\",\"category\":\"\",\"price_cents\":300,\"image_url\":\"\"}],\"recent_versions\":[{\"n\":2,\"id\":\"ver_01m8wf1tegx0z6jw6sntkjkwaz\",\"live\":false,\"created_at\":\"2026-12-02T22:47:22.320Z\"},{\"n\":1,\"id\":\"ver_01m8wevnxfv4m13n72s6830t36\",\"live\":false,\"created_at\":\"2026-12-02T22:44:01.071Z\"}]}"
+    },
+    "at": "2026-12-02T22:47:31.765Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_update_spec",
+     "arguments": {
+      "patch": {
+       "faq": [
+        {
+         "q": "¿abren domingos?",
+         "a": "Sí, de 8 a 14 h."
+        },
+        {
+         "q": "¿Abren lunes?",
+         "a": "Sí, de 7 a 20 h."
+        }
+       ]
+      }
+     }
+    },
+    "at": "2026-12-02T22:47:33.329Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_result",
+    "data": {
+     "result": "{\"ok\":true,\"spec\":{\"about\":\"Pan de dulce recién hecho en Coyoacán.\",\"accent\":null,\"contact\":{\"address\":\"\",\"email\":\"\",\"phone\":\"\",\"whatsapp\":\"5587654321\"},\"faq\":[{\"a\":\"Sí, de 8 a 14 h.\",\"q\":\"¿abren domingos?\"},{\"a\":\"Sí, de 7 a 20 h.\",\"q\":\"¿Abren lunes?\"}],\"name\":\"Panadería La Espiga\",\"tagline\":\"Con pan de cada día, hacemos mejores mañanas\",\"theme\":\"clean-commerce\"}}"
+    },
+    "at": "2026-12-02T22:47:33.339Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:47:33.379Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_result",
+    "data": {
+     "result": "{\"ok\":true,\"version\":3,\"version_id\":\"ver_01m8wf259hnrqtvc05n5tdcr6n\",\"files\":3,\"note\":\"The merchant can open the preview and publish it from the panel.\"}"
+    },
+    "at": "2026-12-02T22:47:33.430Z"
+   },
+   {
+    "seq": 8,
+    "kind": "text",
+    "data": {
+     "text": "Generé la versión al mismo tiempo que guardaba el cambio, así que no puedo asegurar que la versión 3 lo incluya. Voy a generar otra versión ahora que el cambio ya está guardado."
+    },
+    "at": "2026-12-02T22:47:35.655Z"
+   },
+   {
+    "seq": 9,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:47:35.733Z"
+   },
+   {
+    "seq": 10,
+    "kind": "tool_result",
+    "data": {
+     "result": "{\"ok\":true,\"version\":4,\"version_id\":\"ver_01m8wf27k2mv7dyxhw034012wr\",\"files\":3,\"note\":\"The merchant can open the preview and publish it from the panel.\"}"
+    },
+    "at": "2026-12-02T22:47:35.782Z"
+   },
+   {
+    "seq": 11,
+    "kind": "text",
+    "data": {
+     "text": "Agregué la pregunta «¿Abren lunes?» con la respuesta «Sí, de 7 a 20 h.» y dejé igual la de los domingos. Revisa la **versión 4**: es la que seguro trae el cambio. La versión 3 se generó al mismo tiempo que se guardaba la pregunta, así que puede que no la tenga.\n\nTodavía no está publicada. Ábrela en tu panel y, si se ve bien, publícala desde ahí."
+    },
+    "at": "2026-12-02T22:47:37.642Z"
+   },
+   {
+    "seq": 12,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:47:38.187Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wf4dfhyh7c4x236k94pn6r",
+  "backend": "fixture",
+  "model": "fixture",
+  "task": "Pon el eslogan: Pan calientito desde las 7 y genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 3,
+  "result": "Listo: tagline; generé una vista previa para que la revises y publiques.",
+  "created_at": "2026-12-02T22:48:47.345Z",
+  "finished_at": "2026-12-02T22:48:47.397Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "fixture",
+     "model": "fixture"
+    },
+    "at": "2026-12-02T22:48:47.346Z"
+   },
+   {
+    "seq": 2,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:48:47.347Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_get",
+     "result": {
+      "slug": "la-espiga",
+      "status": "DRAFT",
+      "published_version": null,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Con pan de cada día, hacemos mejores mañanas",
+       "theme": "clean-commerce"
+      },
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400,
+        "image_url": ""
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600,
+        "image_url": ""
+       },
+       {
+        "sku": "BOLILLO",
+        "name": "Bolillo",
+        "description": "",
+        "category": "",
+        "price_cents": 300,
+        "image_url": ""
+       }
+      ],
+      "recent_versions": [
+       {
+        "n": 4,
+        "id": "ver_01m8wf27k2mv7dyxhw034012wr",
+        "live": false,
+        "created_at": "2026-12-02T22:47:35.778Z"
+       },
+       {
+        "n": 3,
+        "id": "ver_01m8wf259hnrqtvc05n5tdcr6n",
+        "live": false,
+        "created_at": "2026-12-02T22:47:33.425Z"
+       },
+       {
+        "n": 2,
+        "id": "ver_01m8wf1tegx0z6jw6sntkjkwaz",
+        "live": false,
+        "created_at": "2026-12-02T22:47:22.320Z"
+       },
+       {
+        "n": 1,
+        "id": "ver_01m8wevnxfv4m13n72s6830t36",
+        "live": false,
+        "created_at": "2026-12-02T22:44:01.071Z"
+       }
+      ]
+     }
+    },
+    "at": "2026-12-02T22:48:47.348Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_update_spec",
+     "arguments": {
+      "patch": {
+       "tagline": "Pan calientito desde las 7 y genera la vista previa."
+      }
+     }
+    },
+    "at": "2026-12-02T22:48:47.349Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_update_spec",
+     "result": {
+      "ok": true,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan calientito desde las 7 y genera la vista previa.",
+       "theme": "clean-commerce"
+      }
+     }
+    },
+    "at": "2026-12-02T22:48:47.351Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:48:47.352Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_build_preview",
+     "result": {
+      "ok": true,
+      "version": 5,
+      "version_id": "ver_01m8wf4dh2pjyqd4g5b4s8wk5v",
+      "files": 3,
+      "note": "The merchant can open the preview and publish it from the panel."
+     }
+    },
+    "at": "2026-12-02T22:48:47.396Z"
+   },
+   {
+    "seq": 8,
+    "kind": "text",
+    "data": {
+     "text": "Listo: tagline; generé una vista previa para que la revises y publiques."
+    },
+    "at": "2026-12-02T22:48:47.397Z"
+   },
+   {
+    "seq": 9,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:48:47.398Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wf4vvx0s18npkgnmeq2pxg",
+  "backend": "fixture",
+  "model": "fixture",
+  "task": "Pon el eslogan: Pan calientito desde las 7 y genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 3,
+  "result": "Listo: tagline; generé una vista previa para que la revises y publiques.",
+  "created_at": "2026-12-02T22:49:02.077Z",
+  "finished_at": "2026-12-02T22:49:02.152Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "fixture",
+     "model": "fixture"
+    },
+    "at": "2026-12-02T22:49:02.078Z"
+   },
+   {
+    "seq": 2,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:49:02.079Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_get",
+     "result": {
+      "slug": "la-espiga",
+      "status": "DRAFT",
+      "published_version": null,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan calientito desde las 7 y genera la vista previa.",
+       "theme": "clean-commerce"
+      },
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400,
+        "image_url": ""
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600,
+        "image_url": ""
+       },
+       {
+        "sku": "BOLILLO",
+        "name": "Bolillo",
+        "description": "",
+        "category": "",
+        "price_cents": 300,
+        "image_url": ""
+       }
+      ],
+      "recent_versions": [
+       {
+        "n": 5,
+        "id": "ver_01m8wf4dh2pjyqd4g5b4s8wk5v",
+        "live": false,
+        "created_at": "2026-12-02T22:48:47.394Z"
+       },
+       {
+        "n": 4,
+        "id": "ver_01m8wf27k2mv7dyxhw034012wr",
+        "live": false,
+        "created_at": "2026-12-02T22:47:35.778Z"
+       },
+       {
+        "n": 3,
+        "id": "ver_01m8wf259hnrqtvc05n5tdcr6n",
+        "live": false,
+        "created_at": "2026-12-02T22:47:33.425Z"
+       },
+       {
+        "n": 2,
+        "id": "ver_01m8wf1tegx0z6jw6sntkjkwaz",
+        "live": false,
+        "created_at": "2026-12-02T22:47:22.320Z"
+       },
+       {
+        "n": 1,
+        "id": "ver_01m8wevnxfv4m13n72s6830t36",
+        "live": false,
+        "created_at": "2026-12-02T22:44:01.071Z"
+       }
+      ]
+     }
+    },
+    "at": "2026-12-02T22:49:02.080Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_update_spec",
+     "arguments": {
+      "patch": {
+       "tagline": "Pan calientito desde las 7 y genera la vista previa."
+      }
+     }
+    },
+    "at": "2026-12-02T22:49:02.081Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_update_spec",
+     "result": {
+      "ok": true,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan calientito desde las 7 y genera la vista previa.",
+       "theme": "clean-commerce"
+      }
+     }
+    },
+    "at": "2026-12-02T22:49:02.084Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:49:02.085Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_build_preview",
+     "result": {
+      "ok": true,
+      "version": 6,
+      "version_id": "ver_01m8wf4vy1z71ja82kfjca78t0",
+      "files": 3,
+      "note": "The merchant can open the preview and publish it from the panel."
+     }
+    },
+    "at": "2026-12-02T22:49:02.147Z"
+   },
+   {
+    "seq": 8,
+    "kind": "text",
+    "data": {
+     "text": "Listo: tagline; generé una vista previa para que la revises y publiques."
+    },
+    "at": "2026-12-02T22:49:02.151Z"
+   },
+   {
+    "seq": 9,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:49:02.153Z"
+   }
+  ]
+ },
+ {
+  "id": "ags_01m8wf700gfzb3cjhr0d49g8h8",
+  "backend": "fixture",
+  "model": "fixture",
+  "task": "Pon el eslogan: Pan calientito desde las 7 y genera la vista previa.",
+  "status": "DONE",
+  "tool_calls": 3,
+  "result": "Listo: tagline; generé una vista previa para que la revises y publiques.",
+  "created_at": "2026-12-02T22:50:11.856Z",
+  "finished_at": "2026-12-02T22:50:11.907Z",
+  "events": [
+   {
+    "seq": 1,
+    "kind": "status",
+    "data": {
+     "status": "RUNNING",
+     "backend": "fixture",
+     "model": "fixture"
+    },
+    "at": "2026-12-02T22:50:11.857Z"
+   },
+   {
+    "seq": 2,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_get",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:50:11.858Z"
+   },
+   {
+    "seq": 3,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_get",
+     "result": {
+      "slug": "la-espiga",
+      "status": "DRAFT",
+      "published_version": null,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan calientito desde las 7 y genera la vista previa.",
+       "theme": "clean-commerce"
+      },
+      "products": [
+       {
+        "sku": "CONCHA",
+        "name": "Concha",
+        "description": "",
+        "category": "",
+        "price_cents": 1400,
+        "image_url": ""
+       },
+       {
+        "sku": "CUERNITO",
+        "name": "Cuernito",
+        "description": "",
+        "category": "",
+        "price_cents": 1600,
+        "image_url": ""
+       },
+       {
+        "sku": "BOLILLO",
+        "name": "Bolillo",
+        "description": "",
+        "category": "",
+        "price_cents": 300,
+        "image_url": ""
+       }
+      ],
+      "recent_versions": [
+       {
+        "n": 6,
+        "id": "ver_01m8wf4vy1z71ja82kfjca78t0",
+        "live": false,
+        "created_at": "2026-12-02T22:49:02.145Z"
+       },
+       {
+        "n": 5,
+        "id": "ver_01m8wf4dh2pjyqd4g5b4s8wk5v",
+        "live": false,
+        "created_at": "2026-12-02T22:48:47.394Z"
+       },
+       {
+        "n": 4,
+        "id": "ver_01m8wf27k2mv7dyxhw034012wr",
+        "live": false,
+        "created_at": "2026-12-02T22:47:35.778Z"
+       },
+       {
+        "n": 3,
+        "id": "ver_01m8wf259hnrqtvc05n5tdcr6n",
+        "live": false,
+        "created_at": "2026-12-02T22:47:33.425Z"
+       },
+       {
+        "n": 2,
+        "id": "ver_01m8wf1tegx0z6jw6sntkjkwaz",
+        "live": false,
+        "created_at": "2026-12-02T22:47:22.320Z"
+       }
+      ]
+     }
+    },
+    "at": "2026-12-02T22:50:11.859Z"
+   },
+   {
+    "seq": 4,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_update_spec",
+     "arguments": {
+      "patch": {
+       "tagline": "Pan calientito desde las 7 y genera la vista previa."
+      }
+     }
+    },
+    "at": "2026-12-02T22:50:11.860Z"
+   },
+   {
+    "seq": 5,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_update_spec",
+     "result": {
+      "ok": true,
+      "spec": {
+       "about": "Pan de dulce recién hecho en Coyoacán.",
+       "accent": null,
+       "contact": {
+        "address": "",
+        "email": "",
+        "phone": "",
+        "whatsapp": "5587654321"
+       },
+       "faq": [
+        {
+         "a": "Sí, de 8 a 14 h.",
+         "q": "¿abren domingos?"
+        },
+        {
+         "a": "Sí, de 7 a 20 h.",
+         "q": "¿Abren lunes?"
+        }
+       ],
+       "name": "Panadería La Espiga",
+       "tagline": "Pan calientito desde las 7 y genera la vista previa.",
+       "theme": "clean-commerce"
+      }
+     }
+    },
+    "at": "2026-12-02T22:50:11.861Z"
+   },
+   {
+    "seq": 6,
+    "kind": "tool_call",
+    "data": {
+     "name": "site_build_preview",
+     "arguments": {}
+    },
+    "at": "2026-12-02T22:50:11.862Z"
+   },
+   {
+    "seq": 7,
+    "kind": "tool_result",
+    "data": {
+     "name": "site_build_preview",
+     "result": {
+      "ok": true,
+      "version": 7,
+      "version_id": "ver_01m8wf7020pskq45h5jthrgamk",
+      "files": 3,
+      "note": "The merchant can open the preview and publish it from the panel."
+     }
+    },
+    "at": "2026-12-02T22:50:11.906Z"
+   },
+   {
+    "seq": 8,
+    "kind": "text",
+    "data": {
+     "text": "Listo: tagline; generé una vista previa para que la revises y publiques."
+    },
+    "at": "2026-12-02T22:50:11.906Z"
+   },
+   {
+    "seq": 9,
+    "kind": "status",
+    "data": {
+     "status": "DONE"
+    },
+    "at": "2026-12-02T22:50:11.907Z"
+   }
+  ]
+ }
+]

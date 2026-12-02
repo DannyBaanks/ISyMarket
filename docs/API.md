@@ -82,6 +82,24 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `GET /preview/<ver_id>/<spv_token>/…` | token en la ruta | — | misma CSP + `x-robots-tag: noindex`, `cache-control: no-store`; token caducado o ajeno ⇒ 404 |
 | `GET /tienda/<slug>` · `GET /pedido/<id>` | — | — | páginas propias del mercado (CSP estricta) |
 
+### Taller del agente
+
+Un agente sin interfaz edita el **borrador** de un sitio con cuatro herramientas (`site_get`,
+`site_update_spec`, `site_set_products`, `site_build_preview`) y genera vistas previas. Ninguna
+herramienta publica: publicar sigue siendo `POST /v1/sites/:id/publish` de una persona.
+
+| Método y ruta | Auth | Scope | Notas |
+|---|---|---|---|
+| `GET /v1/agent/backends` | sí | — | motores que **tú** puedes usar: `{backends:[{id, model, operator_only}]}`; los `operator_only` sólo aparecen a handles de `ISYMARKET_OPERATOR_HANDLES` |
+| `POST /v1/sites/:id/agent-sessions` ★ | humano | `site:write` | `{backend, task 5-2000}` ⇒ `201 {id, status:"RUNNING", events}`; acuña un token de agente `site:write` ligado al proveedor (15 min) que se revoca al terminar. Una sesión activa por persona (`409 SESSION_RUNNING`); sin motores `503 WORKBENCH_DISABLED` |
+| `GET /v1/sites/:id/agent-sessions` | sí | — | últimas 20 sesiones tuyas en ese sitio |
+| `GET /v1/agent-sessions/:id?after=<seq>` | dueño | — | estado + eventos (`status`, `text`, `tool_call`, `tool_result`, `error`) posteriores a `seq` (máx. 500) |
+| `POST /v1/agent-sessions/:id/cancel` ★ | dueño | — | aborta el motor y revoca su token al momento |
+
+Motores: `fixture` (determinista, sin IA), `nim` (NVIDIA NIM, API compatible con OpenAI),
+`codex` y `claude-code` (CLI oficiales con la sesión del propio operador; **sólo operador**).
+Tope de 12 llamadas a herramientas por sesión (`422 TOO_MANY_STEPS`).
+
 Todas las respuestas llevan `x-request-id`. 401/403/429 quedan en `denied_attempts` con ese id. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
 
-Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`, `NEVER_PUBLISHED`. `422 BUILD_FAILED`, `502 HOSTING_FAILED`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
+Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`, `NEVER_PUBLISHED`, `SESSION_RUNNING`. `422 BUILD_FAILED`, `502 HOSTING_FAILED`. Otros: `503 WORKBENCH_DISABLED`, `422 TOO_MANY_STEPS`, `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.

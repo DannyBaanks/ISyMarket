@@ -152,3 +152,31 @@ Append-only. Lo más nuevo al final.
 - Asistente con Claude real: NOT_DEMONSTRATED (no hay clave; probado contra un servidor falso local).
 - El título del panel muestra el nombre del borrador aunque la versión en línea sea otra.
 - La captura del preview sale a media animación de entrada del tema.
+
+
+## 2026-12-02 — Taller del agente
+
+**Qué**: sesiones de agente sin interfaz sobre el borrador de un sitio (`src/agents/workbench.ts`,
+servidor MCP `src/mcp/workbench_stdio.ts`, panel "Taller del agente" en `src/web/app.js`). Motores:
+fixture, NVIDIA NIM y, sólo para el operador, los CLI oficiales de Codex y Claude Code con su propia
+sesión. El modelo propone y genera vistas previas; publicar sigue siendo un botón humano.
+
+**Experimentos**
+- `bun test`: 125/125 (9 del taller, con un CLI falso que habla MCP real con el servidor del taller).
+- En vivo contra el servidor demo: NIM (eslogan + pregunta frecuente, v1), Codex con login de ChatGPT
+  (producto nuevo, 3 herramientas MCP, v2), Claude Code (pregunta frecuente, v3–v4). Nada publicado.
+- Panel en Chrome headless: sin errores de consola (`data/demo-workbench/shot.ts`).
+
+**Fallos propios**
+- Codex no veía el servidor MCP: el CLI lo arranca en un directorio temporal vacío y `ISYMARKET_DB`
+  relativo apuntaba a otra base. Ahora la ruta es absoluta (`c5fe91a`).
+- Claude Code mandó edición y build juntos y generó una versión de más por precaución (la v3 sí tenía
+  el cambio). El servidor MCP ahora ejecuta las llamadas en orden de llegada y lo dice en sus
+  instrucciones (`b77cd83`).
+- Panel: el cursor de eventos no se reiniciaba al lanzar otra sesión, y se pintaba un `false` junto
+  al estado. Corregidos (`ebccadd`).
+
+**Límites**
+- Codex/Claude Code dependen de la sesión del operador y de los términos de cada proveedor: demo, no
+  producción. Los resultados de herramientas de Claude Code llegan como texto, así que el panel no los
+  marca en rojo cuando son errores.
