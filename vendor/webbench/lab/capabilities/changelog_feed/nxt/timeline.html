@@ -1,0 +1,43 @@
+<section id="{{ @anchor }}" class="wb-chg wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-chg-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <ol class="wb-chg-list" id="chg-{{ @anchor }}"></ol>
+  </div>
+</section>
+<script type="application/json" id="cfg-chg-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var list = document.getElementById("chg-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-chg-{{ @anchor }}");
+  if (!list || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var entries = Array.isArray(cfg.entries) ? cfg.entries.slice() : [];
+  entries.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+  entries.forEach(function (e) {
+    var li = document.createElement("li");
+    li.className = "wb-chg-item";
+    var head = document.createElement("div");
+    head.className = "wb-chg-head";
+    var d = document.createElement("time");
+    d.textContent = e.date || "";
+    head.appendChild(d);
+    if (t(e.tag)) {
+      var tag = document.createElement("span");
+      tag.className = "wb-chg-tag";
+      tag.textContent = t(e.tag);
+      head.appendChild(tag);
+    }
+    var h = document.createElement("h3");
+    h.textContent = t(e.title);
+    var p = document.createElement("p");
+    p.textContent = t(e.body);
+    li.appendChild(head);
+    li.appendChild(h);
+    li.appendChild(p);
+    list.appendChild(li);
+  });
+})();
+</script>

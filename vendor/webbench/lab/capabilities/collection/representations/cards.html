@@ -1,0 +1,21 @@
+<section id="{{ @anchor }}" class="wb-collection wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <div class="wb-cards">
+    {{#each items}}
+    <article class="wb-card{{ @featured_class }}">
+      <p class="wb-card-kicker">{{ kicker }}</p>
+      <h3>{{ name }}</h3>
+      <p class="wb-card-price">{{ price }}</p>
+      <p class="wb-card-desc">{{ description }}</p>
+      <ul class="wb-card-list">
+        {{#each features}}<li>{{ . }}</li>{{/each}}
+      </ul>
+      <a class="wb-btn wb-btn-card" href="{{ @cta_href }}" target="{{ @cta_target }}">{{ cta }}</a>
+    </article>
+    {{/each}}
+  </div>
+</section>

@@ -1,0 +1,17 @@
+Identity: cap.web.spin_wheel
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Ruleta configurable de premios del contrato. Guarda en localStorage
+  si ya giro para no repetir.
+
+Representations:
+  - wheel: Ruleta + resultado
+
+Conformance:
+  1. slices (label, weight opcional) viven en el contrato.
+  2. Un giro por storage_key (localStorage).

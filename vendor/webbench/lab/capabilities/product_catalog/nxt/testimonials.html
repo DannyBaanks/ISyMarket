@@ -1,0 +1,45 @@
+<section class="testimonial-carousel" data-testimonial-carousel data-autoplay="{{autoplay}}" data-interval="{{interval}}">
+  <div class="testimonial-carousel__header">
+    <h3>{{heading}}</h3>
+    {{#if subheading}}<p>{{subheading}}</p>{{/if}}
+  </div>
+  <div class="testimonial-carousel__track" role="list">
+    {{#each testimonials}}
+    <article class="testimonial-card {{#if @first}}is-active{{/if}}" role="listitem">
+      <div class="testimonial-card__rating" aria-label="{{rating}} de 5 estrellas">
+        {{#range rating}}<span class="star filled">★</span>{{/range}}
+        {{#range (5 - rating)}}<span class="star">★</span>{{/range}}
+      </div>
+      <blockquote class="testimonial-card__text">{{text}}</blockquote>
+      <footer class="testimonial-card__author">
+        {{#if avatar}}
+        <img src="{{avatar}}" alt="{{author}}" width="48" height="48" class="testimonial-card__avatar">
+        {{/if}}
+        <div class="testimonial-card__author-info">
+          <cite class="testimonial-card__name">{{author}}</cite>
+          {{#if date}}<time class="testimonial-card__date" datetime="{{date}}">{{date}}</time>{{/if}}
+          {{#if verified}}<span class="testimonial-card__verified" aria-label="Compra verificada">✓</span>{{/if}}
+        </div>
+      </footer>
+      {{#if product_id}}
+      <a href="#product-{{product_id}}" class="testimonial-card__product-link">
+        {{#if_eq language 'es'}}Ver producto{{else}}View product{{/if_eq}}
+      </a>
+      {{/if}}
+    </article>
+    {{/each}}
+  </div>
+  <div class="testimonial-carousel__controls">
+    <button class="carousel-btn carousel-btn--prev" aria-label="{{#if_eq language 'es'}}Anterior{{else}}Previous{{/if_eq}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    </button>
+    <div class="carousel-dots" role="tablist" aria-label="Navegación de testimonios">
+      {{#each testimonials}}
+      <button class="carousel-dot {{#if @first}}is-active{{/if}}" role="tab" aria-selected="{{#if @first}}true{{else}}false{{/if_eq}}" aria-label="Testimonio {{add @index 1}}"></button>
+      {{/each}}
+    </div>
+    <button class="carousel-btn carousel-btn--next" aria-label="{{#if_eq language 'es'}}Siguiente{{else}}Next{{/if_eq}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+    </button>
+  </div>
+</section>

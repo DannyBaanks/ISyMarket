@@ -15,6 +15,23 @@ export interface CreatePnInput extends Omit<CreateQrInput, "expirationS"> {
   expirationS: number; // >= 360
 }
 
+export interface CreateLinkInput {
+  amountCents: number;
+  successUrl: string; // https (pey rejects anything else)
+  backUrl: string; // https
+  clientReferenceId: string; // <= 255
+  metadata: Record<string, string>;
+}
+
+/** GET /payment-link/{id}. Card or CoDi, chosen by the payer on pey's hosted page. */
+export interface PeyPaymentLink {
+  id: string;
+  amount: number;
+  status: "PENDING" | "PROCESSING" | "PAID" | "PARTIAL";
+  remainingAmount?: number;
+  transactions?: Array<{ transactionId: string; paymentMethod?: string; amount?: number; amountBreakdown?: { base?: number } }>;
+}
+
 export interface PeyTransaction {
   id: string;
   status: "PENDING" | "PAID";
@@ -33,6 +50,9 @@ export interface PeyClient {
   createPushNotification(i: CreatePnInput): Promise<{ transactionId: string; codiId: string }>;
   getTransaction(id: string): Promise<PeyTransaction | null>;
   listQrTransactions(idc: string): Promise<PeyTransaction[]>;
+  /** Payment links carry no bankAccountId: money goes to the account behind the API key. */
+  createPaymentLink(i: CreateLinkInput): Promise<{ id: string; url: string }>;
+  getPaymentLink(id: string): Promise<PeyPaymentLink | null>;
 }
 
 export class PeyError extends Error {
@@ -126,5 +146,23 @@ export class HttpPeyClient implements PeyClient {
       if (!next) break;
     }
     return out;
+  }
+
+  async createPaymentLink(i: CreateLinkInput) {
+    const r = await this.req(
+      "POST",
+      "/payment-link/create",
+      { amount: centsToMxn(i.amountCents), successUrl: i.successUrl, backUrl: i.backUrl, hasTip: false, clientReferenceId: i.clientReferenceId, metadata: i.metadata, isMultiplePayments: false },
+      true,
+    );
+    if (r.status !== 200 && r.status !== 201) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, r.json?.error?.message ?? "payment link rejected");
+    return { id: String(r.json.id), url: String(r.json.url) };
+  }
+
+  async getPaymentLink(id: string) {
+    const r = await this.req("GET", `/payment-link/${encodeURIComponent(id)}`);
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, "payment link lookup failed");
+    return r.json as PeyPaymentLink;
   }
 }

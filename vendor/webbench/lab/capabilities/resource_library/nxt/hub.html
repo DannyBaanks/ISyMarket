@@ -1,0 +1,68 @@
+<section id="{{ @anchor }}" class="wb-res wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-res-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <input class="wb-res-search" id="res-q-{{ @anchor }}" type="search" />
+    <div class="wb-res-cats" id="res-cats-{{ @anchor }}"></div>
+    <div class="wb-res-list" id="res-list-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-res-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var list = document.getElementById("res-list-{{ @anchor }}");
+  var cats = document.getElementById("res-cats-{{ @anchor }}");
+  var q = document.getElementById("res-q-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-res-{{ @anchor }}");
+  if (!list || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var items = Array.isArray(cfg.resources) ? cfg.resources : [];
+  var active = "";
+  if (q) q.placeholder = t(cfg.search_placeholder) || "Search";
+  function uniqueCats() {
+    var m = {};
+    items.forEach(function (r) { var c = t(r.category) || ""; if (c) m[c] = true; });
+    return Object.keys(m).sort();
+  }
+  function paintCats() {
+    if (!cats) return;
+    cats.innerHTML = "";
+    function add(label, val) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "wb-res-cat" + (active === val ? " is-on" : "");
+      b.textContent = label;
+      b.addEventListener("click", function () { active = val; paintCats(); paint(); });
+      cats.appendChild(b);
+    }
+    add(t(cfg.all_label) || "All", "");
+    uniqueCats().forEach(function (c) { add(c, c); });
+  }
+  function paint() {
+    var query = (q && q.value || "").toLowerCase().trim();
+    list.innerHTML = "";
+    items.forEach(function (r) {
+      var title = t(r.title);
+      var cat = t(r.category);
+      var desc = t(r.description);
+      if (active && cat !== active) return;
+      if (query && (title + " " + cat + " " + desc).toLowerCase().indexOf(query) < 0) return;
+      var a = document.createElement("a");
+      a.className = "wb-res-item";
+      a.href = r.url || "#";
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.innerHTML = "<strong></strong><span class=\"wb-res-catlabel\"></span><span class=\"wb-res-desc\"></span>";
+      a.querySelector("strong").textContent = title;
+      a.querySelector(".wb-res-catlabel").textContent = cat;
+      a.querySelector(".wb-res-desc").textContent = desc;
+      list.appendChild(a);
+    });
+  }
+  if (q) q.addEventListener("input", paint);
+  paintCats();
+  paint();
+})();
+</script>

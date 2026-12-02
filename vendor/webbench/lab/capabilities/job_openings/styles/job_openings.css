@@ -1,0 +1,11 @@
+.wb-jobs{padding-block:var(--space-section)}
+.wb-jobs-inner{max-width:40rem;margin:0 auto;padding-inline:1.25rem}
+.wb-jobs-list{margin-top:1.5rem;display:flex;flex-direction:column;gap:.55rem}
+.wb-jobs-item{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-md);padding:.2rem .9rem}
+.wb-jobs-item summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:1rem;padding:.85rem 0;color:var(--color-heading)}
+.wb-jobs-role{font-weight:600}
+.wb-jobs-meta{color:var(--color-muted);font-size:.85rem}
+.wb-jobs-body{padding:0 0 1rem;color:var(--color-text);line-height:1.45}
+.wb-jobs-req{color:var(--color-muted);font-size:.92rem}
+.wb-jobs-apply{display:inline-block;margin-top:.6rem;color:var(--color-on-accent);background:var(--color-accent);text-decoration:none;padding:.5rem .9rem;border-radius:var(--radius-md);font-weight:600}
+.wb-jobs-empty{color:var(--color-muted);text-align:center}

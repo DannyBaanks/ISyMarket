@@ -1,0 +1,14 @@
+<section id="{{ @anchor }}" class="wb-hero" data-iesy-section="{{ @identity }}">
+  <div class="wb-hero-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <{{ @heading_tag }} class="wb-hero-title">{{ title }}</{{ @heading_tag }}>
+    <p class="wb-hero-tagline">{{ tagline }}</p>
+    <div class="wb-hero-ctas">
+      <a class="wb-btn wb-btn-primary" href="{{ @cta_href }}" target="{{ @cta_target }}">{{ cta }}</a>
+      <a class="wb-btn wb-btn-ghost" href="{{ @cta2_href }}" target="{{ @cta2_target }}">{{ cta2 }}</a>
+    </div>
+    <p class="wb-hero-badge"><img src="{{ @logo }}" alt="" aria-hidden="true">{{ badge }}</p>
+  </div>
+  <div class="wb-hero-art" style="background-image:url('{{ @art }}')" aria-hidden="true"></div>
+  <div class="wb-hero-veil" aria-hidden="true"></div>
+</section>

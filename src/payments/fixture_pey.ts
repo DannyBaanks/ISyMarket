@@ -1,4 +1,4 @@
-import { centsToMxn, type CreatePnInput, type CreateQrInput, type PeyClient, type PeyTransaction, PeyError } from "./pey_client";
+import { centsToMxn, type CreateLinkInput, type CreatePnInput, type CreateQrInput, type PeyClient, type PeyPaymentLink, type PeyTransaction, PeyError } from "./pey_client";
 import { signStandardWebhook } from "./standard_webhooks";
 
 /**
@@ -13,7 +13,8 @@ export class FixturePeyClient implements PeyClient {
   private n = 0;
   readonly qrs = new Map<string, CreateQrInput & { createdAt: number }>();
   readonly pns = new Map<string, CreatePnInput>();
-  readonly txs = new Map<string, PeyTransaction & { qr?: string }>();
+  readonly txs = new Map<string, PeyTransaction & { qr?: string; link?: string }>();
+  readonly links = new Map<string, CreateLinkInput & { status: PeyPaymentLink["status"] }>();
   /** Test hooks: make the next create call fail in a given way. */
   failNext: null | "REJECTED" | "UNKNOWN_OUTCOME" = null;
   unavailable = false;
@@ -55,6 +56,46 @@ export class FixturePeyClient implements PeyClient {
   async listQrTransactions(idc: string) {
     if (this.unavailable) throw new PeyError("UNAVAILABLE", 503, "SERVICE_UNAVAILABLE", "fixture unavailable");
     return [...this.txs.values()].filter((t) => t.qr === idc);
+  }
+
+  async createPaymentLink(i: CreateLinkInput) {
+    this.maybeFail();
+    if (!(i.amountCents > 0)) throw new PeyError("REJECTED", 400, "INVALID_AMOUNT", "Amount must be greater than 0");
+    if (i.clientReferenceId.length > 255) throw new PeyError("REJECTED", 400, "INVALID_CLIENT_REFERENCE_ID", "clientReferenceId too long");
+    // pey requires https; the fixture also accepts http so a laptop demo works. Live mode never reaches here.
+    if (!/^https?:\/\//.test(i.successUrl) || !/^https?:\/\//.test(i.backUrl)) throw new PeyError("REJECTED", 400, "INVALID_URL", "Success URL and back URL must use HTTPS");
+    const id = this.id("fxpl");
+    this.links.set(id, { ...i, status: "PENDING" });
+    return { id, url: `fixture://pey/payment-link/${id}` };
+  }
+
+  async getPaymentLink(id: string): Promise<PeyPaymentLink | null> {
+    if (this.unavailable) throw new PeyError("UNAVAILABLE", 503, "SERVICE_UNAVAILABLE", "fixture unavailable");
+    const l = this.links.get(id);
+    if (!l) return null;
+    const txs = [...this.txs.values()].filter((t) => t.link === id && t.status === "PAID");
+    return {
+      id, amount: centsToMxn(l.amountCents), status: l.status, remainingAmount: l.status === "PAID" ? 0 : centsToMxn(l.amountCents),
+      transactions: txs.map((t) => ({ transactionId: t.id, paymentMethod: t.paymentMethod, amount: t.amount, amountBreakdown: t.amountBreakdown })),
+    };
+  }
+
+  /** Simulate a payer completing pey's hosted page (CARD by default). Returns the webhook pey would send. */
+  payLink(linkId: string, secret: string, opts: { method?: "CARD" | "CODI"; amountCents?: number; webhookId?: string } = {}) {
+    const l = this.links.get(linkId);
+    if (!l) throw new Error("unknown fixture payment link");
+    const cents = opts.amountCents ?? l.amountCents;
+    const tx: PeyTransaction & { link?: string } = {
+      id: this.id("fxtx"), status: "PAID", amount: centsToMxn(cents), amountBreakdown: { base: centsToMxn(cents), tip: 0, fee: 0 },
+      currency: "MXN", paymentMethod: opts.method ?? "CARD", payableType: "PAYMENT_LINK", payableId: linkId, datePaid: Math.floor(Date.now() / 1000), link: linkId,
+    };
+    this.txs.set(tx.id, tx);
+    l.status = "PAID";
+    const event = {
+      apiKeyId: "FIXTURE", type: "payment_link.status_updated", paymentLinkId: linkId, status: "PAID", clientReferenceId: l.clientReferenceId, remainingAmount: 0,
+      transactions: [{ transactionId: tx.id, paymentMethod: tx.paymentMethod, datePaid: tx.datePaid, amount: tx.amount, amountBreakdown: tx.amountBreakdown, metadata: { externalMetadata: l.metadata } }],
+    };
+    return { transactionId: tx.id, ...this.webhook(event, secret, opts.webhookId) };
   }
 
   /** Simulate the payer's bank paying a QR. Returns the webhook pey would send. */

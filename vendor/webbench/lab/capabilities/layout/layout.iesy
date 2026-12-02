@@ -1,0 +1,17 @@
+Identity: cap.web.layout
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Cascaron de la aplicacion: navegacion, orden de secciones, footer,
+  carga de content.json e hidratacion de hooks data-iesy.
+
+Representations:
+  - single_page: One-page con topbar fija, anclas y toggle de idioma
+
+Conformance:
+  1. La navegacion se construye desde el manifest, nunca a mano.
+  2. El layout hidrata textos desde content.json sin re-materializar.

@@ -1,0 +1,39 @@
+<section id="{{ @anchor }}" class="wb-share wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-share-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-share-row" id="share-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-share-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var row = document.getElementById("share-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-share-{{ @anchor }}");
+  if (!row || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var text = t(cfg.share_text) || document.title;
+  var url = cfg.share_url || window.location.href;
+  function btn(label, href, copy) {
+    var a = document.createElement(copy ? "button" : "a");
+    a.className = "wb-share-btn";
+    a.textContent = label;
+    if (copy) {
+      a.type = "button";
+      a.addEventListener("click", function () {
+        if (navigator.clipboard) navigator.clipboard.writeText(url);
+        a.textContent = t(cfg.copied_label) || "OK";
+      });
+    } else {
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener";
+    }
+    row.appendChild(a);
+  }
+  btn(t(cfg.whatsapp_label) || "WhatsApp", "https://wa.me/?text=" + encodeURIComponent(text + " " + url));
+  btn(t(cfg.copy_label) || "Copy", null, true);
+})();
+</script>

@@ -1,0 +1,77 @@
+<section id="{{ @anchor }}" class="wb-collection wb-board" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <div class="wb-board-stage" id="board-{{ @anchor }}"></div>
+</section>
+<script type="application/json" id="cfg-board-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.collection/board — tablero generico de registros con status.
+   No sabe que son eventos; solo pinta lo que el contrato Data le inyecta. */
+(function () {
+  var stage = document.getElementById('board-{{ @anchor }}');
+  var cfg = JSON.parse(document.getElementById('cfg-board-{{ @anchor }}').textContent);
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object') ? (v[lang()] || v.es || '') : (v || ''); }
+  var records = (cfg.events && (cfg.events.Events || cfg.events.Records)) || [];
+  var hidden = ['id', 'source'];
+  var filter = 'all';
+
+  function daysTo(dstr) {
+    var d = new Date(dstr + 'T00:00:00');
+    return isNaN(d) ? null : Math.ceil((d - new Date()) / 86400000);
+  }
+  function draw() {
+    stage.innerHTML = '';
+    /* stats por status */
+    var counts = {};
+    records.forEach(function (r) { counts[r.status] = (counts[r.status] || 0) + 1; });
+    var stats = document.createElement('div'); stats.className = 'wb-board-stats';
+    var all = document.createElement('button');
+    all.className = 'wb-board-stat' + (filter === 'all' ? ' is-on' : '');
+    all.innerHTML = '<strong>' + records.length + '</strong>' + t(cfg.label_all);
+    all.addEventListener('click', function () { filter = 'all'; draw(); });
+    stats.appendChild(all);
+    Object.keys(counts).forEach(function (st) {
+      var b = document.createElement('button');
+      b.className = 'wb-board-stat' + (filter === st ? ' is-on' : '');
+      b.innerHTML = '<strong>' + counts[st] + '</strong>' + st;
+      b.addEventListener('click', function () { filter = (filter === st ? 'all' : st); draw(); });
+      stats.appendChild(b);
+    });
+    stage.appendChild(stats);
+    /* lista ordenada por fecha */
+    var list = records.filter(function (r) { return filter === 'all' || r.status === filter; })
+      .slice().sort(function (a, b) { return String(a.fecha || '').localeCompare(String(b.fecha || '')); });
+    if (!list.length) {
+      var empty = document.createElement('p'); empty.className = 'wb-board-empty';
+      empty.textContent = t(cfg.empty); stage.appendChild(empty); return;
+    }
+    list.forEach(function (r) {
+      var card = document.createElement('article');
+      card.className = 'wb-board-card is-' + (r.status || 'na');
+      var head = document.createElement('div'); head.className = 'wb-board-card-head';
+      var title = document.createElement('strong');
+      title.textContent = (r.nombre || r.id || '—') + (r.evento ? ' · ' + r.evento : '');
+      var badge = document.createElement('span'); badge.className = 'wb-board-badge';
+      badge.textContent = r.status || '—';
+      head.appendChild(title); head.appendChild(badge);
+      card.appendChild(head);
+      var meta = document.createElement('p'); meta.className = 'wb-board-meta';
+      var days = daysTo(r.fecha);
+      meta.textContent = Object.keys(r).filter(function (k) {
+        return hidden.indexOf(k) < 0 && ['status', 'nombre', 'evento'].indexOf(k) < 0;
+      }).map(function (k) { return k + ': ' + r[k]; }).join('  ·  ') +
+        (days !== null && days >= 0 ? '  ·  ⏳ ' + days + ' ' + t(cfg.label_days) : '');
+      card.appendChild(meta);
+      stage.appendChild(card);
+    });
+  }
+  draw();
+  document.querySelectorAll('.wb-lang').forEach(function (b) {
+    b.addEventListener('click', function () { setTimeout(draw, 0); });
+  });
+})();
+</script>

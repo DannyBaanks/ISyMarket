@@ -1,0 +1,21 @@
+Identity: cap.web.section
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Representa un bloque de contenido singular de una pagina.
+  La capability NO sabe que es un "hero" ni un "about" — eso es
+  solo una Representation. El contenido vive en contratos de la
+  aplicacion; esta capability solo sabe materializar secciones.
+
+Representations:
+  - hero: Seccion de apertura a pantalla completa con CTA
+  - split: Texto + panel visual en dos columnas
+
+Conformance:
+  1. Nunca contiene logica de negocio.
+  2. Todo texto visible proviene de un contrato de contenido.
+  3. Todo texto localizable se emite con hook data-iesy.

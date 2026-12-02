@@ -1,0 +1,16 @@
+Identity: cap.web.step_wizard
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Asistente de pasos generico (preguntas del contrato, barra de progreso).
+
+Representations:
+  - wizard: Wizard multi-paso
+
+Conformance:
+  1. steps se declaran en el contrato.
+  2. Al terminar puede armar un wa.me / mailto con el resumen.

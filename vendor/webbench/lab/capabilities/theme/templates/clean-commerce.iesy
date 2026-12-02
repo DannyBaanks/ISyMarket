@@ -1,0 +1,40 @@
+Identity: theme.clean_commerce
+Layer: Content
+Capability: theme
+Description: 'Clean commerce: precise white space, cool neutrals, low-noise UI and
+  strong conversion hierarchy.'
+Tokens:
+  color-bg: '#FFFFFF'
+  color-bg-alt: '#F6F7F8'
+  color-surface: '#FFFFFF'
+  color-surface-deep: '#F1F3F5'
+  color-text: '#25282C'
+  color-heading: '#0D0F12'
+  color-muted: '#6C737D'
+  color-line: '#E2E5E9'
+  color-accent: '#111827'
+  color-accent-hover: '#000000'
+  color-accent-2: '#64748B'
+  color-on-accent: '#FFFFFF'
+  font-body: ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
+  font-display: ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
+  display-weight: '720'
+  display-tracking: -.05em
+  radius-sm: 7px
+  radius-md: 10px
+  radius-lg: 14px
+  radius-xl: 20px
+  radius-button: 10px
+  radius-control: 10px
+  space-section: 7rem
+  container-max: 1280px
+  catalog-columns: '3'
+  catalog-columns-wide: '4'
+  catalog-gap: 1rem
+  product-card-radius: 14px
+  product-card-bg: '#FFFFFF'
+  product-card-shadow: 0 1px 2px rgba(16,24,40,.04)
+  product-card-shadow-hover: 0 18px 45px -34px rgba(16,24,40,.4)
+  product-image-aspect: 4/5
+  hero-art-radius: 22px
+  grain-opacity: '0'

@@ -1,0 +1,34 @@
+<section id="{{ @anchor }}" class="wb-collection wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+  </header>
+  <div class="wb-grid">
+    {{#each items}}
+    <figure class="wb-tile wb-tile-linked" data-tone="{{ @tone }}" data-href="{{ @link }}"
+            style="background-image:url('{{ @image }}');background-position:{{ focal }}"
+            role="link" tabindex="0">
+      <figcaption><span data-iesy="{{ @identity }}.items.{{ @index }}.caption">{{ caption }}</span></figcaption>
+    </figure>
+    {{/each}}
+  </div>
+</section>
+<script>
+/* tile con enlace: si el contrato trae link, la figura completa abre ahi.
+   Sin link queda como figura estatica. */
+(function () {
+  document.querySelectorAll('.wb-tile-linked').forEach(function (tile) {
+    var href = tile.getAttribute('data-href');
+    if (!href) { tile.removeAttribute('role'); tile.removeAttribute('tabindex'); return; }
+    function go() {
+      if (href.charAt(0) === '#' || href.indexOf('http') === 0)
+        window.open(href, href.indexOf('http') === 0 ? '_blank' : '_self', 'noopener');
+      else window.location.href = href;
+    }
+    tile.addEventListener('click', go);
+    tile.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+    });
+  });
+})();
+</script>

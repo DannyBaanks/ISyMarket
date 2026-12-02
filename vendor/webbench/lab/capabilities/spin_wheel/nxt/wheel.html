@@ -1,0 +1,81 @@
+<section id="{{ @anchor }}" class="wb-spin wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-spin-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-spin-stage">
+      <div class="wb-spin-wheel" id="spin-wheel-{{ @anchor }}"></div>
+      <div class="wb-spin-pointer"></div>
+    </div>
+    <button type="button" class="wb-spin-btn" id="spin-btn-{{ @anchor }}"></button>
+    <p class="wb-spin-result" id="spin-result-{{ @anchor }}"></p>
+  </div>
+</section>
+<script type="application/json" id="cfg-spin-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var wheel = document.getElementById("spin-wheel-{{ @anchor }}");
+  var btn = document.getElementById("spin-btn-{{ @anchor }}");
+  var result = document.getElementById("spin-result-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-spin-{{ @anchor }}");
+  if (!wheel || !btn || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var slices = Array.isArray(cfg.slices) ? cfg.slices : [];
+  if (!slices.length) return;
+  var key = cfg.storage_key || "iesy.spin.{{ @anchor }}";
+  btn.textContent = t(cfg.spin_label) || "Spin";
+  var n = slices.length;
+  var grad = slices.map(function (s, i) {
+    var c = s.color || (i % 2 === 0 ? "var(--color-surface-deep)" : "var(--color-surface)");
+    var a0 = (i / n) * 360;
+    var a1 = ((i + 1) / n) * 360;
+    return c + " " + a0 + "deg " + a1 + "deg";
+  }).join(",");
+  wheel.style.background = "conic-gradient(" + grad + ")";
+  var labels = document.createElement("div");
+  labels.className = "wb-spin-labels";
+  slices.forEach(function (s, i) {
+    var lab = document.createElement("span");
+    lab.textContent = t(s.label);
+    lab.style.transform = "rotate(" + ((i + 0.5) / n * 360) + "deg) translateY(-6.2rem)";
+    labels.appendChild(lab);
+  });
+  wheel.appendChild(labels);
+
+  function weightedIndex() {
+    var weights = slices.map(function (s) { return Math.max(0.01, Number(s.weight) || 1); });
+    var sum = weights.reduce(function (a, b) { return a + b; }, 0);
+    var r = Math.random() * sum, acc = 0;
+    for (var i = 0; i < weights.length; i++) { acc += weights[i]; if (r <= acc) return i; }
+    return weights.length - 1;
+  }
+
+  try {
+    var saved = localStorage.getItem(key);
+    if (saved) {
+      btn.disabled = true;
+      if (result) result.textContent = (t(cfg.already_label) || "{prize}").replace("{prize}", saved);
+      return;
+    }
+  } catch (e) {}
+
+  var spinning = false;
+  btn.addEventListener("click", function () {
+    if (spinning) return;
+    spinning = true;
+    btn.disabled = true;
+    var idx = weightedIndex();
+    var sliceAngle = 360 / n;
+    var target = 360 * 5 + (360 - (idx + 0.5) * sliceAngle);
+    wheel.style.transition = "transform 4s cubic-bezier(.15,.85,.25,1)";
+    wheel.style.transform = "rotate(" + target + "deg)";
+    setTimeout(function () {
+      var prize = t(slices[idx].label);
+      if (result) result.textContent = (t(cfg.result_label) || "{prize}").replace("{prize}", prize);
+      try { localStorage.setItem(key, prize); } catch (e) {}
+      spinning = false;
+    }, 4200);
+  });
+})();
+</script>

@@ -1,0 +1,16 @@
+Identity: cap.web.map_embed
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Mapa embebido via URL del contrato (OpenStreetMap/Google embed).
+  Sin API key en el capability.
+
+Representations:
+  - frame: Iframe de mapa
+
+Conformance:
+  1. embed_url se declara en el contrato; el capability no inventa providers.

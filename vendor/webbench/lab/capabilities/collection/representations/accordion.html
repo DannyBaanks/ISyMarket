@@ -1,0 +1,14 @@
+<section id="{{ @anchor }}" class="wb-collection wb-narrow wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+  </header>
+  <div class="wb-accordion">
+    {{#each items}}
+    <details class="wb-acc-item">
+      <summary>{{ q }}</summary>
+      <p>{{ a }}</p>
+    </details>
+    {{/each}}
+  </div>
+</section>

@@ -19,6 +19,8 @@ export interface Limits {
   webhook: Limit;
   /** MCP over HTTP, per user. */
   mcp: Limit;
+  /** Anonymous store actions (create order, ask for a charge), per client IP. */
+  shop: Limit;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -28,6 +30,7 @@ export const DEFAULT_LIMITS: Limits = {
   sensitive: { max: 60, windowS: 60 },
   webhook: { max: 240, windowS: 60 },
   mcp: { max: 240, windowS: 60 },
+  shop: { max: 30, windowS: 60 },
 };
 
 export class RateLimiter {

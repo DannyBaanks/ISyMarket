@@ -1,0 +1,34 @@
+<div id="{{ @anchor }}" class="wb-print" data-iesy-section="{{ @identity }}">
+  <button type="button" class="wb-print-btn" id="print-btn-{{ @anchor }}"></button>
+</div>
+<script type="application/json" id="cfg-print-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var btn = document.getElementById("print-btn-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-print-{{ @anchor }}");
+  if (!btn || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  btn.textContent = t(cfg.button_label) || "Print";
+  btn.addEventListener("click", function () {
+    var sel = cfg.target_selector || "main";
+    var node = document.querySelector(sel);
+    if (!node) return;
+    document.body.classList.add("wb-print-mode");
+    document.body.setAttribute("data-print-target", sel);
+    var style = document.getElementById("wb-print-style-{{ @anchor }}");
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "wb-print-style-{{ @anchor }}";
+      style.textContent = "@media print{body.wb-print-mode *{visibility:hidden}body.wb-print-mode " + sel + ",body.wb-print-mode " + sel + " *{visibility:visible}body.wb-print-mode " + sel + "{position:absolute;left:0;top:0;width:100%}}";
+      document.head.appendChild(style);
+    }
+    window.print();
+    setTimeout(function () {
+      document.body.classList.remove("wb-print-mode");
+      document.body.removeAttribute("data-print-target");
+    }, 300);
+  });
+})();
+</script>

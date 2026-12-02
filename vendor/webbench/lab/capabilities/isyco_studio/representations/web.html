@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="{{ @lang_default }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ISyCo Studio · {{{ brand }}}</title>
+  <style>{{{ styles }}}</style>
+  <style>{{{ studio_styles }}}</style>
+</head>
+<body>
+  <div class="studio-root" id="studio-root">
+    <header class="studio-topbar">
+      <span class="studio-brand">
+        {{{ brand }}} <small>ISyCo Studio</small>
+      </span>
+      <span class="studio-mode-toggle">
+        <button data-mode="client" class="is-active">Cliente</button>
+        <button data-mode="pro">Pro</button>
+      </span>
+      <span style="color:var(--color-muted);font-size:.72rem;letter-spacing:.1em;">
+        📄 <span id="studio-active-section">Hero</span>
+      </span>
+    </header>
+
+    <aside class="studio-sidebar">
+      <h2>Secciones</h2>
+      <ul id="studio-sections">
+        {{#each sections}}
+        <li data-anchor="{{ @anchor }}" data-iesy-path="{{ @iesy_path }}">
+          {{{ label }}}
+          <small>{{ @capability }} · {{ @representation }}</small>
+        </li>
+        {{/each}}
+      </ul>
+    </aside>
+
+    <main class="studio-form" id="studio-form">
+      <p class="studio-eyebrow">Modo Cliente</p>
+      <h1 id="studio-form-title">Cargando…</h1>
+      <div id="studio-form-fields">
+        <p style="color:var(--color-muted)">Seleccioná una sección del panel izquierdo.</p>
+      </div>
+      <div class="studio-actions" id="studio-actions" style="display:none;">
+        <button class="studio-btn studio-btn-primary" id="studio-save">Guardar</button>
+        <button class="studio-btn studio-btn-ghost" id="studio-publish">Publicar</button>
+        <span style="color:var(--color-muted);font-size:.78rem" id="studio-form-hint"></span>
+      </div>
+    </main>
+
+    <section class="studio-preview">
+      <header class="studio-preview-head">
+        Preview · <span id="studio-preview-meta">—</span>
+        <button id="studio-refresh-preview">↻ Refrescar</button>
+      </header>
+      <iframe id="studio-iframe" title="Preview en vivo"></iframe>
+    </section>
+
+    <footer class="studio-status" id="studio-status">
+      <span class="dot"></span>
+      <span id="studio-status-msg">Listo.</span>
+    </footer>
+  </div>
+
+  <script type="application/json" id="studio-preview-base">{{{ preview_base }}}/preview</script>
+  <script>
+    {{{ studio_core }}}
+  </script>
+</body>
+</html>

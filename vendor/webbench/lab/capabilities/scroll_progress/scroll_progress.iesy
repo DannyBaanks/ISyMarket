@@ -1,0 +1,15 @@
+Identity: cap.web.scroll_progress
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Barra delgada superior que indica progreso de lectura de la pagina.
+
+Representations:
+  - line: Linea de progreso fijo arriba
+
+Conformance:
+  1. No requiere campos de negocio en el contrato.

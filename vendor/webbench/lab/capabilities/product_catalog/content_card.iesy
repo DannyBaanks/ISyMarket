@@ -1,0 +1,54 @@
+Identity: product_catalog.card
+Version: 0.1
+Status: Draft
+Layer: Capability
+Laboratory: web
+
+Description: "Tarjeta de producto individual con imagen, precio, badge, rating y CTA."
+
+Capability: cap.action
+Representation: product_card
+
+Content:
+  badge_variants:
+    nuevo:
+      class: "badge--nuevo"
+      es: "Nuevo"
+      en: "New"
+    oferta:
+      class: "badge--oferta"
+      es: "Oferta"
+      en: "Sale"
+    bestseller:
+      class: "badge--bestseller"
+      es: "Más vendido"
+      en: "Best Seller"
+    exclusivo:
+      class: "badge--exclusivo"
+      es: "Exclusivo"
+      en: "Exclusive"
+    limitado:
+      class: "badge--limitado"
+      es: "Edición limitada"
+      en: "Limited Edition"
+  cta_text:
+    es: "Añadir al carrito"
+    en: "Add to cart"
+  cta_variant: "primary"
+  show_rating: true
+  show_compare_at: true
+  show_installments: true
+  max_installments: 12
+  currency_symbol:
+    MXN: "$"
+    USD: "$"
+    EUR: "€"
+  out_of_stock_text:
+    es: "Agotado"
+    en: "Out of stock"
+  quick_view_enabled: true
+  wishlist_enabled: true
+
+Anchor: producto
+Capability: cap.action
+Representation: product_card

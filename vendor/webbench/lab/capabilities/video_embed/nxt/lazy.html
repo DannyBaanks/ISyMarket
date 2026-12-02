@@ -1,0 +1,33 @@
+<section id="{{ @anchor }}" class="wb-video wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-video-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-video-frame" id="vid-{{ @anchor }}">
+      <button type="button" class="wb-video-play" id="vid-play-{{ @anchor }}"></button>
+    </div>
+  </div>
+</section>
+<script type="application/json" id="cfg-vid-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var frame = document.getElementById("vid-{{ @anchor }}");
+  var play = document.getElementById("vid-play-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-vid-{{ @anchor }}");
+  if (!frame || !play || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  play.textContent = t(cfg.play_label) || "Play";
+  if (cfg.poster) frame.style.backgroundImage = "url(" + cfg.poster + ")";
+  play.addEventListener("click", function () {
+    if (!cfg.embed_url) return;
+    frame.innerHTML = "";
+    var iframe = document.createElement("iframe");
+    iframe.src = cfg.embed_url;
+    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+    iframe.allowFullscreen = true;
+    iframe.title = t(cfg.title) || "video";
+    frame.appendChild(iframe);
+  });
+})();
+</script>

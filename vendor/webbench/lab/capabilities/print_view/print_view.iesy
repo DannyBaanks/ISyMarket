@@ -1,0 +1,17 @@
+Identity: cap.web.print_view
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Boton que imprime solo una seccion objetivo (selector del contrato)
+  con estilos de impresion propios.
+
+Representations:
+  - button: Boton de imprimir seccion
+
+Conformance:
+  1. target_selector identifica la seccion a imprimir.
+  2. No depende de librerias externas.

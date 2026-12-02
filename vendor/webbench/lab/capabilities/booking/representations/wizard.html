@@ -1,0 +1,268 @@
+<section id="{{ @anchor }}" class="wb-booking wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+
+  <div class="wb-booking-card" data-anchor="{{ @anchor }}">
+    <!-- barra de pasos -->
+    <ol class="wb-bk-steps" id="bk-steps-{{ @anchor }}"></ol>
+
+    <!-- STEP 1: servicio -->
+    <div class="wb-bk-step" data-step="service">
+      <h3 class="wb-bk-step-title">{{ service_title }}</h3>
+      <div class="wb-bk-opts" data-role="services">
+        {{#each services}}
+        <button type="button" class="wb-bk-opt" data-id="{{ @id }}" data-price="{{ @price }}" data-duration="{{ @duration }}">
+          <span class="wb-bk-opt-icon">{{ icon }}</span>
+          <span class="wb-bk-opt-body">
+            <span class="wb-bk-opt-name">{{ name }}</span>
+            <span class="wb-bk-opt-desc">{{ desc }}</span>
+            <span class="wb-bk-opt-meta">{{ duration }} · {{ price }}</span>
+          </span>
+        </button>
+        {{/each}}
+      </div>
+    </div>
+
+    <!-- STEP 2: fecha -->
+    <div class="wb-bk-step" data-step="date" hidden>
+      <h3 class="wb-bk-step-title">{{ date_title }}</h3>
+      <div class="wb-bk-date-head">
+        <button type="button" class="wb-bk-nav" data-role="prev">&#8249;</button>
+        <span class="wb-bk-month" data-role="month"></span>
+        <button type="button" class="wb-bk-nav" data-role="next">&#8250;</button>
+      </div>
+      <div class="wb-bk-date-grid" data-role="dates"></div>
+      <p class="wb-bk-legend">{{ date_legend }}</p>
+    </div>
+
+    <!-- STEP 3: hora -->
+    <div class="wb-bk-step" data-step="time" hidden>
+      <h3 class="wb-bk-step-title">{{ time_title }}</h3>
+      <div class="wb-bk-time-grid" data-role="times"></div>
+    </div>
+
+    <!-- STEP 4: contacto -->
+    <div class="wb-bk-step" data-step="contact" hidden>
+      <h3 class="wb-bk-step-title">{{ contact_title }}</h3>
+      <form class="wb-bk-form" data-role="form">
+        <label class="wb-bk-field">
+          <span>{{ field_name }}</span>
+          <input type="text" name="name" required autocomplete="name">
+        </label>
+        <label class="wb-bk-field">
+          <span>{{ field_phone }}</span>
+          <input type="tel" name="phone" required autocomplete="tel">
+        </label>
+        <label class="wb-bk-field">
+          <span>{{ field_email }}</span>
+          <input type="email" name="email" autocomplete="email">
+        </label>
+        <label class="wb-bk-field">
+          <span>{{ field_notes }}</span>
+          <textarea name="notes" rows="3"></textarea>
+        </label>
+      </form>
+    </div>
+
+    <!-- STEP 5: confirmacion -->
+    <div class="wb-bk-step" data-step="confirm" hidden>
+      <h3 class="wb-bk-step-title">{{ confirm_title }}</h3>
+      <div class="wb-bk-summary" data-role="summary"></div>
+      <p class="wb-bk-done" data-role="done"></p>
+      <div class="wb-bk-cta-row">
+        <a class="wb-btn wb-btn-primary" data-role="wa" href="#" target="_blank" rel="noopener">{{ confirm_wa }}</a>
+        <a class="wb-btn wb-btn-ghost" data-role="mail" href="#" target="_blank" rel="noopener">{{ confirm_mail }}</a>
+      </div>
+    </div>
+
+    <div class="wb-bk-navrow">
+      <button type="button" class="wb-btn wb-btn-ghost" data-role="back" hidden>{{ back }}</button>
+      <button type="button" class="wb-btn wb-btn-primary" data-role="next" hidden>{{ next }}</button>
+      <button type="button" class="wb-btn wb-btn-primary" data-role="confirm" hidden>{{ confirm }}</button>
+    </div>
+  </div>
+</section>
+<script type="application/json" id="cfg-booking-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var anchor = "{{ @anchor }}";
+  var card = document.querySelector('[data-anchor="' + anchor + '"]');
+  var cfgEl = document.getElementById("cfg-booking-" + anchor);
+  if (!card || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var STORE_KEY = "iesy.booking." + anchor;
+  var steps = ["service", "date", "time", "contact", "confirm"];
+  var picks = { services: null, date: null, time: null, name: "", phone: "", email: "", notes: "" };
+  var viewDate = new Date(); viewDate.setDate(1);
+
+  var $ = function (sel) { return card.querySelector(sel); };
+  var $$ = function (sel) { return Array.prototype.slice.call(card.querySelectorAll(sel)); };
+  var stepsEl = $("#bk-steps-" + anchor);
+  var navBack = $('[data-role="back"]'), navNext = $('[data-role="next"]'), navConfirm = $('[data-role="confirm"]');
+
+  function ymd(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function parseYmd(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+
+  function blockedDates() {
+    var set = {};
+    (cfg.blocked_dates || []).forEach(function (d) { set[d] = true; });
+    if (cfg.weekend_off !== false) { set["sat"] = true; set["sun"] = true; }
+    return set;
+  }
+  function isBlocked(date) {
+    var b = blockedDates();
+    if (b[ymd(date)]) return true;
+    if (b["sat"] && date.getDay() === 6) return true;
+    if (b["sun"] && date.getDay() === 0) return true;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    return date < today;
+  }
+  function numWeeks(year, month) {
+    var first = new Date(year, month, 1);
+    var last = new Date(year, month + 1, 0);
+    var start = first.getDay();
+    return Math.ceil((start + last.getDate()) / 7);
+  }
+
+  function showStep(name) {
+    $$(".wb-bk-step").forEach(function (s) { s.hidden = s.getAttribute("data-step") !== name; });
+    var idx = steps.indexOf(name);
+    var last = name === "confirm";
+    navBack.hidden = idx === 0;
+    navNext.hidden = last || name !== "contact";
+    navConfirm.hidden = !last;
+    renderSteps(idx);
+    if (name === "time") renderTimes();
+    if (name === "confirm") renderSummary();
+  }
+  function renderSteps(activeIdx) {
+    var labels = [t(cfg.service_title), t(cfg.date_title), t(cfg.time_title), t(cfg.contact_title), t(cfg.confirm_title)];
+    stepsEl.innerHTML = "";
+    labels.forEach(function (lbl, i) {
+      var li = document.createElement("li");
+      li.textContent = lbl;
+      li.className = i < activeIdx ? "is-done" : (i === activeIdx ? "is-on" : "");
+      stepsEl.appendChild(li);
+    });
+  }
+  function renderDates() {
+    var y = viewDate.getFullYear(), m = viewDate.getMonth();
+    $('[data-role="month"]').textContent = viewDate.toLocaleString(lang(), { month: "long", year: "numeric" });
+    var grid = $('[data-role="dates"]');
+    grid.innerHTML = "";
+    var lead = new Date(y, m, 1).getDay();
+    var days = new Date(y, m + 1, 0).getDate();
+    for (var i = 0; i < lead; i++) {
+      var pad = document.createElement("span"); pad.className = "wb-bk-pad"; grid.appendChild(pad);
+    }
+    for (var d = 1; d <= days; d++) {
+      var dt = new Date(y, m, d);
+      var key = ymd(dt);
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = String(d);
+      btn.className = "wb-bk-day" + (isBlocked(dt) ? " is-off" : " is-free") + (picks.date === key ? " is-on" : "");
+      btn.disabled = isBlocked(dt);
+      btn.addEventListener("click", function (k) {
+        picks.date = k; renderDates();
+        showStep("time");
+      }.bind(null, key));
+      grid.appendChild(btn);
+    }
+  }
+  function renderTimes() {
+    var grid = $('[data-role="times"]');
+    grid.innerHTML = "";
+    (cfg.slots || ["09:00", "10:00", "11:00", "12:00", "16:00", "17:00", "18:00", "19:00"]).forEach(function (sl) {
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = sl;
+      btn.className = "wb-bk-time" + (picks.time === sl ? " is-on" : "");
+      btn.addEventListener("click", function () {
+        picks.time = sl; renderTimes();
+        showStep("contact");
+      });
+      grid.appendChild(btn);
+    });
+  }
+  function summaryText() {
+    var svc = picks.services || {};
+    var s = t(cfg.summary) + "\n\n";
+    s += t(cfg.lbl_service) + ": " + t(svc.name) + " (" + t(svc.duration) + ", " + t(svc.price) + ")\n";
+    s += t(cfg.lbl_date) + ": " + picks.date + "\n";
+    s += t(cfg.lbl_time) + ": " + picks.time + "\n";
+    s += t(cfg.lbl_name) + ": " + picks.name + "\n";
+    s += t(cfg.lbl_phone) + ": " + picks.phone + "\n";
+    if (picks.email) s += t(cfg.lbl_email) + ": " + picks.email + "\n";
+    if (picks.notes) s += t(cfg.lbl_notes) + ": " + picks.notes + "\n";
+    return s;
+  }
+  function renderSummary() {
+    var wrap = $('[data-role="summary"]');
+    wrap.innerHTML = "";
+    var svc = picks.services || {};
+    var rows = [
+      [t(cfg.lbl_service), t(svc.name) + " · " + t(svc.duration)],
+      [t(cfg.lbl_date), picks.date],
+      [t(cfg.lbl_time), picks.time],
+      [t(cfg.lbl_name), picks.name],
+      [t(cfg.lbl_phone), picks.phone],
+    ];
+    if (picks.email) rows.push([t(cfg.lbl_email), picks.email]);
+    rows.forEach(function (r) {
+      var row = document.createElement("div"); row.className = "wb-bk-sum-row";
+      var k = document.createElement("span"); k.className = "wb-bk-sum-key"; k.textContent = r[0];
+      var v = document.createElement("span"); v.className = "wb-bk-sum-val"; v.textContent = r[1];
+      row.appendChild(k); row.appendChild(v); wrap.appendChild(row);
+    });
+    var msg = encodeURIComponent(summaryText());
+    var phone = String(cfg.whatsapp || "").replace(/\D/g, "");
+    $('[data-role="wa"]').setAttribute("href", "https://wa.me/" + phone + "?text=" + msg);
+    var subject = encodeURIComponent(t(cfg.mail_subject) || "Reserva " + (picks.services && t(picks.services.name) || ""));
+    $('[data-role="mail"]').setAttribute("href", "mailto:" + (cfg.email || "") + "?subject=" + subject + "&body=" + msg);
+    var done = $('[data-role="done"]');
+    done.textContent = t(cfg.done_msg);
+    save();
+  }
+  function save() {
+    try {
+      var list = JSON.parse(localStorage.getItem("iesy.booking.list") || "[]");
+      list.push({ anchor: anchor, service: t(picks.services && picks.services.name), date: picks.date, time: picks.time, name: picks.name, phone: picks.phone, at: new Date().toISOString() });
+      localStorage.setItem("iesy.booking.list", JSON.stringify(list.slice(-100)));
+    } catch (e) {}
+  }
+
+  // eventos
+  $$('[data-role="services"] [data-id]').forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$('[data-role="services"] [data-id]').forEach(function (x) { x.classList.remove("is-on"); });
+      b.classList.add("is-on");
+      picks.services = { id: b.getAttribute("data-id"), name: { es: b.querySelector(".wb-bk-opt-name").textContent }, price: b.getAttribute("data-price"), duration: b.getAttribute("data-duration") };
+      showStep("date");
+    });
+  });
+  $('[data-role="prev"]').addEventListener("click", function () { viewDate.setMonth(viewDate.getMonth() - 1); renderDates(); });
+  $('[data-role="next"]').addEventListener("click", function () { viewDate.setMonth(viewDate.getMonth() + 1); renderDates(); });
+  navBack.addEventListener("click", function () {
+    var cur = $$(".wb-bk-step").filter(function (s) { return !s.hidden; })[0];
+    showStep(steps[steps.indexOf(cur.getAttribute("data-step")) - 1]);
+  });
+  navNext.addEventListener("click", function () {
+    var cur = $$(".wb-bk-step").filter(function (s) { return !s.hidden; })[0];
+    showStep(steps[steps.indexOf(cur.getAttribute("data-step")) + 1]);
+  });
+  navConfirm.addEventListener("click", function () { showStep("confirm"); });
+  $('[data-role="form"]').addEventListener("submit", function (e) { e.preventDefault(); });
+  $$('[data-role="form"] input, [data-role="form"] textarea').forEach(function (inp) {
+    inp.addEventListener("input", function () { picks[inp.name] = inp.value; });
+  });
+
+  renderSteps(0);
+  showStep("service");
+})();
+</script>

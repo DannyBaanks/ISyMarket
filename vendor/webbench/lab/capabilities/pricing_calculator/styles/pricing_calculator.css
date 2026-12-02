@@ -1,0 +1,8 @@
+.wb-price{padding-block:var(--space-section)}
+.wb-price-inner{max-width:28rem;margin:0 auto;padding-inline:1.25rem;text-align:center}
+.wb-price-label{display:block;margin:1.25rem 0 .5rem;color:var(--color-muted);font-size:.85rem;letter-spacing:.06em;text-transform:uppercase}
+.wb-price-range{width:100%}
+.wb-price-out{margin-top:1.25rem;display:flex;flex-direction:column;gap:.35rem}
+.wb-price-qty{color:var(--color-muted)}
+.wb-price-total{font-family:var(--font-display);font-size:2rem;color:var(--color-accent)}
+.wb-price-note{margin-top:1rem;color:var(--color-muted);font-size:.85rem}

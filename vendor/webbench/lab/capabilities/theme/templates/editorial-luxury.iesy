@@ -1,0 +1,42 @@
+Identity: theme.editorial_luxury
+Layer: Content
+Capability: theme
+Description: 'Editorial luxury: paper, ink, warm ivory, serif display, restrained
+  gold.'
+Tokens:
+  color-bg: '#F4F0E8'
+  color-bg-alt: '#ECE5D9'
+  color-surface: '#F9F6F0'
+  color-surface-deep: '#E9E1D3'
+  color-text: '#2B2824'
+  color-heading: '#151412'
+  color-muted: '#777064'
+  color-line: '#CFC5B7'
+  color-accent: '#8A6A35'
+  color-accent-hover: '#6F5327'
+  color-accent-2: '#B39A73'
+  color-on-accent: '#FFFDF7'
+  font-body: ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
+  font-display: Iowan Old Style,Palatino Linotype,Book Antiqua,Georgia,serif
+  display-weight: '500'
+  display-tracking: -.045em
+  radius-sm: 2px
+  radius-md: 4px
+  radius-lg: 6px
+  radius-xl: 8px
+  radius-button: 2px
+  radius-control: 2px
+  space-section: 8rem
+  container-max: 1320px
+  catalog-columns: '3'
+  catalog-columns-wide: '4'
+  catalog-gap: 1px
+  product-card-radius: 0px
+  product-card-border: '#CFC5B7'
+  product-card-bg: '#F9F6F0'
+  product-card-shadow: none
+  product-card-shadow-hover: 0 26px 55px -46px rgba(46,34,18,.55)
+  product-card-lift: -2px
+  product-image-aspect: 4/5
+  hero-art-radius: 2px
+  grain-opacity: '.028'

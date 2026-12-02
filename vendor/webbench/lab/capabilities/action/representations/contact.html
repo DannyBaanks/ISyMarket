@@ -1,0 +1,16 @@
+<section id="{{ @anchor }}" class="wb-action wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-action-card">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+    <div class="wb-channels">
+      {{#each channels}}
+      <a class="wb-channel" href="{{ @href }}" target="_blank" rel="noopener">
+        <span class="wb-channel-kind">{{ kind }}</span>
+        <span class="wb-channel-value">{{ @value }}</span>
+      </a>
+      {{/each}}
+    </div>
+    <p class="wb-action-note">{{ note }}</p>
+  </div>
+</section>

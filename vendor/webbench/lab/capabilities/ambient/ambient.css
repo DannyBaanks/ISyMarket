@@ -1,0 +1,2 @@
+/* cap.web.ambient — hereda .wb-toast de scene; acento propio */
+.wb-toast.wb-ambient{border-left-color:var(--color-line);font-style:italic;color:var(--color-muted)}

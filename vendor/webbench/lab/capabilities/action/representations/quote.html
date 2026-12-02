@@ -1,0 +1,332 @@
+<section id="{{ @anchor }}" class="wb-action wb-quote" data-iesy-section="{{ @identity }}">
+  <div class="wb-action-card wb-quote-card">
+    <img class="wb-quote-mark" src="{{ @logo }}" alt="" aria-hidden="true">
+    <div class="wb-quote-journey">
+      {{#each journey}}<span class="wb-quote-step">{{ . }}</span>{{/each}}
+    </div>
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+    <form class="wb-quote-form" data-whatsapp="{{ @whatsapp }}">
+      <label><span class="wb-field-label">{{ name_label }}</span>
+        <input name="nombre" type="text" placeholder="{{ @name_placeholder }}" required></label>
+      <label><span class="wb-field-label">{{ event_label }}</span>
+        <select name="evento">
+          {{#each event_options}}<option value="{{ @value }}">{{ @label }}</option>{{/each}}
+        </select></label>
+      <label><span class="wb-field-label">{{ date_label }}</span>
+        <input name="fecha" type="date" required></label>
+      <label><span class="wb-field-label">{{ guests_label }}</span>
+        <input name="invitados" type="number" min="{{ @guests_min }}" max="{{ @guests_max }}" placeholder="{{ @guests_placeholder }}" required></label>
+      <p class="wb-quote-furniture wb-field-full" hidden></p>
+      <div class="wb-quote-furniture-photos wb-field-full" hidden></div>
+      <label><span class="wb-field-label">{{ duration_label }}</span>
+        <select name="duracion">
+          {{#each duration_options}}<option value="{{ @value }}">{{ @label }}</option>{{/each}}
+        </select></label>
+      <label class="wb-field-full"><span class="wb-field-label">{{ package_label }}</span>
+        <select name="paquete">
+          {{#each package_options}}<option value="{{ @value }}">{{ @label }}</option>{{/each}}
+        </select></label>
+      <label class="wb-field-full wb-quote-addon" hidden>
+        <span class="wb-field-label">{{ bar_extra_label }}</span>
+        <span class="wb-quote-addon-choice"><input name="barra_extra" type="checkbox" value="si"> {{ bar_extra_hint }}</span>
+      </label>
+      <p class="wb-quote-tier-detail wb-field-full" hidden></p>
+      <p class="wb-quote-estimate wb-field-full" hidden></p>
+      {{#each extra_inputs}}
+      <label class="wb-field-full"><span class="wb-field-label">{{ label }}</span>
+        <input name="{{ @name }}" type="text" placeholder="{{ @placeholder }}"></label>
+      {{/each}}
+      {{#each extra_selects}}
+      <div class="wb-field-full"><span class="wb-field-label">{{ label }}</span>
+        <select name="{{ @name }}">
+          {{#each options}}<option value="{{ @value }}">{{ @label }}</option>{{/each}}
+        </select>
+        <div class="wb-quote-multi" data-field="{{ @name }}" hidden></div></div>
+      {{/each}}
+      <label class="wb-field-full"><span class="wb-field-label">{{ message_label }}</span>
+        <textarea name="mensaje" rows="3" placeholder="{{ @message_placeholder }}"></textarea></label>
+      <button type="submit" class="wb-btn wb-btn-primary wb-field-full">{{ submit }}</button>
+      <p class="wb-quote-submit-note wb-field-full">{{ submit_note }}</p>
+    </form>
+    <p class="wb-quote-done" hidden>{{ celebrate }}</p>
+    <p class="wb-action-note">{{ note }}</p>
+  </div>
+</section>
+<script type="application/json" id="cfg-quote-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.action/quote â€” generico: arma el mensaje desde los labels visibles,
+   asi el idioma del mensaje sigue al idioma activo de la pagina. El estimado
+   de precio es opcional: solo aparece si el contrato trae cfg.pricing. */
+(function () {
+  var form = document.querySelector('.wb-quote-form');
+  if (!form) return;
+  var cfgEl = document.getElementById('cfg-quote-{{ @anchor }}');
+  var cfg = cfgEl ? JSON.parse(cfgEl.textContent) : {};
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object') ? (v[lang()] || v.es || '') : (v || ''); }
+  function syncOptions(name, options) {
+    var select = form.elements[name];
+    if (!select || !options) return;
+    options.forEach(function (option, index) {
+      if (select.options[index]) select.options[index].textContent = t(option.label || option);
+    });
+    var group = form.querySelector('.wb-quote-multi[data-field="' + name + '"]');
+    if (group) group.querySelectorAll('label span').forEach(function (span, index) {
+      if (options[index]) span.textContent = t(options[index].label || options[index]);
+    });
+  }
+  function syncLocalizedOptions() {
+    syncOptions('evento', cfg.event_options);
+    syncOptions('duracion', cfg.duration_options);
+    syncOptions('paquete', cfg.package_options);
+    (cfg.extra_selects || []).forEach(function (field) { syncOptions(field.name, field.options); });
+  }
+  function syncPlaceholders() {
+    var placeholders = {nombre: cfg.name_placeholder, invitados: cfg.guests_placeholder, mensaje: cfg.message_placeholder};
+    Object.keys(placeholders).forEach(function (name) {
+      if (form.elements[name] && placeholders[name]) form.elements[name].placeholder = t(placeholders[name]);
+    });
+    (cfg.extra_inputs || []).forEach(function (field) {
+      if (form.elements[field.name] && field.placeholder) form.elements[field.name].placeholder = t(field.placeholder);
+    });
+  }
+  function selectedText(field) {
+    if (field.tagName === 'SELECT' && field.multiple) {
+      return Array.from(field.selectedOptions).map(function (option) { return option.textContent; }).join(', ');
+    }
+    return field.tagName === 'SELECT' && field.selectedIndex >= 0 ? field.options[field.selectedIndex].textContent : field.value;
+  }
+
+  (cfg.extra_selects || []).forEach(function (field) {
+    if (!field.multi) return;
+    var select = form.elements[field.name];
+    var group = form.querySelector('.wb-quote-multi[data-field="' + field.name + '"]');
+    if (!select || !group) return;
+    select.multiple = true;
+    select.selectedIndex = -1;
+    select.hidden = true;
+    (field.options || []).forEach(function (option, index) {
+      var label = document.createElement('label');
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = option.value || '';
+      var text = document.createElement('span');
+      text.textContent = t(option.label || option);
+      checkbox.addEventListener('change', function () { select.options[index].selected = checkbox.checked; });
+      label.appendChild(checkbox);
+      label.appendChild(text);
+      group.appendChild(label);
+    });
+    group.hidden = false;
+  });
+
+  function businessDate(offset) {
+    var parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: cfg.business_timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    var values = {};
+    parts.forEach(function (part) { values[part.type] = part.value; });
+    var date = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  }
+
+  /* Los tramos salen de las llaves de la propia tabla ("30-49", "150-199"),
+     no de numeros escritos aqui: si la tabla cambia, el corte cambia con ella. */
+  function bracket(tbl, g) {
+    var keys = Object.keys(tbl || {});
+    for (var i = 0; i < keys.length; i++) {
+      var r = keys[i].split('-');
+      if (g >= parseInt(r[0], 10) && g <= parseInt(r[1], 10)) return keys[i];
+    }
+    return null;
+  }
+  /* El contrato dice que texto del select apunta a que tabla. La capability
+     no conoce ningun nombre comercial. */
+  function tier(v) {
+    v = (v || '').toLowerCase();
+    var map = cfg.tier_match || {};
+    var hit = null;
+    Object.keys(map).forEach(function (needle) {
+      if (v.indexOf(needle.toLowerCase()) >= 0) hit = map[needle];
+    });
+    return hit;
+  }
+
+  var estimateEl = document.querySelector('.wb-quote-estimate');
+  var barExtraEl = form.elements.barra_extra;
+  var barExtraLabel = form.querySelector('.wb-quote-addon');
+  if (barExtraLabel) barExtraLabel.hidden = !cfg.bar_extra_label;
+  var tierDetailEl = document.querySelector('.wb-quote-tier-detail');
+  var dateEl = form.elements.fecha;
+  if (dateEl) {
+    dateEl.min = businessDate(0);
+    dateEl.max = businessDate(Number(cfg.booking_horizon_days || 365));
+    dateEl.addEventListener('input', function () { dateEl.setCustomValidity(''); });
+  }
+
+  function updateTierDetail() {
+    if (!tierDetailEl || !cfg.tier_details) return;
+    var tr = tier(form.elements.paquete && form.elements.paquete.value);
+    var txt = tr && cfg.tier_details[tr] ? t(cfg.tier_details[tr]) : '';
+    tierDetailEl.textContent = txt;
+    tierDetailEl.hidden = !txt;
+  }
+  var furnitureEl = document.querySelector('.wb-quote-furniture');
+  var furniturePhotosEl = document.querySelector('.wb-quote-furniture-photos');
+
+  function updateFurniture() {
+    if (!furnitureEl || !cfg.furniture_tiers) return;
+    var g = parseInt(form.elements.invitados && form.elements.invitados.value, 10);
+    if (!g) { furnitureEl.hidden = true; return; }
+    var row = cfg.furniture_tiers.filter(function (r) { return g >= r.min && g <= r.max; })[0];
+    if (!row) { furnitureEl.hidden = true; return; }
+    var parts = [];
+    for (var i = 0; i < row.bar; i++) parts.push('🍸');
+    for (var i = 0; i < row.backbar; i++) parts.push('🥃');
+    furnitureEl.hidden = false;
+    furnitureEl.textContent = t(cfg.furniture_label) + ': ' + parts.join(' ') + ' — ' + t(row.note);
+    if (furniturePhotosEl && cfg.bar_photos) {
+      var imgs = '';
+      if (row.bar > 0 && cfg.bar_photos.front) {
+        imgs += '<img class="wb-quote-furniture-photo" src="' + cfg.bar_photos.front + '" alt="' + t(cfg.bar_photo_front_alt) + '">';
+      }
+      if (row.backbar > 0 && cfg.bar_photos.back) {
+        imgs += '<img class="wb-quote-furniture-photo" src="' + cfg.bar_photos.back + '" alt="' + t(cfg.bar_photo_back_alt) + '">';
+      }
+      furniturePhotosEl.innerHTML = imgs;
+      furniturePhotosEl.hidden = !imgs;
+    } else if (furniturePhotosEl) {
+      furniturePhotosEl.hidden = true;
+    }  }
+
+  function updateEstimate() {
+    if (!estimateEl || !cfg.pricing) return;
+    var g = parseInt(form.elements.invitados && form.elements.invitados.value, 10);
+    var hrs = parseInt(form.elements.duracion && form.elements.duracion.value, 10);
+    var tr = tier(form.elements.paquete && form.elements.paquete.value);
+    if (!g || !hrs || !tr) { estimateEl.hidden = true; return; }
+    var tbl = cfg.pricing[tr];
+    if (!tbl) {
+      estimateEl.hidden = !cfg.estimate_manual;
+      estimateEl.textContent = t(cfg.estimate_manual);
+      return;
+    }
+    var b = bracket(tbl, g);
+    var table = b && cfg.pricing[tr][b];
+    var perPerson = table && table[String(hrs)];
+    /* fuera de tabla (por invitados o por horas) no es un hueco silencioso:
+       es el caso que Tobalá cotiza a mano. */
+    if (!perPerson) {
+      estimateEl.hidden = false;
+      estimateEl.textContent = t(cfg.estimate_oor);
+      return;
+    }
+    var baseTotal = perPerson * g;
+    var barExtra = 0;
+    if (barExtraEl && barExtraEl.checked) {
+      var extraBracket = bracket(cfg.bar_extra_prices, g);
+      barExtra = extraBracket ? Number(cfg.bar_extra_prices[extraBracket]) || 0 : 0;
+      if (!barExtra) {
+        estimateEl.hidden = false;
+        estimateEl.textContent = t(cfg.estimate_oor);
+        return;
+      }
+    }
+    var total = baseTotal + barExtra;
+    estimateEl.hidden = false;
+    if (barExtra) {
+      estimateEl.textContent = t(cfg.bar_extra_breakdown)
+        .replace(/\{estimate\}/g, t(cfg.estimate_label))
+        .replace(/\{base\}/g, baseTotal.toLocaleString('es-MX'))
+        .replace(/\{extra\}/g, barExtra.toLocaleString('es-MX'))
+        .replace(/\{total\}/g, total.toLocaleString('es-MX'))
+        .replace(/\{hint\}/g, t(cfg.estimate_hint));
+    } else {
+      estimateEl.textContent = t(cfg.estimate_label) + ': $' + total.toLocaleString('es-MX') +
+        ' MXN (' + t(cfg.estimate_hint) + ')';
+    }
+  }
+  ['invitados', 'duracion', 'paquete'].forEach(function (name) {
+    var el = form.elements[name];
+    if (el) el.addEventListener('input', updateEstimate);
+  });
+  if (barExtraEl) barExtraEl.addEventListener('change', updateEstimate);
+  var tierEl = form.elements.paquete;
+  if (tierEl) tierEl.addEventListener('input', updateTierDetail);
+  var guestsEl = form.elements.invitados;
+  if (guestsEl) guestsEl.addEventListener('input', updateFurniture);
+
+  /* preseleccion via URL: ?paquete=Premium (o cualquier name del form) */
+  new URLSearchParams(location.search).forEach(function (v, k) {
+    var el = form.elements[k];
+    if (!el) return;
+    if (el.tagName === 'SELECT') {
+      if (el.multiple) {
+        var values = v.split(',').map(function (item) { return item.trim().toLowerCase(); });
+        for (var j = 0; j < el.options.length; j++) {
+          var selected = values.indexOf(el.options[j].value.toLowerCase()) >= 0;
+          el.options[j].selected = selected;
+          var checkbox = form.querySelector('.wb-quote-multi[data-field="' + k + '"] input[value="' + el.options[j].value + '"]');
+          if (checkbox) checkbox.checked = selected;
+        }
+        return;
+      }
+      for (var i = 0; i < el.options.length; i++)
+        if (el.options[i].value.toLowerCase() === v.toLowerCase() || el.options[i].text.toLowerCase().indexOf(v.toLowerCase()) >= 0) el.selectedIndex = i;
+    } else { el.value = v; }
+  });
+  updateEstimate();
+  updateFurniture();
+  updateTierDetail();
+  syncLocalizedOptions();
+  syncPlaceholders();
+  document.addEventListener('iesy:lang', function () {
+    syncLocalizedOptions();
+    syncPlaceholders();
+    updateEstimate();
+    updateFurniture();
+    updateTierDetail();
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (dateEl && dateEl.value < dateEl.min) {
+      dateEl.setCustomValidity(t(cfg.date_past_error));
+      dateEl.reportValidity();
+      return;
+    }
+    if (dateEl && dateEl.value > dateEl.max) {
+      dateEl.setCustomValidity(t(cfg.date_horizon_error));
+      dateEl.reportValidity();
+      return;
+    }
+    var lines = [];
+    if (cfg.wa_intro) lines.push(t(cfg.wa_intro), '');
+    form.querySelectorAll('label').forEach(function (lab) {
+      if (lab.closest('.wb-quote-multi')) return;
+      var field = lab.querySelector('input,select,textarea');
+      if (!field || !field.value) return;
+      if (field.type === 'checkbox' && !field.checked) return;
+      var name = field.getAttribute('name');
+      var lbl = (cfg.wa_labels && cfg.wa_labels[name]) ? t(cfg.wa_labels[name]) : lab.querySelector('.wb-field-label').textContent;
+      lines.push(lbl + ': ' + selectedText(field));
+    });
+    (cfg.extra_selects || []).forEach(function (extra) {
+      var field = form.elements[extra.name];
+      if (!field || !field.value) return;
+      var lbl = (cfg.wa_labels && cfg.wa_labels[extra.name]) ? t(cfg.wa_labels[extra.name]) : t(extra.label);
+      lines.push(lbl + ': ' + selectedText(field));
+    });
+    if (estimateEl && !estimateEl.hidden) lines.push('💰 ' + estimateEl.textContent);
+    if (cfg.wa_outro) lines.push('', t(cfg.wa_outro));
+    var url = 'https://wa.me/' + form.getAttribute('data-whatsapp') +
+              '?text=' + encodeURIComponent(lines.join('\n'));
+    window.open(url, '_blank', 'noopener');
+    var done = document.querySelector('.wb-quote-done');
+    if (done) { done.hidden = false; done.scrollIntoView({behavior:'smooth', block:'center'}); }
+  });
+})();
+</script>

@@ -1,0 +1,21 @@
+<section id="{{ @anchor }}" class="wb-avail wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-avail-inner" id="avail-{{ @anchor }}"></div>
+</section>
+<script type="application/json" id="cfg-avail-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var box = document.getElementById("avail-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-avail-{{ @anchor }}");
+  if (!box || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var n = parseInt(cfg.remaining, 10);
+  if (isNaN(n)) n = 0;
+  var full = n <= 0;
+  box.className = "wb-avail-inner" + (full ? " is-full" : " is-open");
+  var label = full ? t(cfg.full_label) : t(cfg.open_label);
+  if (!full && label.indexOf("{n}") >= 0) label = label.replace("{n}", String(n));
+  box.textContent = label || (full ? "Full" : String(n));
+})();
+</script>

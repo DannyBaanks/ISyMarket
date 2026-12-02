@@ -1,0 +1,70 @@
+<section id="{{ @anchor }}" class="wb-agenda wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-agenda-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <select class="wb-agenda-month" id="agenda-month-{{ @anchor }}"></select>
+    <div class="wb-agenda-list" id="agenda-list-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-agenda-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var list = document.getElementById("agenda-list-{{ @anchor }}");
+  var month = document.getElementById("agenda-month-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-agenda-{{ @anchor }}");
+  if (!list || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var events = Array.isArray(cfg.events) ? cfg.events.slice() : [];
+  events.sort(function (a, b) { return String(a.date || "").localeCompare(String(b.date || "")); });
+  var months = {};
+  events.forEach(function (e) {
+    var d = String(e.date || "");
+    if (d.length >= 7) months[d.slice(0, 7)] = true;
+  });
+  if (month) {
+    var all = document.createElement("option");
+    all.value = "";
+    all.textContent = t(cfg.all_months_label) || "All";
+    month.appendChild(all);
+    Object.keys(months).sort().forEach(function (m) {
+      var o = document.createElement("option");
+      o.value = m; o.textContent = m;
+      month.appendChild(o);
+    });
+  }
+  function paint() {
+    var filter = month && month.value || "";
+    list.innerHTML = "";
+    events.forEach(function (e) {
+      var d = String(e.date || "");
+      if (filter && d.slice(0, 7) !== filter) return;
+      var art = document.createElement("article");
+      art.className = "wb-agenda-item";
+      var time = document.createElement("time");
+      time.textContent = d;
+      var h = document.createElement("h3");
+      h.textContent = t(e.title);
+      var place = document.createElement("p");
+      place.className = "wb-agenda-place";
+      place.textContent = t(e.place);
+      var body = document.createElement("p");
+      body.textContent = t(e.body);
+      art.appendChild(time);
+      art.appendChild(h);
+      if (t(e.place)) art.appendChild(place);
+      if (t(e.body)) art.appendChild(body);
+      list.appendChild(art);
+    });
+    if (!list.children.length) {
+      var empty = document.createElement("p");
+      empty.className = "wb-agenda-empty";
+      empty.textContent = t(cfg.empty_label) || "—";
+      list.appendChild(empty);
+    }
+  }
+  if (month) month.addEventListener("change", paint);
+  paint();
+})();
+</script>

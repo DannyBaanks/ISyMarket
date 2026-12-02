@@ -1,0 +1,34 @@
+<div id="{{ @anchor }}" class="wb-nbar" data-iesy-section="{{ @identity }}" hidden>
+  <div class="wb-nbar-inner">
+    <span class="wb-nbar-msg" id="nbar-msg-{{ @anchor }}"></span>
+    <a class="wb-nbar-cta" id="nbar-cta-{{ @anchor }}" href="#" hidden></a>
+    <button type="button" class="wb-nbar-x" id="nbar-x-{{ @anchor }}" aria-label="close">x</button>
+  </div>
+</div>
+<script type="application/json" id="cfg-nbar-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var bar = document.getElementById("{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-nbar-{{ @anchor }}");
+  var msg = document.getElementById("nbar-msg-{{ @anchor }}");
+  var cta = document.getElementById("nbar-cta-{{ @anchor }}");
+  var x = document.getElementById("nbar-x-{{ @anchor }}");
+  if (!bar || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  var key = cfg.storage_key || ("iesy.nbar." + (cfg.id || "{{ @anchor }}"));
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
+  if (msg) msg.textContent = t(cfg.message);
+  if (cta && t(cfg.cta)) {
+    cta.hidden = false;
+    cta.textContent = t(cfg.cta);
+    cta.setAttribute("href", cfg.cta_href || "#");
+  }
+  bar.removeAttribute("hidden");
+  if (x) x.addEventListener("click", function () {
+    try { localStorage.setItem(key, "1"); } catch (e) {}
+    bar.setAttribute("hidden", "");
+  });
+})();
+</script>

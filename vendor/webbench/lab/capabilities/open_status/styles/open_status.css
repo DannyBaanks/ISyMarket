@@ -1,0 +1,4 @@
+.wb-open{display:inline-flex}
+.wb-open-pill{display:inline-flex;align-items:center;gap:.4rem;padding:.35rem .8rem;border-radius:999px;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase}
+.wb-open-pill.is-open{background:color-mix(in srgb,var(--color-accent) 18%,var(--color-bg));color:var(--color-accent)}
+.wb-open-pill.is-closed{background:var(--color-surface-deep);color:var(--color-muted)}

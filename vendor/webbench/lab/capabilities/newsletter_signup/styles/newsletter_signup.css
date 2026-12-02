@@ -1,0 +1,6 @@
+.wb-news{padding-block:var(--space-section)}
+.wb-news-inner{max-width:28rem;margin:0 auto;padding-inline:1.25rem;text-align:center}
+.wb-news-sub{color:var(--color-muted);margin:.5rem 0 1.25rem}
+.wb-news-form{display:flex;flex-wrap:wrap;gap:.5rem}
+.wb-news-input{flex:1;min-width:12rem;padding:.7rem .9rem;border-radius:var(--radius-md);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-heading)}
+.wb-news-btn{background:var(--color-accent);color:var(--color-on-accent);border:0;border-radius:var(--radius-md);padding:.7rem 1.1rem;font-weight:600;cursor:pointer}

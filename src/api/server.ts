@@ -14,6 +14,8 @@ import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../mark
 import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
+import { createSite, getSite, listMySites, publicCatalog, publishSite, servePublicFile, setProducts, updateSite } from "../commerce/sites";
+import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
 export interface AppOptions {
@@ -29,12 +31,16 @@ export interface AppOptions {
   mcpAllowedOrigins?: string[];
   /** Host header values accepted on /mcp. Unset = any (bind to loopback or put a proxy in front). */
   mcpAllowedHosts?: string[];
+  /** Absolute public URL of this server (https in live mode). Needed for pey payment links (card). */
+  publicUrl?: string | null;
 }
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/[^/]+\/(publish|pos-orders)$)/;
+/** Anonymous store routes: limited per client IP. */
+const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
 
-type Handler = (ctx: { db: DB; pay: PaymentsConfig; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
+type Handler = (ctx: { db: DB; pay: PaymentsConfig; opts: AppOptions; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
   method: string;
   pattern: RegExp;
@@ -123,7 +129,42 @@ r("POST", "/v1/contracts/:id/worker-runs", ({ db, principal, params, body }) => 
 r("POST", "/v1/worker-runs/:id/cancel", ({ db, principal, params }) => cancelRun(db, principal(), params[0]!));
 r("GET", "/v1/worker-runs/:id", ({ db, principal, params }) => getRun(db, principal(), params[0]!));
 
+// ---- phase 4: sites (webbench) and commerce (store orders + counter, paid by CoDi / pey link)
+const SLUG = "([a-z0-9][a-z0-9-]{1,38}[a-z0-9])";
+const buyer = (req: Request, principal: () => Principal) => ({ token: req.headers.get("x-order-token"), principal: req.headers.has("authorization") ? principal() : null });
+r("POST", "/v1/sites", ({ db, principal, body }) => createSite(db, principal(), body), true, true);
+r("GET", "/v1/sites", ({ db, principal }) => listMySites(db, principal()));
+r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/sites/:id/publish", ({ db, principal, params }) => publishSite(db, principal(), params[0]!), true, true);
+r("GET", "/v1/sites/:id/orders", ({ db, principal, params }) => listSiteOrders(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/pos-orders", ({ db, principal, params, body }) => createPosOrder(db, principal(), params[0]!, body), true, true);
+routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
+routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/orders$`), handler: ({ db, params, body }) => createOnlineOrder(db, params[0]!, body), auth: false });
+r("GET", "/v1/orders/:id", ({ db, req, principal, params }) => getOrder(db, params[0]!, buyer(req, principal)), false);
+r("POST", "/v1/orders/:id/pay", ({ db, pay, opts, req, principal, params, body }) => payOrder(db, pay, { publicBaseUrl: opts.publicUrl ?? null }, params[0]!, buyer(req, principal), body), false);
+r("POST", "/v1/orders/:id/refresh", ({ db, pay, req, principal, params }) => refreshOrder(db, pay, params[0]!, buyer(req, principal)), false);
+r("GET", "/v1/orders/:id/receipt", ({ db, req, principal, params }) => orderReceipt(db, params[0]!, buyer(req, principal)), false);
+r("POST", "/v1/orders/:id/cancel", ({ db, principal, params }) => cancelOrder(db, principal(), params[0]!));
+// FIXTURE ONLY: simulate the payer completing the open charge of an order (QR, push or card link).
+r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, params, body }) => {
+  if (pay.mode !== "fixture" || !pay.client || pay.client.live) throw new MarketError(404, "NOT_FOUND", "no such route");
+  const o = getOrder(db, params[0]!, buyer(req, principal)) as Record<string, any>;
+  const p = o.payment;
+  if (!p) throw conflict("no charge requested yet", "INVALID_STATE");
+  const row = db.query("SELECT * FROM order_payments WHERE id = ?").get(p.id) as Record<string, any>;
+  const fx = pay.client as FixturePeyClient;
+  const method = body.card_method === "CODI" ? "CODI" : "CARD";
+  const hook = row.method === "QR" ? fx.payQr(row.pey_qr_id, pay.webhookSecret) : row.method === "PN" ? fx.payPn(row.pey_transaction_id, pay.webhookSecret) : fx.payLink(row.pey_link_id, pay.webhookSecret, { method });
+  const res = await handlePeyWebhook(db, pay, hook.body, hook.headers);
+  return { fixture: true, webhook_status: res.status, webhook: res.body, order: getOrder(db, params[0]!, buyer(req, principal)) };
+}, false);
+
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
+
+/** The market's own pages. Product images on the store page may come from any https host. */
+const WEB_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'";
 
 const json = (status: number, data: unknown) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -182,11 +223,20 @@ export function createApp(db: DB, opts: AppOptions) {
         return json(res.status, res.body);
       }
       if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, tooMany);
+      if (req.method === "GET" && url.pathname.startsWith("/s/")) {
+        const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
+        if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });
+        const res = m && !(m[3] ?? "").includes("..") ? servePublicFile(db, m[1]!, m[3] ?? "") : null;
+        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      if (req.method === "GET" && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
+        return new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      }
       if (req.method === "GET" && opts.webDir && !url.pathname.startsWith("/v1/")) {
         const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         if (/^[a-z0-9_.-]+$/i.test(name)) {
           const f = Bun.file(`${opts.webDir}/${name}`);
-          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
         }
       }
       for (const rt of routes) {
@@ -221,7 +271,8 @@ export function createApp(db: DB, opts: AppOptions) {
         };
         if (rt.auth) principal();
         if (req.method === "POST" && SENSITIVE.test(url.pathname) && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
-        const ctx = { db, pay, req, url, params: m.slice(1), body, principal };
+        if (req.method === "POST" && SHOP.test(url.pathname) && (retry = limiter.hit("shop", ip))) return tooMany(retry);
+        const ctx = { db, pay, opts, req, url, params: m.slice(1), body, principal };
 
         const key = req.headers.get("idempotency-key");
         if (rt.idempotent && key) return await idempotent(db, principal(), key, `${req.method} ${url.pathname}`, body, () => rt.handler(ctx));

@@ -1,0 +1,15 @@
+Identity: cap.web.newsletter_signup
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Formulario de suscripcion. Arma mailto o wa.me; no asume backend.
+
+Representations:
+  - form: Formulario simple
+
+Conformance:
+  1. Labels y destino (mailto / whatsapp) viven en el contrato.

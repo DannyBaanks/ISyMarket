@@ -1,0 +1,51 @@
+<section id="{{ @anchor }}" class="wb-cmp wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-cmp-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-cmp-wrap" id="cmp-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-cmp-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var wrap = document.getElementById("cmp-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-cmp-{{ @anchor }}");
+  if (!wrap || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var cols = Array.isArray(cfg.columns) ? cfg.columns : [];
+  var rows = Array.isArray(cfg.rows) ? cfg.rows : [];
+  var table = document.createElement("table");
+  table.className = "wb-cmp-table";
+  var thead = document.createElement("thead");
+  var hr = document.createElement("tr");
+  hr.appendChild(document.createElement("th"));
+  cols.forEach(function (c) {
+    var th = document.createElement("th");
+    th.textContent = t(c);
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  var tbody = document.createElement("tbody");
+  rows.forEach(function (r) {
+    var tr = document.createElement("tr");
+    var th = document.createElement("th");
+    th.textContent = t(r.feature);
+    tr.appendChild(th);
+    var cells = Array.isArray(r.cells) ? r.cells : [];
+    cols.forEach(function (_, idx) {
+      var td = document.createElement("td");
+      var cell = cells[idx];
+      if (cell === true || cell === "yes") td.textContent = "✓";
+      else if (cell === false || cell === "no") td.textContent = "—";
+      else td.textContent = t(cell);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+})();
+</script>

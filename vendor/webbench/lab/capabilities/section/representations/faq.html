@@ -1,0 +1,14 @@
+<section class="wb-faq" id="{{ @anchor }}" data-iesy-section="{{ @identity }}">
+  <header class="wb-section-header">
+    <h2 class="wb-section-title">{{ heading }}</h2>
+    {{#if subheading}}<p class="wb-section-subheading">{{ subheading }}</p>{{/if}}
+  </header>
+  <div class="wb-faq-list">
+    {{#each faqs}}
+    <details class="wb-faq-item">
+      <summary class="wb-faq-question">{{ question }}</summary>
+      <div class="wb-faq-answer">{{ answer }}</div>
+    </details>
+    {{/each}}
+  </div>
+</section>

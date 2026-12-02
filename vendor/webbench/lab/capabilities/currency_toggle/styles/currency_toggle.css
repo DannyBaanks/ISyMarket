@@ -1,0 +1,4 @@
+.wb-cur{display:inline-flex}
+.wb-cur-inner{display:inline-flex;gap:.3rem;padding:.2rem;border:1px solid var(--color-line);border-radius:999px;background:var(--color-surface)}
+.wb-cur-btn{border:0;background:transparent;color:var(--color-muted);padding:.35rem .7rem;border-radius:999px;cursor:pointer;font:inherit;font-size:.8rem;letter-spacing:.04em}
+.wb-cur-btn.is-on{background:var(--color-accent);color:var(--color-on-accent)}

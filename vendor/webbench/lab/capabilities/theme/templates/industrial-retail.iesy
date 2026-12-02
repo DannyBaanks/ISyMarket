@@ -1,0 +1,43 @@
+Identity: theme.industrial_retail
+Layer: Content
+Capability: theme
+Description: 'Industrial retail: high-contrast catalog system for tools, automotive
+  and work equipment.'
+Tokens:
+  color-bg: '#E9E7E1'
+  color-bg-alt: '#DDDBD4'
+  color-surface: '#F2F0EA'
+  color-surface-deep: '#D6D3CA'
+  color-text: '#252521'
+  color-heading: '#11110F'
+  color-muted: '#67665F'
+  color-line: '#B9B6AC'
+  color-accent: '#F35B21'
+  color-accent-hover: '#D9430B'
+  color-accent-2: '#263A46'
+  color-on-accent: '#FFFFFF'
+  font-body: Arial Narrow,Roboto Condensed,Arial,sans-serif
+  font-display: Arial Black,Arial Narrow,Arial,sans-serif
+  display-weight: '800'
+  display-tracking: -.055em
+  radius-sm: 0px
+  radius-md: 0px
+  radius-lg: 0px
+  radius-xl: 0px
+  radius-button: 0px
+  radius-control: 0px
+  space-section: 6.5rem
+  container-max: 1360px
+  catalog-columns: '3'
+  catalog-columns-wide: '4'
+  catalog-gap: .7rem
+  product-card-radius: 0px
+  product-card-bg: '#F2F0EA'
+  product-card-border: '#B9B6AC'
+  product-card-shadow: none
+  product-card-shadow-hover: 10px 10px 0 rgba(17,17,15,.12)
+  product-card-lift: -2px
+  product-image-aspect: 1/1
+  product-image-fit: contain
+  hero-art-radius: 0px
+  grain-opacity: '.032'

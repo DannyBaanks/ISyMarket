@@ -1,0 +1,15 @@
+Identity: cap.web.comparison_table
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Tabla de comparacion generica (columnas = planes, filas = features).
+
+Representations:
+  - table: Tabla responsive
+
+Conformance:
+  1. columns, rows y celdas se declaran en el contrato.

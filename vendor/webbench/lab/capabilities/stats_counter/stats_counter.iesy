@@ -1,0 +1,16 @@
+Identity: cap.web.stats_counter
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Numeros que animan al entrar en viewport. Etiquetas y valores viven en el contrato.
+
+Representations:
+  - row: Fila de estadisticas animadas
+
+Conformance:
+  1. Valores y labels en Content.items.
+  2. La animacion solo corre una vez al hacerse visible.

@@ -1,0 +1,17 @@
+Identity: cap.web.location_finder
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Directorio de sedes con busqueda y filtro por ciudad. Cada sede declara
+  sus propios datos en el contrato.
+
+Representations:
+  - directory: Lista filtrable de sedes
+
+Conformance:
+  1. Sedes viven en Content.locations.
+  2. El filtro no asume backend.

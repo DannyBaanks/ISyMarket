@@ -1,0 +1,16 @@
+Identity: cap.web.job_openings
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Vacantes con descripcion y requisitos colapsables. CTA de postulacion
+  desde el contrato (mailto / url / whatsapp).
+
+Representations:
+  - accordion: Lista de vacantes
+
+Conformance:
+  1. jobs se declaran en el contrato.

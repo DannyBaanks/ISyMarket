@@ -1,0 +1,27 @@
+Identity: cap.web.personality
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description: >
+  Una personalidad es un perfil: una declaracion que preajusta tokens
+  de theme y heartbeat en un solo gesto. Mismo concepto que los
+  profiles del FilePack (mini/lite/full), aplicado a como se siente
+  la experiencia. El visitante elige el vibe; la pagina entera cambia.
+
+Heartbeat: >
+  calm      la experiencia casi no se mueve
+  dynamic   ritmo normal
+  immersive todo responde y respira
+
+Precedence: >
+  theme (base) < scene (hora del dia) < personality (eleccion del
+  visitante). La eleccion humana siempre gana.
+
+Conformance:
+  1. Las personalidades viven en el contrato de la app. La capability
+     no conoce ningun vibe.
+  2. La eleccion persiste entre visitas (localStorage iesy.personality).
+  3. Sin contrato Personality en el manifest, no existe el selector.

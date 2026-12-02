@@ -305,6 +305,97 @@ CREATE TABLE IF NOT EXISTS webhook_receipts (
   updated_at  TEXT NOT NULL
 );
 
+-- ---- Phase 4: sites (webbench) and commerce (orders paid by CoDi QR / push / pey payment link)
+CREATE TABLE IF NOT EXISTS sites (
+  id           TEXT PRIMARY KEY,
+  provider_id  TEXT NOT NULL REFERENCES providers(id),
+  slug         TEXT NOT NULL UNIQUE,
+  spec         TEXT NOT NULL,                        -- canonical JSON of the validated spec
+  status       TEXT NOT NULL CHECK (status IN ('DRAFT','PUBLISHED','SUSPENDED')),
+  build_sha256 TEXT,                                 -- hash over the published file set
+  built_at     TEXT,
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_files (
+  site_id TEXT NOT NULL REFERENCES sites(id),
+  path    TEXT NOT NULL,
+  mime    TEXT NOT NULL,
+  content BLOB NOT NULL,
+  sha256  TEXT NOT NULL,
+  PRIMARY KEY (site_id, path)
+);
+CREATE TABLE IF NOT EXISTS site_products (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  sku         TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category    TEXT NOT NULL DEFAULT '',
+  price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+  image_url   TEXT NOT NULL DEFAULT '',
+  active      INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  position    INTEGER NOT NULL DEFAULT 0,             -- order the merchant listed them in
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  UNIQUE (site_id, sku)
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id           TEXT PRIMARY KEY,
+  site_id      TEXT NOT NULL REFERENCES sites(id),
+  channel      TEXT NOT NULL CHECK (channel IN ('ONLINE','POS')),
+  items        TEXT NOT NULL,                        -- JSON snapshot: sku, name, unit_cents, qty (server prices)
+  total_cents  INTEGER NOT NULL CHECK (total_cents > 0),
+  concept      TEXT NOT NULL,
+  note         TEXT NOT NULL DEFAULT '',
+  access_hash  TEXT NOT NULL,                        -- sha256 of the buyer's order token; the token is never stored
+  status       TEXT NOT NULL CHECK (status IN ('OPEN','PAID','CANCELLED')),
+  created_by   TEXT REFERENCES users(id),            -- the cashier for POS; NULL for anonymous online orders
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_payments (
+  id                 TEXT PRIMARY KEY,
+  order_id           TEXT NOT NULL REFERENCES orders(id),
+  amount_cents       INTEGER NOT NULL CHECK (amount_cents > 0),
+  method             TEXT NOT NULL CHECK (method IN ('QR','PN','LINK')),
+  payout_route       TEXT NOT NULL CHECK (payout_route IN ('OWN_ACCOUNT','PLATFORM_5_4')),
+  bank_account_id    TEXT,
+  num_ref            TEXT NOT NULL,
+  pey_qr_id          TEXT UNIQUE,
+  pey_transaction_id TEXT UNIQUE,
+  pey_link_id        TEXT UNIQUE,
+  qr_string          TEXT,
+  qr_image           TEXT,
+  link_url           TEXT,
+  expires_at         TEXT NOT NULL,
+  status             TEXT NOT NULL CHECK (status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','FAILED','EXPIRED','CONFIRMED')),
+  failure            TEXT,
+  live               INTEGER NOT NULL CHECK (live IN (0,1)),
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS order_payment_one_open ON order_payments(order_id)
+  WHERE status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','CONFIRMED');
+CREATE TABLE IF NOT EXISTS order_transactions (
+  transaction_id   TEXT PRIMARY KEY,
+  order_payment_id TEXT NOT NULL REFERENCES order_payments(id),
+  role             TEXT NOT NULL CHECK (role IN ('SETTLEMENT','EXTRA')),
+  amount_cents     INTEGER NOT NULL,
+  payment_method   TEXT NOT NULL,
+  date_paid        INTEGER,
+  verified_at      TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS order_one_settlement ON order_transactions(order_payment_id) WHERE role = 'SETTLEMENT';
+CREATE TABLE IF NOT EXISTS order_anomalies (
+  id               TEXT PRIMARY KEY,
+  order_payment_id TEXT REFERENCES order_payments(id),
+  kind             TEXT NOT NULL,
+  detail           TEXT NOT NULL,
+  created_at       TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS payment_anomalies (
   id                 TEXT PRIMARY KEY,
   payment_request_id TEXT REFERENCES payment_requests(id),

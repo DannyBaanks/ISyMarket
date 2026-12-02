@@ -1,0 +1,368 @@
+<section id="{{ @anchor }}" class="wb-collection wb-feed wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <{{ @heading_tag }}>{{ title }}</{{ @heading_tag }}>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <div class="wb-feed-layout" id="feedlayout-{{ @anchor }}">
+    <aside class="wb-feed-sidebar">
+      <div class="wb-feed-sidebar-head">
+        <span class="wb-feed-sidebar-title" id="feedmenu-title-{{ @anchor }}">{{ menu_label }}</span>
+        <button class="wb-feed-sidebar-toggle" id="feedmenu-toggle-{{ @anchor }}" type="button"
+          aria-controls="feedtabs-{{ @anchor }}" aria-expanded="true" aria-label="Toggle collections menu">
+          <span aria-hidden="true">‹</span>
+        </button>
+      </div>
+      <nav class="wb-feed-tabs" id="feedtabs-{{ @anchor }}"></nav>
+    </aside>
+    <div class="wb-feed-main">
+      <p class="wb-feed-note" id="feedhint-{{ @anchor }}">{{ choose_collection }}</p>
+      <div class="wb-feed-grid" id="feed-{{ @anchor }}" hidden></div>
+    </div>
+  </div>
+</section>
+<script type="application/json" id="cfg-feed-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.collection/feed — feed social propio sobre contenido publico.
+    La foto y los likes son de Instagram (enlazado al post original, con
+    credito); los comentarios viven en Netlify Blobs via su Function. La
+   capability no sabe que es Tobala: todo viene del contrato + feed.json. */
+(function () {
+  var stage = document.getElementById('feed-{{ @anchor }}');
+  var tabsEl = document.getElementById('feedtabs-{{ @anchor }}');
+  var layout = document.getElementById('feedlayout-{{ @anchor }}');
+  var hint = document.getElementById('feedhint-{{ @anchor }}');
+  var menuToggle = document.getElementById('feedmenu-toggle-{{ @anchor }}');
+  var menuTitle = document.getElementById('feedmenu-title-{{ @anchor }}');
+  var sidebar = layout && layout.querySelector('.wb-feed-sidebar');
+  var eyebrow = document.querySelector('#{{ @anchor }} .wb-eyebrow');
+  var cfgEl = document.getElementById('cfg-feed-{{ @anchor }}');
+  if (!stage || !cfgEl || !layout || !tabsEl || !hint || !menuToggle) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object') ? (v[lang()] || v.es || '') : (v == null ? '' : String(v)); }
+  function updateEyebrow() {
+    if (eyebrow) eyebrow.hidden = !t(cfg.eyebrow).trim();
+  }
+  updateEyebrow();
+
+  function categories() {
+    var result = (cfg.cats || []).map(function (c) {
+      return { id: c.id, feed_cat: c.feed_cat || c.id, label: t(c.label) };
+    });
+    var known = Object.create(null);
+    result.forEach(function (c) { known[c.feed_cat] = true; });
+    posts.forEach(function (p) {
+      if (!p.cat || known[p.cat]) return;
+      known[p.cat] = true;
+      result.push({ id: p.cat, feed_cat: p.cat, label: p.cat.replace(/[-_]+/g, ' ').replace(/\b\w/g, function (m) { return m.toUpperCase(); }) });
+    });
+    return result;
+  }
+  var current = null;
+  var requestedCategory = null;
+  var posts = [];
+
+  /* preseleccion via URL: galeria.html?g=vinedo */
+  try {
+    var q = new URLSearchParams(location.search).get('g');
+    if (q && q !== 'todo') requestedCategory = q;
+  } catch (e) {}
+
+  function setMenuCollapsed(collapsed) {
+    layout.classList.toggle('is-collapsed', collapsed);
+    menuToggle.setAttribute('aria-expanded', String(!collapsed));
+    menuToggle.setAttribute('aria-label', t(collapsed ? cfg.expand_menu : cfg.collapse_menu));
+    menuToggle.firstElementChild.textContent = collapsed ? '›' : '‹';
+  }
+  setMenuCollapsed(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  menuToggle.addEventListener('click', function () {
+    setMenuCollapsed(!layout.classList.contains('is-collapsed'));
+  });
+
+  function fmtDate(iso) {
+    if (!iso) return '';
+    var d = new Date(iso + 'T12:00:00');
+    return d.toLocaleDateString(lang() === 'en' ? 'en-US' : 'es-MX',
+      { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  /* ---------- comentarios: persistencia remota o error visible ---------- */
+  function getComments(code, cb) {
+    fetch('/.netlify/functions/comments?post=' + encodeURIComponent(code))
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (d) { cb(d.comments || [], false); })
+      .catch(function () { cb([], true); });
+  }
+  function sendComment(code, name, msg, website, cb) {
+    fetch('/.netlify/functions/comments?post=' + encodeURIComponent(code), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ post: code, name: name, msg: msg, website: website })
+    }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (d) { cb(null, d.comments || []); })
+      .catch(function () { cb(true, null); });
+  }
+
+  function commentCount(code, cb) {
+    getComments(code, function (list) { cb(list.length); });
+  }
+
+  /* ---------- render ---------- */
+  function drawTabs() {
+    var cats = categories();
+    tabsEl.setAttribute('aria-label', t(cfg.menu_label));
+    if (sidebar) sidebar.setAttribute('aria-label', t(cfg.menu_label));
+    if (tabsEl.children.length !== cats.length) tabsEl.innerHTML = '';
+    cats.forEach(function (category, index) {
+      var b = tabsEl.children[index];
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button'; b.className = 'wb-feed-tab';
+        b.addEventListener('click', function () {
+          current = b.getAttribute('data-category'); drawTabs(); drawGrid();
+          if (window.matchMedia && window.matchMedia('(max-width: 760px)').matches) {
+            setMenuCollapsed(true); menuToggle.focus();
+          } else b.focus();
+          try {
+            var u = new URL(location); u.searchParams.set('g', current);
+            history.replaceState({}, '', u);
+          } catch (e) {}
+        });
+        tabsEl.appendChild(b);
+      }
+      var active = category.id === current;
+      b.setAttribute('data-category', category.id);
+      b.classList.toggle('is-on', active);
+      b.setAttribute('aria-pressed', String(active));
+      b.innerHTML = '';
+      var label = document.createElement('span'); label.className = 'wb-feed-tab-label';
+      label.textContent = category.label;
+      var count = document.createElement('span'); count.className = 'wb-feed-tab-count';
+      count.textContent = posts.filter(function (p) { return p.cat === category.feed_cat; }).length;
+      b.appendChild(label); b.appendChild(count);
+    });
+  }
+
+  function card(p) {
+    var el = document.createElement('article');
+    el.className = 'wb-feed-card';
+
+    var media = document.createElement('a');
+    media.className = 'wb-feed-media';
+    media.href = p.url; media.target = '_blank'; media.rel = 'noopener';
+    media.setAttribute('aria-label', t(cfg.view_on_ig));
+    var img = document.createElement('img');
+    img.loading = 'lazy'; img.src = p.thumb; img.alt = t(p.alt) || p.caption || '';
+    if (p.width) img.width = p.width;
+    if (p.height) img.height = p.height;
+    img.addEventListener('load', function () {
+      if (!img.getAttribute('width') && img.naturalWidth) img.width = img.naturalWidth;
+      if (!img.getAttribute('height') && img.naturalHeight) img.height = img.naturalHeight;
+    }, { once: true });
+    if (p.focal) { img.style.objectPosition = p.focal; }
+    media.appendChild(img);
+    if (p.likes != null) {
+      var likes = document.createElement('span');
+      likes.className = 'wb-feed-likes'; likes.textContent = '\u2764 ' + p.likes;
+      media.appendChild(likes);
+    }
+    el.appendChild(media);
+
+    var body = document.createElement('div'); body.className = 'wb-feed-body';
+    if (p.caption) {
+      var cap = document.createElement('p'); cap.className = 'wb-feed-cap';
+      cap.textContent = p.caption; body.appendChild(cap);
+    }
+    var metaRow = document.createElement('p'); metaRow.className = 'wb-feed-meta';
+    metaRow.textContent = fmtDate(p.date);
+    body.appendChild(metaRow);
+    el.appendChild(body);
+
+    var actions = document.createElement('div'); actions.className = 'wb-feed-actions';
+
+    var btnC = document.createElement('button');
+    btnC.type = 'button'; btnC.className = 'wb-feed-cbtn';
+    btnC.setAttribute('aria-expanded', 'false');
+    btnC.innerHTML = '<span aria-hidden="true">\uD83D\uDCAC</span> ';
+    var cLabel = document.createElement('span'); cLabel.textContent = t(cfg.comments_label);
+    btnC.appendChild(cLabel);
+    actions.appendChild(btnC);
+
+    var ig = document.createElement('a');
+    ig.className = 'wb-feed-iglink'; ig.href = p.url;
+    ig.target = '_blank'; ig.rel = 'noopener';
+    ig.textContent = t(cfg.view_on_ig);
+    actions.appendChild(ig);
+    el.appendChild(actions);
+
+    var panel = document.createElement('div');
+    panel.className = 'wb-feed-thread'; panel.hidden = true;
+    panel.id = 'feed-thread-' + p.shortcode;
+    panel.setAttribute('role', 'region');
+    btnC.setAttribute('aria-controls', panel.id);
+
+    var list = document.createElement('div'); list.className = 'wb-feed-clist';
+    list.setAttribute('aria-live', 'polite');
+    panel.appendChild(list);
+
+    var form = document.createElement('form'); form.className = 'wb-feed-cform';
+    var nameLabel = document.createElement('label'); nameLabel.className = 'wb-sr-only';
+    var nameIn = document.createElement('input');
+    nameIn.type = 'text'; nameIn.maxLength = 24;
+    nameIn.id = 'feed-name-' + p.shortcode; nameLabel.htmlFor = nameIn.id;
+    nameIn.placeholder = t(cfg.name_placeholder);
+    var msgLabel = document.createElement('label'); msgLabel.className = 'wb-sr-only';
+    var msgIn = document.createElement('textarea');
+    msgIn.rows = '2'; msgIn.maxLength = 280; msgIn.required = true;
+    msgIn.id = 'feed-message-' + p.shortcode; msgLabel.htmlFor = msgIn.id;
+    msgIn.placeholder = t(cfg.msg_placeholder);
+    /* honeypot: invisible para humanos, los bots lo llenan */
+    var hp = document.createElement('input');
+    hp.type = 'text'; hp.name = 'website'; hp.tabIndex = -1;
+    hp.setAttribute('autocomplete', 'off'); hp.hidden = true;
+    var send = document.createElement('button');
+    send.type = 'submit'; send.className = 'wb-btn wb-btn-primary wb-btn-small';
+    send.textContent = t(cfg.send_comment);
+
+    form.appendChild(nameLabel); form.appendChild(nameIn); form.appendChild(msgLabel); form.appendChild(msgIn); form.appendChild(hp);
+    var frow = document.createElement('div'); frow.className = 'wb-feed-crow';
+    frow.appendChild(send);
+    var note = document.createElement('span'); note.className = 'wb-feed-cnote';
+    note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite');
+    frow.appendChild(note);
+    form.appendChild(frow);
+
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var m = msgIn.value.trim();
+      if (m.length < 2) return;
+      send.disabled = true;
+      sendComment(p.shortcode, nameIn.value.trim(), m, hp.value, function (err, serverList) {
+        send.disabled = false;
+        if (serverList) {
+          note.textContent = ''; renderList(list, serverList); msgIn.value = '';
+        } else {
+          note.textContent = t(cfg.comment_error);
+        }
+        updateBtnLabel();
+      });
+    });
+    panel.appendChild(form);
+
+    var commentTotal = 0;
+    function updateBtnLabel() {
+      commentCount(p.shortcode, function (n) {
+        commentTotal = n; refreshLanguage();
+      });
+    }
+
+    function refreshLanguage() {
+      media.setAttribute('aria-label', t(cfg.view_on_ig));
+      ig.textContent = t(cfg.view_on_ig);
+      metaRow.textContent = fmtDate(p.date);
+      cLabel.textContent = commentTotal > 0 ? t(cfg.comments_label) + ' \u00b7 ' + commentTotal : t(cfg.comments_label);
+      panel.setAttribute('aria-label', t(cfg.comments_region_label));
+      nameLabel.textContent = t(cfg.name_label);
+      msgLabel.textContent = t(cfg.comment_label);
+      nameIn.placeholder = t(cfg.name_placeholder);
+      msgIn.placeholder = t(cfg.msg_placeholder);
+      send.textContent = t(cfg.send_comment);
+      list.querySelectorAll('[data-anonymous="true"]').forEach(function (who) { who.textContent = t(cfg.anon_label); });
+      if (note.getAttribute('data-error') === 'true') note.textContent = t(cfg.comment_error);
+    }
+    el._refreshLanguage = refreshLanguage;
+
+    btnC.addEventListener('click', function () {
+      panel.hidden = !panel.hidden;
+      btnC.setAttribute('aria-expanded', String(!panel.hidden));
+      if (!panel.hidden) {
+        list.innerHTML = '';
+        var ld = document.createElement('p'); ld.className = 'wb-feed-cnote';
+        ld.textContent = t(cfg.loading_label); list.appendChild(ld);
+        getComments(p.shortcode, function (l, unavailable) {
+          if (unavailable) { list.innerHTML = '<p class="wb-feed-cnote">' + t(cfg.comment_error) + '</p>'; }
+          else renderList(list, l);
+        });
+      }
+    });
+
+    el.appendChild(panel);
+    return el;
+  }
+
+  function renderList(box, items) {
+    box.innerHTML = '';
+    if (!items.length) {
+      var e = document.createElement('p'); e.className = 'wb-feed-cnote';
+      e.textContent = t(cfg.first_comment);
+      box.appendChild(e); return;
+    }
+    items.forEach(function (c) {
+      var row = document.createElement('div'); row.className = 'wb-feed-comment';
+      var head = document.createElement('p'); head.className = 'wb-feed-chead';
+      var who = document.createElement('strong');
+      who.textContent = c.n || t(cfg.anon_label);
+      who.setAttribute('data-anonymous', String(!c.n));
+      head.appendChild(who);
+      if (c._local) {
+        var tag = document.createElement('em'); tag.textContent = ' \u00b7 ' + t(cfg.pending_tag);
+        head.appendChild(tag);
+      }
+      row.appendChild(head);
+      var txt = document.createElement('p'); txt.textContent = c.m;
+      row.appendChild(txt);
+      box.appendChild(row);
+    });
+  }
+
+  function emptyNote(catId) {
+    var map = cfg.empty_note || {};
+    var box = document.createElement('div'); box.className = 'wb-feed-empty';
+    box.textContent = t(map[catId]) || t(cfg.empty_generic);
+    return box;
+  }
+
+  function drawGrid() {
+    stage.innerHTML = '';
+    hint.hidden = Boolean(current);
+    hint.textContent = t(cfg.choose_collection);
+    stage.hidden = !current;
+    if (!current) return;
+    var selected = categories().filter(function (c) { return c.id === current; })[0];
+    if (!selected) return;
+    var shown = posts.filter(function (p) { return p.cat === selected.feed_cat; });
+    if (!shown.length) { stage.appendChild(emptyNote(selected.feed_cat)); return; }
+    shown.forEach(function (p) { stage.appendChild(card(p)); });
+  }
+
+  fetch(cfg.feed_src || 'assets/galeria/feed.json')
+    .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (data) {
+      posts = data || [];
+      if (requestedCategory) {
+        var requested = categories().filter(function (c) { return c.id === requestedCategory; })[0] ||
+          categories().filter(function (c) { return c.feed_cat === requestedCategory; })[0];
+        if (requested) current = requested.id;
+      }
+      if (menuTitle) menuTitle.textContent = t(cfg.menu_label);
+      drawTabs(); drawGrid();
+    })
+    .catch(function () {
+      stage.innerHTML = '';
+      stage.hidden = false; hint.hidden = true;
+      var e = document.createElement('p'); e.className = 'wb-feed-note';
+      e.textContent = t(cfg.error_label); stage.appendChild(e);
+    });
+  document.addEventListener('iesy:lang', function () {
+    updateEyebrow();
+    if (menuTitle) menuTitle.textContent = t(cfg.menu_label);
+    setMenuCollapsed(layout.classList.contains('is-collapsed'));
+    drawTabs();
+    if (!current) hint.textContent = t(cfg.choose_collection);
+    stage.querySelectorAll('.wb-feed-card').forEach(function (el) {
+      if (el._refreshLanguage) el._refreshLanguage();
+    });
+  });
+})();
+</script>

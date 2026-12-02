@@ -1,0 +1,53 @@
+<div id="{{ @anchor }}" class="wb-cur" data-iesy-section="{{ @identity }}">
+  <div class="wb-cur-inner" id="cur-{{ @anchor }}"></div>
+</div>
+<script type="application/json" id="cfg-cur-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var box = document.getElementById("cur-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-cur-{{ @anchor }}");
+  if (!box || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var base = cfg.base_currency || "MXN";
+  var rates = cfg.rates || {};
+  rates[base] = 1;
+  var currencies = Array.isArray(cfg.currencies) ? cfg.currencies : Object.keys(rates);
+  var current = cfg.default_currency || base;
+  var key = cfg.storage_key || "iesy.currency";
+  try { var saved = localStorage.getItem(key); if (saved && rates[saved] != null) current = saved; } catch (e) {}
+
+  function format(n, code) {
+    var prefix = (cfg.prefixes && cfg.prefixes[code]) || (code + " ");
+    var decimals = cfg.decimals != null ? Number(cfg.decimals) : 0;
+    return prefix + Number(n).toLocaleString(undefined, { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+  }
+  function apply() {
+    var rate = Number(rates[current]) || 1;
+    document.querySelectorAll("[data-price]").forEach(function (el) {
+      var raw = parseFloat(el.getAttribute("data-price"));
+      if (isNaN(raw)) return;
+      el.textContent = format(raw * rate, current);
+    });
+    box.querySelectorAll(".wb-cur-btn").forEach(function (b) {
+      b.classList.toggle("is-on", b.getAttribute("data-code") === current);
+    });
+  }
+  currencies.forEach(function (code) {
+    if (rates[code] == null) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "wb-cur-btn";
+    b.setAttribute("data-code", code);
+    b.textContent = code;
+    b.addEventListener("click", function () {
+      current = code;
+      try { localStorage.setItem(key, current); } catch (e) {}
+      apply();
+    });
+    box.appendChild(b);
+  });
+  apply();
+})();
+</script>

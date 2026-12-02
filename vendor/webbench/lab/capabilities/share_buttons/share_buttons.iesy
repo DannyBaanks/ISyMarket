@@ -1,0 +1,15 @@
+Identity: cap.web.share_buttons
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Botones para compartir (WhatsApp / copiar enlace) con texto del contrato.
+
+Representations:
+  - row: Fila de botones de compartir
+
+Conformance:
+  1. El texto prearmado vive en el contrato (share_text).

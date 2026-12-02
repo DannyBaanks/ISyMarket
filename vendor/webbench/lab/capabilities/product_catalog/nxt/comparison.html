@@ -1,0 +1,47 @@
+<div class="comparison-table-wrapper" data-comparison-table>
+  <div class="comparison-table__header">
+    <h3>{{heading}}</h3>
+    {{#if subheading}}<p>{{subheading}}</p>{{/if}}
+    <button class="comparison-clear" aria-label="{{#if_eq language 'es'}}Limpiar comparación{{else}}Clear comparison{{/if_eq}}">
+      {{#if_eq language 'es'}}Limpiar{{else}}Clear{{/if_eq}}
+    </button>
+  </div>
+  <div class="comparison-table__scroll" role="region" aria-label="Tabla de comparación de productos" tabindex="0">
+    <table class="comparison-table" role="table">
+      <thead>
+        <tr>
+          <th class="comparison-table__feature" scope="col">{{#if_eq language 'es'}}Característica{{else}}Feature{{/if_eq}}</th>
+          {{#each selected_products}}
+          <th scope="col" class="comparison-table__product">
+            <div class="comparison-table__product-header">
+              <img src="{{@image}}" alt="{{name}}" width="60" height="60" loading="lazy">
+              <span class="comparison-table__product-name">{{name}}</span>
+              <span class="comparison-table__product-price">{{currency_symbol.[currency]}}{{price}}</span>
+              <button class="comparison-table__remove" data-remove="{{id}}" aria-label="Quitar {{name}}">×</button>
+            </div>
+          </th>
+          {{/each}}
+        </tr>
+      </thead>
+      <tbody>
+        {{#each comparison_rows}}
+        <tr>
+          <th scope="row" class="comparison-table__feature">{{feature}}</th>
+          {{#each values}}
+          <td class="comparison-table__value {{#if highlight}}highlight{{/if}}">
+            {{#if_eq . true}}{{#if_eq language 'es'}}Sí{{else}}Yes{{/if_eq}}{{else}}{{#if_eq . false}}{{#if_eq language 'es'}}No{{else}}No{{/if_eq}}{{else}}{{.}}{{/if_eq}}{{/if_eq}}
+          </td>
+          {{/each}}
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+  {{#if selected_products.length > 0}}
+  <div class="comparison-table__cta">
+    <a href="{{#each selected_products}}{{#if @first}}#product-{{id}}{{/if}}{{/each}}" class="btn btn--primary">
+      {{#if_eq language 'es'}}Ver detalles{{else}}View details{{/if_eq}}
+    </a>
+  </div>
+  {{/if}}
+</div>

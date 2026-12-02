@@ -1,0 +1,43 @@
+<div id="{{ @anchor }}" class="wb-exit" data-iesy-section="{{ @identity }}" hidden>
+  <div class="wb-exit-card">
+    <h3 class="wb-exit-title" id="exit-title-{{ @anchor }}"></h3>
+    <p class="wb-exit-body" id="exit-body-{{ @anchor }}"></p>
+    <div class="wb-exit-actions">
+      <a class="wb-exit-cta" id="exit-cta-{{ @anchor }}" href="#"></a>
+      <button type="button" class="wb-exit-close" id="exit-close-{{ @anchor }}"></button>
+    </div>
+  </div>
+</div>
+<script type="application/json" id="cfg-exit-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var modal = document.getElementById("{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-exit-{{ @anchor }}");
+  if (!modal || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  var key = cfg.storage_key || "iesy.exit_intent";
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  try { if (sessionStorage.getItem(key) === "1") return; } catch (e) {}
+  var title = document.getElementById("exit-title-{{ @anchor }}");
+  var body = document.getElementById("exit-body-{{ @anchor }}");
+  var cta = document.getElementById("exit-cta-{{ @anchor }}");
+  var close = document.getElementById("exit-close-{{ @anchor }}");
+  if (title) title.textContent = t(cfg.title);
+  if (body) body.textContent = t(cfg.body);
+  if (cta) { cta.textContent = t(cfg.cta); cta.href = cfg.cta_href || "#"; }
+  if (close) close.textContent = t(cfg.close_label) || "OK";
+  var shown = false;
+  function show() {
+    if (shown) return;
+    shown = true;
+    modal.removeAttribute("hidden");
+    try { sessionStorage.setItem(key, "1"); } catch (e) {}
+  }
+  document.addEventListener("mouseout", function (e) {
+    if (e.clientY <= 0) show();
+  });
+  if (close) close.addEventListener("click", function () { modal.setAttribute("hidden", ""); });
+  modal.addEventListener("click", function (e) { if (e.target === modal) modal.setAttribute("hidden", ""); });
+})();
+</script>

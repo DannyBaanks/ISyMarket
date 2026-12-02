@@ -1,0 +1,16 @@
+Identity: cap.web.testimonial_carousel
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Carrusel de testimonios. Citas, nombres y roles viven en el contrato.
+
+Representations:
+  - rotate: Carrusel con autoplay y puntos
+
+Conformance:
+  1. Items se declaran en Content.items; nada hardcodeado.
+  2. Autoplay se pausa al interactuar.

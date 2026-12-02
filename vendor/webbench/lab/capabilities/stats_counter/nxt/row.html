@@ -1,0 +1,63 @@
+<section id="{{ @anchor }}" class="wb-stats wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-stats-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-stats-row" id="stats-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-stats-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var row = document.getElementById("stats-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-stats-{{ @anchor }}");
+  if (!row || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var items = Array.isArray(cfg.items) ? cfg.items : [];
+  items.forEach(function (it) {
+    var el = document.createElement("div");
+    el.className = "wb-stats-item";
+    var num = document.createElement("div");
+    num.className = "wb-stats-num";
+    num.setAttribute("data-target", String(it.value != null ? it.value : 0));
+    num.setAttribute("data-prefix", t(it.prefix) || "");
+    num.setAttribute("data-suffix", t(it.suffix) || "");
+    num.textContent = (t(it.prefix) || "") + "0" + (t(it.suffix) || "");
+    var lbl = document.createElement("div");
+    lbl.className = "wb-stats-lbl";
+    lbl.textContent = t(it.label);
+    el.appendChild(num);
+    el.appendChild(lbl);
+    row.appendChild(el);
+  });
+  var done = false;
+  function animate() {
+    if (done) return;
+    done = true;
+    row.querySelectorAll(".wb-stats-num").forEach(function (n) {
+      var target = parseFloat(n.getAttribute("data-target")) || 0;
+      var prefix = n.getAttribute("data-prefix") || "";
+      var suffix = n.getAttribute("data-suffix") || "";
+      var start = performance.now();
+      var dur = 1200;
+      function frame(now) {
+        var p = Math.min(1, (now - start) / dur);
+        var eased = 1 - Math.pow(1 - p, 3);
+        var val = Math.round(target * eased);
+        n.textContent = prefix + val.toLocaleString() + suffix;
+        if (p < 1) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { animate(); io.disconnect(); } });
+    }, { threshold: 0.35 });
+    io.observe(row);
+  } else {
+    animate();
+  }
+})();
+</script>

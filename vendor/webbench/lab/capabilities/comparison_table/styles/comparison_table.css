@@ -1,0 +1,7 @@
+.wb-cmp{padding-block:var(--space-section)}
+.wb-cmp-inner{max-width:56rem;margin:0 auto;padding-inline:1.25rem}
+.wb-cmp-wrap{overflow-x:auto;margin-top:1.5rem}
+.wb-cmp-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.wb-cmp-table th,.wb-cmp-table td{border:1px solid var(--color-line);padding:.75rem .9rem;text-align:center;color:var(--color-text)}
+.wb-cmp-table thead th{background:var(--color-surface);color:var(--color-heading);font-family:var(--font-display)}
+.wb-cmp-table tbody th{text-align:left;background:var(--color-surface-deep);color:var(--color-heading);font-weight:600}

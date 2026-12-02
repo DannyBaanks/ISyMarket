@@ -1,0 +1,17 @@
+Identity: cap.web.currency_toggle
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Alterna precios visibles entre monedas usando tasas del contrato.
+  Busca nodos [data-price] en la pagina y reescribe el texto.
+
+Representations:
+  - toggle: Control de moneda
+
+Conformance:
+  1. rates y currencies se declaran en el contrato (sin API externa).
+  2. Los montos base se leen de data-price (numero en moneda base).

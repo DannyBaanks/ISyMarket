@@ -1,0 +1,15 @@
+Identity: cap.web.before_after_slider
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Comparador de dos imagenes con slider horizontal.
+
+Representations:
+  - slider: Antes / despues
+
+Conformance:
+  1. before_src y after_src se declaran en el contrato.

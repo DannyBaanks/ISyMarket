@@ -1,0 +1,15 @@
+Identity: cap.web.resource_library
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Hub de descargas con busqueda y agrupacion por categoria del contrato.
+
+Representations:
+  - hub: Biblioteca filtrable
+
+Conformance:
+  1. resources (title, category, url) viven en el contrato.

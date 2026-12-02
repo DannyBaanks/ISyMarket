@@ -1,0 +1,5 @@
+.wb-cookie{position:fixed;left:1rem;right:1rem;bottom:1rem;z-index:55;max-width:32rem;margin:0 auto;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:1rem 1.15rem;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.wb-cookie-msg{margin:0;color:var(--color-text);font-size:.92rem;line-height:1.45}
+.wb-cookie-actions{display:flex;gap:.6rem;margin-top:.9rem}
+.wb-cookie-accept{background:var(--color-accent);color:var(--color-on-accent);border:0;border-radius:var(--radius-md);padding:.55rem 1rem;cursor:pointer;font-weight:600}
+.wb-cookie-deny{background:transparent;color:var(--color-muted);border:1px solid var(--color-line);border-radius:var(--radius-md);padding:.55rem 1rem;cursor:pointer}

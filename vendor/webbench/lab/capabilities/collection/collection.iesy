@@ -1,0 +1,21 @@
+Identity: cap.web.collection
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Representa un conjunto homogeneo de items. La capability no sabe
+  si son paquetes, fotos, preguntas, productos o personas.
+  Solo sabe materializar colecciones.
+
+Representations:
+  - cards: Tarjetas comparables (precios, paquetes, planes)
+  - grid: Mosaico visual (galerias, portafolios)
+  - accordion: Lista expandible (FAQ, especificaciones)
+
+Conformance:
+  1. Los items son opacos para la capability; su forma la define
+     el contrato de contenido.
+  2. Cada item emite hooks data-iesy indexados.

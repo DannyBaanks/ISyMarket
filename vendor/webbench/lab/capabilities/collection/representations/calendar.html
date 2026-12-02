@@ -1,0 +1,145 @@
+<section id="{{ @anchor }}" class="wb-collection wb-cal wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <{{ @heading_tag }}>{{ title }}</{{ @heading_tag }}>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <div class="wb-cal-stage" id="cal-{{ @anchor }}"></div>
+</section>
+<script type="application/json" id="cfg-cal-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.collection/calendar — una coleccion de fechas con estado.
+   La capability no sabe que es una barra: solo sabe que hay dias, que
+   algunos estan tomados y que uno apartado vuelve a estar libre cuando
+   se le pasa la hora. Esa caducidad es dato del contrato, no una regla
+   escrita aqui: quien opera cambia `hold_until` y el calendario obedece. */
+(function () {
+  var stage = document.getElementById('cal-{{ @anchor }}');
+  var cfgEl = document.getElementById('cfg-cal-{{ @anchor }}');
+  if (!stage || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object' && !Array.isArray(v)) ? (v[lang()] || v.es || '') : (v || ''); }
+  function tl(v) { return (v && !Array.isArray(v)) ? (v[lang()] || v.es || []) : (v || []); }
+
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var cursor = new Date(today.getFullYear(), today.getMonth(), 1);
+  var last = new Date(today.getFullYear(), today.getMonth() + (cfg.months_ahead || 6), 1);
+
+  /* indice por fecha, ya resuelto el vencimiento del apartado */
+  var byDate = {};
+  (cfg.dates || []).forEach(function (d) {
+    var status = d.status;
+    if (status === 'held' && d.hold_until && new Date(d.hold_until) <= now) status = 'free';
+    byDate[d.date] = { status: status, label: d.label, hold_until: d.hold_until };
+  });
+
+  function iso(y, m, day) {
+    return y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + day).slice(-2);
+  }
+  function holdLeft(entry) {
+    if (!entry.hold_until) return '';
+    var hrs = Math.ceil((new Date(entry.hold_until) - now) / 3600000);
+    if (hrs <= 0) return '';
+    return (cfg.hold_left ? t(cfg.hold_left).replace('{h}', hrs) : hrs + ' h');
+  }
+
+  function draw(focusTarget) {
+    stage.innerHTML = '';
+
+    var head = document.createElement('div'); head.className = 'wb-cal-head';
+    var prev = document.createElement('button'); prev.type = 'button'; prev.className = 'wb-cal-nav';
+    prev.textContent = '‹'; prev.setAttribute('aria-label', t(cfg.prev_label) || 'Anterior');
+    prev.disabled = cursor <= new Date(today.getFullYear(), today.getMonth(), 1);
+    prev.addEventListener('click', function () { cursor.setMonth(cursor.getMonth() - 1); draw('prev'); });
+
+    var title = document.createElement('p'); title.className = 'wb-cal-month'; title.setAttribute('aria-live', 'polite');
+    title.textContent = tl(cfg.month_labels)[cursor.getMonth()] + ' ' + cursor.getFullYear();
+
+    var next = document.createElement('button'); next.type = 'button'; next.className = 'wb-cal-nav';
+    next.textContent = '›'; next.setAttribute('aria-label', t(cfg.next_label) || 'Siguiente');
+    next.disabled = cursor >= last;
+    next.addEventListener('click', function () { cursor.setMonth(cursor.getMonth() + 1); draw('next'); });
+
+    head.appendChild(prev); head.appendChild(title); head.appendChild(next);
+    stage.appendChild(head);
+
+    var grid = document.createElement('div'); grid.className = 'wb-cal-grid'; grid.setAttribute('role', 'grid');
+    tl(cfg.weekday_labels).forEach(function (w) {
+      var c = document.createElement('span'); c.className = 'wb-cal-wd'; c.textContent = w; c.setAttribute('role', 'columnheader');
+      grid.appendChild(c);
+    });
+
+    var y = cursor.getFullYear(), m = cursor.getMonth();
+    /* semana que arranca en lunes */
+    var lead = (new Date(y, m, 1).getDay() + 6) % 7;
+    for (var i = 0; i < lead; i++) {
+      var pad = document.createElement('span'); pad.className = 'wb-cal-pad';
+      grid.appendChild(pad);
+    }
+    var days = new Date(y, m + 1, 0).getDate();
+    for (var d = 1; d <= days; d++) {
+      var key = iso(y, m, d);
+      var entry = byDate[key] || { status: 'free' };
+      var past = new Date(y, m, d) < today;
+      var status = past ? 'past' : (entry.status || 'free');
+
+      var cell = document.createElement(status === 'free' ? 'a' : 'span');
+      cell.className = 'wb-cal-day is-' + status;
+      cell.textContent = d;
+
+      if (status === 'free' && (cfg.tap_href || cfg.whatsapp)) {
+        var href = cfg.tap_href ? cfg.tap_href.replace('{date}', key) :
+          'https://wa.me/' + cfg.whatsapp + '?text=' + encodeURIComponent((t(cfg.enquiry) || '').replace('{date}', key));
+        cell.href = href;
+        if (cfg.tap_href) cell.target = '_self'; else { cell.target = '_blank'; cell.rel = 'noopener'; }
+        cell.title = t(cfg.tap_hint || (cfg.legend && cfg.legend.free));
+      } else if (status === 'held') {
+        var left = holdLeft(entry);
+        cell.title = t(cfg.legend && cfg.legend.held) + (left ? ' · ' + left : '');
+        if (left) {
+          var tag = document.createElement('span'); tag.className = 'wb-cal-hold'; tag.textContent = left;
+          cell.appendChild(tag);
+        }
+      } else if (status === 'booked') {
+        cell.title = t(entry.label) || t(cfg.legend && cfg.legend.booked);
+      }
+      cell.setAttribute('role', 'gridcell');
+      grid.appendChild(cell);
+    }
+    stage.appendChild(grid);
+
+    if (cfg.legend) {
+      var legend = document.createElement('div'); legend.className = 'wb-cal-legend';
+      ['free', 'held', 'booked'].forEach(function (k) {
+        if (!cfg.legend[k]) return;
+        var item = document.createElement('span'); item.className = 'wb-cal-legend-item';
+        var dot = document.createElement('i'); dot.className = 'wb-cal-legend-dot is-' + k;
+        item.appendChild(dot);
+        item.appendChild(document.createTextNode(t(cfg.legend[k])));
+        legend.appendChild(item);
+      });
+      if (legend.children.length) stage.appendChild(legend);
+    }
+
+    if (cfg.hold_note) {
+      var note = document.createElement('p'); note.className = 'wb-cal-note';
+      note.textContent = t(cfg.hold_note);
+      stage.appendChild(note);
+    }
+    if (focusTarget) {
+      var target = focusTarget === 'prev' ? prev : next;
+      if (!target.disabled) target.focus();
+      else (focusTarget === 'prev' ? next : prev).focus();
+    }
+  }
+
+  draw();
+  document.addEventListener('iesy:lang', function () {
+    var active = document.activeElement;
+    var focusTarget = active && active.classList.contains('wb-cal-nav') ? (active.textContent === '‹' ? 'prev' : 'next') : null;
+    draw(focusTarget);
+  });
+})();
+</script>

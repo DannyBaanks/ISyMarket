@@ -1,0 +1,56 @@
+<section id="{{ @anchor }}" class="wb-products wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-products-head">
+    <div>
+      <p class="wb-eyebrow">Catálogo</p>
+      <h2 class="wb-products-title">{{ heading }}</h2>
+      <p class="wb-products-sub">{{ subheading }}</p>
+    </div>
+    <div class="wb-products-tools">
+      <label class="wb-product-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Buscar" aria-label="Buscar productos" data-product-search></label>
+      <span class="wb-product-count" data-product-count></span>
+    </div>
+  </header>
+  <div class="wb-filter-row" data-product-filters aria-label="Categorías"></div>
+  <div class="wb-product-grid" data-product-grid></div>
+  <div class="wb-product-empty" data-product-empty hidden>No hay productos que coincidan.</div>
+  <div class="wb-quickview" data-quickview hidden aria-hidden="true">
+    <button class="wb-quickview-backdrop" data-quickview-close aria-label="Cerrar"></button>
+    <article class="wb-quickview-panel" role="dialog" aria-modal="true" aria-label="Detalle del producto">
+      <button class="wb-quickview-x" data-quickview-close aria-label="Cerrar">×</button>
+      <div class="wb-quickview-media"><img data-qv-image alt=""></div>
+      <div class="wb-quickview-copy">
+        <p class="wb-eyebrow" data-qv-category></p>
+        <h3 data-qv-name></h3>
+        <p class="wb-qv-price" data-qv-price></p>
+        <p class="wb-qv-desc" data-qv-desc></p>
+        <dl class="wb-qv-specs" data-qv-specs></dl>
+        <a class="wb-btn wb-btn-primary" data-qv-source target="_blank" rel="noopener">Ver producto</a>
+      </div>
+    </article>
+  </div>
+</section>
+<script type="application/json" id="cfg-products-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function(){
+  var cfgEl=document.getElementById('cfg-products-{{ @anchor }}');
+  var root=cfgEl&&cfgEl.previousElementSibling;
+  if(!cfgEl||!root)return;
+  var cfg={};try{cfg=JSON.parse(cfgEl.textContent)||{}}catch(e){return}
+  var products=Array.isArray(cfg.products)?cfg.products:[];
+  var grid=root.querySelector('[data-product-grid]'), filters=root.querySelector('[data-product-filters]'), search=root.querySelector('[data-product-search]'), count=root.querySelector('[data-product-count]'), empty=root.querySelector('[data-product-empty]');
+  var active='all', query='';
+  function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]})}
+  function money(p){var sym={MXN:'$',USD:'$',EUR:'€'}[p.currency]||((p.currency||'')+' ');return sym+Number(p.price||0).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2})}
+  function image(p){return p.image||((p.images&&p.images[0]&&p.images[0].url)||'')}
+  function categories(){var out=[];products.forEach(function(p){var c=p.category||'General';if(out.indexOf(c)<0)out.push(c)});return out}
+  function renderFilters(){if(!filters)return;var cats=categories();filters.innerHTML='<button class="wb-filter is-on" data-filter="all">Todos</button>'+cats.map(function(c){return '<button class="wb-filter" data-filter="'+esc(c)+'">'+esc(c)+'</button>'}).join('');filters.addEventListener('click',function(e){var b=e.target.closest('[data-filter]');if(!b)return;active=b.getAttribute('data-filter');filters.querySelectorAll('[data-filter]').forEach(function(x){x.classList.toggle('is-on',x===b)});render()})}
+  function card(p){var src=p.source_url||p.url||p.link||'';var im=image(p);var badge=p.badge?'<span class="wb-product-badge">'+esc(p.badge)+'</span>':'';var old=p.compare_at_price?'<span class="wb-product-old">'+money({price:p.compare_at_price,currency:p.currency})+'</span>':'';var desc=p.short_description||p.description||'';return '<article class="wb-product-card" data-id="'+esc(p.id||p.name)+'"><button class="wb-product-media" data-open="'+esc(p.id||p.name)+'" aria-label="Ver '+esc(p.name)+'">'+(im?'<img src="'+esc(im)+'" alt="'+esc(p.name)+'" loading="lazy" width="700" height="875">':'<span class="wb-product-placeholder">'+esc((p.name||'?').slice(0,1))+'</span>')+badge+'</button><div class="wb-product-copy"><div class="wb-product-meta"><span>'+esc(p.category||'General')+'</span><span>'+esc(p.brand||'')+'</span></div><h3>'+esc(p.name||'Producto')+'</h3><p>'+esc(desc)+'</p><div class="wb-product-foot"><div><strong>'+money(p)+'</strong>'+old+'</div><button class="wb-product-open" data-open="'+esc(p.id||p.name)+'">Detalle <span>↗</span></button></div></div></article>'}
+  function filtered(){return products.filter(function(p){var cat=(p.category||'General');var hay=((p.name||'')+' '+(p.brand||'')+' '+cat+' '+(p.description||'')).toLowerCase();return (active==='all'||cat===active)&&(!query||hay.indexOf(query)>=0)})}
+  function render(){var rows=filtered();grid.innerHTML=rows.map(card).join('');if(count)count.textContent=rows.length+' / '+products.length;if(empty)empty.hidden=rows.length!==0}
+  function find(id){return products.find(function(p){return String(p.id||p.name)===String(id)})}
+  function show(p){var qv=root.querySelector('[data-quickview]');if(!qv||!p)return;var im=image(p);qv.querySelector('[data-qv-image]').src=im||'';qv.querySelector('[data-qv-image]').alt=p.name||'';qv.querySelector('[data-qv-category]').textContent=(p.category||'General')+(p.brand?' · '+p.brand:'');qv.querySelector('[data-qv-name]').textContent=p.name||'Producto';qv.querySelector('[data-qv-price]').textContent=money(p);qv.querySelector('[data-qv-desc]').textContent=p.description||p.short_description||'';var specs=qv.querySelector('[data-qv-specs]');specs.innerHTML='';var obj=p.specifications||{};Object.keys(obj).slice(0,8).forEach(function(k){specs.insertAdjacentHTML('beforeend','<div><dt>'+esc(k)+'</dt><dd>'+esc(obj[k])+'</dd></div>')});var a=qv.querySelector('[data-qv-source]');var src=p.source_url||p.url||p.link||'';a.href=src||'#';a.style.display=src?'inline-flex':'none';qv.hidden=false;qv.setAttribute('aria-hidden','false');document.documentElement.style.overflow='hidden'}
+  root.addEventListener('click',function(e){var open=e.target.closest('[data-open]');if(open){show(find(open.getAttribute('data-open')));return}if(e.target.closest('[data-quickview-close]')){var qv=root.querySelector('[data-quickview]');qv.hidden=true;qv.setAttribute('aria-hidden','true');document.documentElement.style.overflow=''}})
+  if(search)search.addEventListener('input',function(){query=search.value.trim().toLowerCase();render()});
+  renderFilters();render();
+})();
+</script>

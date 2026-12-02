@@ -1,0 +1,25 @@
+Identity: cap.web.ambient
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description: >
+  Microcopy que aparece sola: el bartender invisible. Momentos
+  declarados en el contrato con triggers (delay, scroll). No vende;
+  construye emocion. La capability no sabe que se esta preparando.
+
+Triggers:
+  delay: segundos despues de cargar
+  scroll: porcentaje de scroll alcanzado
+
+Restraint: >
+  El encanto muere con el spam. Cada momento dispara maximo una vez
+  por visita, con espacio minimo entre momentos, y ambient entera se
+  silencia si el heartbeat de la personalidad activa es calm.
+
+Conformance:
+  1. Momentos y textos viven en el contrato de la app.
+  2. Respeta heartbeat calm (silencio total).
+  3. Sin contrato Ambient en el manifest, no existe.

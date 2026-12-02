@@ -1,0 +1,225 @@
+<section id="{{ @anchor }}" class="wb-action wb-quote" data-iesy-section="{{ @identity }}">
+  <div class="wb-action-card wb-quote-card">
+    <img class="wb-quote-mark" src="{{ @logo }}" alt="" aria-hidden="true">
+    <div class="wb-quote-journey">
+      {{#each journey}}<span class="wb-quote-step">{{ . }}</span>{{/each}}
+    </div>
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+    <form class="wb-quote-form" data-whatsapp="{{ @whatsapp }}">
+      <label><span class="wb-field-label">{{ name_label }}</span>
+        <input name="nombre" type="text" required></label>
+      <label><span class="wb-field-label">{{ event_label }}</span>
+        <select name="evento">
+          {{#each event_options}}<option>{{ @. }}</option>{{/each}}
+        </select></label>
+      <label><span class="wb-field-label">{{ date_label }}</span>
+        <input name="fecha" type="date" required></label>
+      <label><span class="wb-field-label">{{ guests_label }}</span>
+        <input name="invitados" type="number" min="1" max="500" required></label>
+      <label><span class="wb-field-label">{{ duration_label }}</span>
+        <select name="duracion">
+          {{#each duration_options}}<option>{{ @. }}</option>{{/each}}
+        </select></label>
+      <label><span class="wb-field-label">{{ package_label }}</span>
+        <select name="paquete">
+          {{#each package_options}}<option>{{ @. }}</option>{{/each}}
+        </select></label>
+
+      <!-- Montaje AUTOMATICO por pax (no es eleccion barra vs contrabarra) -->
+      <div class="wb-quote-setup wb-field-full" id="quote-setup-{{ @anchor }}" hidden>
+        <p class="wb-quote-furniture" id="quote-furn-{{ @anchor }}"></p>
+        <div class="wb-quote-furniture-photos" id="quote-photos-{{ @anchor }}"></div>
+      </div>
+
+      <!-- Experiencia OPCIONAL desacoplada -->
+      <label class="wb-quote-exp wb-field-full">
+        <span class="wb-field-label">
+          <input name="interactiva" type="checkbox" value="si">
+          <span id="quote-exp-label-{{ @anchor }}"></span>
+        </span>
+        <small class="wb-quote-exp-hint" id="quote-exp-hint-{{ @anchor }}"></small>
+      </label>
+
+      <label class="wb-field-full"><span class="wb-field-label">{{ message_label }}</span>
+        <textarea name="mensaje" rows="3"></textarea></label>
+
+      <p class="wb-quote-estimate wb-field-full" id="quote-est-{{ @anchor }}" hidden></p>
+      <button type="submit">{{ submit }}</button>
+      <p class="wb-quote-note">{{ submit_note }}</p>
+      <p class="wb-quote-note">{{ note }}</p>
+    </form>
+    <p class="wb-quote-done" hidden>{{ celebrate }}</p>
+  </div>
+</section>
+<script type="application/json" id="cfg-quote-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var form = document.querySelector("#{{ @anchor }} .wb-quote-form");
+  var cfgEl = document.getElementById("cfg-quote-{{ @anchor }}");
+  if (!form || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) {
+    return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || "");
+  }
+
+  var setupBox = document.getElementById("quote-setup-{{ @anchor }}");
+  var furnEl = document.getElementById("quote-furn-{{ @anchor }}");
+  var photosEl = document.getElementById("quote-photos-{{ @anchor }}");
+  var estEl = document.getElementById("quote-est-{{ @anchor }}");
+  var expLabel = document.getElementById("quote-exp-label-{{ @anchor }}");
+  var expHint = document.getElementById("quote-exp-hint-{{ @anchor }}");
+
+  if (expLabel) expLabel.textContent = t(cfg.experience_toggle_label);
+  if (expHint) expHint.textContent = t(cfg.experience_toggle_hint);
+
+  /* duration_options may be plain strings — map index 1..n */
+  var durSel = form.elements.duracion;
+  if (durSel && durSel.options.length) {
+    for (var i = 0; i < durSel.options.length; i++) {
+      if (!durSel.options[i].value || durSel.options[i].value.indexOf("hora") >= 0) {
+        durSel.options[i].value = String(i + 1);
+      }
+    }
+  }
+
+  function bracketKey(g) {
+    if (g >= 30 && g <= 49) return "30-49";
+    if (g >= 50 && g <= 99) return "50-99";
+    if (g >= 100 && g <= 149) return "100-149";
+    if (g >= 150 && g <= 199) return "150-199";
+    return null;
+  }
+  function tier(raw) {
+    raw = (raw || "").toLowerCase();
+    if (raw.indexOf("basic") >= 0 || raw.indexOf("espad") >= 0) return "basic";
+    if (raw.indexOf("premium") >= 0 || raw.indexOf("tobala") >= 0) return "premium";
+    return null;
+  }
+  function furnitureRow(g) {
+    var tiers = cfg.furniture_tiers || [];
+    for (var i = 0; i < tiers.length; i++) {
+      if (g >= tiers[i].min && g <= tiers[i].max) return tiers[i];
+    }
+    return null;
+  }
+
+  function updateFurniture() {
+    if (!furnEl || !setupBox) return;
+    var g = parseInt(form.elements.invitados && form.elements.invitados.value, 10);
+    if (!g) { setupBox.hidden = true; return; }
+    var row = furnitureRow(g);
+    if (!row) { setupBox.hidden = true; return; }
+
+    var parts = [];
+    if (row.bar > 0) parts.push(row.bar + (row.bar > 1 ? " barras" : " barra"));
+    if (row.backbar > 0) parts.push(row.backbar + (row.backbar > 1 ? " contrabarras" : " contrabarra"));
+    var note = t(row.note).replace(/\{n\}/g, String(g));
+    furnEl.textContent = t(cfg.furniture_label) + ": " + parts.join(" + ") + " — " + note;
+    setupBox.hidden = false;
+
+    if (photosEl && cfg.bar_photos) {
+      var imgs = "";
+      if (row.bar > 0 && cfg.bar_photos.front) {
+        imgs += '<figure class="wb-quote-fig"><img src="' + cfg.bar_photos.front + '" alt="' + t(cfg.bar_photo_front_alt) + '"><figcaption>' + t(cfg.bar_photo_front_alt) + '</figcaption></figure>';
+      }
+      if (row.backbar > 0 && cfg.bar_photos.back) {
+        imgs += '<figure class="wb-quote-fig"><img src="' + cfg.bar_photos.back + '" alt="' + t(cfg.bar_photo_back_alt) + '"><figcaption>' + t(cfg.bar_photo_back_alt) + '</figcaption></figure>';
+      }
+      if (cfg.bar_photos.finish) {
+        imgs += '<figure class="wb-quote-fig"><img src="' + cfg.bar_photos.finish + '" alt="finish"><figcaption>Finish</figcaption></figure>';
+      }
+      photosEl.innerHTML = imgs;
+    }
+  }
+
+  function updateEstimate() {
+    if (!estEl) return;
+    var g = parseInt(form.elements.invitados && form.elements.invitados.value, 10);
+    var hrs = parseInt(form.elements.duracion && form.elements.duracion.value, 10);
+    var tr = tier(form.elements.paquete && form.elements.paquete.value);
+    var lines = [];
+    var total = 0;
+
+    if (g && hrs && tr && cfg.pricing) {
+      var b = bracketKey(g);
+      if (!b) {
+        estEl.hidden = false;
+        estEl.textContent = t(cfg.estimate_oor);
+        return;
+      }
+      var table = cfg.pricing[tr] && cfg.pricing[tr][b];
+      var perPerson = table && table[String(hrs)];
+      if (perPerson) {
+        var service = perPerson * g;
+        total += service;
+        lines.push(t(cfg.estimate_label) + " servicio: $" + service.toLocaleString("es-MX") + " MXN");
+      }
+    }
+
+    var inter = form.elements.interactiva && form.elements.interactiva.checked;
+    var exp = cfg.experience_interactive || {};
+    if (inter && exp.price) {
+      total += Number(exp.price) || 0;
+      lines.push(t(exp.label) + ": $" + Number(exp.price).toLocaleString("es-MX") + " MXN");
+    }
+
+    if (!lines.length) { estEl.hidden = true; return; }
+    if (total > 0) lines.push("Total ref.: $" + total.toLocaleString("es-MX") + " MXN — " + t(cfg.estimate_hint));
+    estEl.hidden = false;
+    estEl.textContent = lines.join(" · ");
+  }
+
+  function refresh() { updateFurniture(); updateEstimate(); }
+
+  ["invitados", "duracion", "paquete"].forEach(function (name) {
+    var el = form.elements[name];
+    if (el) {
+      el.addEventListener("input", refresh);
+      el.addEventListener("change", refresh);
+    }
+  });
+  if (form.elements.interactiva) {
+    form.elements.interactiva.addEventListener("change", updateEstimate);
+  }
+
+  /* URL prefill */
+  new URLSearchParams(location.search).forEach(function (v, k) {
+    var el = form.elements[k];
+    if (!el) return;
+    if (el.type === "checkbox") { el.checked = /^(1|si|yes|true)$/i.test(v); return; }
+    if (el.tagName === "SELECT") {
+      for (var i = 0; i < el.options.length; i++) {
+        if (el.options[i].text.toLowerCase().indexOf(v.toLowerCase()) >= 0) el.selectedIndex = i;
+      }
+    } else { el.value = v; }
+  });
+  refresh();
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var lines = [];
+    form.querySelectorAll("label").forEach(function (lab) {
+      var field = lab.querySelector("input,select,textarea");
+      if (!field) return;
+      if (field.type === "checkbox") {
+        if (field.checked) lines.push(lab.querySelector(".wb-field-label").textContent.trim() + ": si");
+        return;
+      }
+      if (!field.value) return;
+      var lbl = lab.querySelector(".wb-field-label");
+      lines.push((lbl ? lbl.textContent : field.name) + ": " + field.value);
+    });
+    if (furnEl && !setupBox.hidden) lines.push(furnEl.textContent);
+    if (estEl && !estEl.hidden) lines.push(estEl.textContent);
+    var url = "https://wa.me/" + form.getAttribute("data-whatsapp") +
+      "?text=" + encodeURIComponent(lines.join("\n"));
+    window.open(url, "_blank", "noopener");
+    var done = document.querySelector("#{{ @anchor }} .wb-quote-done");
+    if (done) { done.hidden = false; done.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  });
+})();
+</script>

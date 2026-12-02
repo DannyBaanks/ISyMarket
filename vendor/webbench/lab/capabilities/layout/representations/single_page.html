@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="{{ @lang_default }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ @seo_title }}</title>
+<meta name="description" content="{{ @seo_description }}">
+<meta property="og:title" content="{{ @seo_title }}">
+<meta property="og:description" content="{{ @seo_description }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ @brand }}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{{ @seo_title }}">
+<meta name="twitter:description" content="{{ @seo_description }}">
+<meta name="robots" content="index,follow">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+{{{ styles }}}
+</style>
+</head>
+<body>
+<a class="wb-skip" href="#top">Ir al contenido</a>
+<header class="wb-topbar">
+  <a class="wb-brand" href="#top"><img class="wb-brand-mark" src="{{ @logo }}" alt="" aria-hidden="true" width="32" height="32">{{ @brand }}</a>
+  <nav class="wb-nav" id="wb-site-nav" aria-label="Navegación principal">
+    {{#each nav}}<a href="{{ @href }}">{{ label }}</a>{{/each}}
+  </nav>
+  <button class="wb-nav-toggle" type="button" aria-controls="wb-site-nav" aria-expanded="false" aria-label="Abrir menú"><span></span><span></span><span></span></button>
+  <div class="wb-langs" role="group" aria-label="Idioma">
+    {{#each languages}}<button class="wb-lang" type="button" data-lang="{{ @. }}" aria-pressed="false">{{ @upper }}</button>{{/each}}
+  </div>
+</header>
+<main id="top">
+{{{ sections }}}
+</main>
+<footer class="wb-footer">
+  <img class="wb-footer-mark" src="{{ @logo }}" alt="" aria-hidden="true" width="40" height="40" loading="lazy">
+  <p>{{ footer_line }}</p>
+  <p class="wb-footer-meta">{{ @footer_meta }}</p>
+</footer>
+{{{ assistant }}}
+<script type="application/json" id="iesy-content">{{{ content_json }}}</script>
+<script>
+{{{ runtime_js }}}
+</script>
+</body>
+</html>

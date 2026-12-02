@@ -1,0 +1,105 @@
+<section class="product-grid-section" data-iesy="product_catalog.grid" id="{{anchor}}">
+  {{#if heading}}
+  <header class="section-header">
+    <h2 class="section-title">{{heading}}</h2>
+    {{#if subheading}}<p class="section-subheading">{{subheading}}</p>{{/if}}
+    {{#if cta_text}}<a href="{{cta_link}}" class="section-cta">{{cta_text}}</a>{{/if}}
+  </header>
+  {{/if}}
+
+  {{#if show_filters}}
+  <div class="product-filters" role="group" aria-label="{{#if filters_label}}{{filters_label}}{{else}}{{#if language}}{{#if_eq language 'es'}}Filtrar productos{{else}}Filter products{{/if_eq}}{{/if}}{{/if}}">
+    <button class="filter-pill is-active" data-filter="all" aria-pressed="true">
+      {{#if language}}{{#if_eq language 'es'}}Todos{{else}}All{{/if_eq}}{{/if}} ({{total_count}})
+    </button>
+    {{#each categories}}
+    <button class="filter-pill" data-filter="{{id}}" aria-pressed="false">
+      {{name}} ({{count}})
+    </button>
+    {{/each}}
+  </div>
+  {{/if}}
+
+  <div class="product-grid" role="list" data-product-grid>
+    {{#each products}}
+    <article class="product-card {{#if featured}}is-featured{{/if}} {{#if !in_stock}}is-out-of-stock{{/if}}" role="listitem" data-product-id="{{id}}" data-category="{{category}}">
+      <div class="product-card__media">
+        {{#if badge}}
+        <span class="product-badge badge--{{badge}}">{{badge_label}}</span>
+        {{/if}}
+        {{#if !in_stock}}
+        <span class="product-badge badge--out-of-stock">{{out_of_stock_text}}</span>
+        {{/if}}
+        <a href="{{#if quick_view_url}}{{quick_view_url}}{{else}}#product-{{id}}{{/if}}" class="product-card__image-link" aria-label="{{name}}">
+          <img src="{{@image}}" alt="{{name}}" loading="lazy" width="400" height="500" class="product-card__image">
+        </a>
+        {{#if wishlist_enabled}}
+        <button class="product-card__wishlist" aria-label="{{#if language}}{{#if_eq language 'es'}}Añadir a favoritos{{else}}Add to wishlist{{/if_eq}}{{/if}}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.14-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.14L12 21.23l7.78-7.78 1.06-1.14a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+        </button>
+        {{/if}}
+        {{#if quick_view_enabled}}
+        <button class="product-card__quick-view" data-quick-view="{{id}}" aria-label="Vista rápida de {{name}}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+        </button>
+        {{/if}}
+      </div>
+      <div class="product-card__content">
+        <div class="product-card__meta">
+          <span class="product-card__category">{{category}}</span>
+          {{#if rating}}
+          <div class="product-rating" aria-label="{{rating}} de 5 estrellas">
+            {{#each rating_stars}}<span class="star {{#if filled}}filled{{/if}}">★</span>{{/each}}
+            <span class="rating-value">{{rating}}</span>
+            {{#if review_count}}<span class="review-count">({{review_count}})</span>{{/if}}
+          </div>
+          {{/if}}
+        </div>
+        <h3 class="product-card__title">{{name}}</h3>
+        {{#if short_description}}<p class="product-card__description">{{short_description}}</p>{{/if}}
+        <div class="product-card__pricing">
+          <span class="price">{{currency_symbol}}{{price}}</span>
+          {{#if compare_at_price}}
+          <span class="compare-at-price">{{currency_symbol}}{{compare_at_price}}</span>
+          <span class="discount-badge">{{discount_pct}}% OFF</span>
+          {{/if}}
+          {{#if show_installments}}
+          <span class="installments">hasta {{max_installments}} cuotas de {{installment_amount}}</span>
+          {{/if}}
+        </div>
+        {{#if features}}
+        <ul class="product-card__features">
+          {{#each features}}<li>{{.}}</li>{{/each}}
+        </ul>
+        {{/if}}
+      </div>
+      <div class="product-card__actions">
+        {{#if in_stock}}
+        <button class="btn btn--{{cta_variant}} product-card__cta" data-add-to-cart="{{id}}" data-price="{{price}}" data-name="{{name}}">
+          {{cta_text}}
+        </button>
+        {{else}}
+        <button class="btn btn--secondary product-card__cta" disabled>{{out_of_stock_text}}</button>
+        {{/if}}
+        {{#if quick_view_enabled}}
+        <button class="btn btn--ghost product-card__quick-view-btn" data-quick-view="{{id}}">
+          {{#if language}}{{#if_eq language 'es'}}Vista rápida{{else}}Quick view{{/if_eq}}{{/if}}
+        </button>
+        {{/if}}
+      </div>
+    </article>
+    {{/each}}
+  </div>
+
+  {{#if empty_state && products.length === 0}}
+  <div class="product-grid__empty">{{empty_state}}</div>
+  {{/if}}
+
+  {{#if pagination.enabled}}
+  <nav class="product-pagination" aria-label="Paginación de productos">
+    {{#each pagination_pages}}
+    <button class="pagination-btn {{#if current}}is-current{{/if}}" data-page="{{page}}">{{page}}</button>
+    {{/each}}
+  </nav>
+  {{/if}}
+</section>

@@ -1,0 +1,16 @@
+Identity: cap.web.department_router
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Selector de motivo de contacto que enruta a distintos canales
+  (whatsapp, mailto, url) segun el contrato.
+
+Representations:
+  - router: Pregunta + destino
+
+Conformance:
+  1. options (label, channel, target, prefill) viven en el contrato.

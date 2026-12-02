@@ -1,0 +1,14 @@
+Identity: cap.web.theme
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Traduce un contrato de tokens (colores, tipografia, radios, ritmo)
+  a CSS custom properties. Ninguna capability usa colores literales;
+  solo consumen tokens var(--*).
+
+Conformance:
+  1. Cambiar de marca = cambiar un contrato de theme. Cero CSS tocado.

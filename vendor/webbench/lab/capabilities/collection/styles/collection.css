@@ -1,0 +1,295 @@
+/* cap.web.collection */
+.wb-sec-head{text-align:center;max-width:46rem;margin:0 auto 3rem}
+.wb-sec-head h1,.wb-sec-head h2{font-family:var(--font-display);font-size:clamp(1.9rem,4vw,2.8rem);color:var(--color-heading);margin:.5rem 0 .8rem}
+.wb-sec-sub{color:var(--color-cream)}
+.wb-collection{padding-block:var(--space-section)}
+.wb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1.4rem}
+.wb-card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);
+  padding:2rem 1.7rem;display:flex;flex-direction:column;gap:.55rem;transition:transform .35s ease,border-color .35s ease}
+.wb-card:hover{transform:translateY(-6px);border-color:color-mix(in srgb,var(--color-accent) 55%,var(--color-line))}
+.wb-card.is-featured{background:linear-gradient(175deg,color-mix(in srgb,var(--color-accent) 14%,var(--color-surface)),var(--color-surface));
+  border-color:color-mix(in srgb,var(--color-accent) 60%,var(--color-line))}
+.wb-card-kicker{font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--color-accent)}
+.wb-card h3{font-family:var(--font-display);font-size:1.55rem;color:var(--color-heading)}
+.wb-card-price{font-size:1.05rem;color:var(--color-cream)}
+.wb-card-desc{color:var(--color-muted);font-size:.95rem}
+.wb-card-list{list-style:none;margin:.6rem 0 1.2rem;display:grid;gap:.45rem;font-size:.93rem}
+.wb-card-list li{padding-left:1.35rem;position:relative}
+.wb-card-list li::before{content:"—";position:absolute;left:0;color:var(--color-accent)}
+.wb-btn-card{margin-top:auto;text-align:center}
+.wb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem}
+.wb-tile{aspect-ratio:1;border-radius:var(--radius-md);border:1px solid var(--color-line);display:grid;place-items:end start;
+  padding:1.1rem;transition:transform .35s ease}
+.wb-tile:hover{transform:scale(1.02)}
+.wb-tile figcaption{font-size:.85rem;color:#F2EDE0;opacity:.95;text-shadow:0 1px 6px rgba(0,0,0,.55)}
+.wb-tile[data-tone="1"]{background:linear-gradient(150deg,#24483b,#122b23)}
+.wb-tile[data-tone="2"]{background:linear-gradient(150deg,#7d4a33,#3f2318)}
+.wb-tile[data-tone="3"]{background:linear-gradient(150deg,#9c7c3c,#4d3a17)}
+.wb-tile[data-tone="4"]{background:linear-gradient(150deg,#3d5a50,#1a2f28)}
+.wb-narrow{max-width:46rem;margin-inline:auto}
+.wb-accordion{display:grid;gap:.7rem}
+.wb-acc-item{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-md);padding:1.05rem 1.3rem}
+.wb-acc-item summary{cursor:pointer;font-weight:560;color:var(--color-heading);list-style:none;position:relative;padding-right:1.6rem}
+.wb-acc-item summary::after{content:"+";position:absolute;right:0;top:0;color:var(--color-accent);transition:transform .25s}
+.wb-acc-item[open] summary::after{transform:rotate(45deg)}
+.wb-acc-item p{margin-top:.7rem;color:var(--color-muted);font-size:.95rem}
+.wb-timeline{list-style:none;margin:0;padding:0;position:relative}
+.wb-timeline::before{content:"";position:absolute;left:5.4rem;top:.6rem;bottom:.6rem;width:1px;
+  background:linear-gradient(var(--color-line),var(--color-accent),var(--color-line))}
+.wb-tl-item{display:flex;align-items:baseline;gap:1.2rem;padding:.95rem 0}
+.wb-tl-time{width:4rem;text-align:right;font-family:var(--font-display);font-size:1.15rem;color:var(--color-accent)}
+.wb-tl-dot{width:.65rem;height:.65rem;border-radius:50%;background:var(--color-accent);flex-shrink:0;
+  transform:translateY(-.05rem);box-shadow:0 0 0 4px color-mix(in srgb,var(--color-accent) 20%,transparent)}
+.wb-tl-label{font-size:1.05rem;color:var(--color-cream)}
+.wb-board-stats{display:flex;gap:.7rem;justify-content:center;flex-wrap:wrap;margin-bottom:2rem}
+.wb-board-stat{display:flex;flex-direction:column;align-items:center;gap:.1rem;min-width:6.5rem;
+  background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-md);
+  padding:.8rem 1.1rem;color:var(--color-muted);font:inherit;font-size:.8rem;cursor:pointer;transition:border-color .25s}
+.wb-board-stat strong{font-family:var(--font-display);font-size:1.6rem;color:var(--color-heading)}
+.wb-board-stat.is-on{border-color:var(--color-accent)}
+.wb-board-card{background:var(--color-surface);border:1px solid var(--color-line);border-left:3px solid var(--color-line);
+  border-radius:var(--radius-md);padding:1rem 1.3rem;margin-bottom:.7rem}
+.wb-board-card.is-confirmado{border-left-color:var(--color-accent)}
+.wb-board-card.is-solicitud{border-left-color:#7d9c8b}
+.wb-board-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.wb-board-card-head strong{color:var(--color-heading)}
+.wb-board-badge{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--color-accent)}
+.wb-board-meta{font-size:.88rem;color:var(--color-muted);margin-top:.35rem}
+.wb-board-empty{text-align:center;color:var(--color-muted)}
+.wb-tile{background-size:cover;background-position:center}
+.wb-tile:hover{filter:brightness(1.12)}
+.wb-menu-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:1.4rem}
+.wb-menu-cat{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:1.8rem 1.6rem}
+.wb-menu-cat h3{font-family:var(--font-display);font-size:1.2rem;color:var(--color-accent);letter-spacing:.06em;
+  text-transform:uppercase;margin-bottom:1.1rem}
+.wb-menu-cat ul{list-style:none;margin:0;padding:0;display:grid;gap:.85rem}
+.wb-menu-cat li{display:flex;flex-direction:column;gap:.15rem}
+.wb-menu-name{color:var(--color-heading);font-weight:560}
+.wb-menu-ing{font-size:.85rem;color:var(--color-muted)}
+
+.wb-team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1.6rem;max-width:56rem;margin-inline:auto}
+.wb-team-card{text-align:center;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:1.6rem 1.25rem 1.4rem;transition:transform .2s ease,border-color .2s ease}
+.wb-team-card:hover{transform:translateY(-6px);border-color:color-mix(in srgb,var(--color-accent) 55%,var(--color-line))}
+.wb-team-avatar{width:8.5rem;height:8.5rem;border-radius:50%;margin:0 auto 1.15rem;background-size:cover;background-position:var(--focal,center);border:2px solid color-mix(in srgb,var(--color-accent) 45%,var(--color-line));box-shadow:0 8px 28px rgba(0,0,0,.28)}
+.wb-team-card h3{font-family:var(--font-display);font-size:1.35rem;color:var(--color-heading);margin:0}
+.wb-team-role{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--color-accent);margin:.35rem 0 .65rem}
+.wb-team-desc{font-size:.92rem;color:var(--color-muted);line-height:1.55;text-align:left;margin:0}
+.wb-team-highlights{font-size:.72rem;letter-spacing:.09em;line-height:1.5;color:var(--color-accent);margin:.75rem 0 0;text-align:center}
+.wb-team-desc:empty,.wb-team-highlights:empty{display:none}
+/* ficha, no parrafo: una credencial por renglon y se lee de un vistazo */
+.wb-team-cred{font-size:.9rem;color:var(--color-muted);line-height:1.45;margin:0;
+  padding:0;list-style:none;display:flex;flex-direction:column;gap:.3rem;text-align:left}
+.wb-team-cred li{position:relative;padding-left:.85rem}
+.wb-team-cred li::before{content:'';position:absolute;left:0;top:.58em;width:.32rem;height:1px;
+  background:var(--color-accent);opacity:.75}
+/* enlace al perfil (Instagram o el que traiga el contrato): pildora sobria;
+   si no hay href, JS la oculta. La tarjeta entera queda clickable. */
+.wb-team-ig{display:inline-flex;align-items:center;gap:.45rem;margin-top:.9rem;
+  padding:.42rem .95rem;border:1px solid var(--color-line);border-radius:999px;
+  font-size:.8rem;letter-spacing:.06em;color:var(--color-muted);
+  text-decoration:none;transition:color .2s ease,border-color .2s ease,transform .2s ease}
+.wb-team-ig svg{width:.95rem;height:.95rem}
+.wb-team-ig:hover{color:var(--color-accent);border-color:var(--color-accent);transform:translateY(-2px)}
+.wb-team-card.has-link{cursor:pointer}
+/* tile-galeria con enlace: toda la imagen abre la categoria */
+.wb-tile-linked[data-href]{cursor:pointer}
+.wb-tile-linked[data-href]:hover figcaption{text-decoration:underline;text-underline-offset:3px}
+
+/* Siete escenas se leen como 4 + 3 en desktop, no como 5 + 2 aisladas. */
+[data-iesy-section="tobala.gallery"] .wb-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* === MENU PHOTOS STRIP === */
+.wb-menu-photos{display:flex;gap:.6rem;justify-content:center;margin:0 auto 2rem;max-width:52rem}
+.wb-menu-photo{flex:1;min-width:0;max-width:14rem;aspect-ratio:4/5;border-radius:var(--radius-lg);overflow:hidden}
+.wb-menu-photo img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s ease}
+.wb-menu-photo:hover img{transform:scale(1.04)}
+@media(max-width:760px){
+  .wb-menu-photos{gap:.4rem;margin-bottom:1.4rem}
+  .wb-menu-photo{max-width:none;aspect-ratio:3/4}
+}
+/* === /MENU PHOTOS STRIP === */
+
+/* === FEED SOCIAL (cap.web.collection/feed) ===
+   Foto/likes: credito de Instagram, la tarjeta enlaza al post original.
+   Comentarios: propios del sitio, persistidos por la API. */
+.wb-feed-layout{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:1.25rem;
+  align-items:start;max-width:84rem;margin-inline:auto;transition:grid-template-columns .25s ease}
+.wb-feed-sidebar{position:sticky;top:6rem;z-index:5;align-self:start;max-height:calc(100vh - 7rem);
+  overflow:auto;padding:.8rem;background:var(--color-surface);border:1px solid var(--color-line);
+  border-radius:var(--radius-lg);transition:padding .2s ease,width .25s ease}
+.wb-feed-sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-height:2.25rem}
+.wb-feed-sidebar-title{color:var(--color-cream);font-size:.83rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.wb-feed-sidebar-toggle{display:grid;place-items:center;flex:0 0 2.2rem;width:2.2rem;height:2.2rem;
+  padding:0;border:1px solid var(--color-line);border-radius:var(--radius-md);background:none;
+  color:var(--color-cream);font:inherit;font-size:1.35rem;line-height:1;cursor:pointer;
+  transition:color .2s ease,border-color .2s ease,background .2s ease}
+.wb-feed-sidebar-toggle:hover{color:var(--color-accent);border-color:var(--color-accent)}
+.wb-feed-tabs{display:flex;flex-direction:column;gap:.35rem;margin-top:.7rem}
+.wb-feed-tab{display:flex;align-items:center;justify-content:space-between;gap:.6rem;width:100%;
+  padding:.7rem .75rem;border:1px solid transparent;border-radius:var(--radius-md);
+  background:none;color:var(--color-muted);font:inherit;font-size:.84rem;text-align:left;
+  cursor:pointer;transition:color .2s ease,border-color .2s ease,background .2s ease}
+.wb-feed-tab:hover{border-color:var(--color-line);background:color-mix(in srgb,var(--color-accent) 7%,transparent);color:var(--color-cream)}
+.wb-feed-tab.is-on{border-color:color-mix(in srgb,var(--color-accent) 45%,var(--color-line));
+  background:color-mix(in srgb,var(--color-accent) 10%,transparent);color:var(--color-accent)}
+.wb-feed-tab-count{display:grid;place-items:center;min-width:1.5rem;height:1.5rem;padding:0 .3rem;
+  border-radius:999px;background:rgba(255,255,255,.06);color:var(--color-muted);font-size:.72rem}
+.wb-feed-tab.is-on .wb-feed-tab-count{background:rgba(216,198,144,.16);color:var(--color-accent)}
+.wb-feed-main{min-width:0}
+.wb-feed-layout.is-collapsed{grid-template-columns:3.6rem minmax(0,1fr)}
+.wb-feed-layout.is-collapsed .wb-feed-sidebar{padding:.4rem;overflow:hidden}
+.wb-feed-layout.is-collapsed .wb-feed-sidebar-head{justify-content:center}
+.wb-feed-layout.is-collapsed .wb-feed-sidebar-title,.wb-feed-layout.is-collapsed .wb-feed-tabs{display:none}
+.wb-feed-grid{columns:3 15rem;column-gap:1.1rem;max-width:none;margin:0}
+.wb-feed-grid[hidden]{display:none}
+.wb-feed-card{break-inside:avoid;margin:0 0 1.1rem;background:var(--color-surface);
+  border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden;
+  transition:border-color .25s ease}
+.wb-feed-card:hover{border-color:color-mix(in srgb,var(--color-accent) 50%,var(--color-line))}
+.wb-feed-media{position:relative;display:block}
+.wb-feed-media img{width:100%;display:block;aspect-ratio:4/5;object-fit:cover;
+  transition:transform .35s ease,opacity .35s ease}
+.wb-feed-media:hover img{transform:scale(1.025);opacity:.92}
+.wb-feed-likes{position:absolute;top:.6rem;left:.6rem;padding:.22rem .6rem;
+  border-radius:999px;background:rgba(10,10,12,.62);backdrop-filter:blur(6px);
+  font-size:.74rem;color:#F3EBDD;letter-spacing:.04em}
+.wb-feed-body{padding:.85rem 1rem .2rem}
+.wb-feed-cap{font-size:.88rem;color:var(--color-text);line-height:1.5;margin:0 0 .3rem;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.wb-feed-meta{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--color-muted);margin:0}
+.wb-feed-actions{display:flex;align-items:center;justify-content:space-between;
+  gap:.6rem;padding:.55rem 1rem .9rem}
+.wb-feed-cbtn{background:none;border:none;color:var(--color-muted);font:inherit;
+  font-size:.8rem;cursor:pointer;display:inline-flex;align-items:center;gap:.35rem;
+  transition:color .2s ease}
+.wb-feed-cbtn:hover{color:var(--color-accent)}
+.wb-feed-iglink{font-size:.78rem;color:var(--color-accent);text-decoration:none;
+  display:inline-flex;align-items:center;gap:.3rem}
+.wb-feed-iglink::after{content:'\2197';font-size:.72em;opacity:.8}
+.wb-feed-iglink:hover{text-decoration:underline;text-underline-offset:3px}
+.wb-feed-thread{border-top:1px dashed var(--color-line);padding:.8rem 1rem 1rem;
+  background:var(--color-bg)}
+.wb-feed-clist{display:flex;flex-direction:column;gap:.55rem;margin-bottom:.7rem}
+.wb-feed-comment{background:var(--color-surface);border:1px solid var(--color-line);
+  border-radius:var(--radius-md);padding:.5rem .7rem}
+.wb-feed-chead{margin:0;font-size:.76rem;color:var(--color-muted)}
+.wb-feed-chead strong{color:var(--color-accent);font-weight:600}
+.wb-feed-chead em{font-style:normal;opacity:.7}
+.wb-feed-comment p:not(.wb-feed-chead){margin:.15rem 0 0;font-size:.86rem;
+  color:var(--color-text);line-height:1.45;word-wrap:break-word}
+.wb-feed-cform{display:flex;flex-direction:column;gap:.5rem}
+.wb-feed-cform input[type="text"],.wb-feed-cform textarea{
+  width:100%;background:var(--color-surface);border:1px solid var(--color-line);
+  border-radius:var(--radius-md);color:var(--color-cream);font:inherit;font-size:.86rem;
+  padding:.5rem .7rem;resize:vertical}
+.wb-feed-cform input:focus,.wb-feed-cform textarea:focus{outline:none;
+  border-color:var(--color-accent)}
+.wb-feed-crow{display:flex;align-items:center;gap:.7rem}
+.wb-btn-small{padding:.42rem 1.05rem;font-size:.8rem}
+.wb-feed-cnote{font-size:.74rem;color:var(--color-muted);margin:0}
+.wb-feed-empty,.wb-feed-note{text-align:center;color:var(--color-muted);
+  font-size:.88rem;padding:2.5rem 1rem}
+
+@media(max-width:900px){
+  .wb-feed-grid{columns:2 13rem}
+}
+@media(max-width:760px){
+  .wb-feed-layout,.wb-feed-layout.is-collapsed{grid-template-columns:3.25rem minmax(0,1fr);gap:.65rem}
+  .wb-feed-sidebar{top:5.3rem;max-height:calc(100dvh - 6rem);padding:.35rem}
+  .wb-feed-layout:not(.is-collapsed){grid-template-columns:minmax(0,1fr)}
+  .wb-feed-layout:not(.is-collapsed)::before{content:"";position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.52)}
+  .wb-feed-layout:not(.is-collapsed) .wb-feed-sidebar{position:fixed;top:5.4rem;left:.65rem;z-index:9;
+    width:min(18rem,calc(100vw - 2rem));max-height:calc(100dvh - 6.2rem);padding:.8rem;
+    box-shadow:0 1rem 3rem rgba(0,0,0,.4)}
+  .wb-feed-layout:not(.is-collapsed) .wb-feed-sidebar-head{justify-content:space-between}
+  .wb-feed-layout:not(.is-collapsed) .wb-feed-sidebar-title{display:inline}
+  .wb-feed-layout:not(.is-collapsed) .wb-feed-tabs{display:flex}
+  .wb-feed-layout:not(.is-collapsed) .wb-feed-main{grid-column:1}
+  .wb-feed-grid{columns:2 10rem;column-gap:.7rem}
+}
+/* === /FEED SOCIAL === */
+
+/* === TOBALA: mobile-first tuning — cards/menu/team/grid (UX #5) ===
+   Evita cards "demasiado largas" en móvil, mata espacios verticales
+   innecesarios y reduce scroll de relleno. Solo afecta layouts de
+   collection, no toca el contrato .iesy. */
+@media (max-width: 760px){
+  .wb-sec-head{margin-bottom:1.6rem}                 /* antes: 3rem */
+  .wb-sec-head h2{font-size:clamp(1.7rem,6vw,2.2rem)}  /* shrink headline */
+  .wb-collection{padding-block:clamp(3rem,10vw,4.5rem)!important} /* antes: clamp(4.5,10vw,8) — mas compacto */
+
+  /* Cards de paquetes: 1 sola columna con menos padding y sin hover transform */
+  .wb-cards{grid-template-columns:1fr!important;gap:.9rem}
+  .wb-card{padding:1.25rem 1.1rem;gap:.4rem}
+  .wb-card:hover{transform:none}                       /* no hay hover real en touch */
+  .wb-card h3{font-size:1.25rem}
+  .wb-card-list{font-size:.9rem;gap:.3rem;margin:.4rem 0 .8rem}
+
+  /* Menu cocktails: 1 columna, padding chico, mata hover de box-shadow en tile */
+  .wb-menu-cats{grid-template-columns:1fr!important;gap:.9rem}
+  .wb-menu-cat{padding:1.2rem 1.05rem}
+  .wb-menu-cat h3{font-size:.95rem;margin-bottom:.7rem}
+  .wb-menu-cat ul{gap:.55rem}
+  .wb-menu-name{font-size:.98rem}
+  .wb-menu-ing{font-size:.8rem}
+
+  /* Galeria: 2 columnas chicas, aspect mas cuadrado */
+  .wb-grid{grid-template-columns:repeat(2,1fr)!important;gap:.6rem}
+  .wb-tile{aspect-ratio:5/4}                          /* antes: 1/1 -> cards menos largas */
+
+  /* Equipo: 1 col, avatar mas chico, padding reducido */
+  .wb-team-grid{grid-template-columns:1fr!important;gap:1rem;max-width:22rem}
+  .wb-team-card{padding:1.15rem 1rem 1.05rem}
+  .wb-team-avatar{width:6rem;height:6rem;margin-bottom:.8rem}
+  .wb-team-card h3{font-size:1.15rem}
+  .wb-team-cred{font-size:.85rem;line-height:1.4}
+
+  /* FAQ accordion: padding reducido para mas densidad */
+  .wb-acc-item{padding:.85rem 1rem}
+  .wb-acc-item p{margin-top:.5rem}
+}
+/* === /TOBALA mobile-first collection === */
+
+/* Tobala photo strips use square source images; preserve their full framing on mobile. */
+[data-iesy-section="tobala.cocktails"] .wb-menu-photo,
+[data-iesy-section="tobala.gallery"] .wb-tile{aspect-ratio:1/1}
+
+/* --- calendar: disponibilidad real, no un adorno --- */
+.wb-cal-stage{max-width:32rem;margin-inline:auto}
+.wb-cal-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-bottom:1.1rem}
+.wb-cal-month{font-family:var(--font-display);font-size:1.15rem;color:var(--color-heading);margin:0}
+.wb-cal-nav{width:2.2rem;height:2.2rem;border-radius:50%;border:1px solid var(--color-line);
+  background:var(--color-surface);color:var(--color-cream);font-size:1.1rem;line-height:1;cursor:pointer;
+  transition:border-color .2s ease,opacity .2s ease}
+.wb-cal-nav:hover:not(:disabled){border-color:var(--color-accent)}
+.wb-cal-nav:disabled{opacity:.3;cursor:default}
+.wb-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:.3rem}
+.wb-cal-wd{text-align:center;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--color-text);font-weight:600;padding-bottom:.4rem}
+.wb-cal-pad{aspect-ratio:1}
+.wb-cal-day{position:relative;aspect-ratio:1;display:grid;place-items:center;border-radius:.55rem;
+  font-size:.88rem;border:1px solid transparent;text-decoration:none;transition:all .18s ease}
+.wb-cal-day.is-free{color:var(--color-cream);background:var(--color-surface);
+  border-color:var(--color-line);cursor:pointer}
+.wb-cal-day.is-free:hover{border-color:var(--color-accent);color:var(--color-accent);transform:translateY(-2px)}
+.wb-cal-day.is-held{color:var(--color-muted);background:var(--color-surface-deep);
+  border-color:color-mix(in srgb,var(--color-accent) 40%,var(--color-line));
+  border-style:dashed;cursor:default}
+.wb-cal-day.is-booked{color:var(--color-muted);background:var(--color-surface-deep);
+  cursor:default;text-decoration:line-through;text-decoration-thickness:1px;opacity:.75}
+.wb-cal-day.is-past{color:var(--color-muted);opacity:.55;cursor:default}
+.wb-cal-hold{position:absolute;bottom:.12rem;left:0;right:0;font-size:.55rem;letter-spacing:.02em;
+  color:var(--color-accent);text-align:center}
+.wb-cal-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:1rem;margin-top:1.2rem;
+  font-size:.78rem;color:var(--color-muted)}
+.wb-cal-legend-item{display:inline-flex;align-items:center;gap:.4rem}
+.wb-cal-legend-dot{width:.7rem;height:.7rem;border-radius:.2rem;border:1px solid var(--color-line);
+  background:var(--color-surface)}
+.wb-cal-legend-dot.is-held{border-style:dashed;
+  border-color:color-mix(in srgb,var(--color-accent) 40%,var(--color-line));background:var(--color-surface-deep)}
+.wb-cal-legend-dot.is-booked{background:var(--color-surface-deep);border-color:transparent;opacity:.6}
+.wb-cal-note{max-width:30rem;margin:1rem auto 0;text-align:center;font-size:.8rem;
+  color:var(--color-muted);line-height:1.6}
+[data-iesy-section="tobala.calendar"] .wb-cal-stage{padding-bottom:1.5rem;
+  border-bottom:1px solid color-mix(in srgb,var(--color-accent) 35%,var(--color-line))}

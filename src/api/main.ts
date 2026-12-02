@@ -30,5 +30,5 @@ pinPaymentsMode(db, mode);
 const orphans = reapOrphanRuns(db);
 if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
-const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web") }) });
+const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null }) });
 console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"}`);

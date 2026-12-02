@@ -1,0 +1,9 @@
+Identity: cap.web.seo
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Emite title, meta description, Open Graph y lang desde un contrato.

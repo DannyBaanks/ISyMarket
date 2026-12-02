@@ -1,0 +1,15 @@
+Identity: cap.web.changelog_feed
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Linea de tiempo de novedades (fecha, etiqueta, cuerpo) desde el contrato.
+
+Representations:
+  - timeline: Feed cronologico
+
+Conformance:
+  1. entries se declaran en el contrato.

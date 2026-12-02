@@ -1,0 +1,63 @@
+<section id="{{ @anchor }}" class="wb-jobs wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-jobs-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-jobs-list" id="jobs-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-jobs-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var list = document.getElementById("jobs-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-jobs-{{ @anchor }}");
+  if (!list || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var jobs = Array.isArray(cfg.jobs) ? cfg.jobs : [];
+  if (!jobs.length) {
+    var empty = document.createElement("p");
+    empty.className = "wb-jobs-empty";
+    empty.textContent = t(cfg.empty_label) || "—";
+    list.appendChild(empty);
+    return;
+  }
+  jobs.forEach(function (j) {
+    var det = document.createElement("details");
+    det.className = "wb-jobs-item";
+    var sum = document.createElement("summary");
+    sum.innerHTML = "<span class=\"wb-jobs-role\"></span><span class=\"wb-jobs-meta\"></span>";
+    sum.querySelector(".wb-jobs-role").textContent = t(j.role);
+    sum.querySelector(".wb-jobs-meta").textContent = [t(j.location), t(j.type)].filter(Boolean).join(" · ");
+    var body = document.createElement("div");
+    body.className = "wb-jobs-body";
+    var d = document.createElement("p");
+    d.textContent = t(j.description);
+    body.appendChild(d);
+    if (t(j.requirements)) {
+      var req = document.createElement("p");
+      req.className = "wb-jobs-req";
+      req.textContent = t(j.requirements);
+      body.appendChild(req);
+    }
+    if (j.apply_url || j.apply_mailto || j.apply_whatsapp) {
+      var a = document.createElement("a");
+      a.className = "wb-jobs-apply";
+      a.textContent = t(cfg.apply_label) || "Apply";
+      if (j.apply_whatsapp) {
+        a.href = "https://wa.me/" + String(j.apply_whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(t(j.apply_prefill) || t(j.role));
+        a.target = "_blank";
+      } else if (j.apply_mailto) {
+        a.href = "mailto:" + j.apply_mailto;
+      } else {
+        a.href = j.apply_url;
+        a.target = "_blank";
+      }
+      body.appendChild(a);
+    }
+    det.appendChild(sum);
+    det.appendChild(body);
+    list.appendChild(det);
+  });
+})();
+</script>

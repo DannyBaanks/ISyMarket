@@ -1,0 +1,16 @@
+<section id="{{ @anchor }}" class="wb-collection wb-narrow wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <ol class="wb-timeline">
+    {{#each items}}
+    <li class="wb-tl-item wb-reveal">
+      <span class="wb-tl-time">{{ @time }}</span>
+      <span class="wb-tl-dot" aria-hidden="true"></span>
+      <span class="wb-tl-label">{{ label }}</span>
+    </li>
+    {{/each}}
+  </ol>
+</section>

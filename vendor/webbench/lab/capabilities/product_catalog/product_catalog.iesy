@@ -1,0 +1,184 @@
+Identity: cap.product_catalog
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Laboratory: web
+
+Description: "Catálogo de productos para páginas de ventas: grid responsivo, tarjetas con precio/CTA, filtros por categoría, comparación lateral, calculadora de precios y carrusel de testimonios."
+
+Tags: [ecommerce, sales-page, product-grid, conversion]
+
+RequiredCapabilities:
+  - cap.collection
+  - cap.comparison_table
+  - cap.pricing_calculator
+  - cap.testimonial_carousel
+
+Configuration:
+  grid:
+    columns:
+      mobile: 1
+      tablet: 2
+      desktop: 3
+      wide: 4
+    gap: "1.5rem"
+    aspect_ratio: "4/5"
+  card:
+    show_badge: true
+    badge_field: "tag"
+    image_fit: "cover"
+    hover_zoom: 1.03
+    cta_text:
+      es: "Añadir al carrito"
+      en: "Add to cart"
+    cta_variant: "primary"
+  filters:
+    enabled: true
+    position: "top"
+    type: "pills"
+    show_count: true
+  comparison:
+    enabled: true
+    max_items: 4
+    trigger: "checkbox"
+    sticky_header: true
+  pricing:
+    enabled: true
+    show_installments: true
+    installments_max: 12
+    currency: "MXN"
+  testimonials:
+    enabled: true
+    autoplay: 5000
+    show_avatar: true
+    show_rating: true
+
+DataContract:
+  products:
+    type: array
+    items:
+      type: object
+      required: [id, name, price, currency, category, image, description]
+      properties:
+        id:
+          type: string
+          description: "Identificador único (slug o SKU)"
+        name:
+          type: string
+          description: "Nombre del producto"
+        price:
+          type: number
+          description: "Precio base"
+        compare_at_price:
+          type: number
+          description: "Precio tachado (antes de descuento)"
+        currency:
+          type: string
+          enum: [MXN, USD, EUR]
+          default: MXN
+        category:
+          type: string
+          description: "Categoría para filtro"
+        subcategory:
+          type: string
+        image:
+          type: string
+          description: "URL o ruta local de la imagen principal"
+        gallery:
+          type: array
+          items:
+            type: string
+          description: "Imágenes adicionales"
+        description:
+          type: string
+        short_description:
+          type: string
+          maxLength: 160
+        features:
+          type: array
+          items:
+            type: string
+        specifications:
+          type: object
+        tags:
+          type: array
+          items:
+            type: string
+        badge:
+          type: string
+          enum: [nuevo, oferta, bestseller, exclusivo, limitado]
+        rating:
+          type: number
+          minimum: 0
+          maximum: 5
+        review_count:
+          type: integer
+        in_stock:
+          type: boolean
+          default: true
+        inventory_count:
+          type: integer
+        weight_kg:
+          type: number
+        dimensions_cm:
+          type: object
+          properties:
+            length:
+              type: number
+            width:
+              type: number
+            height:
+              type: number
+        seo_title:
+          type: string
+        seo_description:
+          type: string
+        related_products:
+          type: array
+          items:
+            type: string
+
+  categories:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: object
+          additionalProperties:
+            type: string
+        description:
+          type: object
+          additionalProperties:
+            type: string
+        image:
+          type: string
+        sort_order:
+          type: integer
+          default: 0
+
+  testimonials:
+    type: array
+    items:
+      type: object
+      required: [author, text, rating]
+      properties:
+        author:
+          type: string
+        avatar:
+          type: string
+        text:
+          type: string
+        rating:
+          type: number
+          minimum: 1
+          maximum: 5
+        date:
+          type: string
+        product_id:
+          type: string
+        verified:
+          type: boolean
+          default: false

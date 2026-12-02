@@ -1,0 +1,22 @@
+Identity: cap.web.assistant
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Asistente conversacional casi-dummy. Todo su conocimiento vive en el
+  contrato de la aplicacion: intents por palabras clave, flujo de orden
+  y canal de fallback. NO usa LLM; cuando no entiende, entrega la
+  conversacion a un humano via WhatsApp con el transcript.
+
+Outputs:
+  - WhatsApp al operador (resumen corto de la orden)
+  - Registro estructurado estilo events.iesy (para el laboratorio)
+
+Conformance:
+  1. La capability no conoce el negocio: intents, textos y numeros
+     provienen del contrato.
+  2. Si el asistente se apaga en el manifest, la pagina no lo incluye.
+  3. El idioma de la conversacion sigue al idioma activo de la pagina.

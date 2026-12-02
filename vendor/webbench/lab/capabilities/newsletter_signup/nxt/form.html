@@ -1,0 +1,39 @@
+<section id="{{ @anchor }}" class="wb-news wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-news-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-news-sub" id="news-sub-{{ @anchor }}"></p>
+    <form class="wb-news-form" id="news-form-{{ @anchor }}">
+      <input class="wb-news-input" id="news-email-{{ @anchor }}" type="email" required />
+      <button class="wb-news-btn" type="submit" id="news-btn-{{ @anchor }}"></button>
+    </form>
+  </div>
+</section>
+<script type="application/json" id="cfg-news-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var form = document.getElementById("news-form-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-news-{{ @anchor }}");
+  var sub = document.getElementById("news-sub-{{ @anchor }}");
+  var email = document.getElementById("news-email-{{ @anchor }}");
+  var btn = document.getElementById("news-btn-{{ @anchor }}");
+  if (!form || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  if (sub) sub.textContent = t(cfg.subtitle);
+  if (email) email.placeholder = t(cfg.placeholder) || "email";
+  if (btn) btn.textContent = t(cfg.cta) || "OK";
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var val = (email && email.value || "").trim();
+    if (!val) return;
+    var body = (t(cfg.message_template) || "{email}").replace("{email}", val);
+    if (cfg.whatsapp) {
+      window.open("https://wa.me/" + String(cfg.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(body), "_blank");
+    } else if (cfg.mailto) {
+      window.location.href = "mailto:" + cfg.mailto + "?subject=" + encodeURIComponent(t(cfg.subject) || "Newsletter") + "&body=" + encodeURIComponent(body);
+    }
+  });
+})();
+</script>

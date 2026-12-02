@@ -1,0 +1,17 @@
+Identity: cap.web.sticky_cta_bar
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Barra fija inferior con CTA. Texto y enlace vienen del contrato.
+  Aparece tras hacer scroll.
+
+Representations:
+  - bar: Barra sticky inferior
+
+Conformance:
+  1. label y href se declaran en el contrato.
+  2. No asume backend; es solo navegacion/enlace.

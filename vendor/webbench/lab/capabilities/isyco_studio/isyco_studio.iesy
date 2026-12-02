@@ -1,0 +1,102 @@
+Identity: cap.isyco.studio
+Version: 0.1
+Status: Experimental
+Layer: Laboratory
+Category: Capability
+
+Name: ISyCo Studio
+
+Description: >
+  Frontend del contrato. Studio no edita paginas. Studio edita
+  contratos (.iesy); el Materializer es el unico que publica.
+  Toda UI que lea y escriba .iesy es una representacion valida del
+  editor. La web es una; Swift, Go, CLI, Concordat y VR son otras.
+
+Namespace:
+  logical: isyco
+  role: raiz (no subordinado a web)
+  Host fisico actual: webbench (transitorio)
+  Nota: >
+    Si en el futuro alguien importa "desde webbench" cosas que no son
+    web, este contract lo previene. El namespace es isyco, no
+    webbench. WebBench es un host de la representacion web, no el
+    dueno del editor.
+
+PublishAuthority: materializer_only
+
+Invariants:
+  - never_write_to_dist
+  - never_touch_lab_capabilities_ajenos
+  - never_edit_generated_html_css_js
+  - all_editions_reversible_via_iesy
+  - remove_section_comments_manifest_never_deletes_iesy
+  - bilingual_preserved_per_manifest
+  - cli_localhost_only_with_path_allowlist
+  - pipeline_changeset_ui_validate_write_never_direct_write
+
+Pipeline: UI -> ChangeSet -> Validator -> Write .iesy
+  Nota: >
+    Aunque el Hero sea sencillo, internamente el editor nunca
+    escribe hero["title"] = ... directamente. Arma un ChangeSet
+    (path + changes) que el CLI server valida antes de aplicar.
+    Cuando se agreguen Collections, Themes y Manifest en el
+    futuro, no hay que re-arquitectura — solo cambia el tipo de
+    Change.
+
+Representations:
+  - id: web
+    file: representations/web.html
+    status: Active
+    description: >
+      UI web. Sidebar de secciones + form central + iframe de
+      preview. Habla con el CLI server via fetch (localhost).
+  - id: cli
+    file: cli.py
+    status: Active
+    description: >
+      Servidor local en 127.0.0.1:7331. Endpoints: /studio,
+      /preview, /studio/publish, /studio/upload,
+      /studio/write-content. Path allowlist estricta en
+      apps/<app>/content/** y apps/<app>/assets/**.
+  - id: swift
+    status: Reserved
+    description: >
+      iOS/macOS via SwiftUI + Yams. Lee/escribe .iesy via el
+      mismo contract. Invoca al materializer via endpoint remoto
+      o subprocess local. No se ha materializado — cuando llegue
+      el dia, se implementa.
+  - id: go
+    status: Reserved
+    description: >
+      Android via gomobile o microserver en Go. YAML via
+      gopkg.in/yaml.v3. Mismo principio. Reserved.
+  - id: concordat
+    status: Reserved
+    description: >
+      Editor in-band dentro del bridge multi-agente. Los agentes
+      pueden mandar ChangeSets al chat y el materializer los
+      aplica. Reserved.
+  - id: vr
+    status: Reserved
+    description: >
+      Representacion VR/immersive. Solo una idea. Reserved.
+
+MVP:
+  story: >
+    "Soy el dueno de Tobala. Quiero cambiar el Hero sin tocar codigo
+    y ver el resultado publicado mediante el Materializer."
+  entregables:
+    - isyco_studio.iesy (este contract)
+    - cli.py (servidor localhost con allowlist)
+    - web.html + content_form_hero.html + studio_core.js + studio.css
+    - patch aditivo a lab/materializer.py (caso Studio)
+  fuera_del_MVP:
+    - forms genericos para todos los .iesy
+    - section_order (visibilidad y reordenar)
+    - asset_picker (elegir entre assets existentes)
+    - color tokens editor
+    - modo profesional (collection_editor, manifest_editor, personality_editor)
+
+Frase: >
+  Studio no edita paginas. Studio edita contratos; el materializer
+  es el unico que publica.

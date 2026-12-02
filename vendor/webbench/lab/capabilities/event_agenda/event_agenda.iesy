@@ -1,0 +1,15 @@
+Identity: cap.web.event_agenda
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Agenda de proximos eventos con filtro por mes. No es un formulario de reserva.
+
+Representations:
+  - list: Lista filtrable por mes
+
+Conformance:
+  1. events (date, title, place, body) viven en el contrato.

@@ -1,0 +1,15 @@
+Identity: cap.web.review_stars
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Calificacion con estrellas y reseñas opcionales desde el contrato.
+
+Representations:
+  - summary: Resumen + lista de reseñas
+
+Conformance:
+  1. rating (0-5) y reviews se declaran en el contrato.

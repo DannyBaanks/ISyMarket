@@ -1,0 +1,47 @@
+<section id="{{ @anchor }}" class="wb-lbx wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-lbx-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-lbx-grid" id="lbx-grid-{{ @anchor }}"></div>
+  </div>
+  <div class="wb-lbx-modal" id="lbx-modal-{{ @anchor }}" hidden>
+    <button type="button" class="wb-lbx-close" id="lbx-close-{{ @anchor }}">x</button>
+    <img class="wb-lbx-img" id="lbx-img-{{ @anchor }}" alt="" />
+    <p class="wb-lbx-cap" id="lbx-cap-{{ @anchor }}"></p>
+  </div>
+</section>
+<script type="application/json" id="cfg-lbx-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var grid = document.getElementById("lbx-grid-{{ @anchor }}");
+  var modal = document.getElementById("lbx-modal-{{ @anchor }}");
+  var img = document.getElementById("lbx-img-{{ @anchor }}");
+  var cap = document.getElementById("lbx-cap-{{ @anchor }}");
+  var close = document.getElementById("lbx-close-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-lbx-{{ @anchor }}");
+  if (!grid || !modal || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var items = Array.isArray(cfg.items) ? cfg.items : [];
+  items.forEach(function (it) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "wb-lbx-thumb";
+    var im = document.createElement("img");
+    im.src = it.src || "";
+    im.alt = t(it.caption) || "";
+    b.appendChild(im);
+    b.addEventListener("click", function () {
+      img.src = it.src || "";
+      img.alt = t(it.caption) || "";
+      if (cap) cap.textContent = t(it.caption);
+      modal.removeAttribute("hidden");
+    });
+    grid.appendChild(b);
+  });
+  function hide() { modal.setAttribute("hidden", ""); img.removeAttribute("src"); }
+  if (close) close.addEventListener("click", hide);
+  modal.addEventListener("click", function (e) { if (e.target === modal) hide(); });
+})();
+</script>

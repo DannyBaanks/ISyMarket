@@ -1,0 +1,29 @@
+<div id="{{ @anchor }}" class="wb-stickycta" data-iesy-section="{{ @identity }}" hidden>
+  <div class="wb-stickycta-inner">
+    <span class="wb-stickycta-text" id="scta-text-{{ @anchor }}"></span>
+    <a class="wb-stickycta-btn" id="scta-btn-{{ @anchor }}" href="#">CTA</a>
+  </div>
+</div>
+<script type="application/json" id="cfg-scta-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var bar = document.getElementById("{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-scta-{{ @anchor }}");
+  var textEl = document.getElementById("scta-text-{{ @anchor }}");
+  var btn = document.getElementById("scta-btn-{{ @anchor }}");
+  if (!bar || !cfgEl || !btn) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  if (textEl) textEl.textContent = t(cfg.message);
+  btn.textContent = t(cfg.cta) || "OK";
+  btn.setAttribute("href", cfg.cta_href || "#");
+  var after = Number(cfg.show_after_px) || 400;
+  function onScroll() {
+    if (window.scrollY >= after) bar.removeAttribute("hidden");
+    else bar.setAttribute("hidden", "");
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+})();
+</script>

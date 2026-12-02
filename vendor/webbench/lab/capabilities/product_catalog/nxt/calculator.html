@@ -1,0 +1,63 @@
+<div class="pricing-calculator" data-pricing-calculator>
+  <div class="pricing-calculator__header">
+    <h3>{{heading}}</h3>
+    {{#if subheading}}<p>{{subheading}}</p>{{/if}}
+  </div>
+  <form class="pricing-calculator__form" novalidate>
+    <div class="pricing-calculator__product-selector">
+      <label for="product-select">{{#if_eq language 'es'}}Selecciona un producto{{else}}Select a product{{/if_eq}}</label>
+      <select id="product-select" name="product" required>
+        <option value="">{{#if_eq language 'es'}}-- Elige --{{else}}-- Choose --{{/if_eq}}</option>
+        {{#each products}}
+        <option value="{{id}}" data-price="{{price}}" data-currency="{{currency}}">{{name}} - {{currency_symbol.[currency]}}{{price}}</option>
+        {{/each}}
+      </select>
+    </div>
+    <div class="pricing-calculator__quantity">
+      <label for="quantity">{{#if_eq language 'es'}}Cantidad{{else}}Quantity{{/if_eq}}</label>
+      <div class="quantity-input">
+        <button type="button" class="qty-btn qty-btn--decrease" aria-label="Disminuir">−</button>
+        <input type="number" id="quantity" name="quantity" value="1" min="1" max="{{max_quantity}}" required>
+        <button type="button" class="qty-btn qty-btn--increase" aria-label="Aumentar">+</button>
+      </div>
+    </div>
+    <div class="pricing-calculator__installments">
+      <label for="installments">{{#if_eq language 'es'}}Meses a pagar{{else}}Payment months{{/if_eq}}</label>
+      <select id="installments" name="installments">
+        <option value="1">{{#if_eq language 'es'}}Pago único{{else}}One-time payment{{/if_eq}}</option>
+        {{#range max_installments}}
+        {{#if_gt @index 1}}<option value="{{@index}}">{{@index}} meses{{/if_gt}}
+        {{/range}}
+      </select>
+    </div>
+    <div class="pricing-calculator__summary">
+      <div class="summary-row">
+        <span>{{#if_eq language 'es'}}Subtotal{{else}}Subtotal{{/if_eq}}</span>
+        <span class="summary-subtotal" data-subtotal>{{currency_symbol.[currency]}}0</span>
+      </div>
+      {{#if show_interest}}
+      <div class="summary-row">
+        <span>{{#if_eq language 'es'}}Interés ({{interest_rate}}%){{else}}Interest ({{interest_rate}}%){{/if_eq}}</span>
+        <span class="summary-interest" data-interest>{{currency_symbol.[currency]}}0</span>
+      </div>
+      {{/if}}
+      <div class="summary-row summary-row--total">
+        <span>{{#if_eq language 'es'}}Total{{else}}Total{{/if_eq}}</span>
+        <span class="summary-total" data-total>{{currency_symbol.[currency]}}0</span>
+      </div>
+      {{#if show_installments}}
+      <div class="summary-row summary-row--installment">
+        <span>{{#if_eq language 'es'}}{{installments}} cuotas de{{else}}{{installments}} payments of{{/if_eq}}</span>
+        <span class="summary-installment" data-installment>{{currency_symbol.[currency]}}0</span>
+      </div>
+      {{/if}}
+    </div>
+    <button type="submit" class="btn btn--primary btn--full-width" id="checkout-btn" disabled>
+      {{#if_eq language 'es'}}Proceder al pago{{else}}Proceed to checkout{{/if_eq}}
+    </button>
+  </form>
+  <div class="pricing-calculator__trust">
+    <span class="trust-icon" aria-hidden="true">🔒</span>
+    <span>{{#if_eq language 'es'}}Pago seguro y encriptado{{else}}Secure encrypted payment{{/if_eq}}</span>
+  </div>
+</div>

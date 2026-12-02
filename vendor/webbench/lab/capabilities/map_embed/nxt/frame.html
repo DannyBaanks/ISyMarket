@@ -1,0 +1,29 @@
+<section id="{{ @anchor }}" class="wb-map wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-map-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-map-addr" id="map-addr-{{ @anchor }}"></p>
+    <div class="wb-map-frame" id="map-frame-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-map-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var frame = document.getElementById("map-frame-{{ @anchor }}");
+  var addr = document.getElementById("map-addr-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-map-{{ @anchor }}");
+  if (!frame || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  if (addr) addr.textContent = t(cfg.address);
+  if (cfg.embed_url) {
+    var iframe = document.createElement("iframe");
+    iframe.src = cfg.embed_url;
+    iframe.loading = "lazy";
+    iframe.title = t(cfg.title) || "map";
+    iframe.referrerPolicy = "no-referrer-when-downgrade";
+    frame.appendChild(iframe);
+  }
+})();
+</script>

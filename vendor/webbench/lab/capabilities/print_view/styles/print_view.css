@@ -1,0 +1,3 @@
+.wb-print{display:inline-flex}
+.wb-print-btn{background:var(--color-surface);border:1px solid var(--color-line);color:var(--color-heading);padding:.55rem 1rem;border-radius:var(--radius-md);cursor:pointer;font:inherit}
+.wb-print-btn:hover{border-color:var(--color-accent)}

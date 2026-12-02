@@ -1,0 +1,10 @@
+.wb-agenda{padding-block:var(--space-section)}
+.wb-agenda-inner{max-width:40rem;margin:0 auto;padding-inline:1.25rem}
+.wb-agenda-month{margin:1.25rem 0;padding:.6rem .8rem;border-radius:var(--radius-md);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-heading)}
+.wb-agenda-list{display:flex;flex-direction:column;gap:.75rem}
+.wb-agenda-item{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:1rem 1.1rem}
+.wb-agenda-item time{font-size:.8rem;color:var(--color-accent);letter-spacing:.04em}
+.wb-agenda-item h3{margin:.3rem 0;font-family:var(--font-display);color:var(--color-heading)}
+.wb-agenda-place{margin:0;color:var(--color-muted);font-size:.9rem}
+.wb-agenda-item p{margin:.35rem 0 0;color:var(--color-text);line-height:1.45}
+.wb-agenda-empty{color:var(--color-muted);text-align:center}

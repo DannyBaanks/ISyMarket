@@ -1,0 +1,29 @@
+Identity: cap.web.scene
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description: >
+  La escena actual de la experiencia. Nacida de la evidencia del
+  audit de Presence (P3 changes_with_time: FAIL). No es el contexto
+  de ISyCo (contexto_vivo); es el estado del momento del visitante:
+  hora del dia, visita nueva o recurrente, dias restantes al evento.
+
+Inputs:
+  - Hora local del visitante
+  - localStorage (visitas previas, fecha de evento capturada)
+
+Effects:
+  - Overrides de tokens de theme por escena (data-scene en <html>)
+  - Saludo contextual (toast efimero, declarado en contrato)
+  - Mensaje de visitante recurrente
+  - Cuenta regresiva al evento del visitante
+
+Conformance:
+  1. La capability no conoce el negocio: escenas, rangos, tokens y
+     mensajes provienen del contrato de la aplicacion.
+  2. Sin contrato Scene en el manifest, la pagina no la incluye.
+  3. Degradacion elegante: sin localStorage, la escena por hora
+     sigue funcionando.

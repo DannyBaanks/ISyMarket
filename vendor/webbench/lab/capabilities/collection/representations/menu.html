@@ -1,0 +1,20 @@
+<section id="{{ @anchor }}" class="wb-collection wb-menu wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <{{ @heading_tag }}>{{ title }}</{{ @heading_tag }}>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+  </header>
+  <div class="wb-menu-photos">{{#each photos}}<figure class="wb-menu-photo"><img src="{{ @image }}" alt="" loading="lazy" style="object-position:{{ @focal }}"></figure>{{/each}}</div>
+  <div class="wb-menu-cats">
+    {{#each categories}}
+    <div class="wb-menu-cat">
+      <h3>{{ name }}</h3>
+      <ul>
+        {{#each items}}
+        <li><span class="wb-menu-name">{{ @name }}</span><span class="wb-menu-ing">{{ ingredients }}</span></li>
+        {{/each}}
+      </ul>
+    </div>
+    {{/each}}
+  </div>
+</section>

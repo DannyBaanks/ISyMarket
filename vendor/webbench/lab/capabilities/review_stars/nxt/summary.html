@@ -1,0 +1,41 @@
+<section id="{{ @anchor }}" class="wb-stars wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-stars-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-stars-sum" id="stars-sum-{{ @anchor }}"></div>
+    <div class="wb-stars-list" id="stars-list-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-stars-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var sum = document.getElementById("stars-sum-{{ @anchor }}");
+  var list = document.getElementById("stars-list-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-stars-{{ @anchor }}");
+  if (!sum || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var rating = Math.max(0, Math.min(5, parseFloat(cfg.rating) || 0));
+  var stars = "";
+  for (var i = 1; i <= 5; i++) stars += i <= Math.round(rating) ? "★" : "☆";
+  sum.innerHTML = "<span class=\"wb-stars-glyphs\">" + stars + "</span><span class=\"wb-stars-score\">" + rating.toFixed(1) + "</span>";
+  if (t(cfg.caption)) {
+    var cap = document.createElement("p");
+    cap.className = "wb-stars-cap";
+    cap.textContent = t(cfg.caption);
+    sum.appendChild(cap);
+  }
+  var reviews = Array.isArray(cfg.reviews) ? cfg.reviews : [];
+  if (list) {
+    reviews.forEach(function (r) {
+      var el = document.createElement("article");
+      el.className = "wb-stars-item";
+      el.innerHTML = "<p class=\"wb-stars-body\"></p><p class=\"wb-stars-by\"></p>";
+      el.querySelector(".wb-stars-body").textContent = t(r.body);
+      el.querySelector(".wb-stars-by").textContent = t(r.author);
+      list.appendChild(el);
+    });
+  }
+})();
+</script>

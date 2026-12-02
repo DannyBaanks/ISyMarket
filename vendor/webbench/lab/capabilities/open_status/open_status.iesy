@@ -1,0 +1,18 @@
+Identity: cap.web.open_status
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Indicador abierto/cerrado calculado en vivo contra un horario semanal
+  del contrato. La zona horaria no se asume; el reloj es el del visitante
+  salvo que el contrato declare timezone offset.
+
+Representations:
+  - badge: Pastilla de estado
+
+Conformance:
+  1. schedule (day, open, close) viene del contrato.
+  2. Si no hay fila para el dia actual, se asume cerrado.

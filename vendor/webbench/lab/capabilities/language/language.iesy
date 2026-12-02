@@ -1,0 +1,12 @@
+Identity: cap.web.language
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Todo valor de contenido puede declararse como { es: ..., en: ... }.
+  El materializador renderiza el idioma default y emite content.json
+  con todas las variantes. El layout intercambia idiomas en runtime
+  via hooks data-iesy, sin recargar ni re-materializar.

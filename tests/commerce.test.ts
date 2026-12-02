@@ -1,0 +1,310 @@
+import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { verifyChain } from "../src/core/audit";
+import { canonical, sha256Hex } from "../src/core/util";
+import { FixturePeyClient } from "../src/payments/fixture_pey";
+import type { PaymentsConfig } from "../src/payments/payments";
+import { sandboxAvailable } from "../src/worker/sandbox";
+import { harness, type Client } from "./helpers";
+
+const SECRET = "whsec_" + Buffer.from("isymarket-test-secret-0123456789").toString("base64");
+const HAS_SANDBOX = await sandboxAvailable();
+
+function setup(opts: Partial<PaymentsConfig> = {}, publicUrl: string | null = "https://market.example") {
+  const pey = new FixturePeyClient();
+  const cfg: PaymentsConfig = { mode: "fixture", client: pey, webhookSecret: SECRET, accountOwnerHandle: null, platformAuthorized: false, qrExpirationS: 900, ...opts };
+  const h = harness(cfg, { publicUrl });
+  return { h, pey, cfg };
+}
+
+const SPEC = {
+  name: "Tacos Doña Lupe <script>alert(1)</script>",
+  tagline: "Pastor, suadero y campechanos",
+  about: "Desde 1990 en la colonia.",
+  theme: "clean-commerce",
+  accent: "#e85d04",
+  contact: { whatsapp: "5512345678", email: "lupe@example.mx", address: "Calle 5 #12" },
+  faq: [{ q: "¿Hacen envíos?", a: "Sí, en la colonia." }],
+};
+const PRODUCTS = [
+  { sku: "PASTOR", name: "Taco al pastor", price_cents: 2500, category: "Tacos", description: "Con piña" },
+  { sku: "SUADERO", name: "Taco de suadero", price_cents: 2800, category: "Tacos" },
+  { sku: "AGUA", name: "Agua de horchata", price_cents: 3500, category: "Bebidas" },
+];
+
+/** Merchant (who is made the pey account owner unless told otherwise) with a store. */
+async function store(env: ReturnType<typeof setup>, opts: { owner?: boolean; publish?: boolean; slug?: string } = {}) {
+  const merchant = await env.h.user("lupe" + Math.random().toString(36).slice(2, 8));
+  const prov = await merchant.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Doña Lupe", capabilities: ["tacos"] });
+  const slug = opts.slug ?? "tacos-" + Math.random().toString(36).slice(2, 8);
+  const site = await merchant.call("POST", "/v1/sites", { provider_id: prov.json.id, slug, ...SPEC });
+  expect(site.status).toBe(201);
+  const pr = await merchant.call("POST", `/v1/sites/${site.json.id}/products`, { products: PRODUCTS });
+  expect(pr.status).toBe(201);
+  if (opts.owner !== false) env.cfg.accountOwnerHandle = (env.h.db.query("SELECT handle FROM users WHERE id = ?").get(merchant.id) as { handle: string }).handle;
+  if (opts.publish !== false) {
+    if (HAS_SANDBOX) expect((await merchant.call("POST", `/v1/sites/${site.json.id}/publish`)).status).toBe(201);
+    else env.h.db.query("UPDATE sites SET status = 'PUBLISHED' WHERE id = ?").run(site.json.id); // no bwrap: test orders only
+  }
+  return { merchant, providerId: prov.json.id as string, siteId: site.json.id as string, slug };
+}
+
+const buyerCall = (env: ReturnType<typeof setup>, method: string, path: string, token?: string, body?: unknown) =>
+  env.h.anon.call(method, path, body, token ? { "x-order-token": token } : {});
+
+async function order(env: ReturnType<typeof setup>, slug: string, items: unknown = [{ sku: "PASTOR", qty: 3 }, { sku: "AGUA", qty: 1 }]) {
+  const o = await env.h.anon.call("POST", `/v1/public/stores/${slug}/orders`, { items });
+  expect(o.status).toBe(201);
+  return { id: o.json.order.id as string, token: o.json.order_token as string, json: o.json };
+}
+
+test.skipIf(!HAS_SANDBOX)("publish materializes the site with the vendored webbench, in the sandbox; served with an opaque-origin CSP", async () => {
+  const env = setup();
+  const s = await store(env);
+  const site = await s.merchant.call("GET", `/v1/sites/${s.siteId}`);
+  expect(site.json.status).toBe("PUBLISHED");
+  expect(site.json.build_sha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(site.json.files.map((f: any) => f.path)).toContain("index.html");
+  const res = await env.h.app(new Request(`http://t/s/${s.slug}/`));
+  expect(res.status).toBe(200);
+  const csp = res.headers.get("content-security-policy")!;
+  expect(csp.startsWith("sandbox ")).toBe(true);
+  expect(csp).not.toContain("allow-same-origin");
+  expect(csp).toContain("connect-src 'none'");
+  const html = await res.text();
+  expect(html).not.toContain("<script>alert(1)</script>");
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).not.toContain("{{");
+  expect(html).toContain(`/tienda/${s.slug}`);
+  expect(html).toContain("Taco al pastor");
+  // no trailing slash -> redirect; traversal and unknown files -> 404; drafts are not served
+  expect((await env.h.app(new Request(`http://t/s/${s.slug}`))).status).toBe(301);
+  expect((await env.h.app(new Request(`http://t/s/${s.slug}/../../etc/passwd`))).status).toBe(404);
+  expect((await env.h.app(new Request(`http://t/s/${s.slug}/netlify.toml`))).status).toBe(404);
+  const draft = await store(env, { publish: false });
+  expect((await env.h.app(new Request(`http://t/s/${draft.slug}/`))).status).toBe(404);
+});
+
+test("site spec: javascript: images, CSS in the accent, reserved slugs and duplicate slugs are refused", async () => {
+  const env = setup();
+  const s = await store(env, { publish: false });
+  const bad = async (body: Record<string, unknown>) => (await s.merchant.call("POST", "/v1/sites", { provider_id: s.providerId, slug: "x" + Math.random().toString(36).slice(2, 8), ...SPEC, ...body })).status;
+  expect(await bad({ accent: "red;} body{display:none" })).toBe(400);
+  expect(await bad({ theme: "../../etc" })).toBe(400);
+  expect(await bad({ slug: "tienda" })).toBe(400);
+  expect(await bad({ slug: s.slug })).toBe(409);
+  expect(await bad({ contact: { email: "x<script>@a.b" } })).toBe(400);
+  const p = await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a", price_cents: 1000, image_url: "javascript:alert(1)" }] });
+  expect(p.status).toBe(400);
+  const p2 = await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: [{ sku: "A", name: "a", price_cents: 1000, image_url: "data:image/svg+xml,<svg onload=alert(1)>" }] });
+  expect(p2.status).toBe(400);
+  // another user cannot see or edit the site
+  const other = await env.h.user("intruso" + Math.random().toString(36).slice(2, 6));
+  expect((await other.call("GET", `/v1/sites/${s.siteId}`)).status).toBe(404);
+  expect((await other.call("POST", `/v1/sites/${s.siteId}/products`, { products: PRODUCTS })).status).toBe(404);
+});
+
+test("an agent bound to the store may edit products but can never hold site:publish or payment:write", async () => {
+  const env = setup();
+  const s = await store(env, { publish: false });
+  const bad = await s.merchant.call("POST", "/v1/tokens/agent", { provider_id: s.providerId, scopes: ["site:write", "site:publish"] });
+  expect(bad.status).toBe(403);
+  const ok = await s.merchant.call("POST", "/v1/tokens/agent", { provider_id: s.providerId, scopes: ["site:write"] });
+  expect(ok.status).toBe(201);
+  const agent = env.h.client(ok.json.token);
+  expect((await agent.call("POST", `/v1/sites/${s.siteId}/products`, { products: PRODUCTS.slice(0, 1) })).status).toBe(201);
+  expect((await agent.call("POST", `/v1/sites/${s.siteId}/publish`)).status).toBe(403);
+  expect((await agent.call("POST", `/v1/sites/${s.siteId}/pos-orders`, { amount_cents: 5000 })).status).toBe(403);
+});
+
+test("online order: anonymous, prices from the server, token required to see it", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 2, price_cents: 1, unit_cents: 1 }, { sku: "PASTOR", qty: 1 }], total_cents: 1 });
+  expect(o.status).toBe(201);
+  expect(o.json.order.total_cents).toBe(7500); // 3 x 2500, the client's 1 centavo is never read
+  expect(o.json.order_token).toMatch(/^ord_tok_/);
+  expect(JSON.stringify(env.h.db.query("SELECT * FROM orders").all())).not.toContain(o.json.order_token);
+  const id = o.json.order.id;
+  expect((await env.h.anon.call("GET", `/v1/orders/${id}`)).status).toBe(404);
+  expect((await buyerCall(env, "GET", `/v1/orders/${id}`, "ord_tok_" + "A".repeat(32))).status).toBe(404);
+  expect((await buyerCall(env, "GET", `/v1/orders/${id}`, o.json.order_token)).status).toBe(200);
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "NOPE", qty: 1 }] })).status).toBe(400);
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 0 }] })).status).toBe(400);
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 100 }] })).status).toBe(400);
+  const draft = await store(env, { publish: false });
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${draft.slug}/orders`, { items: [{ sku: "PASTOR", qty: 1 }] })).status).toBe(404);
+  // deactivated products cannot be ordered, and the catalog only shows active ones
+  await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: PRODUCTS.slice(1) });
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 1 }] })).status).toBe(400);
+  const cat = await env.h.anon.call("GET", `/v1/public/stores/${s.slug}`);
+  expect(cat.json.products.map((p: any) => p.sku)).toEqual(["SUADERO", "AGUA"]);
+});
+
+test("CoDi QR: order -> QR to the merchant's own account -> signed webhook -> pey PAID -> order PAID, receipt", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await order(env, s.slug);
+  const p = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" });
+  expect(p.status).toBe(201);
+  expect(p.json.payment.status).toBe("REQUESTED");
+  expect(p.json.payment.payout_route).toBe("OWN_ACCOUNT");
+  expect(p.json.payment.amount_cents).toBe(11000);
+  // a second request returns the same charge, never a second QR
+  const again = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" });
+  expect(again.json.payment.id).toBe(p.json.payment.id);
+  expect(env.pey.qrs.size).toBe(1);
+  const row = env.h.db.query("SELECT pey_qr_id FROM order_payments WHERE id = ?").get(p.json.payment.id) as { pey_qr_id: string };
+  const hook = env.pey.payQr(row.pey_qr_id, SECRET);
+  const wh = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: hook.headers, body: hook.body }));
+  expect(wh.status).toBe(200);
+  expect(((await wh.json()) as any).outcome).toBe("CONFIRMED");
+  const after = await buyerCall(env, "GET", `/v1/orders/${o.id}`, o.token);
+  expect(after.json.status).toBe("PAID");
+  expect(after.json.payment.settlement.transaction_id).toBe(hook.transactionId);
+  // replaying the same webhook changes nothing
+  const replay = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: hook.headers, body: hook.body }));
+  expect(((await replay.json()) as any).duplicate).toBe(true);
+  const rc = await buyerCall(env, "GET", `/v1/orders/${o.id}/receipt`, o.token);
+  expect(rc.json.receipt_sha256).toBe(sha256Hex(canonical(rc.json.receipt)));
+  expect(rc.json.receipt.total_cents).toBe(11000);
+  expect((await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" })).status).toBe(409);
+  // the merchant sees it in the store's order list
+  const list = await s.merchant.call("GET", `/v1/sites/${s.siteId}/orders`);
+  expect(list.json[0].status).toBe("PAID");
+  expect(verifyChain(env.h.db).ok).toBe(true);
+});
+
+test("forged webhook, wrong amount and a second payment never mark an order paid", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await order(env, s.slug);
+  const p = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" });
+  const qr = (env.h.db.query("SELECT pey_qr_id FROM order_payments WHERE id = ?").get(p.json.payment.id) as { pey_qr_id: string }).pey_qr_id;
+  // a made-up "payment received" with the wrong secret: refused at the signature
+  const fake = { type: "codi.qr.payment_received", amount: 110, codiQrId: qr, transactionId: "FAKE_TX_1", metadata: {} };
+  const forged = env.pey.webhook(fake, "whsec_" + Buffer.from("not-the-secret-not-the-secret!!").toString("base64"));
+  const f = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: forged.headers, body: forged.body }));
+  expect(f.status).toBe(401);
+  // even correctly signed, a transaction pey does not know is rejected
+  const unknown = env.pey.webhook(fake, SECRET);
+  const u = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: unknown.headers, body: unknown.body }));
+  expect(((await u.json()) as any).outcome).toBe("REJECTED");
+  const wrong = env.pey.payQr(qr, SECRET, { amountCents: 100 });
+  const w = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: wrong.headers, body: wrong.body }));
+  expect(((await w.json()) as any).outcome).toBe("EXTRA");
+  expect((await buyerCall(env, "GET", `/v1/orders/${o.id}`, o.token)).json.status).toBe("OPEN");
+  const anomalies = env.h.db.query("SELECT kind FROM order_anomalies").all() as Array<{ kind: string }>;
+  expect(anomalies.map((a) => a.kind)).toContain("AMOUNT_MISMATCH");
+  expect(anomalies.map((a) => a.kind)).toContain("TRANSACTION_NOT_FOUND");
+  // refresh (a lost webhook) asks pey and finds no correct payment either
+  const r = await buyerCall(env, "POST", `/v1/orders/${o.id}/refresh`, o.token);
+  expect(r.json.status).toBe("OPEN");
+});
+
+test("card via pey payment link: only on the merchant's own account; webhook + GET link + GET transaction", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await order(env, s.slug);
+  const p = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "LINK" });
+  expect(p.status).toBe(201);
+  expect(p.json.payment.method).toBe("LINK");
+  expect(p.json.payment.link_url).toMatch(/^fixture:\/\/pey\/payment-link\//);
+  const link = [...env.pey.links.values()][0]!;
+  expect(link.successUrl).toBe(`https://market.example/pedido/${o.id}?pagado=1`);
+  expect(link.amountCents).toBe(11000);
+  const paid = await buyerCall(env, "POST", `/v1/dev/fixture/orders/${o.id}/pay`, o.token, {});
+  expect(paid.json.webhook.outcome).toBe("CONFIRMED");
+  expect(paid.json.order.status).toBe("PAID");
+  expect(paid.json.order.payment.settlement.payment_method).toBe("CARD");
+
+  // a transaction that pey lists under SOME OTHER link is rejected for ours
+  const o2 = await order(env, s.slug);
+  await buyerCall(env, "POST", `/v1/orders/${o2.id}/pay`, o2.token, { method: "LINK" });
+  const ours = (env.h.db.query("SELECT pey_link_id FROM order_payments WHERE order_id = ?").get(o2.id) as { pey_link_id: string }).pey_link_id;
+  const stranger = await env.pey.createPaymentLink({ amountCents: 11000, successUrl: "https://x/s", backUrl: "https://x/b", clientReferenceId: "other", metadata: {} });
+  const foreign = env.pey.payLink(stranger.id, SECRET);
+  const ev = JSON.parse(foreign.body);
+  ev.paymentLinkId = ours; // claims to be ours
+  const forged = env.pey.webhook(ev, SECRET);
+  const fw = await env.h.app(new Request("http://t/v1/webhooks/pey", { method: "POST", headers: forged.headers, body: forged.body }));
+  expect(((await fw.json()) as any).outcome).toBe("REJECTED");
+  expect((await buyerCall(env, "GET", `/v1/orders/${o2.id}`, o2.token)).json.status).toBe("OPEN");
+});
+
+test("card link is refused on the platform (5.4) route and without a public https URL", async () => {
+  const env = setup({ platformAuthorized: true });
+  const s = await store(env, { owner: false });
+  env.h.db.query("INSERT INTO payout_accounts (provider_id, pey_bank_account_id, holder_name, clabe_last4, codi_status, owner_verified, updated_at) VALUES (?,?,?,?,?,1,?)").run(s.providerId, "BA_LUPE", "Lupe", "1234", "ACTIVE", new Date().toISOString());
+  const o = await order(env, s.slug);
+  const l = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "LINK" });
+  expect(l.status).toBe(409);
+  expect(l.json.error.code).toBe("LINK_NOT_ELIGIBLE");
+  const q = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" });
+  expect(q.json.payment.payout_route).toBe("PLATFORM_5_4");
+  expect([...env.pey.qrs.values()][0]!.bankAccountId).toBe("BA_LUPE");
+
+  const env2 = setup({}, null);
+  const s2 = await store(env2);
+  const o2 = await order(env2, s2.slug);
+  expect((await buyerCall(env2, "POST", `/v1/orders/${o2.id}/pay`, o2.token, { method: "LINK" })).json.error.code).toBe("LINK_NOT_CONFIGURED");
+});
+
+test("a store whose owner is not the pey account holder cannot charge (terms §3.3)", async () => {
+  const env = setup();
+  const s = await store(env, { owner: false });
+  const o = await order(env, s.slug);
+  const p = await buyerCall(env, "POST", `/v1/orders/${o.id}/pay`, o.token, { method: "QR" });
+  expect(p.status).toBe(409);
+  expect(p.json.error.code).toBe("PAYOUT_NOT_ELIGIBLE");
+  expect(env.pey.qrs.size).toBe(0);
+});
+
+test("counter (caja): cashier types an amount, sends a CoDi push to the customer's phone; paid only after pey confirms", async () => {
+  const env = setup();
+  const s = await store(env);
+  const pos = await s.merchant.call("POST", `/v1/sites/${s.siteId}/pos-orders`, { amount_cents: 18950, concept: "Comida mesa 4" });
+  expect(pos.status).toBe(201);
+  expect(pos.json.order.channel).toBe("POS");
+  const id = pos.json.order.id;
+  const pn = await s.merchant.call("POST", `/v1/orders/${id}/pay`, { method: "PN", phone_number: "5598765432" });
+  expect(pn.status).toBe(201);
+  expect(pn.json.payment.method).toBe("PN");
+  expect([...env.pey.pns.values()][0]!.phoneNumber).toBe("5598765432");
+  expect((await s.merchant.call("GET", `/v1/orders/${id}`)).json.status).toBe("OPEN");
+  const paid = await s.merchant.call("POST", `/v1/dev/fixture/orders/${id}/pay`, {});
+  expect(paid.json.order.status).toBe("PAID");
+  // other users cannot ring up sales on this store; bad amounts are refused
+  const other = await env.h.user("otro" + Math.random().toString(36).slice(2, 6));
+  expect((await other.call("POST", `/v1/sites/${s.siteId}/pos-orders`, { amount_cents: 1000 })).status).toBe(404);
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/pos-orders`, { amount_cents: 50 })).status).toBe(400);
+  // cancel: only OPEN orders without a payment in flight
+  const c = await s.merchant.call("POST", `/v1/sites/${s.siteId}/pos-orders`, { amount_cents: 1000 });
+  expect((await s.merchant.call("POST", `/v1/orders/${c.json.order.id}/cancel`)).json.status).toBe("CANCELLED");
+  expect((await s.merchant.call("POST", `/v1/orders/${id}/cancel`)).status).toBe(409);
+});
+
+test("anonymous store actions are rate limited per IP", async () => {
+  const pey = new FixturePeyClient();
+  const cfg: PaymentsConfig = { mode: "fixture", client: pey, webhookSecret: SECRET, accountOwnerHandle: null, platformAuthorized: false, qrExpirationS: 900 };
+  const h = harness(cfg, { limits: { shop: { max: 3, windowS: 60 } } });
+  const env = { h, pey, cfg };
+  const s = await store(env, { publish: false });
+  h.db.query("UPDATE sites SET status = 'PUBLISHED' WHERE id = ?").run(s.siteId);
+  const codes: number[] = [];
+  for (let i = 0; i < 5; i++) codes.push((await h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "AGUA", qty: 1 }] })).status);
+  expect(codes).toEqual([201, 201, 201, 429, 429]);
+});
+
+test("store page routes serve the market's own page with the strict CSP", async () => {
+  const env = setup();
+  const { createApp } = await import("../src/api/server");
+  const app = createApp(env.h.db, { devSignup: false, webDir: fileURLToPath(new URL("../src/web", import.meta.url)) });
+  const r = await app(new Request("http://t/tienda/tacos-lupe"));
+  expect(r.status).toBe(200);
+  expect(r.headers.get("content-security-policy")).toContain("default-src 'self'");
+  expect(await r.text()).toContain("tienda.js");
+  expect((await app(new Request("http://t/pedido/ord_" + "0".repeat(26)))).status).toBe(200);
+});
+
+export type { Client };

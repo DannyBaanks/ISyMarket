@@ -1,0 +1,77 @@
+<section id="{{ @anchor }}" class="wb-loc wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-loc-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-loc-tools">
+      <input class="wb-loc-search" id="loc-q-{{ @anchor }}" type="search" />
+      <select class="wb-loc-city" id="loc-city-{{ @anchor }}"></select>
+    </div>
+    <div class="wb-loc-list" id="loc-list-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-loc-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var list = document.getElementById("loc-list-{{ @anchor }}");
+  var q = document.getElementById("loc-q-{{ @anchor }}");
+  var city = document.getElementById("loc-city-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-loc-{{ @anchor }}");
+  if (!list || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var locations = Array.isArray(cfg.locations) ? cfg.locations : [];
+  var cities = {};
+  locations.forEach(function (L) { var c = t(L.city) || ""; if (c) cities[c] = true; });
+  if (city) {
+    var all = document.createElement("option");
+    all.value = "";
+    all.textContent = t(cfg.all_cities_label) || "All";
+    city.appendChild(all);
+    Object.keys(cities).sort().forEach(function (c) {
+      var o = document.createElement("option");
+      o.value = c; o.textContent = c;
+      city.appendChild(o);
+    });
+  }
+  if (q) q.placeholder = t(cfg.search_placeholder) || "Search";
+  function paint() {
+    var query = (q && q.value || "").toLowerCase().trim();
+    var filterCity = city && city.value || "";
+    list.innerHTML = "";
+    locations.forEach(function (L) {
+      var name = t(L.name);
+      var addr = t(L.address);
+      var cty = t(L.city);
+      var hours = t(L.hours);
+      var phone = L.phone || "";
+      var blob = (name + " " + addr + " " + cty + " " + hours + " " + phone).toLowerCase();
+      if (filterCity && cty !== filterCity) return;
+      if (query && blob.indexOf(query) < 0) return;
+      var card = document.createElement("article");
+      card.className = "wb-loc-card";
+      var h = document.createElement("h3"); h.textContent = name;
+      var p1 = document.createElement("p"); p1.textContent = addr;
+      var p2 = document.createElement("p"); p2.className = "wb-loc-meta";
+      p2.textContent = [cty, hours, phone].filter(Boolean).join(" · ");
+      card.appendChild(h); card.appendChild(p1); card.appendChild(p2);
+      if (L.map_url) {
+        var a = document.createElement("a");
+        a.href = L.map_url; a.target = "_blank"; a.rel = "noopener";
+        a.textContent = t(cfg.map_label) || "Map";
+        card.appendChild(a);
+      }
+      list.appendChild(card);
+    });
+    if (!list.children.length) {
+      var empty = document.createElement("p");
+      empty.className = "wb-loc-empty";
+      empty.textContent = t(cfg.empty_label) || "—";
+      list.appendChild(empty);
+    }
+  }
+  if (q) q.addEventListener("input", paint);
+  if (city) city.addEventListener("change", paint);
+  paint();
+})();
+</script>

@@ -32,7 +32,20 @@ export const OPERATIONS = {
 } as const satisfies Record<string, readonly string[]>;
 export type Operation = keyof typeof OPERATIONS;
 
-export function sandboxArgv(limits: Limits, program: readonly string[]): string[] {
+export interface SandboxOptions {
+  /** Host paths bound read-only at the same path inside (e.g. the vendored webbench tree). */
+  roBinds?: readonly string[];
+  /** Size of the writable /tmp tmpfs. Default 1 MiB. */
+  tmpBytes?: number;
+  /** RLIMIT_FSIZE for files the child writes. Default 1 MiB. */
+  fileBytes?: number;
+}
+
+export function sandboxArgv(limits: Limits, program: readonly string[], opts: SandboxOptions = {}): string[] {
+  const binds = (opts.roBinds ?? []).flatMap((p) => {
+    if (!p.startsWith("/") || p.includes("\0") || p.startsWith("/proc") || p.startsWith("/dev")) throw new Error(`bad ro bind ${p}`);
+    return ["--ro-bind", p, p];
+  });
   return [
     "/usr/bin/bwrap",
     "--unshare-all",
@@ -48,12 +61,13 @@ export function sandboxArgv(limits: Limits, program: readonly string[]): string[
     "--symlink", "usr/bin", "/bin",
     "--proc", "/proc",
     "--dev", "/dev",
-    "--size", String(1024 * 1024), "--tmpfs", "/tmp",
+    "--size", String(opts.tmpBytes ?? 1024 * 1024), "--tmpfs", "/tmp",
+    ...binds,
     "--remount-ro", "/",
     "--chdir", "/tmp",
     "/usr/bin/prlimit",
     `--as=${limits.mem_mb * 1024 * 1024}`,
-    `--fsize=${1024 * 1024}`,
+    `--fsize=${opts.fileBytes ?? 1024 * 1024}`,
     "--nofile=16",
     "--nproc=1",
     "--core=0",

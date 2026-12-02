@@ -1,0 +1,15 @@
+Identity: cap.web.image_lightbox
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Galeria con lightbox modal. Items (src, caption) viven en el contrato.
+
+Representations:
+  - grid: Rejilla + modal
+
+Conformance:
+  1. Images se declaran en Content.items.

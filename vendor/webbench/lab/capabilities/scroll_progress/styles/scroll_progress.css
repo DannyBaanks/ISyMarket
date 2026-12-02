@@ -1,0 +1,2 @@
+.wb-sprog{position:fixed;top:0;left:0;right:0;height:3px;z-index:60;background:transparent;pointer-events:none}
+.wb-sprog-bar{height:100%;width:0;background:var(--color-accent);transition:width .05s linear}

@@ -1,0 +1,43 @@
+<section id="{{ @anchor }}" class="wb-collection wb-team wb-reveal" data-iesy-section="{{ @identity }}">
+  <header class="wb-sec-head">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <{{ @heading_tag }}>{{ title }}</{{ @heading_tag }}>
+  </header>
+  <div class="wb-team-grid">
+    {{#each items}}
+    <article class="wb-team-card">
+      <div class="wb-team-avatar" style="background-image:url('{{ @photo }}');--focal:{{ @focal }}" aria-hidden="true"></div>
+      <h3>{{ @name }}</h3>
+      <p class="wb-team-role">{{ role }}</p>
+      <p class="wb-team-desc">{{ description }}</p>
+      <p class="wb-team-highlights">{{ highlights }}</p>
+      <a class="wb-team-ig" href="{{ @instagram }}" target="_blank" rel="noopener"
+         aria-label="{{ @name }} Instagram">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="5"/>
+          <circle cx="12" cy="12" r="4"/>
+          <circle cx="17.2" cy="6.8" r=".6" fill="currentColor" stroke="none"/>
+        </svg>{{ @handle }}
+      </a>
+    </article>
+    {{/each}}
+  </div>
+</section>
+<script>
+/* ficha clicable: si el contrato trae enlace, toda la tarjeta abre el perfil.
+   La capability no sabe a donde lleva — solo sigue el dato. */
+(function () {
+  document.querySelectorAll('.wb-team-card').forEach(function (card) {
+    var link = card.querySelector('.wb-team-ig');
+    if (!link) return;
+    var href = link.getAttribute('href');
+    if (!href) { link.hidden = true; return; }
+    card.classList.add('has-link');
+    card.addEventListener('click', function (e) {
+      if (e.target.closest('a')) return;
+      window.open(href, '_blank', 'noopener');
+    });
+  });
+})();
+</script>

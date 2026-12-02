@@ -1,0 +1,59 @@
+<section id="{{ @anchor }}" class="wb-action wb-quiz wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-action-card">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+    <div class="wb-quiz-stage" id="quiz-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-quiz-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.action/quiz — motor generico: preguntas, pesos y resultados
+   vienen del contrato. La capability no sabe que vende. */
+(function () {
+  var stage = document.getElementById('quiz-{{ @anchor }}');
+  var cfg = JSON.parse(document.getElementById('cfg-quiz-{{ @anchor }}').textContent);
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object') ? (v[lang()] || v.es || '') : (v || ''); }
+  var qi = 0, scores = {}, total = 0;
+
+  function chip(label, fn) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'wb-asst-chip wb-quiz-chip'; b.textContent = label;
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function show() {
+    stage.innerHTML = '';
+    if (qi >= cfg.questions.length) { return result(); }
+    var q = cfg.questions[qi];
+    var h = document.createElement('p'); h.className = 'wb-quiz-q'; h.textContent = t(q.q);
+    stage.appendChild(h);
+    var wrap = document.createElement('div'); wrap.className = 'wb-quiz-opts';
+    q.options.forEach(function (op) {
+      wrap.appendChild(chip(t(op.label), function () {
+        Object.keys(op.scores || {}).forEach(function (k) {
+          scores[k] = (scores[k] || 0) + op.scores[k]; total += op.scores[k];
+        });
+        qi++; show();
+      }));
+    });
+    stage.appendChild(wrap);
+  }
+  function result() {
+    var win = Object.keys(scores).sort(function (a, b) { return scores[b] - scores[a]; })[0];
+    var pct = Math.round(100 * scores[win] / (total || 1));
+    var r = cfg.results[win];
+    var line = t(cfg.result_line).replace('{pct}', pct).replace('{label}', t(r.label));
+    stage.innerHTML = '';
+    var h = document.createElement('p'); h.className = 'wb-quiz-result'; h.textContent = line;
+    var d = document.createElement('p'); d.className = 'wb-quiz-desc'; d.textContent = t(r.desc);
+    var a = document.createElement('a'); a.className = 'wb-btn wb-btn-primary'; a.target = '_blank';
+    a.href = r.cta_href; a.textContent = t(cfg.cta);
+    var again = chip(t(cfg.retry), function () { qi = 0; scores = {}; total = 0; show(); });
+    again.classList.add('wb-quiz-again');
+    stage.appendChild(h); stage.appendChild(d); stage.appendChild(a); stage.appendChild(again);
+  }
+  show();
+})();
+</script>

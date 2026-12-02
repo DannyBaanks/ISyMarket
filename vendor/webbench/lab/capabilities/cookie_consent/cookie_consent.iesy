@@ -1,0 +1,16 @@
+Identity: cap.web.cookie_consent
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Banner de consentimiento simple. Guarda la eleccion en localStorage.
+
+Representations:
+  - banner: Banner inferior cerrable
+
+Conformance:
+  1. Textos del banner viven en el contrato.
+  2. La preferencia se guarda en localStorage; no asume backend.

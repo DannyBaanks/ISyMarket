@@ -1,0 +1,38 @@
+<section id="{{ @anchor }}" class="wb-ba wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-ba-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-ba-stage" id="ba-{{ @anchor }}">
+      <img class="wb-ba-after" id="ba-after-{{ @anchor }}" alt="" />
+      <div class="wb-ba-before-wrap" id="ba-before-wrap-{{ @anchor }}">
+        <img class="wb-ba-before" id="ba-before-{{ @anchor }}" alt="" />
+      </div>
+      <input class="wb-ba-range" id="ba-range-{{ @anchor }}" type="range" min="0" max="100" value="50" />
+    </div>
+  </div>
+</section>
+<script type="application/json" id="cfg-ba-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var stage = document.getElementById("ba-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-ba-{{ @anchor }}");
+  var before = document.getElementById("ba-before-{{ @anchor }}");
+  var after = document.getElementById("ba-after-{{ @anchor }}");
+  var wrap = document.getElementById("ba-before-wrap-{{ @anchor }}");
+  var range = document.getElementById("ba-range-{{ @anchor }}");
+  if (!stage || !cfgEl || !before || !after || !wrap || !range) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  before.src = cfg.before_src || "";
+  after.src = cfg.after_src || "";
+  before.alt = t(cfg.before_label) || "before";
+  after.alt = t(cfg.after_label) || "after";
+  function apply() {
+    var v = range.value;
+    wrap.style.width = v + "%";
+  }
+  range.addEventListener("input", apply);
+  apply();
+})();
+</script>

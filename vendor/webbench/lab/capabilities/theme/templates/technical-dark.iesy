@@ -1,0 +1,43 @@
+Identity: theme.technical_dark
+Layer: Content
+Capability: theme
+Description: 'Technical dark: near-black instrument panel for electronics, software
+  and advanced products.'
+Tokens:
+  color-bg: '#090B0D'
+  color-bg-alt: '#101318'
+  color-surface: '#11151A'
+  color-surface-deep: '#0D1014'
+  color-text: '#D7DBE0'
+  color-heading: '#F5F7F9'
+  color-muted: '#7D8792'
+  color-line: '#242B33'
+  color-accent: '#A9C7FF'
+  color-accent-hover: '#C8DAFF'
+  color-accent-2: '#9DE2CB'
+  color-on-accent: '#07111F'
+  font-body: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace
+  font-display: ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
+  display-weight: '650'
+  display-tracking: -.05em
+  radius-sm: 4px
+  radius-md: 7px
+  radius-lg: 10px
+  radius-xl: 14px
+  radius-button: 6px
+  radius-control: 6px
+  space-section: 7rem
+  container-max: 1320px
+  catalog-columns: '3'
+  catalog-columns-wide: '4'
+  catalog-gap: .8rem
+  product-card-radius: 8px
+  product-card-bg: '#0E1217'
+  product-card-border: '#232B34'
+  product-card-shadow: none
+  product-card-shadow-hover: 0 18px 55px -38px rgba(0,0,0,.9)
+  product-image-aspect: 1/1
+  product-image-fit: contain
+  product-image-hover-scale: '1.018'
+  hero-art-radius: 10px
+  grain-opacity: '.022'

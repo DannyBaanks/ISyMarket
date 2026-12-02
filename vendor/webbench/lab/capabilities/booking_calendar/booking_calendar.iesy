@@ -1,0 +1,17 @@
+Identity: cap.web.booking_calendar
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Selector de fecha con dias bloqueados/disponibles desde el contrato.
+  Al elegir, puede abrir wa.me con la fecha.
+
+Representations:
+  - month: Calendario mensual simple
+
+Conformance:
+  1. blocked_dates y available_dates se declaran en el contrato.
+  2. No asume backend de reservas.

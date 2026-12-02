@@ -1,0 +1,94 @@
+<section id="{{ @anchor }}" class="wb-wiz wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-wiz-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-wiz-progress"><div class="wb-wiz-bar" id="wiz-bar-{{ @anchor }}"></div></div>
+    <div class="wb-wiz-stage" id="wiz-stage-{{ @anchor }}"></div>
+    <div class="wb-wiz-nav">
+      <button type="button" class="wb-wiz-btn" id="wiz-back-{{ @anchor }}"></button>
+      <button type="button" class="wb-wiz-btn is-primary" id="wiz-next-{{ @anchor }}"></button>
+    </div>
+  </div>
+</section>
+<script type="application/json" id="cfg-wiz-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var stage = document.getElementById("wiz-stage-{{ @anchor }}");
+  var bar = document.getElementById("wiz-bar-{{ @anchor }}");
+  var back = document.getElementById("wiz-back-{{ @anchor }}");
+  var next = document.getElementById("wiz-next-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-wiz-{{ @anchor }}");
+  if (!stage || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var steps = Array.isArray(cfg.steps) ? cfg.steps : [];
+  var i = 0;
+  var answers = {};
+  if (back) back.textContent = t(cfg.back_label) || "Back";
+  if (next) next.textContent = t(cfg.next_label) || "Next";
+  function progress() {
+    if (bar) bar.style.width = (steps.length ? ((i) / steps.length) * 100 : 0) + "%";
+  }
+  function paint() {
+    stage.innerHTML = "";
+    progress();
+    if (i >= steps.length) {
+      var done = document.createElement("div");
+      done.className = "wb-wiz-done";
+      var pre = document.createElement("pre");
+      pre.textContent = Object.keys(answers).map(function (k) { return k + ": " + answers[k]; }).join("\n");
+      done.appendChild(pre);
+      stage.appendChild(done);
+      if (next) next.textContent = t(cfg.finish_label) || "Send";
+      return;
+    }
+    var s = steps[i];
+    var q = document.createElement("p");
+    q.className = "wb-wiz-q";
+    q.textContent = t(s.question);
+    stage.appendChild(q);
+    var opts = Array.isArray(s.options) ? s.options : null;
+    if (opts) {
+      opts.forEach(function (opt) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "wb-wiz-opt";
+        b.textContent = t(opt);
+        b.addEventListener("click", function () {
+          answers[s.key || ("step" + i)] = t(opt);
+          i++;
+          paint();
+        });
+        stage.appendChild(b);
+      });
+    } else {
+      var input = document.createElement("input");
+      input.className = "wb-wiz-input";
+      input.id = "wiz-input-{{ @anchor }}";
+      input.placeholder = t(s.placeholder) || "";
+      stage.appendChild(input);
+    }
+    if (back) back.style.visibility = i === 0 ? "hidden" : "visible";
+  }
+  if (back) back.addEventListener("click", function () { if (i > 0) { i--; paint(); } });
+  if (next) next.addEventListener("click", function () {
+    if (i >= steps.length) {
+      var summary = Object.keys(answers).map(function (k) { return k + ": " + answers[k]; }).join("\n");
+      var msg = (t(cfg.finish_message) || "{summary}").replace("{summary}", summary);
+      if (cfg.whatsapp) {
+        window.open("https://wa.me/" + String(cfg.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(msg), "_blank");
+      }
+      return;
+    }
+    var s = steps[i];
+    if (!Array.isArray(s.options)) {
+      var input = document.getElementById("wiz-input-{{ @anchor }}");
+      answers[s.key || ("step" + i)] = input ? input.value : "";
+      i++;
+      paint();
+    }
+  });
+  paint();
+})();
+</script>

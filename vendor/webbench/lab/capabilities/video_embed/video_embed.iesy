@@ -1,0 +1,16 @@
+Identity: cap.web.video_embed
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Embed de video con lazy-load: el iframe no carga hasta el click.
+
+Representations:
+  - lazy: Poster + click para cargar
+
+Conformance:
+  1. embed_url y poster viven en el contrato.
+  2. No carga el iframe hasta interaccion del usuario.

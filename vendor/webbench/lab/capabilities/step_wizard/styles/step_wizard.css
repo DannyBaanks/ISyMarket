@@ -1,0 +1,10 @@
+.wb-wiz{padding-block:var(--space-section)}
+.wb-wiz-inner{max-width:28rem;margin:0 auto;padding-inline:1.25rem}
+.wb-wiz-progress{height:4px;background:var(--color-line);border-radius:999px;overflow:hidden;margin:1.25rem 0}
+.wb-wiz-bar{height:100%;width:0;background:var(--color-accent);transition:width .2s ease}
+.wb-wiz-q{font-family:var(--font-display);color:var(--color-heading);font-size:1.25rem}
+.wb-wiz-opt,.wb-wiz-btn{display:block;width:100%;margin:.4rem 0;padding:.7rem .9rem;border-radius:var(--radius-md);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-heading);cursor:pointer;text-align:left;font:inherit}
+.wb-wiz-btn.is-primary{background:var(--color-accent);color:var(--color-on-accent);border-color:transparent;text-align:center;font-weight:600}
+.wb-wiz-nav{display:flex;gap:.5rem;margin-top:1rem}
+.wb-wiz-input{width:100%;padding:.7rem .9rem;border-radius:var(--radius-md);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-heading)}
+.wb-wiz-done pre{white-space:pre-wrap;background:var(--color-surface);border:1px solid var(--color-line);padding:1rem;border-radius:var(--radius-md);color:var(--color-text)}

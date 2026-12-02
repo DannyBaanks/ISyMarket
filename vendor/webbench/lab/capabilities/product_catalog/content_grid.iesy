@@ -1,0 +1,38 @@
+Identity: product_catalog.grid
+Version: 0.1
+Status: Draft
+Layer: Capability
+Laboratory: web
+
+Description: "Grid de productos responsivo con filtros, tarjetas y CTA."
+
+Capability: cap.collection
+Representation: grid
+
+Content:
+  heading:
+    es: "Nuestros Productos"
+    en: "Our Products"
+  subheading:
+    es: "Descubre la selección completa"
+    en: "Discover the full selection"
+  cta_text:
+    es: "Ver todos"
+    en: "View all"
+  cta_link: "#productos"
+  show_filters: true
+  show_view_toggle: true
+  empty_state:
+    es: "No hay productos en esta categoría."
+    en: "No products in this category."
+  pagination:
+    enabled: false
+    per_page: 12
+
+Anchor: productos
+Nav:
+  es: "Productos"
+  en: "Products"
+
+Capability: cap.collection
+Representation: grid

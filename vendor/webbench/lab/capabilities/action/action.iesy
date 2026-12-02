@@ -1,0 +1,21 @@
+Identity: cap.web.action
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Representa el punto donde el visitante actua: contactar, reservar,
+  cotizar, comprar. La capability no sabe que se esta vendiendo.
+
+Representations:
+  - contact: Canales directos (WhatsApp, telefono, correo) + CTA
+  - quiz: Preguntas de una en una, pesos por opcion, resultado con CTA
+  - quote: Formulario que arma un mensaje de WhatsApp con las respuestas visibles
+  - builder: Flujo tipo "subway" — pasos con opciones unica/multiple,
+    barra de progreso, resumen en vivo, CTA final con el resumen
+    pre-armado hacia otra Representation (quote)
+
+Conformance:
+  1. Los canales se declaran en el contrato; ninguno esta hardcodeado.

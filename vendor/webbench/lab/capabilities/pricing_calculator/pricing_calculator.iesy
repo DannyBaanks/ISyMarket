@@ -1,0 +1,17 @@
+Identity: cap.web.pricing_calculator
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Calculadora generica por brackets del contrato (rango x variable).
+  No hardcodea precios en el JS.
+
+Representations:
+  - calc: Selector de variable + total
+
+Conformance:
+  1. brackets y labels viven en el contrato.
+  2. El JS solo lee brackets; no define tarifas propias.

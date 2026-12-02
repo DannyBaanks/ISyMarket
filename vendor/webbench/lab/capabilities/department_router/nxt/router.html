@@ -1,0 +1,40 @@
+<section id="{{ @anchor }}" class="wb-dept wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-dept-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-dept-sub" id="dept-sub-{{ @anchor }}"></p>
+    <div class="wb-dept-opts" id="dept-opts-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-dept-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var opts = document.getElementById("dept-opts-{{ @anchor }}");
+  var sub = document.getElementById("dept-sub-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-dept-{{ @anchor }}");
+  if (!opts || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  if (sub) sub.textContent = t(cfg.subtitle);
+  (cfg.options || []).forEach(function (o) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "wb-dept-opt";
+    b.textContent = t(o.label);
+    b.addEventListener("click", function () {
+      var channel = (o.channel || "url").toLowerCase();
+      var target = o.target || "";
+      var prefill = t(o.prefill) || "";
+      if (channel === "whatsapp") {
+        window.open("https://wa.me/" + String(target).replace(/\D/g, "") + (prefill ? "?text=" + encodeURIComponent(prefill) : ""), "_blank");
+      } else if (channel === "mailto") {
+        window.location.href = "mailto:" + target + (prefill ? "?body=" + encodeURIComponent(prefill) : "");
+      } else if (target) {
+        window.location.href = target;
+      }
+    });
+    opts.appendChild(b);
+  });
+})();
+</script>

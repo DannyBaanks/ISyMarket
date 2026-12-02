@@ -1,0 +1,6 @@
+.wb-stats{padding-block:var(--space-section)}
+.wb-stats-inner{max-width:56rem;margin:0 auto;padding-inline:1.25rem;text-align:center}
+.wb-stats-row{display:flex;flex-wrap:wrap;justify-content:center;gap:2rem;margin-top:2rem}
+.wb-stats-item{min-width:7rem}
+.wb-stats-num{font-family:var(--font-display);font-size:2.4rem;color:var(--color-accent);line-height:1.1}
+.wb-stats-lbl{margin-top:.4rem;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--color-muted)}

@@ -1,0 +1,16 @@
+Identity: cap.web.exit_intent
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Mensaje al detectar intencion de salida (mouse hacia arriba). Una vez por sesion.
+
+Representations:
+  - modal: Modal de salida
+
+Conformance:
+  1. Textos y CTA viven en el contrato.
+  2. Solo se muestra una vez por sesion (sessionStorage).

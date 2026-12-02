@@ -1,0 +1,24 @@
+Identity: dark.theme
+Layer: Content
+Capability: theme
+Description: 'Tema modo oscuro: fondo azul oscuro, texto claro, acento cyan brillante.
+  Ideal para productos tech, SaaS, y uso nocturno.'
+Tokens:
+  color-bg: '#0f172a'
+  color-bg-alt: '#1e293b'
+  color-text: '#f1f5f9'
+  color-heading: '#f8fafc'
+  color-muted: '#94a3b8'
+  color-muted-light: '#1e293b'
+  color-border: '#334155'
+  color-accent: '#38bdf8'
+  color-accent-hover: '#0ea5e9'
+  color-accent-light: '#0c4a6e'
+  font-sans: Inter, system-ui, sans-serif
+  radius-sm: 6px
+  radius-md: 10px
+  radius-lg: 16px
+  shadow-sm: 0 1px 2px rgba(0,0,0,0.3)
+  shadow-md: 0 4px 6px -1px rgba(0,0,0,0.4)
+  shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.4)
+  container-max: 1200px

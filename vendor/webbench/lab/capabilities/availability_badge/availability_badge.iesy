@@ -1,0 +1,15 @@
+Identity: cap.web.availability_badge
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Insignia de disponibilidad (cupo / lugares). El numero viene del contrato.
+
+Representations:
+  - badge: Placa de disponibilidad
+
+Conformance:
+  1. remaining y labels se declaran en el contrato.

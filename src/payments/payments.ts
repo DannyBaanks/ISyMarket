@@ -5,6 +5,7 @@ import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, 
 import { partyRole, type Terms } from "../market/contracts";
 import { mxnToCents, PeyError, type PeyClient, type PeyTransaction } from "./pey_client";
 import { verifyStandardWebhook, WebhookVerificationError } from "./standard_webhooks";
+import { handleCommerceEvent } from "../commerce/orders";
 
 /*
  Real-payment flow (docs/PAYMENTS.md, ADR-0002). Nobody's word confirms a payment: only a webhook
@@ -307,13 +308,24 @@ export async function handlePeyWebhook(db: DB, cfg: PaymentsConfig, rawBody: str
     mark(r.changes ? "PROCESSED" : "IGNORED", r.changes ? "payout account updated" : "unknown bank account");
     return { status: 200, body: { ok: true } };
   }
-  if (type !== "codi.qr.payment_received" && type !== "codi.pn.payment_received") {
+  if (type !== "codi.qr.payment_received" && type !== "codi.pn.payment_received" && type !== "payment_link.status_updated") {
     mark("IGNORED", "event type not handled");
     return { status: 200, body: { ok: true, ignored: true } };
   }
-  const reqId = db.transaction(() => findRequestForEvent(db, ev)).immediate();
+  // Contracts never use payment links; QR / push events may belong to a contract or to a store order.
+  const reqId = type === "payment_link.status_updated" ? null : db.transaction(() => findRequestForEvent(db, ev)).immediate();
   if (!reqId) {
-    db.transaction(() => anomaly(db, null, "UNMATCHED_PAYMENT", `${type} ${String(ev.transactionId ?? "")} matches no payment request`)).immediate();
+    try {
+      const shop = await handleCommerceEvent(db, cfg.client, ev);
+      if (shop) {
+        mark("PROCESSED", "order " + shop.outcomes.join(","));
+        return { status: 200, body: { ok: true, outcome: shop.outcomes.length === 1 ? shop.outcomes[0] : shop.outcomes } };
+      }
+    } catch (e) {
+      mark("FAILED", e instanceof Error ? e.message : String(e));
+      return { status: 500, body: { error: "verification pending" } };
+    }
+    db.transaction(() => anomaly(db, null, "UNMATCHED_PAYMENT", `${type} ${String(ev.transactionId ?? ev.paymentLinkId ?? "")} matches no payment request`)).immediate();
     mark("PROCESSED", "unmatched");
     return { status: 200, body: { ok: true, matched: false } };
   }

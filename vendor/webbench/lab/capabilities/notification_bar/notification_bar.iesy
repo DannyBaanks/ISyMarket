@@ -1,0 +1,15 @@
+Identity: cap.web.notification_bar
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Aviso superior cerrable. Recuerda el cierre en localStorage.
+
+Representations:
+  - top: Barra superior
+
+Conformance:
+  1. Mensaje y CTA opcionales vienen del contrato.

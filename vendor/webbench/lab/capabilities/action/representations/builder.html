@@ -1,0 +1,264 @@
+<section id="{{ @anchor }}" class="wb-action wb-builder wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-action-card">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <p class="wb-sec-sub">{{ subtitle }}</p>
+    <div class="wb-builder-stage" id="builder-{{ @anchor }}"></div>
+  </div>
+</section>
+<script type="application/json" id="cfg-builder-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+/* cap.web.action/builder — motor generico tipo "subway": pasos con
+   opciones de seleccion unica, multiple o numerica, barra de progreso,
+   resumen en vivo y CTA final. La capability no sabe que se esta
+   armando — todo (pasos, textos, opciones, handoff) viene del contrato. */
+(function () {
+  var stage = document.getElementById('builder-{{ @anchor }}');
+  var cfgEl = document.getElementById('cfg-builder-{{ @anchor }}');
+  if (!stage || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || 'es'; }
+  function t(v) { return (v && typeof v === 'object') ? (v[lang()] || v.es || '') : (v == null ? '' : String(v)); }
+
+  var si = 0;
+  var picks = {};   /* key -> opcion elegida (objeto), array de objetos, o numero */
+
+  /* Los pasos numericos arrancan con su valor por defecto ya puesto:
+     un slider vacio no significa nada y obliga a tocarlo para nada. */
+  cfg.steps.forEach(function (st) {
+    if (st.type === 'number') picks[st.key] = (st['default'] != null ? st['default'] : st.min);
+  });
+
+  /* Texto visible de lo elegido en un paso — la unidad vive en el contrato. */
+  function display(step, val) {
+    if (val == null || (Array.isArray(val) && !val.length)) return '';
+    if (step.type === 'number') return val + (step.unit ? ' ' + t(step.unit) : '');
+    if (Array.isArray(val)) return val.map(t).join(', ');
+    return t(val);
+  }
+
+  /* Valor crudo para el handoff (?paquete=Signature): el contrato puede
+     fijar `value` en la opcion cuando la etiqueta visible no sirve como dato. */
+  function rawValue(step, val) {
+    if (val == null) return '';
+    if (step.type === 'number') return String(val);
+    if (Array.isArray(val)) return val.map(function (o) { return o.value || t(o); }).join(', ');
+    return val.value || t(val);
+  }
+
+  function progressBar() {
+    var bar = document.createElement('div'); bar.className = 'wb-builder-bar';
+    cfg.steps.forEach(function (st, i) {
+      var node = document.createElement('div');
+      node.className = 'wb-builder-dot' + (i < si ? ' is-done' : '') + (i === si ? ' is-active' : '');
+      var mark = document.createElement('span'); mark.className = 'wb-builder-dot-mark';
+      var label = document.createElement('span'); label.className = 'wb-builder-dot-label'; label.textContent = t(st.label);
+      node.appendChild(mark); node.appendChild(label);
+      if (i < si) node.addEventListener('click', function () { si = i; render(); });
+      bar.appendChild(node);
+    });
+    return bar;
+  }
+
+  function summaryPanel() {
+    var box = document.createElement('div'); box.className = 'wb-builder-summary';
+    var any = false;
+    cfg.steps.forEach(function (st, i) {
+      if (i > si) return;                       /* aun no llega ahi */
+      var text = display(st, picks[st.key]);
+      if (!text) return;
+      any = true;
+      var row = document.createElement('p'); row.className = 'wb-builder-summary-row';
+      var strong = document.createElement('strong'); strong.textContent = t(st.label) + ': ';
+      row.appendChild(strong);
+      row.appendChild(document.createTextNode(text));
+      box.appendChild(row);
+    });
+    box.hidden = !any;
+    return box;
+  }
+
+  function optionCard(opt, selected, onClick) {
+    var b = document.createElement('button'); b.type = 'button';
+    b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    b.addEventListener('click', onClick);
+    var photo = opt && opt.image;
+    b.className = 'wb-builder-opt' + (photo ? ' wb-builder-opt-photo' : '') + (selected ? ' is-selected' : '');
+    if (photo) {
+      var img = document.createElement('img'); img.src = opt.image; img.alt = '';
+      b.appendChild(img);
+    }
+    var cap = document.createElement('span'); cap.className = 'wb-builder-opt-cap'; cap.textContent = t(opt);
+    b.appendChild(cap);
+    if (opt && opt.hint) {
+      var hint = document.createElement('span'); hint.className = 'wb-builder-opt-hint'; hint.textContent = t(opt.hint);
+      b.appendChild(hint);
+    }
+    return b;
+  }
+
+  /* Paso numerico: un solo numero grande y un slider. Se elige en un gesto,
+     no se teclea — es seleccion, no formulario. */
+  function numberStep(step) {
+    var wrap = document.createElement('div'); wrap.className = 'wb-builder-number';
+    var min = step.min != null ? step.min : 0;
+    var max = step.max != null ? step.max : 100;
+
+    var read = document.createElement('p'); read.className = 'wb-builder-number-read';
+    var big = document.createElement('strong'); big.className = 'wb-builder-number-value';
+    var unit = document.createElement('span'); unit.className = 'wb-builder-number-unit';
+    unit.textContent = step.unit ? t(step.unit) : '';
+    read.appendChild(big); read.appendChild(unit);
+
+    var slider = document.createElement('input');
+    slider.type = 'range'; slider.className = 'wb-builder-range';
+    slider.min = min; slider.max = max; slider.step = step.step || 1;
+    slider.value = picks[step.key];
+    slider.setAttribute('aria-label', t(step.question || step.label));
+
+    var scale = document.createElement('p'); scale.className = 'wb-builder-number-scale';
+    var lo = document.createElement('span'); lo.textContent = min;
+    var hi = document.createElement('span'); hi.textContent = max;
+    scale.appendChild(lo); scale.appendChild(hi);
+
+    function paint() {
+      big.textContent = picks[step.key];
+      var pct = (picks[step.key] - min) / (max - min) * 100;
+      slider.style.setProperty('--wb-range-fill', pct + '%');
+    }
+    slider.addEventListener('input', function () {
+      picks[step.key] = parseInt(slider.value, 10);
+      paint();
+      var old = stage.querySelector('.wb-builder-summary');
+      if (old) old.replaceWith(summaryPanel());
+    });
+    paint();
+
+    wrap.appendChild(read); wrap.appendChild(slider); wrap.appendChild(scale);
+    return wrap;
+  }
+
+  function render() {
+    stage.innerHTML = '';
+    stage.appendChild(progressBar());
+
+    if (si >= cfg.steps.length) return result();
+
+    var step = cfg.steps[si];
+
+    var head = document.createElement('h3'); head.className = 'wb-builder-step-title';
+    head.textContent = t(step.question || step.label);
+    stage.appendChild(head);
+
+    if (step.type === 'number') {
+      stage.appendChild(numberStep(step));
+    } else {
+      if (step.type === 'multi' && step.selection_hint) {
+        var selectionHint = document.createElement('p');
+        selectionHint.className = 'wb-builder-selection-hint';
+        selectionHint.textContent = t(step.selection_hint);
+        stage.appendChild(selectionHint);
+      }
+      var multi = step.type === 'multi';
+      var grid = document.createElement('div'); grid.className = 'wb-builder-opts';
+      (step.options || []).forEach(function (opt) {
+        var isSel = multi ? (picks[step.key] || []).indexOf(opt) >= 0 : picks[step.key] === opt;
+        grid.appendChild(optionCard(opt, isSel, function () {
+          if (multi) {
+            var arr = picks[step.key] = picks[step.key] || [];
+            var idx = arr.indexOf(opt);
+            if (idx >= 0) arr.splice(idx, 1); else arr.push(opt);
+            render();
+          } else {
+            picks[step.key] = opt;
+            render();
+            window.setTimeout(function () { if (si === cfg.steps.indexOf(step)) { si++; render(); } }, 320);
+          }
+        }));
+      });
+      stage.appendChild(grid);
+    }
+
+    var nav = document.createElement('div'); nav.className = 'wb-builder-nav';
+    if (si > 0) {
+      var back = document.createElement('button'); back.type = 'button'; back.className = 'wb-btn wb-btn-ghost';
+      back.textContent = t(cfg.back); back.addEventListener('click', function () { si--; render(); });
+      nav.appendChild(back);
+    }
+    var next = document.createElement('button'); next.type = 'button'; next.className = 'wb-btn wb-btn-primary';
+    next.textContent = si === cfg.steps.length - 1 ? t(cfg.finish) : t(cfg.next);
+    next.addEventListener('click', function () { si++; render(); });
+    nav.appendChild(next);
+    stage.appendChild(nav);
+
+    stage.appendChild(summaryPanel());
+  }
+
+  function result() {
+    stage.innerHTML = '';
+    var h = document.createElement('p'); h.className = 'wb-builder-result-title'; h.textContent = t(cfg.summary_title);
+    stage.appendChild(h);
+
+    /* resumen compacto en una linea: solo lo elegido, sin etiquetas de paso */
+    var picked = [];
+    cfg.steps.forEach(function (st) {
+      var text = display(st, picks[st.key]);
+      if (text) picked.push(text);
+    });
+    var compact = document.createElement('p'); compact.className = 'wb-builder-compact';
+    compact.textContent = picked.join(' · ');
+    stage.appendChild(compact);
+
+    /* mensaje completo (con etiquetas) para WhatsApp / la cotizacion */
+    var lines = [];
+    if (cfg.wa_intro) lines.push(t(cfg.wa_intro), '');
+    lines.push(t(cfg.title) + ':');
+    cfg.steps.forEach(function (st) {
+      var text = display(st, picks[st.key]);
+      if (text) lines.push(t(st.wa_label || st.label) + ': ' + text);
+    });
+    if (cfg.wa_outro) lines.push('', t(cfg.wa_outro));
+    var text = lines.join('\n');
+
+    var actions = document.createElement('div'); actions.className = 'wb-builder-nav';
+    var wa = document.createElement('a'); wa.className = 'wb-btn wb-btn-primary';
+    wa.href = 'https://wa.me/' + cfg.whatsapp + '?text=' + encodeURIComponent(text);
+    wa.target = '_blank'; wa.rel = 'noopener';
+    wa.textContent = t(cfg.send_whatsapp);
+    actions.appendChild(wa);
+
+    /* handoff a la cotizacion: el contrato dice que paso llena que parametro */
+    var qs = ['mensaje=' + encodeURIComponent(text)];
+    (cfg.handoff || []).forEach(function (map) {
+      var st = cfg.steps.filter(function (s) { return s.key === map.from; })[0];
+      if (!st) return;
+      var v = rawValue(st, picks[st.key]);
+      if (v) qs.push(encodeURIComponent(map.param) + '=' + encodeURIComponent(v));
+    });
+    var advice = document.createElement('a'); advice.className = 'wb-btn wb-btn-card';
+    advice.href = cfg.cta_href + '?' + qs.join('&');
+    advice.textContent = t(cfg.advice_cta);
+    actions.appendChild(advice);
+    stage.appendChild(actions);
+
+    if (cfg.advice_note) {
+      var note = document.createElement('p'); note.className = 'wb-action-note'; note.textContent = t(cfg.advice_note);
+      stage.appendChild(note);
+    }
+
+    var again = document.createElement('button'); again.type = 'button'; again.className = 'wb-builder-retry';
+    again.textContent = t(cfg.retry);
+    again.addEventListener('click', function () {
+      si = 0; picks = {};
+      cfg.steps.forEach(function (st) {
+        if (st.type === 'number') picks[st.key] = (st['default'] != null ? st['default'] : st.min);
+      });
+      render();
+    });
+    stage.appendChild(again);
+  }
+
+  render();
+  document.addEventListener('iesy:lang', render);
+})();
+</script>

@@ -1,0 +1,55 @@
+<section id="{{ @anchor }}" class="wb-price wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-price-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <label class="wb-price-label" id="price-label-{{ @anchor }}"></label>
+    <input class="wb-price-range" id="price-range-{{ @anchor }}" type="range" />
+    <div class="wb-price-out">
+      <span class="wb-price-qty" id="price-qty-{{ @anchor }}"></span>
+      <span class="wb-price-total" id="price-total-{{ @anchor }}"></span>
+    </div>
+    <p class="wb-price-note" id="price-note-{{ @anchor }}"></p>
+  </div>
+</section>
+<script type="application/json" id="cfg-price-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var range = document.getElementById("price-range-{{ @anchor }}");
+  var qty = document.getElementById("price-qty-{{ @anchor }}");
+  var total = document.getElementById("price-total-{{ @anchor }}");
+  var note = document.getElementById("price-note-{{ @anchor }}");
+  var label = document.getElementById("price-label-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-price-{{ @anchor }}");
+  if (!range || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var brackets = Array.isArray(cfg.brackets) ? cfg.brackets : [];
+  var min = Number(cfg.min) || 1;
+  var max = Number(cfg.max) || 100;
+  range.min = min; range.max = max; range.value = Number(cfg.default) || min;
+  if (label) label.textContent = t(cfg.variable_label) || "N";
+  function priceFor(n) {
+    for (var i = 0; i < brackets.length; i++) {
+      var b = brackets[i];
+      var from = Number(b.from) || 0;
+      var to = b.to == null ? Infinity : Number(b.to);
+      if (n >= from && n <= to) return Number(b.unit_price) || 0;
+    }
+    return 0;
+  }
+  function fmt(n) {
+    var prefix = t(cfg.currency_prefix) || "$";
+    return prefix + Math.round(n).toLocaleString();
+  }
+  function paint() {
+    var n = parseInt(range.value, 10) || 0;
+    var unit = priceFor(n);
+    if (qty) qty.textContent = n + " × " + fmt(unit);
+    if (total) total.textContent = fmt(unit * n);
+    if (note) note.textContent = t(cfg.note);
+  }
+  range.addEventListener("input", paint);
+  paint();
+})();
+</script>

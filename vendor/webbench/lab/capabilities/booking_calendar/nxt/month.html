@@ -1,0 +1,90 @@
+<section id="{{ @anchor }}" class="wb-book wb-reveal" data-iesy-section="{{ @identity }}">
+  <div class="wb-book-inner">
+    <p class="wb-eyebrow">{{ eyebrow }}</p>
+    <h2>{{ title }}</h2>
+    <div class="wb-book-head">
+      <button type="button" id="book-prev-{{ @anchor }}">&#8249;</button>
+      <span id="book-label-{{ @anchor }}"></span>
+      <button type="button" id="book-next-{{ @anchor }}">&#8250;</button>
+    </div>
+    <div class="wb-book-grid" id="book-grid-{{ @anchor }}"></div>
+    <p class="wb-book-sel" id="book-sel-{{ @anchor }}"></p>
+    <button type="button" class="wb-book-cta" id="book-cta-{{ @anchor }}" hidden></button>
+  </div>
+</section>
+<script type="application/json" id="cfg-book-{{ @anchor }}">{{{ content_json }}}</script>
+<script>
+(function () {
+  var grid = document.getElementById("book-grid-{{ @anchor }}");
+  var label = document.getElementById("book-label-{{ @anchor }}");
+  var sel = document.getElementById("book-sel-{{ @anchor }}");
+  var cta = document.getElementById("book-cta-{{ @anchor }}");
+  var prev = document.getElementById("book-prev-{{ @anchor }}");
+  var next = document.getElementById("book-next-{{ @anchor }}");
+  var cfgEl = document.getElementById("cfg-book-{{ @anchor }}");
+  if (!grid || !cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  function lang() { return document.documentElement.lang || "es"; }
+  function t(v) { return (v && typeof v === "object") ? (v[lang()] || v.es || "") : (v || ""); }
+  var blocked = {};
+  (cfg.blocked_dates || []).forEach(function (d) { blocked[d] = true; });
+  var available = null;
+  if (Array.isArray(cfg.available_dates) && cfg.available_dates.length) {
+    available = {};
+    cfg.available_dates.forEach(function (d) { available[d] = true; });
+  }
+  var view = new Date();
+  view.setDate(1);
+  var chosen = null;
+  if (cta) cta.textContent = t(cfg.cta) || "OK";
+  function ymd(y, m, d) {
+    return y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+  function paint() {
+    var y = view.getFullYear();
+    var m = view.getMonth();
+    if (label) label.textContent = view.toLocaleString(lang(), { month: "long", year: "numeric" });
+    grid.innerHTML = "";
+    var start = new Date(y, m, 1).getDay();
+    var days = new Date(y, m + 1, 0).getDate();
+    var i;
+    for (i = 0; i < start; i++) {
+      var empty = document.createElement("div");
+      empty.className = "wb-book-empty";
+      grid.appendChild(empty);
+    }
+    for (var d = 1; d <= days; d++) {
+      var key = ymd(y, m, d);
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = String(d);
+      b.className = "wb-book-day";
+      var isBlocked = !!blocked[key] || (available && !available[key]);
+      if (isBlocked) {
+        b.disabled = true;
+        b.className += " is-blocked";
+      } else {
+        b.addEventListener("click", function (keyRef) {
+          return function () {
+            chosen = keyRef;
+            if (sel) sel.textContent = (t(cfg.selected_label) || "{date}").replace("{date}", chosen);
+            if (cta) cta.hidden = false;
+          };
+        }(key));
+      }
+      if (chosen === key) b.className += " is-on";
+      grid.appendChild(b);
+    }
+  }
+  if (prev) prev.addEventListener("click", function () { view.setMonth(view.getMonth() - 1); paint(); });
+  if (next) next.addEventListener("click", function () { view.setMonth(view.getMonth() + 1); paint(); });
+  if (cta) cta.addEventListener("click", function () {
+    if (!chosen) return;
+    var msg = (t(cfg.message_template) || "{date}").replace("{date}", chosen);
+    if (cfg.whatsapp) {
+      window.open("https://wa.me/" + String(cfg.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(msg), "_blank");
+    }
+  });
+  paint();
+})();
+</script>

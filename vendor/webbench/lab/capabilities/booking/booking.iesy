@@ -1,0 +1,20 @@
+Identity: cap.web.booking
+Version: 0.1
+Status: Experimental
+Layer: Capability
+Category: Web
+Laboratory: web
+
+Description:
+  Asistente de reserva de citas en varios pasos: elige servicio, fecha,
+  hora y datos de contacto. Guarda en localStorage y arma un mensaje de
+  WhatsApp / mailto con el resumen.
+
+Representations:
+  - wizard: Asistente de reserva (servicio -> fecha -> hora -> contacto -> confirmacion)
+
+Conformance:
+  1. Los servicios, horarios y datos se declaran en el contrato.
+  2. No asume backend: la cita queda en localStorage y se envia por
+     WhatsApp / mailto al confirmar.
+  3. La fecha y hora pasadas se bloquean automaticamente.
