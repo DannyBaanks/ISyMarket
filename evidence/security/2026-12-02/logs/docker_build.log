@@ -1,0 +1,45 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 657B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/oven/bun:1.4-slim
+#2 DONE 2.3s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 92B done
+#3 DONE 0.0s
+
+#4 [1/6] FROM docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+#4 resolve docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 27.31kB done
+#5 DONE 0.0s
+
+#6 [3/6] COPY package.json bun.lock tsconfig.json ./
+#6 CACHED
+
+#7 [2/6] WORKDIR /app
+#7 CACHED
+
+#8 [4/6] RUN bun install --frozen-lockfile --production --ignore-scripts
+#8 CACHED
+
+#9 [5/6] COPY src ./src
+#9 DONE 0.0s
+
+#10 [6/6] RUN mkdir -p /data && chown bun:bun /data
+#10 DONE 0.4s
+
+#11 exporting to image
+#11 exporting layers 0.0s done
+#11 exporting manifest sha256:ff548f1a17f732624a70cb56bc02fc983117524bd19dbe33643017bff27ee6c4 done
+#11 exporting config sha256:105f66c60a43969989976f7334527dc79b79ca9f11dd1ccfdf15c7e7b47b4806 done
+#11 exporting attestation manifest sha256:9f3388b6e94a00613e9aff0237eac2e9d162c90c21be3f914141223bb5a7b5a9 done
+#11 exporting manifest list sha256:69f5bce5bc5d0a35be9324968c19ce2b1232716f89e4f6f7889eaee5cf38b0c6 done
+#11 naming to docker.io/library/isymarket:dev done
+#11 unpacking to docker.io/library/isymarket:dev 0.0s done
+#11 DONE 0.1s

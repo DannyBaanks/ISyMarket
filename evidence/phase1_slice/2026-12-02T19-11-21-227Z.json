@@ -1,0 +1,100 @@
+{
+  "run": "phase1_vertical_slice",
+  "at": "2026-12-02T19:11:21.227Z",
+  "bun": "1.4.2",
+  "result": "PASS",
+  "contract": {
+    "status": "ACTIVE",
+    "work_status": "ACCEPTED",
+    "active_version": 1,
+    "terms_hash": "e371cea8fb8862dd766aa222dc035f0c550f7381de75c361148dde7855824bf1"
+  },
+  "delivery_sha256": "83835a6e08844b09c12de0ac5b786e2dc6e22ea96a990305bfd8e56fa1dd4220",
+  "audit": {
+    "ok": true,
+    "count": 13,
+    "brokenAt": null,
+    "head": "baed91e15524356962db9248969354ce6ddb0460a4759429a3dbbaa626da3af9"
+  },
+  "steps": [
+    {
+      "step": "buyer signs up",
+      "method": "POST",
+      "path": "/v1/users",
+      "status": 201
+    },
+    {
+      "step": "provider signs up",
+      "method": "POST",
+      "path": "/v1/users",
+      "status": 201
+    },
+    {
+      "step": "provider profile",
+      "method": "POST",
+      "path": "/v1/providers",
+      "status": 201
+    },
+    {
+      "step": "service published",
+      "method": "POST",
+      "path": "/v1/services",
+      "status": 201
+    },
+    {
+      "step": "task published",
+      "method": "POST",
+      "path": "/v1/tasks",
+      "status": 201
+    },
+    {
+      "step": "bid submitted",
+      "method": "POST",
+      "path": "/v1/tasks/:id/bids",
+      "status": 201
+    },
+    {
+      "step": "bid awarded -> contract v1",
+      "method": "POST",
+      "path": "/v1/tasks/:id/award",
+      "status": 201
+    },
+    {
+      "step": "delivery before signatures refused",
+      "method": "POST",
+      "path": "/v1/contracts/:id/deliveries",
+      "status": 409
+    },
+    {
+      "step": "buyer signs v1",
+      "method": "POST",
+      "path": "/v1/contracts/:id/sign",
+      "status": 201
+    },
+    {
+      "step": "provider signs v1",
+      "method": "POST",
+      "path": "/v1/contracts/:id/sign",
+      "status": 201
+    },
+    {
+      "step": "deliverable submitted",
+      "method": "POST",
+      "path": "/v1/contracts/:id/deliveries",
+      "status": 201
+    },
+    {
+      "step": "buyer accepts",
+      "method": "POST",
+      "path": "/v1/deliveries/:id/decision",
+      "status": 201
+    },
+    {
+      "step": "audit chain verified",
+      "method": "GET",
+      "path": "/v1/audit/verify",
+      "status": 200
+    }
+  ],
+  "note": "Accepted work is not payment. No money moved: payments start in phase 2."
+}

@@ -1,0 +1,55 @@
+{
+  "image": "isymarket:dev",
+  "image_id": "sha256:69f5bce5bc5d0a35be9324968c19ce2b1232716f89e4f6f7889eaee5cf38b0c6",
+  "bwrap_in_image": "absent",
+  "checks": [
+    {
+      "name": "A health 200",
+      "ok": true
+    },
+    {
+      "name": "A web 200 with CSP",
+      "ok": true
+    },
+    {
+      "name": "A sign-up refused by default (F01 fixed)",
+      "ok": true,
+      "detail": 403
+    },
+    {
+      "name": "A /mcp without token 401",
+      "ok": true
+    },
+    {
+      "name": "A /mcp foreign Origin 403",
+      "ok": true
+    },
+    {
+      "name": "A starts with dev_signup=false payments=off",
+      "ok": true,
+      "detail": "isymarket listening on http://0.0.0.0:8787 db=/data/isymarket.sqlite dev_signup=false payments=off owner=-"
+    },
+    {
+      "name": "B MCP initialize",
+      "ok": true,
+      "detail": {
+        "name": "isymarket",
+        "version": "0.3.0"
+      }
+    },
+    {
+      "name": "B MCP tools/list = 20 tools",
+      "ok": true,
+      "detail": 20
+    },
+    {
+      "name": "B MCP tools/call worker.status",
+      "ok": true
+    },
+    {
+      "name": "B MCP agent cannot publish (FORBIDDEN)",
+      "ok": true
+    }
+  ],
+  "verdict": "PASS"
+}

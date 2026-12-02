@@ -1,0 +1,27 @@
+{
+  "payloads": {
+    "img": "<img src=x onerror=\"window.__xss='img'\">",
+    "script": "<script>window.__xss='script'</script>",
+    "svg": "\"><svg onload=\"window.__xss='svg'\">",
+    "js": "javascript:window.__xss='href'",
+    "tpl": "${window.__xss='tpl'}{{constructor.constructor('window.__xss=1')()}}",
+    "style": "<style>*{background:url(\"javascript:window.__xss='css'\")}</style>"
+  },
+  "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+  "window_xss": null,
+  "dialogs": [],
+  "injected_elements": {
+    "scripts": 0,
+    "imgs": 0,
+    "svgs": 0,
+    "styles": 0,
+    "links": 0
+  },
+  "literal_text_seen": {
+    "market": true,
+    "task": true,
+    "delivery": true
+  },
+  "console_errors": [],
+  "verdict": "PASS"
+}
