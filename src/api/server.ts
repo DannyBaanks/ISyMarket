@@ -7,14 +7,17 @@ import { amendContract, cancelContract, getContract, listMyContracts, signContra
 import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
 import { mintAgentToken, registerUser, whoami } from "../market/identity";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
+import type { FixturePeyClient } from "../payments/fixture_pey";
+import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
   devSignup: boolean;
   webDir?: string;
+  payments?: PaymentsConfig;
 }
 
-type Handler = (ctx: { db: DB; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
+type Handler = (ctx: { db: DB; pay: PaymentsConfig; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
   method: string;
   pattern: RegExp;
@@ -54,20 +57,45 @@ r("POST", "/v1/contracts/:id/deliveries", ({ db, principal, params, body }) => s
 r("GET", "/v1/deliveries/:id", ({ db, principal, params }) => getDeliveryContent(db, principal(), params[0]!));
 r("POST", "/v1/deliveries/:id/decision", ({ db, principal, params, body }) => decideDelivery(db, principal(), params[0]!, body), true, true);
 
+r("POST", "/v1/contracts/:id/payments", ({ db, pay, principal, params, body }) => requestPayment(db, pay, principal(), params[0]!, body), true, true);
+r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContractPayments(db, principal(), params[0]!));
+r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
+r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
+r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
+r("GET", "/v1/config", ({ pay }) => ({ payments_mode: pay.mode, payments_real: pay.mode === "live" }), false);
+
+// FIXTURE ONLY: make the in-memory pey "pay" a request, then deliver the signed webhook to our own
+// handler exactly as pey would. Absent unless the server runs with PEY_MODE=fixture.
+r("POST", "/v1/dev/fixture/payments/:id/pay", async ({ db, pay, principal, params }) => {
+  if (pay.mode !== "fixture" || !pay.client || pay.client.live) throw new MarketError(404, "NOT_FOUND", "no such route");
+  const p = getPayment(db, principal(), params[0]!) as Record<string, any>;
+  const fx = pay.client as FixturePeyClient;
+  const hook = p.method === "QR" ? fx.payQr(p.pey_qr_id, pay.webhookSecret) : fx.payPn(p.pey_transaction_id, pay.webhookSecret);
+  const res = await handlePeyWebhook(db, pay, hook.body, hook.headers);
+  return { fixture: true, webhook_status: res.status, webhook: res.body, payment: getPayment(db, principal(), params[0]!) };
+});
+
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
 
 const json = (status: number, data: unknown) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 export function createApp(db: DB, opts: AppOptions) {
+  const pay = opts.payments ?? PAYMENTS_OFF;
   return async function fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     try {
+      if (req.method === "POST" && url.pathname === "/v1/webhooks/pey") {
+        const raw = await req.text();
+        if (raw.length > 64 * 1024) return json(413, { error: "too large" });
+        const res = await handlePeyWebhook(db, pay, raw, req.headers);
+        return json(res.status, res.body);
+      }
       if (req.method === "GET" && opts.webDir && !url.pathname.startsWith("/v1/")) {
         const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         if (/^[a-z0-9_.-]+$/i.test(name)) {
           const f = Bun.file(`${opts.webDir}/${name}`);
-          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" } });
+          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
         }
       }
       for (const rt of routes) {
@@ -88,7 +116,7 @@ export function createApp(db: DB, opts: AppOptions) {
         let cached: Principal | null = null;
         const principal = () => (cached ??= authenticate(db, req.headers.get("authorization")));
         if (rt.auth) principal();
-        const ctx = { db, req, url, params: m.slice(1), body, principal };
+        const ctx = { db, pay, req, url, params: m.slice(1), body, principal };
 
         const key = req.headers.get("idempotency-key");
         if (rt.idempotent && key) return await idempotent(db, principal(), key, `${req.method} ${url.pathname}`, body, () => rt.handler(ctx));

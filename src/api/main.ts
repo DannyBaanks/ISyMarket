@@ -2,6 +2,9 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
 import { createApp } from "./server";
+import { FixturePeyClient } from "../payments/fixture_pey";
+import { HttpPeyClient } from "../payments/pey_client";
+import { pinPaymentsMode, type PaymentsConfig, type PaymentsMode } from "../payments/payments";
 
 const dbPath = process.env.ISYMARKET_DB ?? "data/isymarket.sqlite";
 if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
@@ -10,5 +13,19 @@ const port = Number(process.env.PORT ?? 8787);
 const hostname = process.env.HOST ?? "127.0.0.1";
 const devSignup = process.env.ISYMARKET_DEV_SIGNUP === "1";
 
-const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, webDir: join(import.meta.dir, "../web") }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup}`);
+const mode = (process.env.PEY_MODE ?? "off") as PaymentsMode;
+if (!["off", "fixture", "live"].includes(mode)) throw new Error("PEY_MODE must be off, fixture or live");
+const webhookSecret = process.env.PEY_WEBHOOK_SECRET ?? (mode === "fixture" ? "whsec_" + Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64") : "");
+if (mode === "live" && (!process.env.PEY_API_KEY || !webhookSecret.startsWith("whsec_"))) throw new Error("live mode needs PEY_API_KEY and PEY_WEBHOOK_SECRET");
+const payments: PaymentsConfig = {
+  mode,
+  client: mode === "live" ? new HttpPeyClient(process.env.PEY_API_KEY!, process.env.PEY_BASE_URL ?? "https://api.pey.mx") : mode === "fixture" ? new FixturePeyClient() : null,
+  webhookSecret,
+  accountOwnerHandle: process.env.PEY_ACCOUNT_OWNER_HANDLE ?? null,
+  platformAuthorized: process.env.PEY_PLATFORM_AUTHORIZED_5_4 === "1",
+  qrExpirationS: Math.max(360, Number(process.env.PEY_QR_EXPIRATION_S ?? 900)),
+};
+pinPaymentsMode(db, mode);
+
+const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web") }) });
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"}`);

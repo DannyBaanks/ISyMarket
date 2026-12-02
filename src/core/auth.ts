@@ -9,6 +9,7 @@ export const SCOPES = [
   "award:write",
   "contract:sign",
   "acceptance:write",
+  "payment:write",
   "provider:write",
   "token:write",
 ] as const;
@@ -23,6 +24,7 @@ export const HUMAN_ONLY: ReadonlySet<Scope> = new Set<Scope>([
   "award:write",
   "contract:sign",
   "acceptance:write",
+  "payment:write",
   "provider:write",
   "token:write",
 ]);

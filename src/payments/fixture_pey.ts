@@ -1,0 +1,112 @@
+import { centsToMxn, type CreatePnInput, type CreateQrInput, type PeyClient, type PeyTransaction, PeyError } from "./pey_client";
+import { signStandardWebhook } from "./standard_webhooks";
+
+/**
+ * FIXTURE pey: an in-memory stand-in that follows the documented behaviour of the real API
+ * (QR payable more than once until it expires, push notifications with a transactionId,
+ * transactions PENDING -> PAID, webhooks signed with Standard Webhooks). It moves no money.
+ * `live` is false, and the server pins a database to fixture mode so its records can never be
+ * mixed with real ones.
+ */
+export class FixturePeyClient implements PeyClient {
+  readonly live = false;
+  private n = 0;
+  readonly qrs = new Map<string, CreateQrInput & { createdAt: number }>();
+  readonly pns = new Map<string, CreatePnInput>();
+  readonly txs = new Map<string, PeyTransaction & { qr?: string }>();
+  /** Test hooks: make the next create call fail in a given way. */
+  failNext: null | "REJECTED" | "UNKNOWN_OUTCOME" = null;
+  unavailable = false;
+
+  private id(prefix: string) {
+    return `${prefix}${Date.now().toString(36)}${(++this.n).toString(36).padStart(6, "0")}`.toUpperCase();
+  }
+
+  private maybeFail() {
+    const f = this.failNext;
+    this.failNext = null;
+    if (f === "REJECTED") throw new PeyError("REJECTED", 400, "INVALID_PARAMETER", "fixture rejection");
+    if (f === "UNKNOWN_OUTCOME") throw new PeyError("UNKNOWN_OUTCOME", null, null, "fixture timeout");
+  }
+
+  async createQr(i: CreateQrInput) {
+    this.maybeFail();
+    if (i.expirationS !== 0 && i.expirationS < 360) throw new PeyError("REJECTED", 400, "INVALID_PARAMETER", "Expiration must be 0 (no expiration) or at least 360 seconds (6 minutes)");
+    if (i.concept.length > 40 || !/^[0-9]{1,7}$/.test(i.numRef)) throw new PeyError("REJECTED", 400, "INVALID_PARAMETER", "bad concept/numRef");
+    const id = this.id("fxqr");
+    this.qrs.set(id, { ...i, createdAt: Date.now() });
+    const qrString = `FIXTURE-CODI|${id}|${centsToMxn(i.amountCents).toFixed(2)}|${i.numRef}`;
+    return { id, qrString, qrImage: fixtureQrSvgDataUri(qrString) };
+  }
+
+  async createPushNotification(i: CreatePnInput) {
+    this.maybeFail();
+    const transactionId = this.id("fxtx");
+    this.pns.set(transactionId, i);
+    this.txs.set(transactionId, { id: transactionId, status: "PENDING", amount: centsToMxn(i.amountCents), currency: "MXN", paymentMethod: "CODI", payableType: "API_CODI_PN" });
+    return { transactionId, codiId: "0".repeat(20) };
+  }
+
+  async getTransaction(id: string) {
+    if (this.unavailable) throw new PeyError("UNAVAILABLE", 503, "SERVICE_UNAVAILABLE", "fixture unavailable");
+    return this.txs.get(id) ?? null;
+  }
+
+  async listQrTransactions(idc: string) {
+    if (this.unavailable) throw new PeyError("UNAVAILABLE", 503, "SERVICE_UNAVAILABLE", "fixture unavailable");
+    return [...this.txs.values()].filter((t) => t.qr === idc);
+  }
+
+  /** Simulate the payer's bank paying a QR. Returns the webhook pey would send. */
+  payQr(idc: string, secret: string, opts: { amountCents?: number; webhookId?: string; at?: number } = {}) {
+    const qr = this.qrs.get(idc);
+    if (!qr) throw new Error("unknown fixture QR");
+    if (qr.expirationS && Date.now() > qr.createdAt + qr.expirationS * 1000) throw new Error("fixture QR expired");
+    const cents = opts.amountCents ?? qr.amountCents;
+    const tx: PeyTransaction & { qr?: string } = {
+      id: this.id("fxtx"), status: "PAID", amount: centsToMxn(cents), amountBreakdown: { base: centsToMxn(cents), tip: 0, fee: 0 },
+      currency: "MXN", paymentMethod: "CODI", payableType: "API_CODI_QR", datePaid: Math.floor(Date.now() / 1000), qr: idc,
+    };
+    this.txs.set(tx.id, tx);
+    const event = {
+      type: "codi.qr.payment_received", amount: tx.amount, apiKeyId: "FIXTURE", bankAccountId: qr.bankAccountId, codiQrId: idc,
+      concept: qr.concept, datePaid: tx.datePaid, metadata: { externalMetadata: qr.metadata }, numRef: qr.numRef, transactionId: tx.id,
+    };
+    return { transactionId: tx.id, ...this.webhook(event, secret, opts.webhookId, opts.at) };
+  }
+
+  /** Simulate the payer approving a push notification. */
+  payPn(transactionId: string, secret: string, opts: { webhookId?: string; at?: number } = {}) {
+    const pn = this.pns.get(transactionId);
+    const tx = this.txs.get(transactionId);
+    if (!pn || !tx) throw new Error("unknown fixture push notification");
+    tx.status = "PAID";
+    tx.datePaid = Math.floor(Date.now() / 1000);
+    tx.amountBreakdown = { base: tx.amount, tip: 0, fee: 0 };
+    const event = {
+      type: "codi.pn.payment_received", amount: tx.amount, apiKeyId: "FIXTURE", bankAccountId: pn.bankAccountId, concept: pn.concept,
+      datePaid: tx.datePaid, metadata: { externalMetadata: pn.metadata }, numRef: pn.numRef, transactionId,
+    };
+    return { transactionId, ...this.webhook(event, secret, opts.webhookId, opts.at) };
+  }
+
+  webhook(event: unknown, secret: string, webhookId?: string, at?: number) {
+    const body = JSON.stringify(event);
+    const id = webhookId ?? `msg_${crypto.randomUUID().replaceAll("-", "")}`;
+    const ts = at ?? Math.floor(Date.now() / 1000);
+    const headers = new Headers({ "webhook-id": id, "webhook-timestamp": String(ts), "webhook-signature": signStandardWebhook(secret, id, ts, body), "content-type": "application/json" });
+    return { body, headers };
+  }
+}
+
+/** A clearly-labelled placeholder image: fixture QRs are not scannable by any bank app. */
+function fixtureQrSvgDataUri(text: string): string {
+  const cells: string[] = [];
+  let h = 2166136261;
+  for (let i = 0; i < 21 * 21; i++) {
+    h = Math.imul(h ^ text.charCodeAt(i % text.length) ^ i, 16777619) >>> 0;
+    if (h & 1) cells.push(`<rect x="${(i % 21) * 10 + 10}" y="${Math.floor(i / 21) * 10 + 10}" width="10" height="10"/>`);
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 260"><rect width="230" height="260" fill="#fff"/><g fill="#999">${cells.join("")}</g><text x="115" y="250" font-family="sans-serif" font-size="14" text-anchor="middle" fill="#b00">FIXTURE · NO ES COBRO REAL</text></svg>`;
+  return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+}

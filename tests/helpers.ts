@@ -1,5 +1,6 @@
 import { openDb, type DB } from "../src/core/db";
 import { createApp } from "../src/api/server";
+import type { PaymentsConfig } from "../src/payments/payments";
 
 export interface Client {
   token?: string;
@@ -7,9 +8,9 @@ export interface Client {
 }
 
 /** Drives the real HTTP handler in-process (no socket), so tests exercise routing, auth and JSON. */
-export function harness() {
+export function harness(payments?: PaymentsConfig) {
   const db: DB = openDb(":memory:");
-  const app = createApp(db, { devSignup: true });
+  const app = createApp(db, { devSignup: true, payments });
   const client = (token?: string): Client => ({
     token,
     call: async (method, path, body, headers = {}) => {

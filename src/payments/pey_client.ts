@@ -1,0 +1,130 @@
+// pey API client. Only endpoints and fields documented at docs.pey.mx (snapshot:
+// docs/pey-openapi.snapshot.json) are used. Amounts on the wire are MXN numbers; inside
+// ISyMarket they are integer centavos.
+
+export interface CreateQrInput {
+  amountCents: number;
+  concept: string; // <= 40 chars
+  expirationS: number; // 0 or >= 360
+  numRef: string; // ^[0-9]{1,7}$
+  bankAccountId?: string;
+  metadata: Record<string, string>;
+}
+export interface CreatePnInput extends Omit<CreateQrInput, "expirationS"> {
+  phoneNumber: string; // ^[0-9]{10}$
+  expirationS: number; // >= 360
+}
+
+export interface PeyTransaction {
+  id: string;
+  status: "PENDING" | "PAID";
+  amount: number;
+  amountBreakdown?: { base?: number; tip?: number; fee?: number };
+  currency?: string;
+  paymentMethod?: "CARD" | "CODI";
+  payableType?: "PAYMENT_LINK" | "API_CODI_QR" | "API_CODI_PN";
+  payableId?: string;
+  datePaid?: number;
+}
+
+export interface PeyClient {
+  readonly live: boolean; // true only for the real HTTP client
+  createQr(i: CreateQrInput): Promise<{ id: string; qrString: string; qrImage: string | null }>;
+  createPushNotification(i: CreatePnInput): Promise<{ transactionId: string; codiId: string }>;
+  getTransaction(id: string): Promise<PeyTransaction | null>;
+  listQrTransactions(idc: string): Promise<PeyTransaction[]>;
+}
+
+export class PeyError extends Error {
+  constructor(
+    public readonly kind: "REJECTED" | "UNAVAILABLE" | "UNKNOWN_OUTCOME",
+    public readonly httpStatus: number | null,
+    public readonly peyType: string | null,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const centsToMxn = (c: number) => Math.round(c) / 100;
+export const mxnToCents = (m: number) => Math.round(m * 100);
+
+export class HttpPeyClient implements PeyClient {
+  readonly live = true;
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl = "https://api.pey.mx",
+    private readonly timeoutMs = 15_000,
+  ) {
+    if (!apiKey) throw new Error("PEY_API_KEY missing");
+  }
+
+  private async req(method: string, path: string, body?: unknown, mutating = false): Promise<{ status: number; json: any }> {
+    let res: Response;
+    try {
+      res = await fetch(this.baseUrl + path, {
+        method,
+        headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", accept: "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (e) {
+      // For a POST we cannot know whether pey created the resource: the caller must not assume either way.
+      throw new PeyError(mutating ? "UNKNOWN_OUTCOME" : "UNAVAILABLE", null, null, `network error: ${(e as Error).name}`);
+    }
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      /* keep null */
+    }
+    if (res.status >= 500 && mutating) throw new PeyError("UNKNOWN_OUTCOME", res.status, json?.error?.type ?? null, "pey 5xx on a create call");
+    if (res.status >= 500 || res.status === 429) throw new PeyError("UNAVAILABLE", res.status, json?.error?.type ?? null, json?.error?.message ?? "pey unavailable");
+    return { status: res.status, json };
+  }
+
+  async createQr(i: CreateQrInput) {
+    const r = await this.req(
+      "POST",
+      "/codi/qr",
+      { amount: centsToMxn(i.amountCents), concept: i.concept, expiration: i.expirationS, numRef: i.numRef, generateImage: true, bankAccountId: i.bankAccountId, metadata: i.metadata },
+      true,
+    );
+    if (r.status !== 201 && r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, r.json?.error?.message ?? "QR rejected");
+    return { id: String(r.json.id), qrString: String(r.json.qrString), qrImage: r.json.qrImage ?? null };
+  }
+
+  async createPushNotification(i: CreatePnInput) {
+    const r = await this.req(
+      "POST",
+      "/codi/pn",
+      { amount: centsToMxn(i.amountCents), phoneNumber: i.phoneNumber, concept: i.concept, expiration: i.expirationS, numRef: i.numRef, bankAccountId: i.bankAccountId, metadata: i.metadata },
+      true,
+    );
+    if (r.status !== 200 && r.status !== 201) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, r.json?.error?.message ?? "push rejected");
+    return { transactionId: String(r.json.transactionId), codiId: String(r.json.codiId) };
+  }
+
+  async getTransaction(id: string) {
+    const r = await this.req("GET", `/transaction/${encodeURIComponent(id)}`);
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, "transaction lookup failed");
+    return r.json as PeyTransaction;
+  }
+
+  async listQrTransactions(idc: string) {
+    const out: PeyTransaction[] = [];
+    let next: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const q: string = next ? `?nextToken=${encodeURIComponent(next)}` : "";
+      const r = await this.req("GET", `/transaction/codi/qr/${encodeURIComponent(idc)}${q}`);
+      if (r.status === 404) return out;
+      if (r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, "QR transactions lookup failed");
+      out.push(...(r.json.items ?? []));
+      next = r.json.nextToken ?? null;
+      if (!next) break;
+    }
+    return out;
+  }
+}

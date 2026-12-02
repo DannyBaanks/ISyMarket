@@ -166,6 +166,78 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON contract_versions
   BEGIN SELECT RAISE(ABORT, 'contract versions are immutable'); END;
+
+-- ---------- Phase 2: real payments (pey / CoDi). Never mixed with simulated escrow. ----------
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Payout destinations for the clause-5.4 platform model (each merchant's own validated account).
+CREATE TABLE IF NOT EXISTS payout_accounts (
+  provider_id         TEXT PRIMARY KEY REFERENCES providers(id),
+  pey_bank_account_id TEXT NOT NULL UNIQUE,
+  holder_name         TEXT NOT NULL,
+  clabe_last4         TEXT NOT NULL,
+  codi_status         TEXT NOT NULL CHECK (codi_status IN ('PENDING','PROCESSING','ACTIVE','ERROR')),
+  owner_verified      INTEGER NOT NULL DEFAULT 0 CHECK (owner_verified IN (0,1)),
+  updated_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_requests (
+  id                 TEXT PRIMARY KEY,
+  contract_id        TEXT NOT NULL REFERENCES contracts(id),
+  contract_version   INTEGER NOT NULL,
+  terms_hash         TEXT NOT NULL,
+  amount_cents       INTEGER NOT NULL CHECK (amount_cents > 0),
+  method             TEXT NOT NULL CHECK (method IN ('QR','PN')),
+  payout_route       TEXT NOT NULL CHECK (payout_route IN ('OWN_ACCOUNT','PLATFORM_5_4')),
+  bank_account_id    TEXT,
+  num_ref            TEXT NOT NULL,
+  pey_qr_id          TEXT UNIQUE,
+  pey_transaction_id TEXT UNIQUE,                    -- push notifications: known at creation
+  qr_string          TEXT,
+  qr_image           TEXT,
+  expires_at         TEXT NOT NULL,
+  status             TEXT NOT NULL CHECK (status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','FAILED','EXPIRED','CONFIRMED')),
+  failure            TEXT,
+  live               INTEGER NOT NULL CHECK (live IN (0,1)),
+  requested_by       TEXT NOT NULL REFERENCES users(id),
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+-- At most one live (open or confirmed) payment request per contract.
+CREATE UNIQUE INDEX IF NOT EXISTS payment_one_open ON payment_requests(contract_id)
+  WHERE status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','CONFIRMED');
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+  transaction_id     TEXT PRIMARY KEY,               -- pey ULID; PK makes double-counting impossible
+  payment_request_id TEXT NOT NULL REFERENCES payment_requests(id),
+  role               TEXT NOT NULL CHECK (role IN ('SETTLEMENT','EXTRA')),
+  amount_cents       INTEGER NOT NULL,
+  date_paid          INTEGER,
+  verified_at        TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS payment_one_settlement ON payment_transactions(payment_request_id) WHERE role = 'SETTLEMENT';
+
+-- Body hash only: pey payloads carry the payer's account data, which ISyMarket does not need to keep.
+CREATE TABLE IF NOT EXISTS webhook_receipts (
+  webhook_id  TEXT PRIMARY KEY,
+  type        TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('RECEIVED','PROCESSED','IGNORED','FAILED')),
+  detail      TEXT NOT NULL DEFAULT '',
+  received_at TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_anomalies (
+  id                 TEXT PRIMARY KEY,
+  payment_request_id TEXT REFERENCES payment_requests(id),
+  kind               TEXT NOT NULL,
+  detail             TEXT NOT NULL,
+  created_at         TEXT NOT NULL
+);
 `;
 
 export type DB = Database;
