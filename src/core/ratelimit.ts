@@ -17,6 +17,8 @@ export interface Limits {
   sensitive: Limit;
   /** pey webhooks, per client IP. */
   webhook: Limit;
+  /** MCP over HTTP, per user. */
+  mcp: Limit;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -25,6 +27,7 @@ export const DEFAULT_LIMITS: Limits = {
   authFail: { max: 30, windowS: 600 },
   sensitive: { max: 60, windowS: 60 },
   webhook: { max: 240, windowS: 60 },
+  mcp: { max: 240, windowS: 60 },
 };
 
 export class RateLimiter {

@@ -1,4 +1,7 @@
 import { authenticate, listTokens, revokeToken, type Principal } from "../core/auth";
+import { withIdempotency } from "../core/idempotency";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { buildMcpServer } from "../mcp/tools";
 import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
 import type { DB } from "../core/db";
@@ -21,6 +24,10 @@ export interface AppOptions {
   limits?: Partial<Limits>;
   /** Trust X-Forwarded-For from a reverse proxy. Off by default: the header is client-controlled. */
   trustProxy?: boolean;
+  /** MCP over HTTP: Origins allowed to call /mcp. Requests with any other Origin header are refused (DNS rebinding). */
+  mcpAllowedOrigins?: string[];
+  /** Host header values accepted on /mcp. Unset = any (bind to loopback or put a proxy in front). */
+  mcpAllowedHosts?: string[];
 }
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
@@ -135,6 +142,7 @@ export function createApp(db: DB, opts: AppOptions) {
         const res = await handlePeyWebhook(db, pay, raw, req.headers);
         return json(res.status, res.body);
       }
+      if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, tooMany);
       if (req.method === "GET" && opts.webDir && !url.pathname.startsWith("/v1/")) {
         const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         if (/^[a-z0-9_.-]+$/i.test(name)) {
@@ -191,32 +199,12 @@ export function createApp(db: DB, opts: AppOptions) {
   };
 }
 
-/**
- * Same key + same request => the stored response is replayed and nothing executes twice.
- * Same key + different request => 409. Keys are scoped per user.
- */
 async function idempotent(db: DB, p: Principal, key: string, route: string, body: unknown, run: () => unknown): Promise<Response> {
-  if (!/^[A-Za-z0-9_.:-]{8,128}$/.test(key)) throw invalid("Idempotency-Key must be 8..128 chars of [A-Za-z0-9_.:-]");
-  const reqHash = sha256Hex(route + "\n" + canonical(body));
-  const prior = db.query("SELECT route, request_hash, status, response FROM idempotency WHERE user_id = ? AND key = ?").get(p.userId, key) as
-    | { route: string; request_hash: string; status: number; response: string }
-    | null;
-  if (prior) {
-    if (prior.request_hash !== reqHash) throw conflict("Idempotency-Key was already used for a different request", "IDEMPOTENCY_KEY_REUSED");
-    return new Response(prior.response, { status: prior.status, headers: { "content-type": "application/json; charset=utf-8", "idempotent-replayed": "true" } });
-  }
-  const result = await run();
-  const text = JSON.stringify(result);
-  db.query("INSERT OR IGNORE INTO idempotency (user_id, key, route, request_hash, status, response, created_at) VALUES (?,?,?,?,?,?,?)").run(
-    p.userId,
-    key,
-    route,
-    reqHash,
-    201,
-    text,
-    nowIso(),
-  );
-  return new Response(text, { status: 201, headers: { "content-type": "application/json; charset=utf-8" } });
+  const r = await withIdempotency(db, p, key, route, body, run);
+  return new Response(JSON.stringify(r.result), {
+    status: 201,
+    headers: { "content-type": "application/json; charset=utf-8", ...(r.replayed ? { "idempotent-replayed": "true" } : {}) },
+  });
 }
 
 const SSE_MAX_S = 300;
@@ -259,4 +247,50 @@ function eventStream(db: DB, p: Principal, req: Request, url: URL): Response {
     },
   });
   return new Response(stream, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
+}
+
+/**
+ * MCP Streamable HTTP, stateless: one server+transport per request, JSON responses. The Bearer token
+ * is authenticated here AND again inside every tool call, so revocation applies mid-session.
+ */
+async function handleMcp(db: DB, req: Request, ip: string, limiter: RateLimiter, opts: AppOptions, tooMany: (s: number) => Response): Promise<Response> {
+  const err = (status: number, code: string, message: string, extra: Record<string, string> = {}) =>
+    new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: `${code}: ${message}` }, id: null }), {
+      status,
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
+    });
+  const origin = req.headers.get("origin");
+  if (origin && !(opts.mcpAllowedOrigins ?? []).includes(origin)) return err(403, "ORIGIN_REFUSED", "this Origin may not call /mcp");
+  const host = req.headers.get("host") ?? "";
+  if (opts.mcpAllowedHosts && !opts.mcpAllowedHosts.includes(host)) return err(403, "HOST_REFUSED", "unexpected Host header");
+  let retry = limiter.blocked("authFail", ip);
+  if (retry) return tooMany(retry);
+  const authz = req.headers.get("authorization");
+  let p: Principal;
+  try {
+    p = authenticate(db, authz);
+  } catch {
+    limiter.hit("authFail", ip);
+    return err(401, "UNAUTHENTICATED", "Bearer token required", { "www-authenticate": 'Bearer realm="isymarket"' });
+  }
+  if ((retry = limiter.hit("mcp", p.userId))) return tooMany(retry);
+  if (req.method === "GET" || req.method === "DELETE") return err(405, "METHOD_NOT_ALLOWED", "stateless server: POST only", { allow: "POST" });
+  if (req.method !== "POST") return err(405, "METHOD_NOT_ALLOWED", "POST only", { allow: "POST" });
+  const text = await req.text();
+  if (text.length > 512 * 1024) return err(413, "TOO_LARGE", "body too large");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }), { status: 400, headers: { "content-type": "application/json" } });
+  }
+  const server = buildMcpServer(db, () => authenticate(db, authz));
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await server.connect(transport);
+  try {
+    const fwd = new Request(req.url, { method: "POST", headers: req.headers, body: text });
+    return await transport.handleRequest(fwd, { parsedBody: parsed });
+  } finally {
+    void server.close();
+  }
 }
