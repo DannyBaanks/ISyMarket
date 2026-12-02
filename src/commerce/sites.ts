@@ -148,6 +148,14 @@ export async function buildVersion(db: DB, p: Principal, id: string) {
   if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
   const spec = JSON.parse(s.spec) as SiteSpec;
   const prods = products(db, id);
+  // Nothing changed since the newest version: hand out a fresh preview link for it instead of
+  // minting an identical vN+1 (the UI showed v5, v6, v7 with the same build hash).
+  const latest = db.query("SELECT id, spec, products FROM site_versions WHERE site_id = ? ORDER BY n DESC LIMIT 1").get(id) as { id: string; spec: string; products: string } | null;
+  if (latest && latest.spec === s.spec && latest.products === canonical(prods)) {
+    const v = versionRow(db, id, latest.id);
+    const link = previewLink(db, p, id, latest.id);
+    return { id: v.id, n: v.n, build_sha256: v.build_sha256, reused: true, preview_url: link.preview_url, preview_expires_at: link.preview_expires_at };
+  }
   const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug));
   let built;
   try {

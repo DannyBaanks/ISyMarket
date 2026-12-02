@@ -201,3 +201,19 @@ test("a database from before versions: published site_files become version 1 on 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.skipIf(!HAS_SANDBOX)("previewing an unchanged draft reuses the newest version instead of minting a copy", async () => {
+  const h = harness();
+  const m = await merchant(h, "pan");
+  const v1 = await m.u.call("POST", `/v1/sites/${m.siteId}/versions`);
+  expect(v1.json.n).toBe(1);
+  const again = await m.u.call("POST", `/v1/sites/${m.siteId}/versions`);
+  expect(again.json).toMatchObject({ id: v1.json.id, n: 1, build_sha256: v1.json.build_sha256, reused: true });
+  expect(again.json.preview_url).not.toBe(v1.json.preview_url); // a fresh link
+  expect((await get(h, again.json.preview_url)).status).toBe(200);
+  await setName(m, "pan v2");
+  const v2 = await m.u.call("POST", `/v1/sites/${m.siteId}/versions`);
+  expect(v2.json.n).toBe(2);
+  expect(v2.json.reused).toBeUndefined();
+  expect((await m.u.call("GET", `/v1/sites/${m.siteId}/versions`)).json.map((v: any) => v.n)).toEqual([2, 1]);
+});
