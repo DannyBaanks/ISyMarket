@@ -1,0 +1,63 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.14kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/oven/bun:1.4-slim
+#2 DONE 0.6s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 92B done
+#3 DONE 0.0s
+
+#4 [1/9] FROM docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+#4 resolve docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 165.03kB 0.0s done
+#5 DONE 0.0s
+
+#6 [2/9] RUN apt-get update  && apt-get install -y --no-install-recommends python3 bubblewrap util-linux  && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [3/9] WORKDIR /app
+#7 CACHED
+
+#8 [4/9] COPY package.json bun.lock tsconfig.json ./
+#8 DONE 0.0s
+
+#9 [5/9] RUN bun install --frozen-lockfile --production --ignore-scripts
+#9 0.420 bun install v1.4.5 (a7733435c)
+#9 1.459 
+#9 1.459 + @anthropic-ai/sdk@1.16.0
+#9 1.459 + @modelcontextprotocol/sdk@1.32.2
+#9 1.459 + zod@4.6.7
+#9 1.459 
+#9 1.459 100 packages installed [1095.00ms]
+#9 DONE 1.6s
+
+#10 [6/9] COPY src ./src
+#10 DONE 0.1s
+
+#11 [7/9] COPY vendor ./vendor
+#11 DONE 0.1s
+
+#12 [8/9] COPY builder ./builder
+#12 DONE 0.0s
+
+#13 [9/9] RUN mkdir -p /data /run/isymarket && chown bun:bun /data /run/isymarket
+#13 DONE 0.1s
+
+#14 exporting to image
+#14 exporting layers
+#14 exporting layers 1.3s done
+#14 exporting manifest sha256:d57cdd86f47a10790b8315d24dd31598b6b60cc9181d7e1706dd3b1239eea140 done
+#14 exporting config sha256:eb950d905184e22863c89adf922276702e937d41253c904287557c35ab2c2b53 done
+#14 exporting attestation manifest sha256:1a932a9e9dd1e8ffb4c02895b0930418d7c7aaead969389499707915dc9e16fe done
+#14 exporting manifest list sha256:099eaf28bd3888261cf2d725deb1946e9cca518837ca5c281980eee532ff9aee done
+#14 naming to docker.io/library/isymarket:dev done
+#14 unpacking to docker.io/library/isymarket:dev
+#14 unpacking to docker.io/library/isymarket:dev 1.8s done
+#14 DONE 3.2s

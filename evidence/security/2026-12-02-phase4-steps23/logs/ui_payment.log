@@ -1,0 +1,1 @@
+PASS payment=CONFIRMED contract=CLOSED console_errors=0 -> evidence/security/2026-12-02-phase4-steps23/ui_payment

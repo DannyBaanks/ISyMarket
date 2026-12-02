@@ -1,0 +1,21 @@
+{
+  "run": "phase4_store_ui_fixture",
+  "at": "2026-12-02T21:21:57.218Z",
+  "result": "PASS",
+  "checks": {
+    "publish": {
+      "status": 201,
+      "build_sha256": "597addb972d00ae099b198806c91a417c64fbebf0f7b58134c675fba2b4a5940"
+    },
+    "site_csp_sandbox": true,
+    "site_title": "Tacos Doña Lupe <b>",
+    "site_opaque_origin": true,
+    "site_products_visible": true,
+    "site_buy_links": 2,
+    "order": {
+      "status": "PAID",
+      "total_cents": 8500
+    }
+  },
+  "console_errors": []
+}
