@@ -61,7 +61,7 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
 function route(name = current, arg) {
   current = name;
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === name));
-  ({ market, publish, contracts, provider, task, contract })[name](arg);
+  ({ market, publish, contracts, provider, task, contract, business, site })[name](arg);
 }
 
 async function market() {
@@ -204,6 +204,69 @@ async function provider() {
       h("label", {}, "Días de entrega", h("input", { name: "days", type: "number", min: "1", required: true })),
       h("label", {}, "Validación", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, k)))),
       h("button", { class: "primary" }, "Publicar servicio"))) : null);
+}
+
+// ---------- business: sites (webbench) + counter (caja) ----------
+async function business() {
+  if (!token()) { view.replaceChildren(h("p", {}, "Crea una cuenta para tener tu negocio.")); return; }
+  const me = await api("GET", "/v1/me");
+  const sites = await api("GET", "/v1/sites");
+  view.replaceChildren(
+    h("h2", {}, "Mis sitios"),
+    sites.length ? h("div", { class: "grid" }, sites.map((x) => h("div", { class: "card click", onclick: () => route("site", x.id) }, h("b", {}, "/" + x.slug), " ", state(x.status)))) : h("p", { class: "meta" }, "Aún no tienes sitios."),
+    me.providers.length ? h("form", { class: "stack", onsubmit: run(async (e) => { const d = formData(e.target);
+      const r = await api("POST", "/v1/sites", { provider_id: d.provider_id, slug: d.slug, name: d.name, tagline: d.tagline, about: d.about, theme: d.theme, accent: d.accent || null, contact: { whatsapp: d.whatsapp, email: d.email, address: d.address } });
+      toast("Sitio creado"); route("site", r.id); }) },
+      h("h2", {}, "Crear sitio"),
+      h("label", {}, "Negocio", h("select", { name: "provider_id" }, me.providers.map((p) => h("option", { value: p.id }, p.display_name)))),
+      h("label", {}, "Dirección web (/s/…)", h("input", { name: "slug", required: true, pattern: "[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" })),
+      h("label", {}, "Nombre", h("input", { name: "name", required: true })),
+      h("label", {}, "Frase", h("input", { name: "tagline" })),
+      h("label", {}, "Sobre nosotros", h("textarea", { name: "about" })),
+      h("label", {}, "Estilo", h("select", { name: "theme" }, ["conversion", "clean-commerce", "minimal", "dark", "editorial-luxury", "industrial-retail", "technical-dark"].map((t) => h("option", { value: t }, t)))),
+      h("label", {}, "Color (#rrggbb, opcional)", h("input", { name: "accent", pattern: "#[0-9a-fA-F]{6}" })),
+      h("label", {}, "WhatsApp", h("input", { name: "whatsapp" })), h("label", {}, "Correo", h("input", { name: "email", type: "email" })), h("label", {}, "Dirección", h("input", { name: "address" })),
+      h("button", { class: "primary" }, "Crear sitio")) : h("p", {}, "Primero crea tu perfil en «Ser proveedor»."));
+}
+
+async function site(id) {
+  const s = await api("GET", `/v1/sites/${id}`);
+  const orders = await api("GET", `/v1/sites/${id}/orders`);
+  const rows = h("textarea", { rows: "8", "aria-label": "Productos" }, s.products.map((p) => `${p.sku} | ${p.name} | ${(p.price_cents / 100).toFixed(2)} | ${p.category} | ${p.image_url}`).join("\n"));
+  const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "Monto MXN", "aria-label": "Monto" });
+  const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto" });
+  const phone = h("input", { placeholder: "Celular del cliente (push CoDi)", inputmode: "numeric", "aria-label": "Celular" });
+  const sale = h("div");
+  const charge = (method) => run(async () => {
+    const o = await api("POST", `/v1/sites/${id}/pos-orders`, { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value });
+    const r = await api("POST", `/v1/orders/${o.order.id}/pay`, method === "PN" ? { method, phone_number: phone.value.replace(/\D/g, "") } : { method });
+    showSale(r);
+  });
+  const showSale = (o) => {
+    const p = o.payment || {};
+    sale.replaceChildren(h("div", { class: "card" }, h("div", { class: "row" }, state(o.status), money(o.total_cents)),
+      p.qr_image && o.status === "OPEN" ? h("img", { class: "qr", src: p.qr_image, alt: "QR CoDi" }) : null,
+      p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta" }, "Link de pago (tarjeta): ", p.link_url) : null,
+      o.status === "PAID" ? h("p", {}, "✔ Pago confirmado por pey") : h("div", { class: "row" },
+        h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, "Consultar a pey"),
+        !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (fixture)"))));
+  };
+  view.replaceChildren(
+    h("h2", {}, s.spec.name, " ", state(s.status)),
+    h("p", { class: "meta" }, "Sitio: ", h("a", { href: s.url, target: "_blank", rel: "noopener" }, s.url), " · Pedidos: ", h("a", { href: s.order_url, target: "_blank", rel: "noopener" }, s.order_url)),
+    s.build_sha256 && h("div", { class: "hash" }, "build sha256 ", s.build_sha256),
+    h("h3", {}, "Productos (una línea: SKU | nombre | precio | categoría | imagen https)"), rows,
+    h("div", { class: "row" },
+      h("button", { onclick: run(async () => {
+        const products = rows.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku, name, price_cents: Math.round(Number(price) * 100), category, image_url }; });
+        await api("POST", `/v1/sites/${id}/products`, { products }); toast("Productos guardados"); route("site", id); }) }, "Guardar productos"),
+      h("button", { class: "primary", onclick: run(async () => { await api("POST", `/v1/sites/${id}/publish`); toast("Sitio publicado"); route("site", id); }) }, "Publicar sitio")),
+    h("h3", {}, "Caja (cobro en mostrador)"),
+    h("div", { class: "row" }, amount, concept),
+    h("div", { class: "row" }, h("button", { class: "primary", onclick: charge("QR") }, "QR CoDi en pantalla"), phone, h("button", { onclick: charge("PN") }, "Enviar cobro al celular"), h("button", { onclick: charge("LINK") }, "Link tarjeta")),
+    sale,
+    h("h3", {}, "Pedidos"),
+    orders.length ? h("div", { class: "grid" }, orders.map((o) => h("div", { class: "card" }, h("div", { class: "row" }, state(o.status), money(o.total_cents)), h("div", { class: "meta" }, `${o.channel} · ${o.concept} · ${new Date(o.created_at).toLocaleString("es-MX")}`)))) : h("p", { class: "meta" }, "Sin pedidos."));
 }
 
 // ---------- payments ----------
