@@ -1,0 +1,54 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.14kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/oven/bun:1.4-slim
+#2 DONE 0.3s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 92B done
+#3 DONE 0.0s
+
+#4 [1/9] FROM docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+#4 resolve docker.io/oven/bun:1.4-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 24.46kB 0.0s done
+#5 DONE 0.0s
+
+#6 [2/9] RUN apt-get update  && apt-get install -y --no-install-recommends python3 bubblewrap util-linux  && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [4/9] COPY package.json bun.lock tsconfig.json ./
+#7 CACHED
+
+#8 [6/9] COPY src ./src
+#8 CACHED
+
+#9 [5/9] RUN bun install --frozen-lockfile --production --ignore-scripts
+#9 CACHED
+
+#10 [7/9] COPY vendor ./vendor
+#10 CACHED
+
+#11 [3/9] WORKDIR /app
+#11 CACHED
+
+#12 [8/9] COPY builder ./builder
+#12 CACHED
+
+#13 [9/9] RUN mkdir -p /data /run/isymarket && chown bun:bun /data /run/isymarket
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:832d6a93fc17251c361079ee3bc8b6e76f79830ff150dd533791e899abb10547 done
+#14 exporting config sha256:e06d16c2145153649d6139dcd8c575b43ca9cf209123a6213ad6dc235c03ab7d done
+#14 exporting attestation manifest sha256:8f3e2a1e9449544bab01e16151054a7c6cb5e19eae64adf6d2f0e8469eff9094 done
+#14 exporting manifest list sha256:7cf25492a23fd00bfa4b42cf9e79bae1b7b03b4b169f758d243c34034864361b done
+#14 naming to docker.io/library/isymarket:dev done
+#14 unpacking to docker.io/library/isymarket:dev done
+#14 DONE 0.0s

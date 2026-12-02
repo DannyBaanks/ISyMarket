@@ -1,0 +1,120 @@
+{
+  "image": "isymarket:dev",
+  "image_id": "sha256:7cf25492a23fd00bfa4b42cf9e79bae1b7b03b4b169f758d243c34034864361b",
+  "bwrap_in_image": "/usr/bin/bwrap",
+  "checks": [
+    {
+      "name": "A health 200",
+      "ok": true
+    },
+    {
+      "name": "A web 200 with CSP",
+      "ok": true
+    },
+    {
+      "name": "A sign-up refused by default (F01 fixed)",
+      "ok": true,
+      "detail": 403
+    },
+    {
+      "name": "A /mcp without token 401",
+      "ok": true
+    },
+    {
+      "name": "A /mcp foreign Origin 403",
+      "ok": true
+    },
+    {
+      "name": "A starts with dev_signup=false payments=off",
+      "ok": true,
+      "detail": "isymarket listening on http://0.0.0.0:8787 db=/data/isymarket.sqlite dev_signup=false payments=off owner=- sandbox=unavailable builder=local-bwrap"
+    },
+    {
+      "name": "A default profile reports sandbox=unavailable",
+      "ok": true
+    },
+    {
+      "name": "B MCP initialize",
+      "ok": true,
+      "detail": {
+        "name": "isymarket",
+        "version": "0.3.0"
+      }
+    },
+    {
+      "name": "B MCP tools/list = 20 tools",
+      "ok": true,
+      "detail": 20
+    },
+    {
+      "name": "B MCP tools/call worker.status",
+      "ok": true
+    },
+    {
+      "name": "B MCP agent cannot publish (FORBIDDEN)",
+      "ok": true
+    },
+    {
+      "name": "B default profile: publish fails closed 422 BUILD_FAILED",
+      "ok": true,
+      "detail": {
+        "status": 422,
+        "code": "BUILD_FAILED"
+      }
+    },
+    {
+      "name": "B unpublished site not served",
+      "ok": true
+    },
+    {
+      "name": "C builder: default seccomp/apparmor, network none, read-only, cap-drop ALL, pids 32",
+      "ok": true,
+      "detail": "[\"no-new-privileges\"] none true [\"ALL\"] 32"
+    },
+    {
+      "name": "C builder has no network (egress fails)",
+      "ok": true
+    },
+    {
+      "name": "C builder holds no secrets (no PEY_* in env)",
+      "ok": true
+    },
+    {
+      "name": "C API (default profile) reports builder=socket-ok",
+      "ok": true,
+      "detail": "isymarket listening on http://0.0.0.0:8787 db=/data/isymarket.sqlite dev_signup=true payments=off owner=- sandbox=unavailable builder=socket-ok"
+    },
+    {
+      "name": "C API runs without any unconfined profile",
+      "ok": true,
+      "detail": "[\"no-new-privileges\"]"
+    },
+    {
+      "name": "C publish 201 with build sha256",
+      "ok": true,
+      "detail": {
+        "status": 201,
+        "build_sha256": "4d3a07d788d17668935e2d6ec0e046a96a617bbbf7d4e052c6636cad2f75b1ee"
+      }
+    },
+    {
+      "name": "C /s/<slug>/ 200 with CSP sandbox",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "C merchant text escaped (entities in HTML, <\\/ in inline JSON)",
+      "ok": true
+    },
+    {
+      "name": "C '<!--' in merchant text refused 400",
+      "ok": true,
+      "detail": 400
+    },
+    {
+      "name": "C store page 200",
+      "ok": true
+    }
+  ],
+  "verdict": "PASS"
+}

@@ -1,0 +1,27 @@
+{
+  "backup": {
+    "sha256": "6b736b385fdf7f06deeaf1117a598962da7ac61118b8b11ec9515d6584ba7404",
+    "bytes": 368640,
+    "tasks": 5,
+    "events": 6,
+    "head": "27313648cc6e35fba7ae013a1b7e6867a3cc27db0ccc47f0e08d51234bda969e"
+  },
+  "encrypted_open_error": "SQLiteError: file is not a database",
+  "encrypted_db_refused": true,
+  "restored": {
+    "tasks": 5,
+    "events": 6,
+    "chain_ok": true,
+    "head_matches_backup": true
+  },
+  "lost_writes_since_backup": {
+    "tasks": 1
+  },
+  "restored_token_works": true,
+  "verdict": "PASS",
+  "notes": [
+    "RPO = time since the last VACUUM INTO; writes after it are lost (reported above). No automatic schedule exists yet.",
+    "A restored database keeps tokens valid: rotate tokens after a compromise (POST /v1/tokens/:id/revoke).",
+    "Backups must live outside the host that runs the server to survive a host-level ransomware; not demonstrated."
+  ]
+}

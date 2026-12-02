@@ -1,0 +1,45 @@
+{
+  "n_processes": 12,
+  "award": {
+    "ok": 1,
+    "refused": [
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE"
+    ],
+    "contracts_in_db": 1
+  },
+  "accept": {
+    "ok": 1,
+    "refused": [
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE",
+      "INVALID_STATE"
+    ],
+    "decisions_in_db": 1
+  },
+  "idempotency": {
+    "executed": 1,
+    "replayed": 10,
+    "in_progress": 1,
+    "other": [],
+    "progress_events_in_db": 1
+  },
+  "verdict": "PASS"
+}

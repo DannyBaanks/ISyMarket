@@ -1,0 +1,13 @@
+gate	command	exit_code	seconds	log
+G01	bunx tsc --noEmit	0	1	logs/typecheck.log
+G01-G06	env ISYM_EVIDENCE_DIR=evidence/security/2026-12-02-phase4 bun test	0	12	logs/bun_test.log
+G01	bun run scripts/demo_slice.ts	0	0	logs/demo_slice.log
+G01	bun run scripts/demo_payment_fixture.ts	0	0	logs/demo_payment_fixture.log
+G01	timeout 180 bun run scripts/ui_payment_check.ts evidence/security/2026-12-02-phase4/ui_payment	0	2	logs/ui_payment.log
+G04-S08	timeout 180 bun run scripts/race_multiprocess.ts 12	0	5	logs/race_multiprocess.log
+S14	timeout 120 bun run scripts/backup_restore_check.ts	0	1	logs/backup_restore.log
+S16	timeout 180 bun run scripts/ui_store_check.ts evidence/security/2026-12-02-phase4/ui_store	0	7	logs/ui_store.log
+S11	timeout 180 bun run scripts/ui_xss_check.ts evidence/security/2026-12-02-phase4/xss	0	2	logs/ui_xss.log
+G08	timeout 900 docker build -t isymarket:dev .	0	0	logs/docker_build.log
+G08	timeout 300 bun run scripts/docker_smoke.ts isymarket:dev	0	3	logs/docker_smoke.log
+S04-S05	timeout 600 bun run scripts/secret_scan.ts --image isymarket:dev	0	3	logs/secret_scan.log
