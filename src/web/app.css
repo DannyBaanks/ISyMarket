@@ -36,3 +36,7 @@ ol.timeline { padding-left:20px; font-size:13px; } ol.timeline li { margin:2px 0
 .banner.fixture, .fixture { background:repeating-linear-gradient(45deg, color-mix(in srgb, var(--warn) 18%, transparent) 0 12px, transparent 12px 24px); font-weight:600; }
 p.fixture { padding:6px 10px; border-radius:8px; color:var(--warn); }
 img.qr { width:240px; height:auto; background:#fff; border-radius:8px; border:1px solid var(--line); margin:8px 0; display:block; }
+.workbench { display:grid; gap:8px; margin:14px 0; }
+.term { background:#0f1115; color:#d7dae0; font-family:ui-monospace, monospace; font-size:12.5px; border-radius:8px; padding:10px; max-height:320px; overflow:auto; white-space:pre-wrap; word-break:break-word; min-height:48px; }
+.term:empty::before { content:"El registro del agente aparece aquí."; color:#7c8494; }
+.term .task { color:#9cdcfe; } .term .call { color:#e5c07b; } .term .res { color:#7c8494; } .term .err { color:#ef6b73; } .term .text { color:#e6e6e6; margin:4px 0; }

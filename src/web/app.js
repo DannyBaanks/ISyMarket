@@ -295,12 +295,58 @@ async function site(id) {
         h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); window.open(pl.preview_url, "_blank", "noopener"); }) }, "Ver"),
         !v.live && h("button", { class: v.deploys ? "" : "primary", onclick: run(async () => {
           await api("POST", `/v1/sites/${id}/${v.deploys ? "rollback" : "publish"}`, { version_id: v.id }); toast(v.deploys ? `De vuelta a v${v.n}` : `v${v.n} publicada`); route("site", id); }) }, v.deploys ? "Volver a esta versión" : "Publicar esta versión"))))) : h("p", { class: "meta" }, "Sin versiones: genera una vista previa."),
+    await workbench(id),
     h("h3", {}, "Caja (cobro en mostrador)"),
     h("div", { class: "row" }, amount, concept),
     h("div", { class: "row" }, h("button", { class: "primary", onclick: charge("QR") }, "QR CoDi en pantalla"), phone, h("button", { onclick: charge("PN") }, "Enviar cobro al celular"), h("button", { onclick: charge("LINK") }, "Link tarjeta")),
     sale,
     h("h3", {}, "Pedidos"),
     orders.length ? h("div", { class: "grid" }, orders.map((o) => h("div", { class: "card" }, h("div", { class: "row" }, state(o.status), money(o.total_cents)), h("div", { class: "meta" }, `${o.channel} · ${o.concept} · ${new Date(o.created_at).toLocaleString("es-MX")}`)))) : h("p", { class: "meta" }, "Sin pedidos."));
+}
+
+// ---------- agent workbench ("Taller del agente") ----------
+// A headless agent harness: the merchant writes an instruction, an agent edits the DRAFT through four
+// tools and builds a preview; publishing stays a button the merchant presses. Agent text is shown as text.
+const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
+let agentTimer = null;
+async function workbench(siteId) {
+  const box = h("section", { class: "card workbench", "aria-label": "Taller del agente" }, h("h3", {}, "Taller del agente"));
+  let backends = [];
+  try { backends = (await api("GET", "/v1/agent/backends")).backends; } catch {}
+  if (!backends.length) return box.append(h("p", { class: "meta" }, "No hay agentes configurados en este servidor.")), box;
+  const sel = h("select", { "aria-label": "Motor del agente" }, backends.map((b) => h("option", { value: b.id }, `${BACKEND_LABEL[b.id] || b.id} · ${b.model}`)));
+  const task = h("textarea", { rows: "3", "aria-label": "Instrucción para el agente", placeholder: "Ej.: Cambia el eslogan a algo más cálido, agrega una pregunta frecuente sobre horarios y genera la vista previa." });
+  const log = h("div", { class: "term", role: "log", "aria-live": "polite" });
+  const status = h("div", { class: "row" });
+  box.append(h("p", { class: "meta" }, "El agente sólo edita el borrador de este sitio y genera vistas previas. No puede publicar: tú decides en Versiones."),
+    h("div", { class: "row" }, sel), task, h("div", { class: "row" }, h("button", { class: "primary", onclick: run(async () => {
+      const s = await api("POST", `/v1/sites/${siteId}/agent-sessions`, { backend: sel.value, task: task.value });
+      follow(s.id);
+    }) }, "Poner a trabajar al agente")), status, log);
+  const line = (cls, ...kids) => log.append(h("div", { class: "ln " + cls }, ...kids));
+  const short = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 240 ? t.slice(0, 240) + "…" : t; };
+  let after = 0, following = null;
+  async function follow(id) {
+    clearTimeout(agentTimer);
+    if (id !== following) { following = id; after = 0; }
+    const s = await api("GET", `/v1/agent-sessions/${id}?after=${after}`);
+    if (after === 0) { log.replaceChildren(); line("task", "› ", s.task); }
+    for (const e of s.events) {
+      after = e.seq;
+      if (e.kind === "text") line("text", e.data.text);
+      else if (e.kind === "tool_call") line("call", "⚙ ", e.data.name, " ", short(e.data.arguments ?? {}));
+      else if (e.kind === "tool_result") line(e.data.result && e.data.result.error ? "err" : "res", "  ↳ ", short(e.data.result));
+      else if (e.kind === "error") line("err", "✖ ", e.data.message);
+    }
+    log.scrollTop = log.scrollHeight;
+    status.replaceChildren(state(s.status), h("span", { class: "meta" }, `${BACKEND_LABEL[s.backend] || s.backend} · ${s.model} · ${s.tool_calls} herramientas`),
+      s.status === "RUNNING" ? h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/agent-sessions/${id}/cancel`); }) }, "Detener") : "",
+      s.status === "DONE" ? h("button", { onclick: () => route("site", siteId) }, "Ver versiones") : "");
+    if (s.status === "RUNNING") agentTimer = setTimeout(() => { if (current === "site" && document.body.contains(log) && following === id) follow(id).catch(() => {}); }, 1000);
+  }
+  const last = (await api("GET", `/v1/sites/${siteId}/agent-sessions`))[0];
+  if (last) await follow(last.id);
+  return box;
 }
 
 // ---------- payments ----------
