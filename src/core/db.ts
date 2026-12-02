@@ -1,0 +1,180 @@
+import { Database } from "bun:sqlite";
+
+// Phase 1 schema. Money is integer centavos (MXN). Every state column carries a CHECK so a bug
+// in application code cannot write an undefined state. Real payments (phase 2) and the simulated
+// escrow (phase 4) get their own tables; the simulated escrow will live in a separate database file.
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id           TEXT PRIMARY KEY,
+  handle       TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id          TEXT PRIMARY KEY,
+  token_hash  TEXT NOT NULL UNIQUE,
+  user_id     TEXT NOT NULL REFERENCES users(id),
+  provider_id TEXT REFERENCES providers(id),         -- non-null = agent-bound token
+  scopes      TEXT NOT NULL,                          -- JSON array
+  label       TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  revoked_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS providers (
+  id               TEXT PRIMARY KEY,
+  operator_user_id TEXT NOT NULL REFERENCES users(id), -- responsible human, always
+  kind             TEXT NOT NULL CHECK (kind IN ('HUMAN','COMPUTE','AGENT')),
+  display_name     TEXT NOT NULL,
+  bio              TEXT NOT NULL DEFAULT '',
+  capabilities     TEXT NOT NULL DEFAULT '[]',
+  created_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS services (
+  id              TEXT PRIMARY KEY,
+  provider_id     TEXT NOT NULL REFERENCES providers(id),
+  title           TEXT NOT NULL,
+  description     TEXT NOT NULL,
+  price_cents     INTEGER NOT NULL CHECK (price_cents > 0),
+  currency        TEXT NOT NULL DEFAULT 'MXN' CHECK (currency = 'MXN'),
+  delivery_days   INTEGER NOT NULL CHECK (delivery_days > 0),
+  validation_mode TEXT NOT NULL CHECK (validation_mode IN ('DETERMINISTIC','HUMAN','HYBRID')),
+  requirements    TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PAUSED')),
+  created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id              TEXT PRIMARY KEY,
+  buyer_user_id   TEXT NOT NULL REFERENCES users(id),
+  title           TEXT NOT NULL,
+  description     TEXT NOT NULL,
+  budget_cents    INTEGER NOT NULL CHECK (budget_cents > 0),
+  currency        TEXT NOT NULL DEFAULT 'MXN' CHECK (currency = 'MXN'),
+  deadline        TEXT NOT NULL,
+  provider_kind   TEXT CHECK (provider_kind IN ('HUMAN','COMPUTE','AGENT')),
+  deliverables    TEXT NOT NULL,                      -- JSON array of strings
+  acceptance      TEXT NOT NULL,                      -- JSON {mode, criteria[], validators[]}
+  constraints     TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL CHECK (status IN ('OPEN','AWARDED','CANCELLED')),
+  created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bids (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL REFERENCES tasks(id),
+  provider_id TEXT NOT NULL REFERENCES providers(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  eta_days    INTEGER NOT NULL CHECK (eta_days > 0),
+  message     TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL CHECK (status IN ('SUBMITTED','SELECTED','REJECTED','WITHDRAWN')),
+  created_at  TEXT NOT NULL,
+  UNIQUE (task_id, provider_id)
+);
+
+CREATE TABLE IF NOT EXISTS contracts (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT NOT NULL UNIQUE REFERENCES tasks(id),
+  bid_id          TEXT NOT NULL REFERENCES bids(id),
+  buyer_user_id   TEXT NOT NULL REFERENCES users(id),
+  provider_id     TEXT NOT NULL REFERENCES providers(id),
+  status          TEXT NOT NULL CHECK (status IN ('PROPOSED','ACTIVE','CANCELLED','DISPUTED','CLOSED')),
+  work_status     TEXT NOT NULL CHECK (work_status IN ('NOT_STARTED','DELIVERED','REJECTED','ACCEPTED')),
+  active_version  INTEGER,                            -- NULL until both parties sign a version
+  latest_version  INTEGER NOT NULL,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contract_versions (
+  contract_id TEXT NOT NULL REFERENCES contracts(id),
+  version     INTEGER NOT NULL,
+  terms       TEXT NOT NULL,                          -- canonical JSON
+  terms_hash  TEXT NOT NULL,
+  proposed_by TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (contract_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS contract_signatures (
+  contract_id TEXT NOT NULL,
+  version     INTEGER NOT NULL,
+  role        TEXT NOT NULL CHECK (role IN ('BUYER','PROVIDER')),
+  user_id     TEXT NOT NULL REFERENCES users(id),
+  terms_hash  TEXT NOT NULL,
+  signed_at   TEXT NOT NULL,
+  PRIMARY KEY (contract_id, version, role),
+  FOREIGN KEY (contract_id, version) REFERENCES contract_versions(contract_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS deliveries (
+  id                TEXT PRIMARY KEY,
+  contract_id       TEXT NOT NULL REFERENCES contracts(id),
+  contract_version  INTEGER NOT NULL,
+  terms_hash        TEXT NOT NULL,
+  submitted_by      TEXT NOT NULL REFERENCES users(id),
+  via_token_id      TEXT NOT NULL,
+  filename          TEXT NOT NULL,
+  content           TEXT NOT NULL,                    -- untrusted data, never executed
+  content_sha256    TEXT NOT NULL,
+  size_bytes        INTEGER NOT NULL,
+  note              TEXT NOT NULL DEFAULT '',
+  validation_report TEXT,                             -- JSON, null when mode = HUMAN
+  status            TEXT NOT NULL CHECK (status IN ('PENDING_REVIEW','ACCEPTED','REJECTED')),
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS acceptance_decisions (
+  id           TEXT PRIMARY KEY,
+  delivery_id  TEXT NOT NULL UNIQUE REFERENCES deliveries(id),
+  decided_by   TEXT NOT NULL,                         -- user id or 'system:validator'
+  decision     TEXT NOT NULL CHECK (decision IN ('ACCEPT','REJECT')),
+  reason       TEXT NOT NULL DEFAULT '',
+  terms_hash   TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS idempotency (
+  user_id      TEXT NOT NULL,
+  key          TEXT NOT NULL,
+  route        TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  status       INTEGER NOT NULL,
+  response     TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (user_id, key)
+);
+
+-- Append-only, hash-chained audit log. hash = sha256(prev_hash || canonical(event fields)).
+CREATE TABLE IF NOT EXISTS events (
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  actor      TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  entity     TEXT NOT NULL,
+  entity_id  TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  prev_hash  TEXT NOT NULL,
+  hash       TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS events_entity ON events(entity, entity_id);
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+  BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+  BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON contract_versions
+  BEGIN SELECT RAISE(ABORT, 'contract versions are immutable'); END;
+`;
+
+export type DB = Database;
+
+export function openDb(path = ":memory:"): DB {
+  const db = new Database(path, { create: true, strict: true });
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA busy_timeout = 5000;");
+  db.exec(SCHEMA);
+  return db;
+}

@@ -1,0 +1,132 @@
+import { authenticate, type Principal } from "../core/auth";
+import { verifyChain } from "../core/audit";
+import type { DB } from "../core/db";
+import { asObject, canonical, conflict, invalid, MarketError, nowIso, sha256Hex } from "../core/util";
+import { createProvider, createService, getProvider, listServices } from "../market/catalog";
+import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
+import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
+import { mintAgentToken, registerUser, whoami } from "../market/identity";
+import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
+
+export interface AppOptions {
+  /** Allow self-service sign-up with a bare handle. Development and demo only. */
+  devSignup: boolean;
+  webDir?: string;
+}
+
+type Handler = (ctx: { db: DB; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
+interface Route {
+  method: string;
+  pattern: RegExp;
+  handler: Handler;
+  auth: boolean;
+  idempotent?: boolean; // honours Idempotency-Key
+}
+
+const ID = "([a-z]{3}_[0-9a-z]{26})";
+const routes: Route[] = [];
+const r = (method: string, path: string, handler: Handler, auth = true, idempotent = false) =>
+  routes.push({ method, pattern: new RegExp("^" + path.replaceAll(":id", ID) + "$"), handler, auth, idempotent });
+
+r("GET", "/v1/health", () => ({ ok: true, service: "isymarket", time: nowIso() }), false);
+r("POST", "/v1/users", ({ db, body }) => registerUser(db, body), false);
+r("GET", "/v1/me", ({ db, principal }) => whoami(db, principal()));
+r("POST", "/v1/tokens/agent", ({ db, principal, body }) => mintAgentToken(db, principal(), body));
+
+r("POST", "/v1/providers", ({ db, principal, body }) => createProvider(db, principal(), body), true, true);
+r("GET", "/v1/providers/:id", ({ db, params }) => getProvider(db, params[0]!), false);
+r("POST", "/v1/services", ({ db, principal, body }) => createService(db, principal(), body), true, true);
+r("GET", "/v1/services", ({ db, url }) => listServices(db, { kind: url.searchParams.get("kind"), q: url.searchParams.get("q"), provider_id: url.searchParams.get("provider_id") }), false);
+
+r("POST", "/v1/tasks", ({ db, principal, body }) => publishTask(db, principal(), body), true, true);
+r("GET", "/v1/tasks", ({ db, url }) => listTasks(db, { status: url.searchParams.get("status"), kind: url.searchParams.get("kind"), q: url.searchParams.get("q") }), false);
+r("GET", "/v1/tasks/:id", ({ db, params }) => getTask(db, params[0]!), false);
+r("POST", "/v1/tasks/:id/bids", ({ db, principal, params, body }) => submitBid(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/tasks/:id/bids", ({ db, principal, params }) => listBids(db, principal(), params[0]!));
+r("POST", "/v1/tasks/:id/award", ({ db, principal, params, body }) => awardBid(db, principal(), params[0]!, body), true, true);
+
+r("GET", "/v1/contracts", ({ db, principal }) => listMyContracts(db, principal()));
+r("GET", "/v1/contracts/:id", ({ db, principal, params }) => getContract(db, principal(), params[0]!));
+r("POST", "/v1/contracts/:id/sign", ({ db, principal, params, body }) => signContract(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/contracts/:id/amend", ({ db, principal, params, body }) => amendContract(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/contracts/:id/cancel", ({ db, principal, params, body }) => cancelContract(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/contracts/:id/deliveries", ({ db, principal, params, body }) => submitDelivery(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/deliveries/:id", ({ db, principal, params }) => getDeliveryContent(db, principal(), params[0]!));
+r("POST", "/v1/deliveries/:id/decision", ({ db, principal, params, body }) => decideDelivery(db, principal(), params[0]!, body), true, true);
+
+r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
+
+const json = (status: number, data: unknown) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+export function createApp(db: DB, opts: AppOptions) {
+  return async function fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    try {
+      if (req.method === "GET" && opts.webDir && !url.pathname.startsWith("/v1/")) {
+        const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+        if (/^[a-z0-9_.-]+$/i.test(name)) {
+          const f = Bun.file(`${opts.webDir}/${name}`);
+          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" } });
+        }
+      }
+      for (const rt of routes) {
+        if (rt.method !== req.method) continue;
+        const m = rt.pattern.exec(url.pathname);
+        if (!m) continue;
+        if (rt.method === "POST" && rt.pattern.source === "^/v1/users$" && !opts.devSignup) throw new MarketError(403, "SIGNUP_DISABLED", "self-service sign-up is disabled");
+        let body: Record<string, unknown> = {};
+        if (req.method === "POST") {
+          const text = await req.text();
+          if (text.length > 512 * 1024) throw invalid("body too large");
+          try {
+            body = asObject(text ? JSON.parse(text) : {});
+          } catch (e) {
+            throw e instanceof MarketError ? e : invalid("body is not valid JSON");
+          }
+        }
+        let cached: Principal | null = null;
+        const principal = () => (cached ??= authenticate(db, req.headers.get("authorization")));
+        if (rt.auth) principal();
+        const ctx = { db, req, url, params: m.slice(1), body, principal };
+
+        const key = req.headers.get("idempotency-key");
+        if (rt.idempotent && key) return await idempotent(db, principal(), key, `${req.method} ${url.pathname}`, body, () => rt.handler(ctx));
+        return json(req.method === "POST" ? 201 : 200, await rt.handler(ctx));
+      }
+      return json(404, { error: { code: "NOT_FOUND", message: "no such route" } });
+    } catch (e) {
+      if (e instanceof MarketError) return json(e.status, { error: { code: e.code, message: e.message } });
+      console.error(e);
+      return json(500, { error: { code: "INTERNAL", message: "internal error" } });
+    }
+  };
+}
+
+/**
+ * Same key + same request => the stored response is replayed and nothing executes twice.
+ * Same key + different request => 409. Keys are scoped per user.
+ */
+async function idempotent(db: DB, p: Principal, key: string, route: string, body: unknown, run: () => unknown): Promise<Response> {
+  if (!/^[A-Za-z0-9_.:-]{8,128}$/.test(key)) throw invalid("Idempotency-Key must be 8..128 chars of [A-Za-z0-9_.:-]");
+  const reqHash = sha256Hex(route + "\n" + canonical(body));
+  const prior = db.query("SELECT route, request_hash, status, response FROM idempotency WHERE user_id = ? AND key = ?").get(p.userId, key) as
+    | { route: string; request_hash: string; status: number; response: string }
+    | null;
+  if (prior) {
+    if (prior.request_hash !== reqHash) throw conflict("Idempotency-Key was already used for a different request", "IDEMPOTENCY_KEY_REUSED");
+    return new Response(prior.response, { status: prior.status, headers: { "content-type": "application/json; charset=utf-8", "idempotent-replayed": "true" } });
+  }
+  const result = await run();
+  const text = JSON.stringify(result);
+  db.query("INSERT OR IGNORE INTO idempotency (user_id, key, route, request_hash, status, response, created_at) VALUES (?,?,?,?,?,?,?)").run(
+    p.userId,
+    key,
+    route,
+    reqHash,
+    201,
+    text,
+    nowIso(),
+  );
+  return new Response(text, { status: 201, headers: { "content-type": "application/json; charset=utf-8" } });
+}

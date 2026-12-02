@@ -1,0 +1,19 @@
+{
+  "name": "isymarket",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ISyMarket: marketplace for human, compute and agent work, paid with CoDi via Pey",
+  "license": "UNLICENSED",
+  "packageManager": "bun@1.4.2",
+  "scripts": {
+    "start": "bun run src/api/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "demo:slice": "bun run scripts/demo_slice.ts"
+  },
+  "devDependencies": {
+    "bun-types": "^1.4.5",
+    "typescript": "5"
+  }
+}
