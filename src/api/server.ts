@@ -16,6 +16,7 @@ import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { buildVersion, createSite, getSite, listDeploys, listMySites, listVersions, previewLink, publicCatalog, publishSite, rollbackSite, servePreviewFile, servePublicFile, setProducts, updateSite } from "../commerce/sites";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
+import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
@@ -36,11 +37,13 @@ export interface AppOptions {
   publicUrl?: string | null;
   /** Where published site versions are deployed (default: served by ISyMarket itself). */
   hosting?: HostingProvider;
+  /** Site assistant (D2): proposes a site spec from a description. null/undefined = disabled. */
+  siteModel?: SiteDraftModel | null;
 }
 const LOCAL_HOSTING = new LocalHosting();
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/[^/]+\/(publish|rollback|versions|pos-orders)$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders)$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
 
@@ -137,6 +140,7 @@ r("GET", "/v1/worker-runs/:id", ({ db, principal, params }) => getRun(db, princi
 const SLUG = "([a-z0-9][a-z0-9-]{1,38}[a-z0-9])";
 const buyer = (req: Request, principal: () => Principal) => ({ token: req.headers.get("x-order-token"), principal: req.headers.has("authorization") ? principal() : null });
 r("POST", "/v1/sites", ({ db, principal, body }) => createSite(db, principal(), body), true, true);
+r("POST", "/v1/sites/propose", ({ db, principal, body, opts }) => proposeSite(db, principal(), opts.siteModel ?? null, body));
 r("GET", "/v1/sites", ({ db, principal }) => listMySites(db, principal()));
 r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);

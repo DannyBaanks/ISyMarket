@@ -63,13 +63,11 @@ export function updateSite(db: DB, p: Principal, id: string, body: Record<string
   }).immediate();
 }
 
-/** Replace the whole product list (upsert by sku; skus not listed are deactivated, never deleted: orders reference them). */
-export function setProducts(db: DB, p: Principal, id: string, body: Record<string, unknown>) {
-  requireScope(p, "site:write");
-  const list = body.products;
+/** Validate a merchant (or model-proposed) product list. Throws 400 on the first bad field. */
+export function validateProducts(list: unknown) {
   if (!Array.isArray(list) || list.length > MAX_PRODUCTS) throw invalid(`products must be a list of at most ${MAX_PRODUCTS}`);
   const seen = new Set<string>();
-  const rows = list.map((raw, i) => {
+  return list.map((raw, i) => {
     const o = (raw ?? {}) as Record<string, unknown>;
     const sku = typeof o.sku === "string" ? o.sku.trim() : "";
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(sku)) throw invalid(`products[${i}].sku: 1-32 of A-Z a-z 0-9 _ -`);
@@ -80,6 +78,12 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
     const t = (v: unknown, f: string, max: number, min = 0) => siteText(v, `products[${i}].${f}`, max, min);
     return { sku, name: t(o.name, "name", 80, 1), description: t(o.description, "description", 600), category: t(o.category, "category", 40), price_cents: price, image_url: safeImageUrl(o.image_url, `products[${i}].image_url`) };
   });
+}
+
+/** Replace the whole product list (upsert by sku; skus not listed are deactivated, never deleted: orders reference them). */
+export function setProducts(db: DB, p: Principal, id: string, body: Record<string, unknown>) {
+  requireScope(p, "site:write");
+  const rows = validateProducts(body.products);
   return db.transaction(() => {
     const s = loadSite(db, id);
     requireOwner(db, p, s);
