@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs every gate of the phase-3 security block and stores raw, redacted output with exit codes.
+# Runs every gate of the phase-3 security block (+ phase-4 sites/commerce: S16-S19) and stores raw, redacted output with exit codes.
 #   scripts/security_evidence.sh [outDir]      (default evidence/security/<today>)
 # Never touches a real database: tests use :memory: or temp files; Docker runs throwaway containers.
 set -u
 cd "$(dirname "$0")/.."
 OUT="${1:-evidence/security/$(date +%F)}"
-mkdir -p "$OUT/logs" "$OUT/xss" "$OUT/ui_payment"
+mkdir -p "$OUT/logs" "$OUT/xss" "$OUT/ui_payment" "$OUT/ui_store"
 CMDS="$OUT/commands.tsv"
 printf 'gate\tcommand\texit_code\tseconds\tlog\n' > "$CMDS"
 run() { # gate name, log name, command...
@@ -34,6 +34,7 @@ run G01 demo_payment_fixture.log bun run scripts/demo_payment_fixture.ts
 run G01 ui_payment.log timeout 180 bun run scripts/ui_payment_check.ts "$OUT/ui_payment"
 run G04-S08 race_multiprocess.log timeout 180 bun run scripts/race_multiprocess.ts 12
 run S14 backup_restore.log timeout 120 bun run scripts/backup_restore_check.ts
+run S16 ui_store.log timeout 180 bun run scripts/ui_store_check.ts "$OUT/ui_store"
 run S11 ui_xss.log timeout 180 bun run scripts/ui_xss_check.ts "$OUT/xss"
 run G08 docker_build.log timeout 900 docker build -t isymarket:dev .
 run G08 docker_smoke.log timeout 300 bun run scripts/docker_smoke.ts isymarket:dev
