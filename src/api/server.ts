@@ -1,11 +1,12 @@
-import { authenticate, type Principal } from "../core/auth";
-import { verifyChain } from "../core/audit";
+import { authenticate, listTokens, revokeToken, type Principal } from "../core/auth";
+import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
+import { appendEvent, verifyChain } from "../core/audit";
 import type { DB } from "../core/db";
 import { asObject, canonical, conflict, invalid, MarketError, nowIso, sha256Hex } from "../core/util";
 import { createProvider, createService, getProvider, listServices } from "../market/catalog";
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
 import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
-import { mintAgentToken, registerUser, whoami } from "../market/identity";
+import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../market/identity";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
@@ -15,7 +16,14 @@ export interface AppOptions {
   devSignup: boolean;
   webDir?: string;
   payments?: PaymentsConfig;
+  /** Rate limits (S09). Defaults apply when omitted. */
+  limits?: Partial<Limits>;
+  /** Trust X-Forwarded-For from a reverse proxy. Off by default: the header is client-controlled. */
+  trustProxy?: boolean;
 }
+
+/** Routes whose abuse has contractual or financial effect: limited per principal. */
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$)/;
 
 type Handler = (ctx: { db: DB; pay: PaymentsConfig; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
@@ -35,6 +43,16 @@ r("GET", "/v1/health", () => ({ ok: true, service: "isymarket", time: nowIso() }
 r("POST", "/v1/users", ({ db, body }) => registerUser(db, body), false);
 r("GET", "/v1/me", ({ db, principal }) => whoami(db, principal()));
 r("POST", "/v1/tokens/agent", ({ db, principal, body }) => mintAgentToken(db, principal(), body));
+r("POST", "/v1/tokens/delegate", ({ db, principal, body }) => mintDelegateToken(db, principal(), body));
+r("GET", "/v1/tokens", ({ db, principal }) => listTokens(db, principal()));
+r("POST", "/v1/tokens/:id/revoke", ({ db, principal, params }) => {
+  const p = principal();
+  db.transaction(() => {
+    revokeToken(db, p, params[0]!);
+    appendEvent(db, { actor: p.userId, type: "token.revoked", entity: "token", entityId: params[0]! });
+  }).immediate();
+  return { revoked: params[0] };
+});
 
 r("POST", "/v1/providers", ({ db, principal, body }) => createProvider(db, principal(), body), true, true);
 r("GET", "/v1/providers/:id", ({ db, params }) => getProvider(db, params[0]!), false);
@@ -82,10 +100,21 @@ const json = (status: number, data: unknown) =>
 
 export function createApp(db: DB, opts: AppOptions) {
   const pay = opts.payments ?? PAYMENTS_OFF;
-  return async function fetch(req: Request): Promise<Response> {
+  const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) });
+  const tooMany = (retry: number) =>
+    new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "too many requests" } }), {
+      status: 429,
+      headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(retry), "cache-control": "no-store" },
+    });
+  return async function fetch(req: Request, server?: { requestIP?: (r: Request) => { address: string } | null }): Promise<Response> {
     const url = new URL(req.url);
+    const fwd = opts.trustProxy ? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
+    const ip = fwd || server?.requestIP?.(req)?.address || "local";
+    let retry = limiter.hit("global", ip);
+    if (retry) return tooMany(retry);
     try {
       if (req.method === "POST" && url.pathname === "/v1/webhooks/pey") {
+        if ((retry = limiter.hit("webhook", ip))) return tooMany(retry);
         const raw = await req.text();
         if (raw.length > 64 * 1024) return json(413, { error: "too large" });
         const res = await handlePeyWebhook(db, pay, raw, req.headers);
@@ -102,7 +131,12 @@ export function createApp(db: DB, opts: AppOptions) {
         if (rt.method !== req.method) continue;
         const m = rt.pattern.exec(url.pathname);
         if (!m) continue;
-        if (rt.method === "POST" && rt.pattern.source === "^/v1/users$" && !opts.devSignup) throw new MarketError(403, "SIGNUP_DISABLED", "self-service sign-up is disabled");
+        if (rt.method === "POST" && url.pathname === "/v1/users") {
+          if (!opts.devSignup) throw new MarketError(403, "SIGNUP_DISABLED", "self-service sign-up is disabled");
+          if ((retry = limiter.hit("signup", ip))) return tooMany(retry);
+        }
+        const wantsAuth = rt.auth || req.headers.has("authorization");
+        if (wantsAuth && (retry = limiter.blocked("authFail", ip))) return tooMany(retry);
         let body: Record<string, unknown> = {};
         if (req.method === "POST") {
           const text = await req.text();
@@ -114,8 +148,17 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         }
         let cached: Principal | null = null;
-        const principal = () => (cached ??= authenticate(db, req.headers.get("authorization")));
+        const principal = () => {
+          if (cached) return cached;
+          try {
+            return (cached = authenticate(db, req.headers.get("authorization")));
+          } catch (e) {
+            limiter.hit("authFail", ip);
+            throw e;
+          }
+        };
         if (rt.auth) principal();
+        if (req.method === "POST" && SENSITIVE.test(url.pathname) && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
         const ctx = { db, pay, req, url, params: m.slice(1), body, principal };
 
         const key = req.headers.get("idempotency-key");

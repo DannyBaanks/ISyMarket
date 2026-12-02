@@ -1,7 +1,7 @@
-import { HUMAN_ONLY, mintToken, requireScope, SCOPES, type Principal, type Scope } from "../core/auth";
+import { DELEGATE_SCOPES, HUMAN_ONLY, mintToken, requireScope, SCOPES, type Principal, type Scope } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
-import { conflict, forbidden, invalid, newId, nowIso, str } from "../core/util";
+import { conflict, forbidden, int, invalid, newId, nowIso, str } from "../core/util";
 
 const HUMAN_SCOPES: Scope[] = [...SCOPES];
 
@@ -36,15 +36,37 @@ export function mintAgentToken(db: DB, p: Principal, body: Record<string, unknow
     scopes.push(s as Scope);
   }
   if (scopes.some((s) => HUMAN_ONLY.has(s))) throw forbidden("agent tokens cannot hold human-only scopes");
+  const ttlS = int(body, "ttl_s", { min: 60, max: 30 * 86400, optional: true }) || undefined;
   return db.transaction(() => {
-    const tok = mintToken(db, p.userId, scopes, providerId, str(body, "label", { max: 60, optional: true }) || "agent");
-    appendEvent(db, { actor: p.userId, type: "token.agent_minted", entity: "provider", entityId: providerId, data: { token_id: tok.id, scopes } });
-    return { token: tok.token, token_id: tok.id, provider_id: providerId, scopes };
+    const tok = mintToken(db, p.userId, scopes, providerId, str(body, "label", { max: 60, optional: true }) || "agent", { kind: "agent", ttlS });
+    appendEvent(db, { actor: p.userId, type: "token.agent_minted", entity: "provider", entityId: providerId, data: { token_id: tok.id, scopes, expires_at: tok.expires_at } });
+    return { token: tok.token, token_id: tok.id, provider_id: providerId, scopes, kind: tok.kind, expires_at: tok.expires_at };
+  }).immediate();
+}
+
+/**
+ * A buyer mints a delegate token for an assistant that may read the market and publish tasks on the
+ * buyer's behalf, and nothing else: no awarding, signing, accepting or paying (those stay HUMAN_ONLY).
+ */
+export function mintDelegateToken(db: DB, p: Principal, body: Record<string, unknown>) {
+  requireScope(p, "token:write");
+  const requested = Array.isArray(body.scopes) ? (body.scopes as unknown[]) : ["market:read", "task:write"];
+  const scopes: Scope[] = [];
+  for (const s of requested) {
+    if (typeof s !== "string" || !(SCOPES as readonly string[]).includes(s)) throw invalid(`unknown scope ${String(s)}`);
+    if (!DELEGATE_SCOPES.has(s as Scope)) throw forbidden(`delegate tokens may only hold ${[...DELEGATE_SCOPES].join(", ")}`);
+    scopes.push(s as Scope);
+  }
+  const ttlS = int(body, "ttl_s", { min: 60, max: 7 * 86400, optional: true }) || undefined;
+  return db.transaction(() => {
+    const tok = mintToken(db, p.userId, scopes, null, str(body, "label", { max: 60, optional: true }) || "delegate", { kind: "delegate", ttlS });
+    appendEvent(db, { actor: p.userId, type: "token.delegate_minted", entity: "user", entityId: p.userId, data: { token_id: tok.id, scopes, expires_at: tok.expires_at } });
+    return { token: tok.token, token_id: tok.id, scopes, kind: tok.kind, expires_at: tok.expires_at };
   }).immediate();
 }
 
 export function whoami(db: DB, p: Principal) {
   const u = db.query("SELECT id, handle, display_name FROM users WHERE id = ?").get(p.userId);
   const providers = db.query("SELECT id, kind, display_name FROM providers WHERE operator_user_id = ?").all(p.userId);
-  return { user: u, scopes: [...p.scopes], agent_provider_id: p.agentProviderId, providers };
+  return { user: u, scopes: [...p.scopes], token_kind: p.kind, agent_provider_id: p.agentProviderId, providers };
 }

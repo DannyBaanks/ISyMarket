@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   scopes      TEXT NOT NULL,                          -- JSON array
   label       TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL,
-  revoked_at  TEXT
+  revoked_at  TEXT,
+  -- phase 3: 'human' session, 'agent' (provider-bound) or 'delegate' (buyer assistant, reduced scopes)
+  kind        TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human','agent','delegate')),
+  expires_at  TEXT
 );
 
 CREATE TABLE IF NOT EXISTS providers (
@@ -247,6 +250,23 @@ export function openDb(path = ":memory:"): DB {
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
+  migrate(db);
   db.exec(SCHEMA);
   return db;
+}
+
+/** Additive migrations for databases created by an earlier phase. Never drops or rewrites data. */
+function migrate(db: DB) {
+  const cols = db.query("SELECT name FROM pragma_table_info('api_tokens')").all() as Array<{ name: string }>;
+  if (!cols.length) return; // fresh database: SCHEMA creates everything
+  const has = new Set(cols.map((c) => c.name));
+  if (!has.has("kind")) {
+    db.exec("ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human','agent','delegate'))");
+    db.exec("UPDATE api_tokens SET kind = 'agent' WHERE provider_id IS NOT NULL");
+  }
+  if (!has.has("expires_at")) {
+    db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");
+    // Tokens issued before expiry existed get the default lifetime from now, not "forever".
+    db.query("UPDATE api_tokens SET expires_at = ? WHERE expires_at IS NULL").run(new Date(Date.now() + 30 * 86400_000).toISOString());
+  }
 }
