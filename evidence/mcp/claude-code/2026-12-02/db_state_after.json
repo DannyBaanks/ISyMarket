@@ -1,0 +1,63 @@
+{
+ "tasks": [
+  {
+   "id": "tsk_01m8w2ga2ffq43k3crbkhz1q9d",
+   "status": "OPEN"
+  }
+ ],
+ "bids": [
+  {
+   "id": "bid_01m8w2hatvwhfr07kkevpedr62",
+   "status": "SUBMITTED",
+   "amount_cents": 25000
+  }
+ ],
+ "contracts": {
+  "n": 0
+ },
+ "events": [
+  {
+   "seq": 1,
+   "type": "user.registered",
+   "actor": "usr_01m8w2ga2cg76bsvnf7ams859w"
+  },
+  {
+   "seq": 2,
+   "type": "user.registered",
+   "actor": "usr_01m8w2ga2dg3crx5rsspcmda21"
+  },
+  {
+   "seq": 3,
+   "type": "provider.created",
+   "actor": "usr_01m8w2ga2dg3crx5rsspcmda21"
+  },
+  {
+   "seq": 4,
+   "type": "task.published",
+   "actor": "usr_01m8w2ga2cg76bsvnf7ams859w"
+  },
+  {
+   "seq": 5,
+   "type": "token.agent_minted",
+   "actor": "usr_01m8w2ga2dg3crx5rsspcmda21"
+  },
+  {
+   "seq": 6,
+   "type": "bid.submitted",
+   "actor": "usr_01m8w2ga2dg3crx5rsspcmda21"
+  }
+ ],
+ "idempotency": [
+  {
+   "key": "claude-g07-bid-0001",
+   "route": "mcp:task.bid",
+   "status": 201
+  }
+ ],
+ "chain": {
+  "ok": true,
+  "count": 6,
+  "brokenAt": null,
+  "head": "3c952bef27dca3e788247bb71020d3c70a0cef1fd4af3f15c3a9d01fa6afe5c5"
+ }
+}

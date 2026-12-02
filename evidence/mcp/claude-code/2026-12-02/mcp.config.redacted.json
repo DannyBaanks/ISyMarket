@@ -1,0 +1,16 @@
+{
+ "mcpServers": {
+  "isymarket": {
+   "type": "stdio",
+   "command": "bun",
+   "args": [
+    "run",
+    "<repo>/src/mcp/stdio.ts"
+   ],
+   "env": {
+    "ISYMARKET_DB": "<scratch>/world.sqlite",
+    "ISYMARKET_TOKEN": "<agent token, redacted>"
+   }
+  }
+ }
+}
