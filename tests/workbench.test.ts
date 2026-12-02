@@ -4,7 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClaudeCodeBackend, CodexBackend, FixtureBackend, MAX_TOOL_CALLS, NimBackend, sessionDone, type AgentBackend, type WorkbenchConfig } from "../src/agents/workbench";
+import { ClaudeCodeBackend, CodexBackend, FixtureBackend, MAX_TOOL_CALLS, NimBackend, sessionDone, workbenchFromEnv, type AgentBackend, type WorkbenchConfig } from "../src/agents/workbench";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { harness, type Client } from "./helpers";
@@ -22,6 +22,14 @@ const cfg = (backends: AgentBackend[], operatorHandles: string[] = [], dbPath = 
 async function finish(id: string) {
   await sessionDone.get(id);
 }
+
+test("workbenchFromEnv: CLI backends need operators and get an absolute database path", () => {
+  const c = workbenchFromEnv({ ISYMARKET_AGENT_CODEX: "1", ISYMARKET_OPERATOR_HANDLES: "danny" } as any, "data/x.sqlite");
+  expect(c.dbPath).toBe(join(process.cwd(), "data/x.sqlite"));
+  expect(c.backends.map((b) => [b.id, b.operatorOnly])).toEqual([["codex", true]]);
+  expect(() => workbenchFromEnv({ ISYMARKET_AGENT_CLAUDE_CODE: "1" } as any, "data/x.sqlite")).toThrow(/OPERATOR_HANDLES/);
+  expect(workbenchFromEnv({} as any).backends).toEqual([]);
+});
 
 test("disabled by default: no backends, 503", async () => {
   const h = harness();

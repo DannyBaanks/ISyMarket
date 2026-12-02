@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { authenticate, mintToken, requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -457,7 +457,8 @@ export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ??
   if ((cli.codex || cli.claude) && dbPath === ":memory:") throw new Error("CLI agent backends need an on-disk ISYMARKET_DB");
   if (cli.codex) backends.push(new CodexBackend(env.ISYMARKET_CODEX_MODEL || "default", env.ISYMARKET_CODEX_BIN || "codex"));
   if (cli.claude) backends.push(new ClaudeCodeBackend(env.ISYMARKET_CLAUDE_CODE_MODEL || "default", env.ISYMARKET_CLAUDE_CODE_BIN || "claude"));
-  return { backends, operatorHandles, dbPath };
+  // Absolute: CLI backends start the MCP server in an empty scratch directory.
+  return { backends, operatorHandles, dbPath: dbPath === ":memory:" ? dbPath : resolve(dbPath) };
 }
 
 // ------------------------------------------------------------------ sessions
