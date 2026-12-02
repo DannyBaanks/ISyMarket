@@ -226,6 +226,20 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   ended_at     TEXT
 );
 
+-- Denied attempts (401/403/429) for correlation. Not in the hash chain (an attacker could otherwise
+-- grow it at will); bounded by the rate limiter. IPs are stored as a salted hash, never raw.
+CREATE TABLE IF NOT EXISTS denied_attempts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  ip_hash    TEXT NOT NULL,
+  method     TEXT NOT NULL,
+  path       TEXT NOT NULL,
+  status     INTEGER NOT NULL,
+  code       TEXT NOT NULL,
+  token_id   TEXT
+);
+
 -- ---------- Phase 2: real payments (pey / CoDi). Never mixed with simulated escrow. ----------
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,

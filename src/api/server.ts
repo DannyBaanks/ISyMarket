@@ -1,4 +1,4 @@
-import { authenticate, listTokens, revokeToken, type Principal } from "../core/auth";
+import { authenticate, hashToken, listTokens, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "../mcp/tools";
@@ -6,7 +6,7 @@ import { cancelRun, createGrant, getRun, revokeGrant, startRun } from "../worker
 import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
 import type { DB } from "../core/db";
-import { asObject, canonical, conflict, invalid, MarketError, nowIso, sha256Hex } from "../core/util";
+import { asObject, canonical, conflict, invalid, MarketError, newId, nowIso, sha256Hex } from "../core/util";
 import { createProvider, createService, getProvider, listServices } from "../market/catalog";
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
 import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
@@ -136,7 +136,38 @@ export function createApp(db: DB, opts: AppOptions) {
       status: 429,
       headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(retry), "cache-control": "no-store" },
     });
+  const ipSalt = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+  const logDenied = (rid: string, ip: string, req: Request, path: string, status: number, code: string) => {
+    try {
+      let tokenId: string | null = null;
+      const m = /^Bearer\s+(ism_[A-Za-z0-9_-]{20,})$/.exec(req.headers.get("authorization") ?? "");
+      if (m) tokenId = (db.query("SELECT id FROM api_tokens WHERE token_hash = ?").get(hashToken(m[1]!)) as { id: string } | null)?.id ?? "unknown";
+      db.query("INSERT INTO denied_attempts (at, request_id, ip_hash, method, path, status, code, token_id) VALUES (?,?,?,?,?,?,?,?)").run(
+        nowIso(), rid, sha256Hex(ipSalt + ip).slice(0, 16), req.method, path.slice(0, 200), status, code, tokenId,
+      );
+    } catch (e) {
+      console.error("[audit] could not record denied attempt", e);
+    }
+  };
   return async function fetch(req: Request, server?: { requestIP?: (r: Request) => { address: string } | null }): Promise<Response> {
+    const rid = newId("req");
+    const fwdIp = opts.trustProxy ? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
+    const clientIp = fwdIp || server?.requestIP?.(req)?.address || "local";
+    const res = await inner(req, server);
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
+      let code = String(res.status);
+      try {
+        code = ((await res.clone().json()) as any)?.error?.code ?? code;
+      } catch {}
+      logDenied(rid, clientIp, req, new URL(req.url).pathname, res.status, String(code).slice(0, 60));
+    }
+    try {
+      res.headers.set("x-request-id", rid);
+    } catch {}
+    return res;
+  };
+
+  async function inner(req: Request, server?: { requestIP?: (r: Request) => { address: string } | null }): Promise<Response> {
     const url = new URL(req.url);
     const fwd = opts.trustProxy ? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
     const ip = fwd || server?.requestIP?.(req)?.address || "local";
@@ -204,7 +235,7 @@ export function createApp(db: DB, opts: AppOptions) {
       console.error(e);
       return json(500, { error: { code: "INTERNAL", message: "internal error" } });
     }
-  };
+  }
 }
 
 async function idempotent(db: DB, p: Principal, key: string, route: string, body: unknown, run: () => unknown): Promise<Response> {
