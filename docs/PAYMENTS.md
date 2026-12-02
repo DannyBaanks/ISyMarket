@@ -41,11 +41,24 @@ Para la demo A del hackatón: el proveedor que cobra es la Integradora (ruta `OW
 
 No existe ninguna ruta que marque un pago como hecho por declaración de una parte, un agente o un cliente (probado).
 
+## Pedidos de tienda y caja (Fase 4)
+Las mismas reglas, aplicadas a `orders`/`order_payments` (`src/commerce/orders.ts`):
+- El importe sale del servidor (precios de `site_products` copiados al pedido); el comprador no
+  envía precios.
+- Ruta de cobro: `payoutRoute` sobre el **dueño de la tienda**. Si no es el titular de la cuenta Pey
+  (`PEY_ACCOUNT_OWNER_HANDLE`) ni tiene ruta §5.4 autorizada, no hay cobro (`409 PAYOUT_NOT_ELIGIBLE`).
+- Métodos: `QR` (`POST /codi/qr`), `PN` (`POST /codi/pn`, caja: push al celular del cliente) y `LINK`
+  (tarjeta: `POST /payment-link/create`, sólo `OWN_ACCOUNT` y con URL pública https).
+- Pagado sólo con webhook firmado + `GET /transaction/{id}` `PAID` con importe exacto + (QR)
+  transacción listada en `GET /transaction/codi/qr/{IDC}` o (LINK) `GET /payment-link/{id}` coherente.
+  Webhook falso, importe distinto o segundo pago ⇒ nunca `PAID` (`tests/commerce.test.ts`).
+- El mismo `POST /v1/webhooks/pey` atiende contratos y pedidos.
+
 ## Modos (`PEY_MODE`)
 | Modo | Cliente | Uso |
 |---|---|---|
 | `off` (defecto) | — | `503 PAYMENTS_DISABLED` |
-| `fixture` | `FixturePeyClient` en memoria, sigue la semántica documentada; QR rotulado «FIXTURE · NO ES COBRO REAL»; ruta `/v1/dev/fixture/payments/:id/pay` | ensayo y pruebas; nada se mueve |
+| `fixture` | `FixturePeyClient` en memoria, sigue la semántica documentada; QR rotulado «FIXTURE · NO ES COBRO REAL»; rutas `/v1/dev/fixture/payments/:id/pay` y `/v1/dev/fixture/orders/:id/pay` | ensayo y pruebas; nada se mueve |
 | `live` | `HttpPeyClient` contra `https://api.pey.mx` | producción |
 
 La base de datos queda **fijada** al primer modo que usa (`settings.payments_mode`): un servidor `live` no arranca sobre una base con registros `fixture` y viceversa. Cada fila lleva además `live` 0/1 y la UI muestra un banner por modo.

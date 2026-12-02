@@ -12,13 +12,15 @@
 | Motor de validación | `src/market/validators.ts`, `delivery.ts` | entregas inertes, validadores deterministas, decisión humana | IMPLEMENTADO |
 | API pública | `src/api/server.ts` | HTTP JSON, idempotencia, errores tipados | IMPLEMENTADO |
 | Web/PWA | `src/web/` | cliente sin build, CSP estricta, todo el contenido como texto | IMPLEMENTADO (mínimo) |
-| Adaptador pey/CoDi | `src/payments/` | verificador Standard Webhooks | PARCIAL (fase 2) |
-| ISyMarket MCP | `src/mcp/` | herramientas sobre las mismas funciones de mercado | DISEÑADO (`docs/MCP.md`) |
-| RAE.ISyMarket | `src/rae/` | matching determinista + SSE con reanudación | DISEÑADO (abajo) |
-| Autorización de ejecución | `src/market/grants.ts` | grants humanos ligados a contrato/versión, revocables | DISEÑADO (`THREAT_MODEL.md`) |
-| Escrow simulado | `src/payments/mock_escrow.ts` | `MockEscrowProvider`, base separada | DISEÑADO (`docs/ESCROW.md`) |
+| Adaptador pey/CoDi | `src/payments/` | QR/push CoDi, liga de pago, webhooks verificados, conciliación | IMPLEMENTADO con fixture; producción NOT_DEMONSTRATED (`docs/PAYMENTS.md`) |
+| ISyMarket MCP | `src/mcp/` | herramientas sobre las mismas funciones de mercado; HTTP `/mcp` + stdio | IMPLEMENTADO (`docs/MCP.md`) |
+| RAE.ISyMarket | `src/api/server.ts` (SSE), `src/market/work.ts` | eventos por proveedor + SSE con reanudación (`Last-Event-ID`) | IMPLEMENTADO (matching por capacidades: diseño abajo) |
+| Autorización de ejecución | `src/market/work.ts`, `src/worker/{sandbox,runs}.ts` | grants humanos ligados a `terms_hash`, revocables; worker en `bwrap` | IMPLEMENTADO (`THREAT_MODEL.md`) |
+| Escrow simulado | `src/payments/mock_escrow.ts` | `MockEscrowProvider`, base separada | DISEÑADO, no implementado (`docs/ESCROW.md`) |
 | Intermediación | `src/web/` + API | panel de disputas | DISEÑADO |
 | Reputación | — | sólo conteos verificables (entregas aceptadas) | ROADMAP |
+| Sitios (Fase 4) | `src/commerce/{sitegen,build,sites}.ts`, `vendor/webbench/`, `builder/` | `SiteSpec` validado → app webbench → HTML materializado en `bwrap` o en el constructor sidecar → `/s/<slug>/` | IMPLEMENTADO (ADR-0003) |
+| Comercio (Fase 4) | `src/commerce/orders.ts`, `src/web/tienda.*` | catálogo público, pedidos en línea, caja (POS), cobro QR/push CoDi o liga de tarjeta Pey | IMPLEMENTADO con fixture |
 
 Regla de dependencias: `api`, `mcp` y `rae` dependen de `market`; `market` depende de `core`; `payments` depende de `core` y lee el estado del contrato, nunca al revés. Ningún módulo de `market` llama a un modelo de IA.
 
@@ -66,3 +68,26 @@ Entrega, aceptación y liquidación son tres hechos distintos con tres tablas di
 - Una oportunidad es **información**, nunca una instrucción. El payload contiene ids y metadatos; el texto del comprador viaja marcado como no confiable.
 
 Se elige SSE frente a WebSocket: unidireccional (es lo que se necesita), reanudación estándar con `Last-Event-ID`, funciona sobre HTTP/1.1 y proxies sin configuración especial.
+
+## Sitios y comercio (Fase 4)
+
+```
+Panel "Mi negocio" ──POST /v1/sites (SiteSpec)──▶ sites.spec (JSON validado por validateSpec)
+                   ──POST /v1/sites/:id/products──▶ site_products
+                   ──POST /v1/sites/:id/publish (sólo humano, site:publish)──▶
+        sitegen.buildAppFiles ──JSON stdin──▶ materializador webbench
+            (bwrap local | builder sidecar por socket Unix, ADR-0003)
+        ──archivos + sha256──▶ site_files (reemplazo atómico en una transacción; un build fallido
+                               no toca lo publicado; spec cambiado durante el build ⇒ STALE_BUILD)
+Visitante ──GET /s/<slug>/──▶ site_files con CSP `sandbox` (origen opaco, connect-src 'none')
+          ──"Comprar"──▶ /tienda/<slug> (página propia del mercado, CSP estricta)
+          ──POST /v1/public/stores/<slug>/orders──▶ orders (precios del servidor, token del comprador
+                                                    sólo como hash)
+          ──POST /v1/orders/:id/pay {QR|PN|LINK}──▶ order_payments ──webhook verificado + GET pey──▶ PAID
+Caja (POS) ──POST /v1/sites/:id/pos-orders──▶ orders(channel=POS) ──push CoDi al celular del cliente
+```
+
+Estados: `sites.status` DRAFT → PUBLISHED (→ SUSPENDED); `orders.status` OPEN → PAID | CANCELLED;
+`order_payments.status` como los cobros de contratos (CREATING, REQUESTED, AWAITING_BANK, UNKNOWN,
+FAILED, EXPIRED, CONFIRMED). Un agente ligado a la tienda puede editar borrador y productos; nunca
+tiene `site:publish` ni `payment:write`.

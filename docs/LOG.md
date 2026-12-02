@@ -87,3 +87,33 @@ Append-only. Lo más nuevo al final.
 - Backup fuera del host.
 - Otros clientes MCP.
 - Daemon local separado.
+
+## 2026-12-02 — Fase 4: Docker sin perfiles relajados, evidencia y documentación
+
+**Decisiones**
+- `18d4126`: la imagen trae `python3`, `bubblewrap` y `vendor/`; bajo el perfil por defecto de Docker
+  `bwrap` no crea espacios de nombres ⇒ publicar falla cerrado (`422 BUILD_FAILED`) y el arranque
+  dice `sandbox=unavailable`. Para que anidara hacían falta tres relajaciones a la vez
+  (`seccomp`, `apparmor` y `systempaths` `unconfined`) sobre el proceso que tiene base y secretos.
+- `7477d1f`: se retiró esa ruta. **Constructor sidecar** (`builder/isymarket_builder.py`, stdlib) en
+  su propio contenedor sin red, perfil por defecto, raíz de solo lectura, `cap-drop ALL`, pids 32;
+  socket Unix en volumen compartido; `docker-compose.yml`. ADR-0003, `docs/DEPLOY.md`.
+- `9e82a25`: el webbench de origen trae la rejilla de productos sin CSS; `isymarket_catalog.css` se
+  incrusta desde el adaptador (la copia vendorizada sigue byte-idéntica: 161/161 sha256).
+
+**Experimentos**
+- `docker_smoke`: 19/19 con el perfil relajado (`18d4126`) → **23/23** con el sidecar (`7477d1f`),
+  incluyendo `docker inspect` sin `unconfined`, sin egress y sin `PEY_*` en el constructor.
+- `tests/builder.test.ts`: build por socket y por `bwrap` dan el mismo `build_sha256`.
+- Corrida de seguridad Fase 4: `evidence/security/2026-12-02-phase4/` (commit `a1757a9`, 12/12 = 0,
+  104 pruebas, S16–S19).
+
+**Fallos propios**
+- El materializador usaba un directorio fijo `/tmp/w`: inocuo en `bwrap` (tmpfs por trabajo) pero
+  colisionaría con trabajos concurrentes en el sidecar. Ahora cada trabajo recibe `ISYMARKET_WORK`.
+- La primera versión de la prueba esperaba `500` ante entrada basura; el materializador responde
+  `{ok:false}` con salida 0. Se corrigió la prueba, no el comportamiento.
+
+**Límites**
+- Dentro del constructor los trabajos comparten contenedor (S18 PARTIAL).
+- Los runs del worker de Fase 3 siguen necesitando `bwrap` en el host: en Docker fallan cerrado.

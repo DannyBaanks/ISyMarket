@@ -11,14 +11,16 @@
 | Token de agente | Autenticado, restringido | Sólo su proveedor; sin scopes `HUMAN_ONLY` |
 | Webhook de pey | No confiable hasta verificar | Firma Standard Webhooks + `GET /transaction` |
 | Afirmaciones de pago de cualquier parte | **Nunca** confiables | Ignoradas |
+| Texto de comerciantes (sitio, productos) y visitantes de tiendas | **No confiable** | Validado (`validateSpec`), escapado al materializar; el sitio servido corre en origen opaco (CSP `sandbox`) |
+| Materializador webbench (Python) | Aislado | `bwrap` local o constructor sidecar sin red ni secretos (ADR-0003) |
 
 ## Niveles de evidencia
 HYPOTHESIS (sin prueba) · OBSERVED (visto a mano) · VERIFIED (prueba automatizada pasa) · DEMONSTRATED (demo reproducible extremo a extremo con evidencia guardada).
 Ninguna propiedad se marca DEMONSTRATED sólo porque existe el código.
 
-## Amenazas y estado (2026-12-02, actualizado tras fase 3)
+## Amenazas y estado (2026-12-02, actualizado tras fase 4)
 
-Matriz S01–S15 con evidencia: `evidence/security/2026-12-02/MATRIX.md`.
+Matriz S01–S15 con evidencia: `evidence/security/2026-12-02/MATRIX.md`. Fase 4 (S16–S19, Docker con constructor): `evidence/security/2026-12-02-phase4/MATRIX.md`.
 
 
 | # | Amenaza | Control | Evidencia |
@@ -55,6 +57,11 @@ Matriz S01–S15 con evidencia: `evidence/security/2026-12-02/MATRIX.md`.
 | T29 | DNS rebinding / CSRF contra `/mcp` | Bearer obligatorio; `Origin` ajeno → 403 | VERIFIED `mcp.test.ts › guards` |
 | T30 | Truncado de la cola de auditoría | ninguno sin ancla externa del hash cabeza | ABIERTO (F07); la prueba lo afirma |
 | T31 | Ransomware sobre la base | backup en caliente `VACUUM INTO` + restauración verificada por cadena | PARTIAL `scripts/backup_restore_check.ts`: sin calendario ni copia fuera del host |
+| T32 | Script del sitio del comerciante lee sesión/almacenamiento del mercado | CSP `sandbox` sin `allow-same-origin` en `/s/…` ⇒ origen opaco; `connect-src 'none'` | DEMONSTRATED (Chrome) S16 `ui_store_check` |
+| T33 | Inyección HTML/JS por texto del comerciante (incl. `<!--` dentro de `<script>`) | escape de entidades, `<\/` en JSON en línea, `<!--` y controles rechazados, `javascript:`/CSS en acento rechazados | DEMONSTRATED S17 |
+| T34 | Escape del materializador / abuso de recursos al publicar | `bwrap` o constructor sidecar (`--network none`, perfil por defecto, rlimits, `killpg`); fallo cerrado `422` | PARTIAL S18: trabajos comparten el contenedor del constructor |
+| T35 | Pedido marcado pagado sin pago, o a cuenta ajena | mismas reglas que T16/T24 aplicadas a `order_payments` | DEMONSTRATED (fixture) S19; producción NOT_DEMONSTRATED |
+| T36 | Relajar el perfil de Docker para que `bwrap` anide | reemplazado por el constructor sidecar; el smoke comprueba que ningún contenedor usa `unconfined` | DEMONSTRATED G08 (23/23) |
 
 ## Autorización de ejecución (fase 3, implementado)
 
