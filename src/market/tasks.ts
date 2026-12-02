@@ -9,7 +9,9 @@ import { parseAcceptance } from "./validators";
 export function publishTask(db: DB, p: Principal, body: Record<string, unknown>) {
   requireScope(p, "task:write");
   if (p.agentProviderId) throw forbidden("an agent token bound to a provider cannot publish tasks as a buyer");
-  const deadline = str(body, "deadline", { max: 40 });
+  const raw = str(body, "deadline", { max: 40 });
+  // A bare date means the end of that day in Mexico City (UTC-6, no DST since 2022).
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59-06:00` : raw;
   const dl = Date.parse(deadline);
   if (Number.isNaN(dl)) throw invalid("deadline must be an ISO date");
   if (dl < Date.now()) throw invalid("deadline is in the past");

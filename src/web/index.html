@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISyMarket</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div class="brand">ISy<b>Market</b> <span class="tag">v0.1 · fase 1</span></div>
+  <nav>
+    <button data-view="market" class="on">Mercado</button>
+    <button data-view="publish">Publicar encargo</button>
+    <button data-view="contracts">Mis contratos</button>
+    <button data-view="provider">Ser proveedor</button>
+  </nav>
+  <div class="who">
+    <select id="account" aria-label="Cuenta activa"></select>
+    <button id="signup" class="ghost">+ cuenta</button>
+  </div>
+</header>
+<div class="banner">Fase 1: los contratos, entregas y aceptación son reales en esta instancia. <b>Todavía no hay cobros</b> (CoDi llega en la fase 2).</div>
+<main id="view"></main>
+<div id="toast" role="status"></div>
+<script src="app.js" type="module"></script>
+</body>
+</html>
