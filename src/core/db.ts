@@ -377,6 +377,31 @@ CREATE TABLE IF NOT EXISTS site_deploys (
   actor       TEXT NOT NULL,
   created_at  TEXT NOT NULL
 );
+-- Agent workbench: one agent run on one site, started by its merchant. The agent works through a
+-- short-lived agent token (site:write only); publishing stays human. Events are the visible log.
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  user_id     TEXT NOT NULL REFERENCES users(id),
+  backend     TEXT NOT NULL,
+  model       TEXT NOT NULL,
+  task        TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('RUNNING','DONE','FAILED','CANCELLED','INTERRUPTED')),
+  token_id    TEXT,
+  tool_calls  INTEGER NOT NULL DEFAULT 0,
+  result      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, created_at);
+CREATE TABLE IF NOT EXISTS agent_events (
+  session_id  TEXT NOT NULL REFERENCES agent_sessions(id),
+  seq         INTEGER NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('status','text','tool_call','tool_result','error')),
+  data        TEXT NOT NULL,
+  at          TEXT NOT NULL,
+  PRIMARY KEY (session_id, seq)
+);
 CREATE TABLE IF NOT EXISTS site_products (
   id          TEXT PRIMARY KEY,
   site_id     TEXT NOT NULL REFERENCES sites(id),

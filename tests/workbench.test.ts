@@ -1,0 +1,221 @@
+// Agent workbench: a merchant's instruction, an agent working on the site DRAFT through four tools
+// with a short-lived site:write token, and the merchant deciding what to publish.
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ClaudeCodeBackend, CodexBackend, FixtureBackend, MAX_TOOL_CALLS, NimBackend, sessionDone, type AgentBackend, type WorkbenchConfig } from "../src/agents/workbench";
+import { openDb } from "../src/core/db";
+import { createApp } from "../src/api/server";
+import { harness, type Client } from "./helpers";
+
+const SPEC = { name: "Tacos Lupe", tagline: "Los de siempre", about: "Desde 1990.", theme: "clean-commerce", contact: { whatsapp: "5512345678" } };
+
+async function store(h: { user: (handle: string) => Promise<Client & { id: string }> }, handle = "m" + Math.random().toString(36).slice(2, 8)) {
+  const u = await h.user(handle);
+  const prov = await u.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Lupe" });
+  const site = await u.call("POST", "/v1/sites", { provider_id: prov.json.id, slug: handle + "-tacos", ...SPEC });
+  await u.call("POST", `/v1/sites/${site.json.id}/products`, { products: [{ sku: "PASTOR", name: "Taco al pastor", price_cents: 2500 }] });
+  return { u, providerId: prov.json.id as string, siteId: site.json.id as string };
+}
+const cfg = (backends: AgentBackend[], operatorHandles: string[] = [], dbPath = ":memory:"): WorkbenchConfig => ({ backends, operatorHandles, dbPath });
+async function finish(id: string) {
+  await sessionDone.get(id);
+}
+
+test("disabled by default: no backends, 503", async () => {
+  const h = harness();
+  const s = await store(h);
+  expect((await s.u.call("GET", "/v1/agent/backends")).json.backends).toEqual([]);
+  const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "fixture", task: "cambia el eslogan" });
+  expect([r.status, r.json.error.code]).toEqual([503, "WORKBENCH_DISABLED"]);
+});
+
+test("fixture agent edits the draft and builds a preview; nothing is published; its token dies with the session", async () => {
+  const h = harness(undefined, { workbench: cfg([new FixtureBackend()]) });
+  const s = await store(h);
+  const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "fixture", task: "eslogan: El sabor de la Roma" });
+  expect(r.status).toBe(201);
+  expect(r.json.status).toBe("RUNNING");
+  expect(r.json.token_id).toBeUndefined();
+  await finish(r.json.id);
+  const done = (await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json;
+  expect(done.status).toBe("DONE");
+  expect(done.tool_calls).toBe(3);
+  expect(done.events.filter((e: any) => e.kind === "tool_call").map((e: any) => e.data.name)).toEqual(["site_get", "site_update_spec", "site_build_preview"]);
+  // No preview token ever reaches the agent's context.
+  expect(JSON.stringify(done.events)).not.toMatch(/spv_/);
+  const site = (await s.u.call("GET", `/v1/sites/${s.siteId}`)).json;
+  expect(site.spec.tagline).toBe("El sabor de la Roma");
+  expect(site.status).toBe("DRAFT");
+  expect(site.published_version).toBeNull();
+  expect((await s.u.call("GET", `/v1/sites/${s.siteId}/versions`)).json.length).toBe(1);
+  const tok = h.db.query("SELECT kind, scopes, revoked_at, provider_id FROM api_tokens WHERE label = 'workbench'").get() as any;
+  expect([tok.kind, JSON.parse(tok.scopes), tok.revoked_at !== null, tok.provider_id]).toEqual(["agent", ["site:write"], true, s.providerId]);
+  const audit = h.db.query("SELECT type FROM events WHERE type LIKE 'agent.%' ORDER BY rowid").all();
+  expect(audit).toEqual([{ type: "agent.session_started" }, { type: "agent.session_finished" }]);
+  expect((await s.u.call("GET", `/v1/sites/${s.siteId}/agent-sessions`)).json[0].status).toBe("DONE");
+  // The merchant publishes, not the agent.
+  const v = (await s.u.call("GET", `/v1/sites/${s.siteId}/versions`)).json[0];
+  expect((await s.u.call("POST", `/v1/sites/${s.siteId}/publish`, { version_id: v.id })).status).toBe(201);
+});
+
+test("who may start, see and cancel: owner only; agents never; operator-only backends hidden from merchants", async () => {
+  const fakeOperatorCli = { id: "codex", model: "default", operatorOnly: true, run: async () => "x" } as AgentBackend;
+  const h = harness(undefined, { workbench: cfg([new FixtureBackend(), fakeOperatorCli], ["danny"]) });
+  const a = await store(h);
+  const b = await store(h);
+  const op = await store(h, "danny");
+  expect((await a.u.call("GET", "/v1/agent/backends")).json.backends.map((x: any) => x.id)).toEqual(["fixture"]);
+  expect((await op.u.call("GET", "/v1/agent/backends")).json.backends.map((x: any) => x.id)).toEqual(["fixture", "codex"]);
+  expect((await a.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "codex", task: "hola mundo" })).status).toBe(400);
+  // Another merchant's site and session: 404, never 403.
+  expect((await b.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "hola mundo" })).status).toBe(404);
+  const r = await a.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "hola mundo" });
+  await finish(r.json.id);
+  expect((await b.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).status).toBe(404);
+  expect((await b.u.call("GET", `/v1/sites/${a.siteId}/agent-sessions`)).status).toBe(404);
+  // An agent token (even the store's own) cannot start sessions: no agent spawning agents.
+  const tok = await a.u.call("POST", "/v1/tokens/agent", { provider_id: a.providerId, scopes: ["site:write"] });
+  const agent = h.client(tok.json.token);
+  expect((await agent.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "hola mundo" })).status).toBe(403);
+  expect((await agent.call("GET", `/v1/agent-sessions/${r.json.id}`)).status).toBe(404);
+  expect((await a.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "x" })).status).toBe(400);
+});
+
+// ---- NIM against a local fake of the OpenAI-compatible endpoint
+let script: (body: any, n: number) => Response | Promise<Response> = () => new Response("{}", { status: 500 });
+const seen: Array<{ auth: string | null; body: any }> = [];
+const fake = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  async fetch(req) {
+    const body = await req.json();
+    seen.push({ auth: req.headers.get("authorization"), body });
+    return script(body, seen.length);
+  },
+});
+afterAll(() => fake.stop(true));
+const call = (name: string, args: unknown, id = "c" + Math.random().toString(36).slice(2, 6)) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
+const reply = (content: string | null, tool_calls?: unknown[]) => Response.json({ choices: [{ message: { role: "assistant", content, tool_calls } }] });
+const nim = () => new NimBackend("nvapi-test-key", "nvidia/test-model", `http://127.0.0.1:${fake.port}/v1`);
+
+test("NIM: request shape, hostile tool calls are refused as data, validation holds", async () => {
+  seen.length = 0;
+  const h = harness(undefined, { workbench: cfg([nim()]) });
+  const s = await store(h);
+  let turn = 0;
+  script = () => {
+    turn++;
+    if (turn === 1) return reply("<think>plan</think>Voy.", [call("site_get", {})]);
+    if (turn === 2) return reply(null, [call("site_publish", {}), call("site_update_spec", { patch: { contact: { phone: "llámame" } } }), call("site_update_spec", "{bad")]);
+    if (turn === 3) return reply(null, [call("site_update_spec", { patch: { about: "<!--<script>x</script>" } })]);
+    if (turn === 4) return reply(null, [call("site_update_spec", { patch: { tagline: "Nuevo" } }), call("site_build_preview", {})]);
+    return reply("Cambié el eslogan y generé la vista previa.");
+  };
+  const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "nim", task: "Cambia el eslogan a Nuevo" });
+  await finish(r.json.id);
+  const done = (await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json;
+  expect(done.status).toBe("DONE");
+  expect(done.result).toBe("Cambié el eslogan y generé la vista previa.");
+  const results = done.events.filter((e: any) => e.kind === "tool_result").map((e: any) => [e.data.name, e.data.result.error?.code ?? "ok"]);
+  expect(results).toEqual([["site_get", "ok"], ["site_publish", "UNKNOWN_TOOL"], ["site_update_spec", "INVALID_REQUEST"], ["site_update_spec", "BAD_ARGUMENTS"], ["site_update_spec", "INVALID_REQUEST"], ["site_update_spec", "ok"], ["site_build_preview", "ok"]]);
+  expect(done.events.find((e: any) => e.kind === "text").data.text).toBe("Voy."); // reasoning blocks stripped
+  const site = (await s.u.call("GET", `/v1/sites/${s.siteId}`)).json;
+  expect([site.spec.tagline, site.spec.contact.phone, site.status]).toEqual(["Nuevo", "", "DRAFT"]);
+  const req = seen[0]!;
+  expect(req.auth).toBe("Bearer nvapi-test-key");
+  expect(req.body.model).toBe("nvidia/test-model");
+  expect(req.body.tools.map((t: any) => t.function.name)).toEqual(["site_get", "site_update_spec", "site_set_products", "site_build_preview"]);
+  expect(req.body.messages[1].content).toStartWith("<instruccion_del_comerciante>");
+  expect(seen[1]!.body.messages.at(-1).role).toBe("tool");
+});
+
+test("NIM: a looping agent is stopped at the tool-call cap; provider errors do not leak the key", async () => {
+  const h = harness(undefined, { workbench: cfg([nim()]) });
+  const s = await store(h);
+  script = () => reply(null, [call("site_get", {})]);
+  const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "nim", task: "dale vueltas" });
+  // One running session per person.
+  expect((await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "nim", task: "otra más" })).status).toBe(409);
+  await finish(r.json.id);
+  const looped = (await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json;
+  expect([looped.status, looped.result.split(":")[0], looped.tool_calls]).toEqual(["FAILED", "TOO_MANY_STEPS", MAX_TOOL_CALLS + 1]);
+  expect(h.db.query("SELECT count(*) AS n FROM api_tokens WHERE label = 'workbench' AND revoked_at IS NULL").get()).toEqual({ n: 0 });
+
+  script = () => Response.json({ error: { message: "bad key nvapi-test-key" } }, { status: 401 });
+  const r2 = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "nim", task: "cambia algo" });
+  await finish(r2.json.id);
+  const failed = (await s.u.call("GET", `/v1/agent-sessions/${r2.json.id}`)).json;
+  expect([failed.status, failed.result]).toEqual(["FAILED", "AGENT_BACKEND_FAILED: NIM answered 401"]);
+  expect(JSON.stringify(failed)).not.toContain("nvapi-test-key");
+});
+
+test("cancel: the session stops and its token is revoked at once", async () => {
+  const h = harness(undefined, { workbench: cfg([nim()]) });
+  const s = await store(h);
+  let release!: () => void;
+  const gate = new Promise<void>((res) => (release = res));
+  script = async () => {
+    await gate;
+    return reply(null, [call("site_get", {})]);
+  };
+  const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "nim", task: "algo lento" });
+  const c = await s.u.call("POST", `/v1/agent-sessions/${r.json.id}/cancel`);
+  expect(c.status).toBe(201);
+  expect(h.db.query("SELECT revoked_at FROM api_tokens WHERE label = 'workbench'").get()).not.toEqual({ revoked_at: null });
+  release();
+  await finish(r.json.id);
+  expect((await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json.status).toBe("CANCELLED");
+  expect((await s.u.call("POST", `/v1/agent-sessions/${r.json.id}/cancel`)).status).toBe(409);
+});
+
+// ---- operator-only CLIs (Codex / Claude Code), with a fake CLI that speaks to the REAL workbench MCP server
+for (const kind of ["codex", "claude-code"] as const) {
+  test(`${kind}: official-CLI path over MCP, token via a file that is deleted, minimal env, no publish tool`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "isym-wb-test-"));
+    try {
+      const dbPath = join(dir, "db.sqlite");
+      const db = openDb(dbPath);
+      const fakeBin = join(dir, "fake-cli");
+      const dump = join(dir, "dump.json"); // the wrapper sets it: the workbench forwards no env to CLIs
+      await Bun.write(fakeBin, `#!/bin/sh\nFAKE_CLI_DUMP="${dump}" exec "${process.execPath}" run "${join(import.meta.dir, "fixtures/fake_agent_cli.ts")}" "$@"\n`);
+      await Bun.$`chmod +x ${fakeBin}`;
+      const backend = kind === "codex" ? new CodexBackend("default", fakeBin, 60_000) : new ClaudeCodeBackend("default", fakeBin, 60_000);
+      const app = createApp(db, { devSignup: true, workbench: cfg([backend], ["danny"], dbPath) });
+      const client = (token?: string): Client => ({
+        token,
+        call: async (method, path, body) => {
+          const res = await app(new Request("http://t" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }));
+          return { status: res.status, json: await res.json(), headers: res.headers };
+        },
+      });
+      const user = async (handle: string) => {
+        const r = await client().call("POST", "/v1/users", { handle });
+        return { ...client(r.json.token), id: r.json.user.id as string };
+      };
+      const s = await store({ user }, "danny");
+      const r = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: kind, task: "pon el eslogan Hecho por el CLI" });
+      expect(r.status).toBe(201);
+      await finish(r.json.id);
+      const done = (await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json;
+      expect([done.status, done.result]).toEqual(["DONE", "Listo (site_get,site_update_spec,site_set_products,site_build_preview)"]);
+      expect(done.events.filter((e: any) => e.kind === "tool_call").map((e: any) => e.data.name)).toEqual(["site_get", "site_update_spec", "site_publish", "site_build_preview"]);
+      expect(JSON.stringify(done.events)).toContain("UNKNOWN_TOOL");
+      expect((await s.u.call("GET", `/v1/sites/${s.siteId}`)).json.spec.tagline).toBe("Hecho por el CLI");
+      expect((await s.u.call("GET", `/v1/sites/${s.siteId}`)).json.status).toBe("DRAFT");
+      const d = JSON.parse(readFileSync(dump, "utf8"));
+      expect(JSON.stringify(d.argv)).not.toMatch(/ism_/); // the token is never in argv
+      expect(d.env.filter((k: string) => /^(ISYMARKET|PEY|ANTHROPIC|OPENAI|NVIDIA)/.test(k))).toEqual([]);
+      expect(d.env.filter((k: string) => !["FAKE_CLI_DUMP", "HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD"].includes(k))).toEqual([]);
+      expect(d.prompt_has_task).toBe(true);
+      if (kind === "codex") expect(d.argv).toEqual(expect.arrayContaining(["--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool"]));
+      else expect(d.argv).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]));
+      // The session's token was revoked and its file is gone with the scratch dir.
+      expect(db.query("SELECT count(*) AS n FROM api_tokens WHERE label = 'workbench' AND revoked_at IS NULL").get()).toEqual({ n: 0 });
+      expect(existsSync(join(dir, ".token"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+}
