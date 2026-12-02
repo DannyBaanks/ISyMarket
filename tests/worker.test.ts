@@ -157,4 +157,18 @@ describe("grants and runs through the API (deny by default)", () => {
     expect((await s.seller.call("POST", `/v1/grants/${g2.json.id}/revoke`)).status).toBe(201);
     expect((await agent.call("POST", `/v1/contracts/${s.contractId}/worker-runs`, { grant_id: g2.json.id, operation: "sha256", input: "x" })).status).toBe(403);
   });
+
+  test("a new signed version of the terms voids earlier grants", async () => {
+    const { s, agent } = await setup();
+    const g = await s.seller.call("POST", `/v1/providers/${s.providerId}/grants`, { contract_id: s.contractId });
+    expect(g.json.terms_hash).toBe(s.termsHash);
+    expect((await agent.call("POST", `/v1/contracts/${s.contractId}/worker-runs`, { grant_id: g.json.id, operation: "sha256", input: "x" })).status).toBe(201);
+    const am = await s.buyer.call("POST", `/v1/contracts/${s.contractId}/amend`, { changes: { deadline: new Date(Date.now() + 20 * 86400_000).toISOString() } });
+    const v2 = am.json.versions.at(-1);
+    await s.buyer.call("POST", `/v1/contracts/${s.contractId}/sign`, { version: v2.version, terms_hash: v2.terms_hash });
+    await s.seller.call("POST", `/v1/contracts/${s.contractId}/sign`, { version: v2.version, terms_hash: v2.terms_hash });
+    const r = await agent.call("POST", `/v1/contracts/${s.contractId}/worker-runs`, { grant_id: g.json.id, operation: "sha256", input: "x" });
+    expect(r.status).toBe(403);
+    expect(r.json.error.message).toMatch(/another version/);
+  });
 });

@@ -33,24 +33,26 @@ export function createGrant(db: DB, p: Principal, providerId: string, body: Reco
   };
   const ttl = int(body, "ttl_s", { min: 60, max: GRANT_MAX_TTL_S, optional: true }) || 86400;
   return db.transaction(() => {
-    const c = db.query("SELECT provider_id, status FROM contracts WHERE id = ?").get(contractId) as { provider_id: string; status: string } | null;
+    const c = db.query("SELECT provider_id, status, active_version FROM contracts WHERE id = ?").get(contractId) as { provider_id: string; status: string; active_version: number | null } | null;
     if (!c || c.provider_id !== providerId) throw notFound("contract not found for this provider");
-    if (c.status !== "ACTIVE") throw conflict(`contract is ${c.status}`, "INVALID_STATE");
+    if (c.status !== "ACTIVE" || c.active_version == null) throw conflict(`contract is ${c.status}`, "INVALID_STATE");
+    const termsHash = (db.query("SELECT terms_hash FROM contract_versions WHERE contract_id = ? AND version = ?").get(contractId, c.active_version) as { terms_hash: string }).terms_hash;
     const id = newId("grt");
     const now = nowIso();
     const expires = new Date(Date.now() + ttl * 1000).toISOString();
-    db.query("INSERT INTO execution_grants (id, provider_id, contract_id, profile, limits, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)").run(
+    db.query("INSERT INTO execution_grants (id, provider_id, contract_id, terms_hash, profile, limits, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)").run(
       id,
       providerId,
       contractId,
+      termsHash,
       profile,
       JSON.stringify(limits),
       p.userId,
       now,
       expires,
     );
-    appendEvent(db, { actor: p.userId, type: "grant.created", entity: "provider", entityId: providerId, data: { grant_id: id, contract_id: contractId, profile, limits, expires_at: expires } });
-    return { id, provider_id: providerId, contract_id: contractId, profile, limits, expires_at: expires };
+    appendEvent(db, { actor: p.userId, type: "grant.created", entity: "provider", entityId: providerId, data: { grant_id: id, contract_id: contractId, terms_hash: termsHash, profile, limits, expires_at: expires } });
+    return { id, provider_id: providerId, contract_id: contractId, terms_hash: termsHash, profile, limits, expires_at: expires };
   }).immediate();
 }
 
@@ -83,8 +85,10 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     if (g.contract_id !== contractId) throw forbidden("grant does not cover this contract");
     if (g.revoked_at) throw forbidden("grant revoked");
     if (!(Date.parse(g.expires_at!) > Date.now())) throw forbidden("grant expired");
-    const c = db.query("SELECT status FROM contracts WHERE id = ?").get(contractId) as { status: string } | null;
-    if (!c || c.status !== "ACTIVE") throw conflict("contract is not ACTIVE", "INVALID_STATE");
+    const c = db.query("SELECT status, active_version FROM contracts WHERE id = ?").get(contractId) as { status: string; active_version: number | null } | null;
+    if (!c || c.status !== "ACTIVE" || c.active_version == null) throw conflict("contract is not ACTIVE", "INVALID_STATE");
+    const active = db.query("SELECT terms_hash FROM contract_versions WHERE contract_id = ? AND version = ?").get(contractId, c.active_version) as { terms_hash: string };
+    if (active.terms_hash !== g.terms_hash) throw forbidden("grant was issued for another version of the contract terms");
     const busy = db.query("SELECT COUNT(*) AS n FROM worker_runs WHERE grant_id = ? AND status = 'RUNNING'").get(grantId) as { n: number };
     if (busy.n > 0) throw conflict("a run under this grant is already in progress", "BUSY");
     const id = newId("run");

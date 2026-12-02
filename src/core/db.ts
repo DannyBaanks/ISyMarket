@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS execution_grants (
   id          TEXT PRIMARY KEY,
   provider_id TEXT NOT NULL REFERENCES providers(id),
   contract_id TEXT NOT NULL REFERENCES contracts(id),
+  terms_hash  TEXT NOT NULL,                                       -- active version when granted; a new version voids it
   profile     TEXT NOT NULL CHECK (profile IN ('text-transform')),
   limits      TEXT NOT NULL,                                       -- JSON {wall_s, mem_mb, out_bytes, nproc}
   created_by  TEXT NOT NULL REFERENCES users(id),
@@ -334,6 +335,9 @@ function migrate(db: DB) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human','agent','delegate'))");
     db.exec("UPDATE api_tokens SET kind = 'agent' WHERE provider_id IS NOT NULL");
   }
+  const grantCols = (db.query("SELECT name FROM pragma_table_info('execution_grants')").all() as Array<{ name: string }>).map((c) => c.name);
+  // Grants from before the terms_hash binding get '' and therefore never match: fail closed.
+  if (grantCols.length && !grantCols.includes("terms_hash")) db.exec("ALTER TABLE execution_grants ADD COLUMN terms_hash TEXT NOT NULL DEFAULT ''");
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");
     // Tokens issued before expiry existed get the default lifetime from now, not "forever".
