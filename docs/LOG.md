@@ -180,3 +180,28 @@ sesión. El modelo propone y genera vistas previas; publicar sigue siendo un bot
 - Codex/Claude Code dependen de la sesión del operador y de los términos de cada proveedor: demo, no
   producción. Los resultados de herramientas de Claude Code llegan como texto, así que el panel no los
   marca en rojo cuando son errores.
+
+## 2026-12-02 · Rediseño de producto del panel
+
+**Qué cambió.** El panel dejó de ser un formulario administrativo: sistema de diseño con tokens
+(claro/oscuro, tipografía editorial Fraunces + Inter), cabecera con marca, banner de modo de cobro
+siempre visible, y la página del negocio reorganizada en pestañas (Catálogo, Textos y estilo,
+Versiones, Taller del agente, Caja y pedidos) con una vitrina 3D (three.js) del catálogo real que se
+actualiza al editar. Catálogo editable por filas con barra de guardado, confirmaciones para publicar y
+volver atrás, línea de tiempo de versiones y taller del agente como conversación con acciones.
+
+**Reglas que se mantuvieron.** Todo texto del servidor entra como texto (nunca innerHTML); los iconos
+son máscaras CSS para no meter `<svg>/<img>` en `#view` (el check de XSS cuenta ambos); la vitrina
+dibuja nombres de producto como píxeles en un canvas, nunca como HTML. Respaldo CSS siempre presente
+si no hay WebGL, ahorro de datos o poca memoria; `prefers-reduced-motion` da un solo cuadro estático.
+
+**Dependencias fijadas, sin CDN.** `three@0.187.0` (MIT), Fraunces e Inter 5.3.0 (OFL-1.1): se
+empaquetan con `bun run scripts/build_web.ts` (`--check` falla si `src/web` difiere de una build
+limpia). Procedencia, licencias y SHA-256 en `vendor/web-assets/`.
+
+**Arreglo de paso.** La tienda pública leía el borrador vivo (nombres/eslóganes sin publicar); ahora
+los textos salen de la versión publicada. Decisión abierta: productos y precios aún se leen del
+catálogo vivo, porque tocan la lógica de pedidos.
+
+**Evidencia.** `evidence/ui_redesign/{before,after,after_nowebgl}` (8 pantallas, escritorio y móvil,
+0 errores de consola). Checks de UI (xss, onboarding, store, payment) actualizados a la nueva UI y en verde.
