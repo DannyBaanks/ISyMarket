@@ -77,8 +77,10 @@ Panel "Mi negocio" ──POST /v1/sites (SiteSpec)──▶ sites.spec (JSON val
                    ──POST /v1/sites/:id/publish (sólo humano, site:publish)──▶
         sitegen.buildAppFiles ──JSON stdin──▶ materializador webbench
             (bwrap local | builder sidecar por socket Unix, ADR-0003)
-        ──archivos + sha256──▶ site_files (reemplazo atómico en una transacción; un build fallido
-                               no toca lo publicado; spec cambiado durante el build ⇒ STALE_BUILD)
+        ──archivos + sha256──▶ site_versions + site_version_files (inmutables, triggers) + enlace de
+                               preview (/preview/<ver>/<token>/, sólo hash del token, 24 h)
+        ──publish {version_id} / rollback──▶ HostingProvider.deploy (falla ⇒ nada cambia) ──▶
+             una transacción: sites.published_version_id + site_deploys + evento
 Visitante ──GET /s/<slug>/──▶ site_files con CSP `sandbox` (origen opaco, connect-src 'none')
           ──"Comprar"──▶ /tienda/<slug> (página propia del mercado, CSP estricta)
           ──POST /v1/public/stores/<slug>/orders──▶ orders (precios del servidor, token del comprador
@@ -90,4 +92,16 @@ Caja (POS) ──POST /v1/sites/:id/pos-orders──▶ orders(channel=POS) ─�
 Estados: `sites.status` DRAFT → PUBLISHED (→ SUSPENDED); `orders.status` OPEN → PAID | CANCELLED;
 `order_payments.status` como los cobros de contratos (CREATING, REQUESTED, AWAITING_BANK, UNKNOWN,
 FAILED, EXPIRED, CONFIRMED). Un agente ligado a la tienda puede editar borrador y productos; nunca
-tiene `site:publish` ni `payment:write`.
+tiene `site:publish` ni `payment:write`: puede construir una versión y pasar el enlace de preview;
+publicarla es un acto humano.
+
+`HostingProvider` (`src/commerce/hosting.ts`, `ISYMARKET_HOSTING`): `local` (ISyMarket sirve
+`/s/<slug>/` desde la base; por defecto) y `netlify-mock` (**simulación en memoria** del protocolo de
+deploy por digests de Netlify, sin red ni token; fija el contrato y prueba la atomicidad ante fallos).
+No hay adaptador real de Netlify. Un candado por sitio serializa publish/rollback en el proceso;
+varios procesos sobre la misma base podrían desordenar el proveedor externo frente al puntero (límite
+documentado, irrelevante con `local`).
+
+Nota de precios: la versión publicada es una vista; el importe que se cobra sale siempre de
+`site_products` al crear el pedido y se muestra en `/tienda/<slug>` antes de pagar. Un rollback no
+revierte precios.

@@ -14,7 +14,8 @@ import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../mark
 import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
-import { createSite, getSite, listMySites, publicCatalog, publishSite, servePublicFile, setProducts, updateSite } from "../commerce/sites";
+import { buildVersion, createSite, getSite, listDeploys, listMySites, listVersions, previewLink, publicCatalog, publishSite, rollbackSite, servePreviewFile, servePublicFile, setProducts, updateSite } from "../commerce/sites";
+import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
@@ -33,10 +34,13 @@ export interface AppOptions {
   mcpAllowedHosts?: string[];
   /** Absolute public URL of this server (https in live mode). Needed for pey payment links (card). */
   publicUrl?: string | null;
+  /** Where published site versions are deployed (default: served by ISyMarket itself). */
+  hosting?: HostingProvider;
 }
+const LOCAL_HOSTING = new LocalHosting();
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/[^/]+\/(publish|pos-orders)$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/[^/]+\/(publish|rollback|versions|pos-orders)$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
 
@@ -137,7 +141,12 @@ r("GET", "/v1/sites", ({ db, principal }) => listMySites(db, principal()));
 r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
-r("POST", "/v1/sites/:id/publish", ({ db, principal, params }) => publishSite(db, principal(), params[0]!), true, true);
+r("POST", "/v1/sites/:id/versions", ({ db, principal, params }) => buildVersion(db, principal(), params[0]!), true, true);
+r("GET", "/v1/sites/:id/versions", ({ db, principal, params }) => listVersions(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => previewLink(db, principal(), params[0]!, params[1]!));
+r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
+r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
 r("GET", "/v1/sites/:id/orders", ({ db, principal, params }) => listSiteOrders(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/pos-orders", ({ db, principal, params, body }) => createPosOrder(db, principal(), params[0]!, body), true, true);
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
@@ -227,6 +236,11 @@ export function createApp(db: DB, opts: AppOptions) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
         if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });
         const res = m && !(m[3] ?? "").includes("..") ? servePublicFile(db, m[1]!, m[3] ?? "") : null;
+        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
+        const m = /^\/preview\/(ver_[0-9a-z]{26})\/(spv_[A-Za-z0-9_-]{32})\/([A-Za-z0-9_/-]*\.?[a-z0-9]*)$/.exec(url.pathname);
+        const res = m && !m[3]!.includes("..") ? servePreviewFile(db, m[1]!, m[2]!, m[3]!) : null;
         return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
       if (req.method === "GET" && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {

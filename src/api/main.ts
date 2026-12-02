@@ -5,6 +5,7 @@ import { createApp } from "./server";
 import { reapOrphanRuns } from "../worker/runs";
 import { sandboxAvailable } from "../worker/sandbox";
 import { builderHealthy, builderSocket } from "../commerce/build";
+import { hostingFromEnv } from "../commerce/hosting";
 import { FixturePeyClient } from "../payments/fixture_pey";
 import { HttpPeyClient } from "../payments/pey_client";
 import { pinPaymentsMode, type PaymentsConfig, type PaymentsMode } from "../payments/payments";
@@ -37,5 +38,6 @@ if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previo
 const sandbox = (await sandboxAvailable()) ? "ok" : "unavailable";
 const sock = builderSocket();
 const builder = sock ? ((await builderHealthy(sock)) ? "socket-ok" : "socket-down") : "local-bwrap";
-const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder}`);
+const hosting = hostingFromEnv();
+const server = Bun.serve({ port, hostname, fetch: createApp(db, { devSignup, payments, hosting, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null }) });
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder} hosting=${hosting.name}`);

@@ -314,6 +314,7 @@ CREATE TABLE IF NOT EXISTS sites (
   status       TEXT NOT NULL CHECK (status IN ('DRAFT','PUBLISHED','SUSPENDED')),
   build_sha256 TEXT,                                 -- hash over the published file set
   built_at     TEXT,
+  published_version_id TEXT REFERENCES site_versions(id), -- the live version (pointer swap = publish/rollback)
   created_by   TEXT NOT NULL REFERENCES users(id),
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
@@ -325,6 +326,56 @@ CREATE TABLE IF NOT EXISTS site_files (
   content BLOB NOT NULL,
   sha256  TEXT NOT NULL,
   PRIMARY KEY (site_id, path)
+);
+-- site_files: phase-4 v0 storage, kept for old databases (migrated into site_versions at open; no longer read).
+-- Immutable built versions. Publishing/rollback only moves sites.published_version_id.
+CREATE TABLE IF NOT EXISTS site_versions (
+  id           TEXT PRIMARY KEY,
+  site_id      TEXT NOT NULL REFERENCES sites(id),
+  n            INTEGER NOT NULL,
+  spec         TEXT NOT NULL,                        -- canonical spec the version was built from
+  products     TEXT NOT NULL,                        -- canonical JSON of the products shown in it
+  build_sha256 TEXT NOT NULL,
+  build_ms     INTEGER NOT NULL,
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  UNIQUE (site_id, n)
+);
+CREATE TABLE IF NOT EXISTS site_version_files (
+  version_id TEXT NOT NULL REFERENCES site_versions(id),
+  path       TEXT NOT NULL,
+  mime       TEXT NOT NULL,
+  content    BLOB NOT NULL,
+  sha256     TEXT NOT NULL,
+  PRIMARY KEY (version_id, path)
+);
+CREATE TRIGGER IF NOT EXISTS site_versions_no_update BEFORE UPDATE ON site_versions
+  BEGIN SELECT RAISE(ABORT, 'site versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS site_versions_no_delete BEFORE DELETE ON site_versions
+  BEGIN SELECT RAISE(ABORT, 'site versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS site_version_files_no_update BEFORE UPDATE ON site_version_files
+  BEGIN SELECT RAISE(ABORT, 'site versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS site_version_files_no_delete BEFORE DELETE ON site_version_files
+  BEGIN SELECT RAISE(ABORT, 'site versions are immutable'); END;
+-- Preview links: the token is shown once; only its hash is stored. Short-lived.
+CREATE TABLE IF NOT EXISTS site_previews (
+  token_hash TEXT PRIMARY KEY,
+  version_id TEXT NOT NULL REFERENCES site_versions(id),
+  expires_at TEXT NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_deploys (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  version_id  TEXT NOT NULL REFERENCES site_versions(id),
+  action      TEXT NOT NULL CHECK (action IN ('PUBLISH','ROLLBACK','MIGRATED')),
+  provider    TEXT NOT NULL,
+  mock        INTEGER NOT NULL CHECK (mock IN (0,1)),
+  external_id TEXT NOT NULL,
+  url         TEXT NOT NULL,
+  actor       TEXT NOT NULL,
+  created_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS site_products (
   id          TEXT PRIMARY KEY,
@@ -414,6 +465,7 @@ export function openDb(path = ":memory:"): DB {
   db.exec("PRAGMA busy_timeout = 5000;");
   migrate(db);
   db.exec(SCHEMA);
+  migrateAfterSchema(db);
   return db;
 }
 
@@ -429,9 +481,28 @@ function migrate(db: DB) {
   const grantCols = (db.query("SELECT name FROM pragma_table_info('execution_grants')").all() as Array<{ name: string }>).map((c) => c.name);
   // Grants from before the terms_hash binding get '' and therefore never match: fail closed.
   if (grantCols.length && !grantCols.includes("terms_hash")) db.exec("ALTER TABLE execution_grants ADD COLUMN terms_hash TEXT NOT NULL DEFAULT ''");
+  const siteCols = (db.query("SELECT name FROM pragma_table_info('sites')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (siteCols.length && !siteCols.includes("published_version_id")) db.exec("ALTER TABLE sites ADD COLUMN published_version_id TEXT REFERENCES site_versions(id)");
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");
     // Tokens issued before expiry existed get the default lifetime from now, not "forever".
     db.query("UPDATE api_tokens SET expires_at = ? WHERE expires_at IS NULL").run(new Date(Date.now() + 30 * 86400_000).toISOString());
+  }
+}
+
+/** Sites published before versions existed: their site_files become version 1 (copied, not moved). */
+function migrateAfterSchema(db: DB) {
+  const legacy = db
+    .query("SELECT id, spec, build_sha256, built_at, created_by FROM sites WHERE published_version_id IS NULL AND status != 'DRAFT' AND EXISTS (SELECT 1 FROM site_files f WHERE f.site_id = sites.id)")
+    .all() as Array<{ id: string; spec: string; build_sha256: string | null; built_at: string | null; created_by: string }>;
+  for (const s of legacy) {
+    db.transaction(() => {
+      const vid = "ver_" + crypto.randomUUID().replaceAll("-", "").slice(0, 26);
+      const at = s.built_at ?? new Date().toISOString();
+      db.query("INSERT INTO site_versions (id, site_id, n, spec, products, build_sha256, build_ms, created_by, created_at) VALUES (?,?,1,?,'\"unknown: migrated\"',?,0,?,?)").run(vid, s.id, s.spec, s.build_sha256 ?? "", s.created_by, at);
+      db.query("INSERT INTO site_version_files (version_id, path, mime, content, sha256) SELECT ?, path, mime, content, sha256 FROM site_files WHERE site_id = ?").run(vid, s.id);
+      db.query("INSERT INTO site_deploys (id, site_id, version_id, action, provider, mock, external_id, url, actor, created_at) VALUES (?,?,?,'MIGRATED','local',0,?,'',?,?)").run("dep_" + crypto.randomUUID().replaceAll("-", "").slice(0, 26), s.id, vid, vid, "system:migration", at);
+      db.query("UPDATE sites SET published_version_id = ? WHERE id = ?").run(vid, s.id);
+    }).immediate();
   }
 }

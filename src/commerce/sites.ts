@@ -1,9 +1,10 @@
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
-import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, nowIso } from "../core/util";
+import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { actsForProvider } from "../market/catalog";
 import { BuildError, materializeSite } from "./build";
+import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
 import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type SiteSpec } from "./sitegen";
 
 /*
@@ -100,8 +101,11 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
 export function getSite(db: DB, p: Principal, id: string) {
   const s = loadSite(db, id);
   requireOwner(db, p, s);
-  const files = db.query("SELECT path, mime, length(content) AS bytes, sha256 FROM site_files WHERE site_id = ? ORDER BY path").all(id);
-  return { ...s, spec: JSON.parse(s.spec), products: products(db, id), files, url: `/s/${s.slug}/`, order_url: orderPathFor(s.slug) };
+  const files = s.published_version_id
+    ? db.query("SELECT path, mime, length(content) AS bytes, sha256 FROM site_version_files WHERE version_id = ? ORDER BY path").all(s.published_version_id)
+    : [];
+  const v = s.published_version_id ? (db.query("SELECT n FROM site_versions WHERE id = ?").get(s.published_version_id) as { n: number }) : null;
+  return { ...s, spec: JSON.parse(s.spec), products: products(db, id), files, published_version: v?.n ?? null, url: `/s/${s.slug}/`, order_url: orderPathFor(s.slug) };
 }
 
 export function listMySites(db: DB, p: Principal) {
@@ -114,14 +118,33 @@ export function listMySites(db: DB, p: Principal) {
   return rows.filter((r) => actsForProvider(db, p, r.provider_id));
 }
 
-/** Materialize and publish. A failed build leaves the previously published files untouched. */
-export async function publishSite(db: DB, p: Principal, id: string) {
-  requireScope(p, "site:publish");
+export const PREVIEW_TTL_MS = 24 * 3600_000;
+
+function newPreviewToken() {
+  return "spv_" + Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
+}
+
+function versionRow(db: DB, siteId: string, versionId: unknown) {
+  if (typeof versionId !== "string") throw invalid("version_id is required");
+  const v = db.query("SELECT id, site_id, n, build_sha256, created_at FROM site_versions WHERE id = ?").get(versionId) as Record<string, any> | null;
+  // Another site's version is "not found", never "forbidden": no cross-merchant existence oracle.
+  if (!v || v.site_id !== siteId) throw notFound("version not found");
+  return v;
+}
+
+/**
+ * Build the current draft (spec + active products) into a new immutable version. Not public:
+ * it gets a preview link (token shown once). Agents bound to the store may do this (site:write);
+ * only a person publishes it.
+ */
+export async function buildVersion(db: DB, p: Principal, id: string) {
+  requireScope(p, "site:write");
   const s = loadSite(db, id);
   requireOwner(db, p, s);
   if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
   const spec = JSON.parse(s.spec) as SiteSpec;
-  const app = buildAppFiles(s.slug, spec, products(db, id), orderPathFor(s.slug));
+  const prods = products(db, id);
+  const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug));
   let built;
   try {
     built = await materializeSite(app.appId, app.files);
@@ -129,16 +152,120 @@ export async function publishSite(db: DB, p: Principal, id: string) {
     if (e instanceof BuildError) throw new MarketError(422, "BUILD_FAILED", e.message);
     throw e;
   }
+  const token = newPreviewToken();
   return db.transaction(() => {
     const cur = loadSite(db, id);
-    if (cur.spec !== s.spec) throw conflict("the site changed while it was being built; publish again", "STALE_BUILD");
-    db.query("DELETE FROM site_files WHERE site_id = ?").run(id);
-    for (const f of built.files) db.query("INSERT INTO site_files (site_id, path, mime, content, sha256) VALUES (?,?,?,?,?)").run(id, f.path, f.mime, f.content, f.sha256);
+    if (cur.spec !== s.spec || canonical(products(db, id)) !== canonical(prods)) throw conflict("the site changed while it was being built; build again", "STALE_BUILD");
+    const n = ((db.query("SELECT max(n) AS n FROM site_versions WHERE site_id = ?").get(id) as { n: number | null }).n ?? 0) + 1;
+    const vid = newId("ver");
     const now = nowIso();
-    db.query("UPDATE sites SET status = 'PUBLISHED', build_sha256 = ?, built_at = ?, updated_at = ? WHERE id = ?").run(built.buildSha256, now, now, id);
-    appendEvent(db, { actor: p.userId, type: "site.published", entity: "site", entityId: id, data: { build_sha256: built.buildSha256, files: built.files.length, ms: built.durationMs } });
-    return getSite(db, p, id);
+    db.query("INSERT INTO site_versions (id, site_id, n, spec, products, build_sha256, build_ms, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(vid, id, n, s.spec, canonical(prods), built.buildSha256, built.durationMs, p.userId, now);
+    for (const f of built.files) db.query("INSERT INTO site_version_files (version_id, path, mime, content, sha256) VALUES (?,?,?,?,?)").run(vid, f.path, f.mime, f.content, f.sha256);
+    const expires = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
+    db.query("INSERT INTO site_previews (token_hash, version_id, expires_at, created_by, created_at) VALUES (?,?,?,?,?)").run(sha256Hex(token), vid, expires, p.userId, now);
+    appendEvent(db, { actor: p.userId, type: "site.version_built", entity: "site", entityId: id, data: { version_id: vid, n, build_sha256: built.buildSha256, files: built.files.length, ms: built.durationMs } });
+    return { id: vid, n, build_sha256: built.buildSha256, files: built.files.length, preview_url: `/preview/${vid}/${token}/`, preview_expires_at: expires };
   }).immediate();
+}
+
+/** A fresh preview link for an existing version (the old ones keep working until they expire). */
+export function previewLink(db: DB, p: Principal, id: string, versionId: string) {
+  requireScope(p, "site:write");
+  const s = loadSite(db, id);
+  requireOwner(db, p, s);
+  const v = versionRow(db, id, versionId);
+  const token = newPreviewToken();
+  const expires = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
+  db.transaction(() => {
+    db.query("INSERT INTO site_previews (token_hash, version_id, expires_at, created_by, created_at) VALUES (?,?,?,?,?)").run(sha256Hex(token), v.id, expires, p.userId, nowIso());
+    appendEvent(db, { actor: p.userId, type: "site.preview_link", entity: "site", entityId: id, data: { version_id: v.id } });
+  }).immediate();
+  return { version_id: v.id, n: v.n, preview_url: `/preview/${v.id}/${token}/`, preview_expires_at: expires };
+}
+
+export function listVersions(db: DB, p: Principal, id: string) {
+  const s = loadSite(db, id);
+  requireOwner(db, p, s);
+  const rows = db
+    .query(
+      `SELECT v.id, v.n, v.build_sha256, v.build_ms, v.created_at,
+              (SELECT count(*) FROM site_deploys d WHERE d.version_id = v.id) AS deploys
+       FROM site_versions v WHERE v.site_id = ? ORDER BY v.n DESC`,
+    )
+    .all(id) as Array<Record<string, any>>;
+  return rows.map((r) => ({ ...r, live: r.id === s.published_version_id }));
+}
+
+export function listDeploys(db: DB, p: Principal, id: string) {
+  const s = loadSite(db, id);
+  requireOwner(db, p, s);
+  return db.query("SELECT d.id, v.n, d.version_id, d.action, d.provider, d.mock, d.external_id, d.url, d.created_at FROM site_deploys d JOIN site_versions v ON v.id = d.version_id WHERE d.site_id = ? ORDER BY d.created_at DESC, d.id DESC").all(id);
+}
+
+/** One publish/rollback at a time per site in this process, so the provider and the DB agree on what is live. */
+const siteLocks = new Map<string, Promise<unknown>>();
+async function withSiteLock<T>(siteId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = siteLocks.get(siteId) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  siteLocks.set(siteId, run);
+  try {
+    return await run;
+  } finally {
+    if (siteLocks.get(siteId) === run) siteLocks.delete(siteId);
+  }
+}
+
+/**
+ * Make a version live: deploy to the hosting provider first (failure => nothing changes), then swap
+ * the pointer in one transaction. Without version_id, the current draft is built first (one step).
+ */
+export async function publishSite(db: DB, p: Principal, id: string, body: Record<string, unknown> = {}, hosting: HostingProvider = new LocalHosting()) {
+  requireScope(p, "site:publish");
+  const s = loadSite(db, id);
+  requireOwner(db, p, s);
+  if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
+  const versionId = body.version_id === undefined ? (await buildVersion(db, p, id)).id : versionRow(db, id, body.version_id).id;
+  return activate(db, p, s, versionId, "PUBLISH", hosting);
+}
+
+/** Point the site back at a version that was live before. */
+export async function rollbackSite(db: DB, p: Principal, id: string, body: Record<string, unknown>, hosting: HostingProvider = new LocalHosting()) {
+  requireScope(p, "site:publish");
+  const s = loadSite(db, id);
+  requireOwner(db, p, s);
+  if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
+  const v = versionRow(db, id, body.version_id);
+  if (!db.query("SELECT 1 FROM site_deploys WHERE version_id = ?").get(v.id)) throw conflict("only a version that was live before can be rolled back to; publish it instead", "NEVER_PUBLISHED");
+  if (s.published_version_id === v.id) throw conflict("that version is already live", "INVALID_STATE");
+  return activate(db, p, s, v.id, "ROLLBACK", hosting);
+}
+
+async function activate(db: DB, p: Principal, s: Record<string, any>, versionId: string, action: "PUBLISH" | "ROLLBACK", hosting: HostingProvider) {
+  return withSiteLock(s.id, async () => {
+    const files = db.query("SELECT path, sha256, content FROM site_version_files WHERE version_id = ? ORDER BY path").all(versionId) as Array<{ path: string; sha256: string; content: Uint8Array }>;
+    let dep;
+    try {
+      dep = await hosting.deploy({ siteId: s.id, slug: s.slug, versionId, files });
+    } catch (e) {
+      appendEventTx(db, p, s.id, "site.deploy_failed", { version_id: versionId, action, provider: hosting.name, error: String((e as Error).message ?? e).slice(0, 200) });
+      if (e instanceof HostingError) throw new MarketError(502, "HOSTING_FAILED", e.message);
+      throw e;
+    }
+    return db.transaction(() => {
+      const cur = loadSite(db, s.id);
+      if (cur.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
+      const v = db.query("SELECT n, build_sha256, created_at FROM site_versions WHERE id = ?").get(versionId) as { n: number; build_sha256: string; created_at: string };
+      const now = nowIso();
+      db.query("UPDATE sites SET status = 'PUBLISHED', published_version_id = ?, build_sha256 = ?, built_at = ?, updated_at = ? WHERE id = ?").run(versionId, v.build_sha256, v.created_at, now, s.id);
+      db.query("INSERT INTO site_deploys (id, site_id, version_id, action, provider, mock, external_id, url, actor, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").run(newId("dep"), s.id, versionId, action, hosting.name, hosting.mock ? 1 : 0, dep.externalId, dep.url, p.userId, now);
+      appendEvent(db, { actor: p.userId, type: action === "PUBLISH" ? "site.published" : "site.rolled_back", entity: "site", entityId: s.id, data: { version_id: versionId, n: v.n, build_sha256: v.build_sha256, provider: hosting.name, mock: hosting.mock, previous_version_id: cur.published_version_id ?? null } });
+      return { ...getSite(db, p, s.id), deploy: { action, provider: hosting.name, mock: hosting.mock, external_id: dep.externalId, url: dep.url } };
+    }).immediate();
+  });
+}
+
+function appendEventTx(db: DB, p: Principal, siteId: string, type: string, data: Record<string, unknown>) {
+  db.transaction(() => appendEvent(db, { actor: p.userId, type, entity: "site", entityId: siteId, data })).immediate();
 }
 
 /**
@@ -151,13 +278,7 @@ export const SITE_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http: data:; font-src data:; " +
   "connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
-export function servePublicFile(db: DB, slug: string, path: string): Response | null {
-  const s = db.query("SELECT id, status FROM sites WHERE slug = ?").get(slug) as { id: string; status: string } | null;
-  if (!s || s.status !== "PUBLISHED") return null;
-  const f = db.query("SELECT mime, content, sha256 FROM site_files WHERE site_id = ? AND path = ?").get(s.id, path || "index.html") as
-    | { mime: string; content: Uint8Array; sha256: string }
-    | null;
-  if (!f) return null;
+function fileResponse(f: { mime: string; content: Uint8Array; sha256: string }, extra: Record<string, string> = {}) {
   return new Response(Buffer.from(f.content), {
     headers: {
       "content-type": f.mime,
@@ -167,8 +288,33 @@ export function servePublicFile(db: DB, slug: string, path: string): Response | 
       "cross-origin-opener-policy": "same-origin",
       etag: `"${f.sha256.slice(0, 32)}"`,
       "cache-control": "no-cache",
+      ...extra,
     },
   });
+}
+
+export function servePublicFile(db: DB, slug: string, path: string): Response | null {
+  const s = db.query("SELECT id, status, published_version_id FROM sites WHERE slug = ?").get(slug) as { id: string; status: string; published_version_id: string | null } | null;
+  if (!s || s.status !== "PUBLISHED" || !s.published_version_id) return null;
+  const f = db.query("SELECT mime, content, sha256 FROM site_version_files WHERE version_id = ? AND path = ?").get(s.published_version_id, path || "index.html") as
+    | { mime: string; content: Uint8Array; sha256: string }
+    | null;
+  return f ? fileResponse(f) : null;
+}
+
+/** /preview/<version>/<token>/<path>: unlisted, short-lived, never indexed, never cached. */
+export function servePreviewFile(db: DB, versionId: string, token: string, path: string): Response | null {
+  const row = db
+    .query(
+      `SELECT pv.expires_at, s.status FROM site_previews pv JOIN site_versions v ON v.id = pv.version_id JOIN sites s ON s.id = v.site_id
+       WHERE pv.token_hash = ? AND pv.version_id = ?`,
+    )
+    .get(sha256Hex(token), versionId) as { expires_at: string; status: string } | null;
+  if (!row || row.status === "SUSPENDED" || Date.parse(row.expires_at) <= Date.now()) return null;
+  const f = db.query("SELECT mime, content, sha256 FROM site_version_files WHERE version_id = ? AND path = ?").get(versionId, path || "index.html") as
+    | { mime: string; content: Uint8Array; sha256: string }
+    | null;
+  return f ? fileResponse(f, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" }) : null;
 }
 
 /** Public catalog for the order page: only published sites, only active products, server prices. */

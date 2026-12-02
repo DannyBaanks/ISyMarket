@@ -63,7 +63,11 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `GET /v1/sites` · `GET /v1/sites/:id` | sí | — | sólo sitios de proveedores que operas; incluye archivos publicados con sha256 |
 | `POST /v1/sites/:id/spec` ★ | sí | `site:write` | reemplaza el `SiteSpec` (borrador) |
 | `POST /v1/sites/:id/products` ★ | sí | `site:write` | `{products:[{sku,name,price_cents,category?,description?,image_url? (https)}]}` |
-| `POST /v1/sites/:id/publish` ★ | humano | `site:publish` | materializa (bwrap o constructor) ⇒ `201` + `build_sha256`; `422 BUILD_FAILED` sin aislamiento; `409 STALE_BUILD` si el spec cambió durante el build |
+| `POST /v1/sites/:id/versions` ★ | sí | `site:write` | construye el borrador (spec + productos activos) como **versión inmutable** ⇒ `{id, n, build_sha256, preview_url, preview_expires_at}`; el token de preview se muestra una vez (24 h). Un agente ligado puede construir, no publicar |
+| `GET /v1/sites/:id/versions` · `GET /v1/sites/:id/deploys` | sí | — | historial; `live` marca la versión publicada |
+| `POST /v1/sites/:id/versions/:vid/preview` | sí | `site:write` | nuevo enlace de preview para una versión existente |
+| `POST /v1/sites/:id/publish` ★ | humano | `site:publish` | `{version_id?}`: despliega en el `HostingProvider` y luego cambia el puntero en una transacción; sin `version_id` construye y publica en un paso. `422 BUILD_FAILED`, `409 STALE_BUILD`, `502 HOSTING_FAILED` (nada cambia) |
+| `POST /v1/sites/:id/rollback` ★ | humano | `site:publish` | `{version_id}` de una versión que ya estuvo publicada (`409 NEVER_PUBLISHED`; la actual ⇒ `409 INVALID_STATE`) |
 | `GET /v1/sites/:id/orders` | sí | — | pedidos de la tienda |
 | `POST /v1/sites/:id/pos-orders` ★ | humano | `payment:write` | caja: `{items[]}` o `{amount_cents 100..5000000, concept?}` |
 | `GET /v1/public/stores/:slug` | — | — | catálogo público (precios del servidor) |
@@ -73,9 +77,10 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/orders/:id/refresh` | `x-order-token` o comerciante | — | el servidor consulta a Pey; no acepta estados del cliente |
 | `POST /v1/orders/:id/cancel` | comerciante | — | sólo pedidos OPEN sin cobro en liquidación (`AWAITING_BANK`/`CONFIRMED`) |
 | `POST /v1/dev/fixture/orders/:id/pay` | — | — | **sólo `PEY_MODE=fixture`**; 404 en otro modo |
-| `GET /s/<slug>/…` | — | — | archivos materializados, CSP `sandbox` sin `allow-same-origin` |
+| `GET /s/<slug>/…` | — | — | archivos de la versión publicada, CSP `sandbox` sin `allow-same-origin` |
+| `GET /preview/<ver_id>/<spv_token>/…` | token en la ruta | — | misma CSP + `x-robots-tag: noindex`, `cache-control: no-store`; token caducado o ajeno ⇒ 404 |
 | `GET /tienda/<slug>` · `GET /pedido/<id>` | — | — | páginas propias del mercado (CSP estricta) |
 
 Todas las respuestas llevan `x-request-id`. 401/403/429 quedan en `denied_attempts` con ese id. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
 
-Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`. `422 BUILD_FAILED`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
+Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`, `NEVER_PUBLISHED`. `422 BUILD_FAILED`, `502 HOSTING_FAILED`. Otros: `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
