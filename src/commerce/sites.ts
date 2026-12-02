@@ -331,8 +331,10 @@ export function servePreviewFile(db: DB, versionId: string, token: string, path:
 
 /** Public catalog for the order page: only published sites, only active products, server prices. */
 export function publicCatalog(db: DB, slug: string) {
-  const s = db.query("SELECT id, slug, spec, status FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
+  const s = db.query("SELECT id, slug, spec, status, published_version_id FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
   if (!s || s.status !== "PUBLISHED") throw notFound("store not found");
-  const spec = JSON.parse(s.spec) as SiteSpec;
+  // Public texts come from the version a person published, never from the draft (which agents edit).
+  const live = s.published_version_id ? (db.query("SELECT spec FROM site_versions WHERE id = ?").get(s.published_version_id) as { spec: string } | null) : null;
+  const spec = JSON.parse(live?.spec ?? s.spec) as SiteSpec;
   return { slug: s.slug, name: spec.name, tagline: spec.tagline, accent: spec.accent, site_url: `/s/${s.slug}/`, products: products(db, s.id) };
 }

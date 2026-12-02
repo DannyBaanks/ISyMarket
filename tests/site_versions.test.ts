@@ -72,6 +72,8 @@ test.skipIf(!HAS_SANDBOX)("preview before publish; publish by version; edit -> p
   expect(rb.json.published_version).toBe(1);
   expect(rb.json.build_sha256).toBe(v1.json.build_sha256);
   expect((await get(h, `/s/${m.slug}/`)).text).toContain("tacos v1");
+  // The public store shows the published texts, not the draft (now "tacos v3", which an agent could have written).
+  expect((await h.anon.call("GET", `/v1/public/stores/${m.slug}`)).json.name).toBe("tacos v1");
 
   const versions = await m.u.call("GET", `/v1/sites/${m.siteId}/versions`);
   expect(versions.json.map((v: any) => [v.n, v.live])).toEqual([[3, false], [2, false], [1, true]]);
