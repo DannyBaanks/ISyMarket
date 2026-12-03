@@ -275,7 +275,7 @@ r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, pa
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
 
 /** The market's own pages. Product images on the store page may come from any https host. */
-const WEB_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'";
+const WEB_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; frame-ancestors 'self'";
 
 const json = (status: number, data: unknown) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -366,6 +366,9 @@ export function createApp(db: DB, opts: AppOptions) {
         const m = /^\/preview\/(ver_[0-9a-z]{26})\/(spv_[A-Za-z0-9_-]{32})\/([A-Za-z0-9_/-]*\.?[a-z0-9]*)$/.exec(url.pathname);
         const res = m && !m[3]!.includes("..") ? servePreviewFile(db, m[1]!, m[2]!, m[3]!) : null;
         return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      if (req.method === "GET" && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
+        return new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
       }
       if (req.method === "GET" && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
         return new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });

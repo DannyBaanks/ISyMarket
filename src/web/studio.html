@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>ISyMarket Studio</title>
+<link rel="preload" href="/font-inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/font-fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/studio.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="shell" id="shell" data-artifact="closed">
+  <aside class="rail" id="rail" aria-label="Tiendas y cuenta">
+    <div class="rail-top">
+      <a class="brand" href="/studio" aria-label="ISyMarket Studio">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="9" fill="var(--accent)"/>
+          <path d="M9 21.5V12l7 5 7-5v9.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="16" cy="9" r="1.9" fill="#fff"/>
+        </svg>
+        <span>ISyMarket</span>
+      </a>
+      <button class="icon-btn" id="close-rail" title="Ocultar barra lateral" aria-label="Ocultar barra lateral">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg>
+      </button>
+    </div>
+
+    <button class="new-chat-btn" id="new-store-btn">
+      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>
+      <span>Nueva tienda</span>
+    </button>
+
+    <div class="rail-section">
+      <div class="rail-heading">Tus tiendas</div>
+      <div class="store-list" id="store-list"></div>
+    </div>
+
+    <div class="rail-foot">
+      <div class="status-row">
+        <span class="dot" id="pey-dot"></span>
+        <span id="pey-label">Conectando…</span>
+      </div>
+      <div class="account-card">
+        <div class="account-meta">
+          <div class="account-handle" id="account-handle">Cliente nuevo</div>
+          <div class="account-sub" id="account-sub">Sin cuenta todavía</div>
+        </div>
+        <button class="subtle-btn" id="reset-client-btn" title="Simular un cliente nuevo desde cero">Empezar de cero</button>
+      </div>
+      <div class="rail-links">
+        <a href="/">Panel clásico</a>
+      </div>
+    </div>
+  </aside>
+
+  <section class="chat-pane" aria-label="Conversación con el agente">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" id="open-rail" title="Mostrar barra lateral" aria-label="Mostrar barra lateral">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg>
+        </button>
+        <div class="thread-title" id="thread-title">Nueva tienda</div>
+        <span class="pill" id="thread-badge" hidden></span>
+      </div>
+      <div class="topbar-right">
+        <button class="pill-btn" id="toggle-artifact" hidden>
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M12.5 3.5v13"/></svg>
+          <span id="toggle-artifact-label">Ver vista previa</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="messages" id="messages"></div>
+
+    <div class="composer-wrap">
+      <form class="composer" id="composer">
+        <textarea id="prompt" rows="1" placeholder="Describe la tienda que quieres crear o pide un cambio…" autocomplete="off"></textarea>
+        <div class="composer-bar">
+          <div class="composer-tools">
+            <label class="backend-wrap" title="Motor del agente">
+              <span class="backend-dot" id="backend-dot"></span>
+              <select id="backend-select" aria-label="Motor del agente"></select>
+            </label>
+            <span class="composer-hint" id="composer-hint">El agente edita el borrador; tú decides cuándo publicar.</span>
+          </div>
+          <div class="composer-actions">
+            <button type="button" class="stop-btn" id="stop-btn" hidden>Detener</button>
+            <button type="submit" class="send-btn" id="send-btn" aria-label="Enviar mensaje">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="artifact-pane" id="artifact-pane" aria-label="Vista previa y publicación">
+    <header class="artifact-head">
+      <div class="seg-tabs" role="tablist">
+        <button role="tab" data-art-tab="preview" class="on">Vista previa</button>
+        <button role="tab" data-art-tab="shop">Tienda y cobro</button>
+        <button role="tab" data-art-tab="details">Detalles</button>
+      </div>
+      <div class="artifact-controls">
+        <div class="viewport-toggle" id="viewport-toggle">
+          <button type="button" data-vp="desktop" class="on" title="Vista escritorio">Escritorio</button>
+          <button type="button" data-vp="mobile" title="Vista móvil">Móvil</button>
+        </div>
+        <a class="icon-btn" id="open-external" href="#" target="_blank" rel="noopener" title="Abrir en pestaña nueva" aria-label="Abrir en pestaña nueva">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5h5.5V9M16.5 3.5l-7 7M8.5 5H5a1.5 1.5 0 0 0-1.5 1.5v8.5A1.5 1.5 0 0 0 5 16.5h8.5A1.5 1.5 0 0 0 15 15v-3.5"/></svg>
+        </a>
+        <button class="icon-btn" id="close-artifact" title="Cerrar vista previa" aria-label="Cerrar vista previa">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="artifact-body" id="artifact-body">
+      <div class="frame-stage" id="frame-stage" data-vp="desktop">
+        <iframe id="preview-frame" title="Vista previa de la tienda" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+        <div class="frame-empty" id="frame-empty" hidden></div>
+      </div>
+      <div class="details-view" id="details-view" hidden></div>
+    </div>
+
+    <footer class="artifact-foot">
+      <div class="artifact-status" id="artifact-status">Sin versión todavía</div>
+      <div class="artifact-cta">
+        <button class="ghost-btn" id="rebuild-btn" hidden>Recompilar</button>
+        <button class="primary-btn" id="publish-btn" disabled>Publicar tienda</button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/studio.js" type="module"></script>
+</body>
+</html>

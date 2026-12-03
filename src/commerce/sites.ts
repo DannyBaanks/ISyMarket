@@ -292,7 +292,7 @@ function appendEventTx(db: DB, p: Principal, siteId: string, type: string, data:
 export const SITE_CSP =
   "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation; " +
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http: data:; font-src data:; " +
-  "connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
+  "connect-src 'none'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'";
 
 function fileResponse(f: { mime: string; content: Uint8Array; sha256: string }, extra: Record<string, string> = {}) {
   return new Response(Buffer.from(f.content), {
