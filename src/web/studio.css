@@ -732,6 +732,9 @@ a:hover { text-decoration: underline; }
 .gemini-slot-btns{display:flex;flex-wrap:wrap;gap:6px}
 .gemini-slot-btns .primary-btn,.gemini-slot-btns .pill-btn{flex:1;justify-content:center;font-size:.75rem;padding:6px 8px}
 .gemini-grid-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--border);flex-wrap:wrap}
+.gemini-section{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.gemini-section + .gemini-section{border-top:1px solid var(--border);padding-top:10px}
+.gemini-section-title{font-size:.74rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .gemini-open-btn{white-space:nowrap}
 .gemini-dropzone{border:1.5px dashed var(--border);border-radius:9px;padding:14px;text-align:center;font-size:.8rem;color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s}
 .gemini-dropzone:hover,.gemini-dropzone:focus,.gemini-dropzone.over{border-color:var(--accent);background:rgba(59,130,246,.08);outline:none;color:var(--fg)}

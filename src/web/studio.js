@@ -397,8 +397,21 @@ function renderTopbar() {
   toggleBtn.hidden = false;
 }
 
+let pendingMessagesRender = false;
 function renderMessages(forceScroll = false) {
   const box = $("#messages");
+  const active = document.activeElement;
+  if (!forceScroll && active && box.contains(active) && ["SELECT", "INPUT", "TEXTAREA"].includes(active.tagName)) {
+    pendingMessagesRender = true;
+    active.addEventListener("blur", () => {
+      if (pendingMessagesRender) {
+        pendingMessagesRender = false;
+        renderMessages();
+      }
+    }, { once: true });
+    return;
+  }
+  pendingMessagesRender = false;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const thread = state.activeSiteId ? (state.threads[state.activeSiteId] || []) : [];
   box.replaceChildren();
@@ -473,8 +486,12 @@ function renderMessages(forceScroll = false) {
       parts.push(renderChatTemplatePicker(turn));
     }
 
-    if (turn.photoPicker?.candidates?.length) {
-      parts.push(renderChatPhotoPicker(turn));
+    if (turn.photoPickers?.length) {
+      for (const picker of turn.photoPickers) {
+        if (picker?.candidates?.length) parts.push(renderChatPhotoPicker(turn, picker));
+      }
+    } else if (turn.photoPicker?.candidates?.length) {
+      parts.push(renderChatPhotoPicker(turn, turn.photoPicker));
     }
 
     if (turn.geminiCards?.length || turn.geminiCard?.prompt) {
@@ -837,6 +854,7 @@ async function sendPrompt(rawText) {
     const poll = async () => {
       try {
         const s = await api("GET", `/v1/agent-sessions/${sess.id}?after=${after}`);
+        const hadEvents = (s.events?.length || 0) > 0;
         for (const ev of s.events || []) {
           after = Math.max(after, ev.seq);
           if (ev.kind === "tool_call") {
@@ -891,18 +909,28 @@ async function sendPrompt(rawText) {
                 }
               }
             }
-            if ((rawName === "assets.search_candidates" || rawName === "assets.generate_image") && ev.data?.ok !== false) {
+            if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
               if (cands.length) {
-                const prev = agentTurn.photoPicker?.candidates || [];
-                const merged = rawName === "assets.generate_image" ? [...cands, ...prev].slice(0, 8) : cands;
-                agentTurn.photoPicker = {
-                  query: parsedResult?.query || parsedResult?.target?.name || "",
-                  targetSku: parsedResult?.target_sku || null,
-                  targetRole: parsedResult?.target_role || null,
-                  candidates: merged,
-                  assigned: agentTurn.photoPicker?.assigned || {},
-                };
+                const query = parsedResult?.query || parsedResult?.target?.name || "";
+                const targetSku = parsedResult?.target_sku || null;
+                const targetRole = parsedResult?.target_role || null;
+                agentTurn.photoPickers ||= [];
+                const groupKey = targetSku || targetRole || query || "general";
+                const existing = agentTurn.photoPickers.find((p) => (p.targetSku || p.targetRole || p.query || "general") === groupKey);
+                if (existing) {
+                  existing.candidates = rawName.includes("generate_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
+                  existing.query = query || existing.query;
+                } else {
+                  agentTurn.photoPickers.push({
+                    query,
+                    targetSku,
+                    targetRole,
+                    candidates: cands,
+                    assigned: {},
+                  });
+                }
+                agentTurn.photoPicker = agentTurn.photoPickers[agentTurn.photoPickers.length - 1];
               }
             }
           } else if (ev.kind === "assistant" && ev.data?.text) {
@@ -929,7 +957,7 @@ async function sendPrompt(rawText) {
           await loadActiveSite(siteId, true);
           return;
         }
-        renderMessages();
+        if (hadEvents) renderMessages();
       } catch (err) {
         clearInterval(state.pollTimer);
         state.pollTimer = null;
@@ -1401,7 +1429,7 @@ function renderChatGeminiGrid(turn) {
     }
   };
 
-  const cardNodes = cards.map((card) => {
+  const renderSlotCard = (card) => {
     const defaultTarget =
       card.selectedTarget ||
       card.appliedTarget ||
@@ -1516,7 +1544,7 @@ function renderChatGeminiGrid(turn) {
       ),
       fileInput,
     );
-  });
+  };
 
   const sendAllBtn = h("button", {
     type: "button",
@@ -1531,6 +1559,26 @@ function renderChatGeminiGrid(turn) {
     },
   }, savedCount === cards.length && cards.length > 0 ? "Enviar todas y actualizar tienda" : `Enviar (${savedCount}/${cards.length}) y actualizar`);
 
+  const headerCards = cards.filter((c) => !c.targetSku && (c.targetRole === "hero" || c.targetRole === "logo"));
+  const productCards = cards.filter((c) => !headerCards.includes(c));
+  const sections = [];
+  if (headerCards.length) {
+    sections.push(
+      h("div", { class: "gemini-section" },
+        h("div", { class: "gemini-section-title" }, "Encabezado y marca"),
+        h("div", { class: "chat-photo-grid" }, ...headerCards.map(renderSlotCard)),
+      ),
+    );
+  }
+  if (productCards.length) {
+    sections.push(
+      h("div", { class: "gemini-section" },
+        h("div", { class: "gemini-section-title" }, `Productos (${productCards.length})`),
+        h("div", { class: "chat-photo-grid" }, ...productCards.map(renderSlotCard)),
+      ),
+    );
+  }
+
   return h("div", { class: "chat-picker gemini-card" },
     h("div", { class: "chat-picker-head" },
       h("div", {},
@@ -1543,7 +1591,7 @@ function renderChatGeminiGrid(turn) {
         onclick: () => window.open(geminiUrl, "_blank", "noopener"),
       }, "Abrir Gemini ↗"),
     ),
-    h("div", { class: "chat-photo-grid" }, ...cardNodes),
+    ...sections,
     h("div", { class: "gemini-grid-foot" },
       h("span", { class: "detail-muted" },
         savedCount === 0
@@ -1555,15 +1603,20 @@ function renderChatGeminiGrid(turn) {
   );
 }
 
-function renderChatPhotoPicker(turn) {
-  const picker = turn.photoPicker;
+function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
   const products = state.activeSite?.products || [];
-  const defaultTarget = picker.targetSku || products[0]?.sku || "__hero__";
+  const defaultTarget = picker.targetSku || (picker.targetRole === "logo" ? "__logo__" : picker.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+  const targetProd = picker.targetSku ? products.find((p) => p.sku === picker.targetSku) : null;
+  const heading = targetProd
+    ? `Fotos para ${targetProd.name}${picker.query ? ` (${picker.query})` : ""}`
+    : picker.targetRole === "hero"
+      ? `Fotos para Portada${picker.query ? ` (${picker.query})` : ""}`
+      : `Fotos con licencia${picker.query ? `: ${picker.query}` : ""}`;
 
   return h("div", { class: "chat-picker" },
     h("div", { class: "chat-picker-head" },
       h("div", {},
-        h("strong", {}, `Fotos con licencia${picker.query ? `: ${picker.query}` : ""}`),
+        h("strong", {}, heading),
         h("span", {}, "Selecciona el producto o logo y haz clic en Usar foto (aprobación humana en 1 clic)."),
       ),
     ),
