@@ -404,7 +404,7 @@ async function site(id, opts = {}) {
     vit.el);
 
   const panel = h("div", { role: "tabpanel", id: "site-panel", tabindex: "-1" });
-  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null]];
+  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null], ["ledger", "Libro y derechos"]];
   const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Secciones del sitio" });
   const showTab = async (key, focus = false) => {
     if (key !== siteTab && leaveGuard && !(await leaveGuard())) return;
@@ -413,7 +413,7 @@ async function site(id, opts = {}) {
     for (const b of tablist.children) { const on = b.dataset.tab === key; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
     panel.setAttribute("aria-labelledby", "tab-" + key);
     vit.focus(-1);
-    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab }[key];
+    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab, ledger: ledgerTab }[key];
     fill(panel, h("div", { class: "enter" }, await fn(ctx, vit)));
   };
   for (const [key, label, count] of TABS) tablist.append(h("button", { role: "tab", id: "tab-" + key, "data-tab": key, "aria-controls": "site-panel", onclick: () => showTab(key) }, label, count != null && h("span", { class: "count" }, count)));
@@ -567,7 +567,28 @@ function catalogTab(ctx, vit) {
       h("button", { class: "primary", onclick: add }, icon("plus"), "Agregar producto")),
     rows.length ? h("div", { class: "catalog-head", "aria-hidden": "true" }, h("span", {}), h("span", {}, "Producto"), h("span", {}, "Categoría"), h("span", {}, "Precio"), h("span", {})) : null,
     dl, list, savebar,
-    h("details", { class: "bulk", style: "margin-top:24px" }, h("summary", {}, "Opciones avanzadas: importar varios a la vez"),
+    h("details", { class: "bulk", style: "margin-top:24px" }, h("summary", {}, "Importar CSV con validación (GTIN, precios, stock y excepciones)"),
+      (() => {
+        const csvBox = h("textarea", { rows: 5, "aria-label": "CSV de catálogo", placeholder: "sku,name,price,cost,gtin,stock_qty,category\nPEPSI600,Pepsi Original 600 ml,18.00,12.00,7501031311309,24,Bebidas" });
+        const previewOut = h("div", { style: "display:grid;gap:8px" });
+        return h("div", { style: "display:grid;gap:8px;margin-top:8px" },
+          h("p", { class: "meta", style: "margin:0" }, "Previsualiza antes de guardar: valida GTIN (conserva ceros), precios MXN y reporta excepciones sin inventar datos."),
+          csvBox,
+          h("div", { class: "row" },
+            h("button", { onclick: run(async () => {
+              const r = await api("POST", `/v1/sites/${id}/catalog/import/preview`, { csv: csvBox.value });
+              fill(previewOut,
+                h("div", { class: "notice" }, `Previsualización: ${r.valid_count} válidas · ${r.exception_count} excepciones de ${r.total_rows} filas.`),
+                r.exceptions.length ? h("ul", { class: "meta" }, r.exceptions.map((ex) => h("li", {}, `Fila ${ex.row} (${ex.sku || "sin SKU"}): ${ex.error}`))) : null,
+                r.valid_count > 0 ? h("div", {}, h("button", { class: "primary", onclick: run(async () => {
+                  const c = await api("POST", `/v1/sites/${id}/catalog/import/commit`, { csv: csvBox.value, idempotency_key: "ui-" + crypto.randomUUID(), allow_partial: true });
+                  toast(`Importación lista: ${c.created} creados, ${c.updated} actualizados`);
+                  route("site", id, { tab: "catalog" });
+                }) }, icon("check"), `Confirmar e importar ${r.valid_count} filas válidas`)) : null);
+            }) }, "Previsualizar CSV")),
+          previewOut);
+      })()),
+    h("details", { class: "bulk", style: "margin-top:12px" }, h("summary", {}, "Opciones avanzadas: importar varios con plecas (|)"),
       h("div", { style: "display:grid;gap:8px;margin-top:8px" }, h("p", { class: "meta", style: "margin:0" }, "Una línea por producto: CLAVE | nombre | precio | categoría | imagen https. Se agregan a la lista; nada se guarda hasta que pulses «Guardar catálogo»."), bulk,
         h("div", {}, h("button", { onclick: () => {
           const added = bulk.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku: sku || slugify(name).toUpperCase(), name: name || "", price: price || "", category: category || "", image_url: image_url || "", description: "", orig: {}, state: "added", skuTouched: true }; });
@@ -834,6 +855,84 @@ function tillTab(ctx) {
     orders.length ? h("div", { class: "table-wrap" }, h("table", { class: "orders" }, h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", { style: "text-align:right" }, "Total"))),
       h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", { class: "num" }, money(o.total_cents)))))))
       : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página.")));
+}
+
+// ---- operational ledger & licensed assets (M1-M4)
+async function ledgerTab(ctx) {
+  const { id } = ctx;
+  const [summary, reconcile, entriesRes] = await Promise.all([
+    api("GET", `/v1/sites/${id}/accounting/summary`),
+    api("GET", `/v1/sites/${id}/accounting/reconcile`),
+    api("GET", `/v1/sites/${id}/accounting/entries?limit=25`),
+  ]);
+  const m = summary.metrics;
+  const kpi = (label, value, note, tone = "") =>
+    h("div", { class: "card", style: "display:grid;gap:4px" },
+      h("span", { class: "eyebrow" }, label),
+      h("div", { style: "font-family:var(--font-display);font-size:1.35rem;font-weight:600" }, value),
+      note && h("span", { class: "meta" }, note),
+      tone && h("span", { class: "chip " + tone, style: "justify-self:start;margin-top:4px" }, tone === "ok" ? "Confirmado" : tone === "warn" ? "Simulado" : "Operativo"));
+
+  const exportCsv = run(async () => {
+    const res = await fetch(`/v1/sites/${id}/accounting/export.csv`, { headers: { authorization: "Bearer " + token() } });
+    if (!res.ok) throw new Error("No se pudo exportar CSV");
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `libro-${ctx.s.slug}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("CSV del libro operativo descargado");
+  });
+
+  // Licensed asset resolver panel (ProductMatcher + RightsGate)
+  const qName = h("input", { placeholder: "Ej.: Pepsi Original 600 ml o Taco al pastor", "aria-label": "Nombre del producto a buscar" });
+  const qGtin = h("input", { placeholder: "GTIN opcional (ej. 7501031311309)", "aria-label": "GTIN opcional" });
+  const assetResults = h("div", { style: "display:grid;gap:8px;margin-top:12px" });
+  const runSearch = run(async () => {
+    const res = await api("POST", `/v1/sites/${id}/assets/search`, { name: qName.value, gtin: qGtin.value || null, region: "MX" });
+    fill(assetResults,
+      h("p", { class: "meta", style: "margin:0" }, `${res.metrics.total_candidates} candidatos (${res.metrics.exact_allowed} exactos permitidos · ${res.metrics.review_count} en revisión · ${res.metrics.blocked_count} bloqueados · ${res.metrics.latency_ms} ms)`),
+      res.candidates.length ? res.candidates.map((c) => h("div", { class: "card", style: "display:grid;gap:6px" },
+        h("div", { class: "row" },
+          h("span", { class: "chip " + (c.rights.decision === "ALLOWED" ? "ok" : c.rights.decision === "REVIEW" ? "warn" : "danger") }, `Derechos: ${c.rights.decision}`),
+          h("span", { class: "chip " + (c.match.status === "EXACT" ? "live" : "") }, `Coincidencia: ${c.match.status}`),
+          h("span", { class: "meta" }, `${c.source_kind} · ${c.license_code}`)),
+        h("b", {}, c.title),
+        c.attribution_text && h("span", { class: "meta" }, "Crédito: ", c.attribution_text),
+        h("span", { class: "meta" }, (c.rights.reasons || []).join(" · "))))
+        : h("div", { class: "empty" }, "Sin candidatos para esta búsqueda."));
+  });
+
+  return h("section", {},
+    h("div", { class: "section-head" },
+      h("div", {}, h("h2", {}, "Libro operativo"), h("p", {}, summary.disclaimer)),
+      h("div", { class: "row" },
+        h("span", { class: "chip " + (reconcile.ok ? "ok" : "danger") }, reconcile.ok ? "Conciliación OK" : "Revisar conciliación"),
+        h("button", { onclick: exportCsv }, "Exportar CSV"))),
+    h("div", { class: "grid" },
+      kpi("Vendido (pedidos)", fmtMoney(m.ordered_cents), "Importe de órdenes registradas"),
+      kpi("Cobrado confirmado", fmtMoney(m.collected_confirmed_cents), "Liquidado por pey real", "ok"),
+      kpi("Cobrado simulado", fmtMoney(m.collected_simulated_cents), "Pagos de prueba (fixture)", "warn"),
+      kpi("Por cobrar", fmtMoney(m.receivable_cents), "Pedidos abiertos pendientes"),
+      kpi("Costo de ventas conocido", fmtMoney(m.known_cogs_cents), `Cobertura de costos: ${summary.cost_coverage}`),
+      kpi("Utilidad bruta", m.gross_profit_cents === null ? "No estimada" : fmtMoney(m.gross_profit_cents), m.gross_profit_cents === null ? "Faltan costos en uno o más productos" : "Sólo con cobertura completa de costos")),
+    h("h2", {}, "Asientos recientes"),
+    entriesRes.entries.length
+      ? h("div", { class: "table-wrap" }, h("table", { class: "orders" },
+          h("thead", {}, h("tr", {}, h("th", {}, "Fecha"), h("th", {}, "Tipo"), h("th", {}, "Origen"), h("th", {}, "Detalle"), h("th", { style: "text-align:right" }, "Monto"))),
+          h("tbody", {}, entriesRes.entries.map((e) => h("tr", {},
+            h("td", {}, when(e.occurred_at)),
+            h("td", {}, h("span", { class: "chip " + (e.simulated ? "warn" : "ok") }, e.kind)),
+            h("td", {}, e.simulated ? "Simulado" : "Operativo"),
+            h("td", {}, e.memo || e.ref_id),
+            h("td", { class: "num" }, money(e.amount_cents)))))))
+      : h("div", { class: "empty" }, h("b", {}, "Sin asientos todavía"), h("span", {}, "Los pedidos y cobros generan asientos balanceados automáticamente.")),
+    h("h2", {}, "Imágenes con derechos (ProductMatcher + RightsGate)"),
+    h("p", { class: "meta" }, "Identidad del producto, licencia comercial y aprobación humana son tres compuertas separadas. Los candidatos REVIEW o BLOCKED nunca se publican."),
+    h("div", { class: "fields" }, qName, qGtin),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "primary", onclick: runSearch }, "Buscar candidatos con derechos")),
+    assetResults);
 }
 
 // ---------- payments (contracts) ----------

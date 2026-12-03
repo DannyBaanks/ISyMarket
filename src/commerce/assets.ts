@@ -77,14 +77,14 @@ function normToken(s: unknown): string {
     .trim();
 }
 
-function normalizePackaging(raw: unknown): string {
+function normalizePackaging(raw: unknown, allowRawFallback = true): string {
   const t = normToken(raw);
   if (!t) return "";
   if (/(botella|pet|bottle|vidrio|glass)/.test(t)) return "botella";
   if (/(lata|can|aluminio)/.test(t)) return "lata";
   if (/(bolsa|bag|pouch)/.test(t)) return "bolsa";
   if (/(caja|box|carton|tetrapak)/.test(t)) return "caja";
-  return t;
+  return allowRawFallback ? t : "";
 }
 
 function normalizeVariant(raw: unknown, nameFallback = ""): string {
@@ -136,7 +136,7 @@ export function normalizeProductIdentity(input: {
   }
   const name = sanitizeUntrustedText(input.name ?? "", 120);
   const { qty, family } = normalizeContent(input.content_value, input.content_unit, name);
-  const pack = normalizePackaging(input.packaging || name);
+  const pack = input.packaging ? normalizePackaging(input.packaging, true) : normalizePackaging(name, false);
   const brand = normToken(input.brand);
   const variant = normalizeVariant(input.variant, name);
   const region = normToken(input.region || "mx").toUpperCase() || "MX";

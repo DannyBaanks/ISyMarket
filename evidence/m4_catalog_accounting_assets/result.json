@@ -1,0 +1,14 @@
+{
+  "verdict": "PASS",
+  "vitrina_modes": {
+    "desktop": "3d",
+    "mobile": "3d",
+    "no_webgl": "flat:sin WebGL"
+  },
+  "shots": [
+    "desktop_ledger.png",
+    "mobile_ledger.png",
+    "desktop_nowebgl.png"
+  ],
+  "console_errors": []
+}

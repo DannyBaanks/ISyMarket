@@ -205,3 +205,34 @@ catálogo vivo, porque tocan la lógica de pedidos.
 
 **Evidencia.** `evidence/ui_redesign/{before,after,after_nowebgl}` (8 pantallas, escritorio y móvil,
 0 errores de consola). Checks de UI (xss, onboarding, store, payment) actualizados a la nueva UI y en verde.
+
+## 2026-12-02 · Hitos M0–M4: CatalogEngine, AccountingEngine, Licensed Asset Resolver y Taller extendido
+
+**M0 (e4e66f2).** Tienda pública (`publicCatalog`) y pedidos online (`createOnlineOrder`) leen exclusivamente el
+snapshot publicado (`site_versions`), nunca el borrador vivo. Órdenes guardan `site_version_id`, moneda MXN y totales
+inmutables; `expected_version_id` desactualizado responde `409 VERSION_MISMATCH`. Pruebas de `workbench.test.ts`
+herméticas frente a `XDG_CONFIG_HOME`.
+
+**M1 (c249bb1).** `CatalogEngine` (`src/commerce/catalog_engine.ts`): separación producto global (`catalog_products`,
+GTIN-8/12/13/14 con ceros preservados y checksum GS1, o NULL para artesanales) vs oferta por negocio
+(`merchant_offers`, SKU por tenant), inventario transaccional anti-sobreventa (`inventory_movements` append-only) e
+importación CSV con mapeo, previsualización, excepciones y commit idempotente. `AccountingEngine`
+(`src/commerce/accounting.ts`): libro operativo local append-only en minor units MXN con doble partida balanceada,
+reversas compensatorias, separación estricta vendido / cobrado confirmado / cobrado simulado / por cobrar, protección
+ante costos desconocidos (`gross_profit_cents: null`), conciliación y export CSV anti-formula-injection.
+
+**M2 (c80ba1c).** `src/commerce/assets.ts`: pipeline `ProductMatcher` + `RightsGate` separado (`ALLOWED`/`REVIEW`/`BLOCKED`)
++ `AssetRegistry` multitenant. Política conservadora (NC/UNKNOWN/expirado/revocado bloqueados; OFF en `REVIEW`;
+aprobación humana nunca sustituye derechos; rollback bloquea resurrección de activos revocados con `409 ASSET_BLOCKED`).
+Seguridad de ingesta: anti-SSRF/IP privada/allowlist, magic bytes PNG/JPEG/WebP, rechazo de SVG activo y sanitización
+`UNTRUSTED_DATA`.
+
+**M3 (a52e273).** Herramientas tipadas del Taller (`catalog.*`, `assets.*`, `accounting.*`) en `src/agents/workbench.ts`
+con audit trail en `events`, sin SQL/shell/publicación/mutación contable directa, y prueba E2E completa CSV → orden →
+pago fixture → resumen reconciliado.
+
+**M4.** Pestaña «Libro y derechos» + importador CSV con previsualización en `src/web/app.js`; corrección de
+`normalizePackaging` descubierta al revisar las capturas reales. Suite completa: 143/143 pass, `tsc --noEmit` limpio,
+`ui_xss_check` PASS, capturas desktop/móvil/no-WebGL (`flat:sin WebGL`) y reporte con SHA-256 en
+`evidence/m4_catalog_accounting_assets/`. Pey real sigue `BLOCKED`; proveedores externos de imágenes en vivo siguen
+`NOT_DEMONSTRATED` (fixtures ≠ permisos reales).
