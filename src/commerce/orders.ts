@@ -6,6 +6,7 @@ import { actsForProvider } from "../market/catalog";
 import { mxnToCents, PeyError, type PeyClient, type PeyTransaction } from "../payments/pey_client";
 import type { PaymentsConfig } from "../payments/payments";
 import { publishedSnapshot } from "./sites";
+import type { ProductVariantGroup, ShippingSpec } from "./sitegen";
 import { releaseOrderInventoryInTx, reserveOrderInventoryInTx } from "./catalog_engine";
 import { recordOrderBookedInTx, recordOrderCogsInTx, recordOrderPaymentInTx, reverseOrderEntriesInTx } from "./accounting";
 
@@ -70,6 +71,8 @@ function publicView(db: DB, o: Record<string, any>) {
     subtotal_cents: o.subtotal_cents || o.total_cents,
     discount_cents: o.discount_cents ?? 0,
     tax_cents: o.tax_cents ?? 0,
+    shipping_cents: o.shipping_cents ?? 0,
+    delivery: typeof o.delivery === "string" && o.delivery ? JSON.parse(o.delivery) : {},
     total_cents: o.total_cents,
     concept: o.concept,
     status: o.status,
@@ -84,32 +87,113 @@ function siteForOrders(db: DB, slug: string) {
   return s;
 }
 
+type CatalogItem = {
+  sku: string;
+  name: string;
+  price_cents: number;
+  variants?: ProductVariantGroup[];
+  shippable?: boolean;
+};
+
+function normalizeVariantSelection(raw: unknown, groups: ProductVariantGroup[] | undefined, sku: string): Record<string, string> | undefined {
+  if (!groups || !groups.length) return undefined;
+  let obj: Record<string, unknown> = {};
+  if (typeof raw === "string" && groups.length === 1) {
+    obj = { [groups[0]!.label]: raw };
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  } else {
+    throw invalid(`product ${sku} requires selecting: ${groups.map((g) => g.label).join(", ")}`);
+  }
+  const chosen: Record<string, string> = {};
+  for (const g of groups) {
+    const val = typeof obj[g.label] === "string" ? (obj[g.label] as string).trim() : "";
+    if (!g.options.includes(val)) {
+      throw invalid(`product ${sku}: invalid ${g.label} (expected one of: ${g.options.join(", ")})`);
+    }
+    chosen[g.label] = val;
+  }
+  return chosen;
+}
+
 function normalizeRequestedItems(raw: unknown) {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ITEMS) throw invalid(`items must be a list of 1-${MAX_ITEMS}`);
-  const merged = new Map<string, number>();
+  const rows: Array<{ sku: string; qty: number; variant?: unknown }> = [];
   for (const [i, it] of raw.entries()) {
     const o = (it ?? {}) as Record<string, unknown>;
     const sku = typeof o.sku === "string" ? o.sku : "";
     const qty = o.qty;
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(sku)) throw invalid(`items[${i}].sku is invalid`);
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw invalid(`items[${i}].qty must be 1-${MAX_QTY}`);
-    merged.set(sku, (merged.get(sku) ?? 0) + qty);
+    rows.push({ sku, qty, variant: o.variant });
   }
-  return merged;
+  return rows;
 }
 
-function priceFromCatalog(catalog: Array<{ sku: string; name: string; price_cents: number }>, raw: unknown) {
-  const merged = normalizeRequestedItems(raw);
+function priceFromCatalog(catalog: CatalogItem[], raw: unknown) {
+  const requested = normalizeRequestedItems(raw);
   const bySku = new Map(catalog.map((p) => [p.sku, p]));
-  const items = [...merged].map(([sku, qty]) => {
-    const p = bySku.get(sku);
-    if (!p) throw invalid(`product ${sku} is not available`);
-    if (qty > MAX_QTY) throw invalid(`qty for ${sku} exceeds ${MAX_QTY}`);
-    return { sku, name: p.name, unit_cents: p.price_cents, qty, line_cents: p.price_cents * qty, currency: "MXN" };
-  });
+  const merged = new Map<string, { sku: string; p: CatalogItem; qty: number; variant?: Record<string, string> }>();
+  for (const r of requested) {
+    const p = bySku.get(r.sku);
+    if (!p) throw invalid(`product ${r.sku} is not available`);
+    const variant = normalizeVariantSelection(r.variant, p.variants, r.sku);
+    const key = variant ? `${r.sku}::${canonical(variant)}` : r.sku;
+    const prev = merged.get(key);
+    const qty = (prev?.qty ?? 0) + r.qty;
+    if (qty > MAX_QTY) throw invalid(`qty for ${r.sku} exceeds ${MAX_QTY}`);
+    merged.set(key, { sku: r.sku, p, qty, variant });
+  }
+  const items = [...merged.values()].map(({ sku, p, qty, variant }) => ({
+    sku,
+    name: p.name,
+    unit_cents: p.price_cents,
+    qty,
+    line_cents: p.price_cents * qty,
+    currency: "MXN",
+    ...(variant ? { variant } : {}),
+  }));
   const total = items.reduce((a, b) => a + b.line_cents, 0);
   if (total > MAX_ORDER_CENTS) throw invalid("order total exceeds the per-order ceiling");
-  return { items, total };
+  return { items, total, bySku };
+}
+
+function computeDelivery(
+  shipping: ShippingSpec | null | undefined,
+  rawDelivery: unknown,
+  items: Array<{ sku: string; name: string }>,
+  bySku: Map<string, CatalogItem>,
+  subtotalCents: number,
+): { shipping_cents: number; delivery: Record<string, unknown> } {
+  if (rawDelivery === undefined || rawDelivery === null) {
+    return { shipping_cents: 0, delivery: { mode: "PICKUP" } };
+  }
+  if (typeof rawDelivery !== "object" || Array.isArray(rawDelivery)) throw invalid("delivery must be an object");
+  const d = rawDelivery as Record<string, unknown>;
+  const mode = typeof d.mode === "string" ? d.mode.toUpperCase() : "PICKUP";
+  if (mode !== "PICKUP" && mode !== "DELIVERY") throw invalid("delivery.mode must be PICKUP or DELIVERY");
+  if (mode === "PICKUP") {
+    return {
+      shipping_cents: 0,
+      delivery: { mode: "PICKUP", ...(shipping?.pickup_address ? { pickup_address: shipping.pickup_address } : {}) },
+    };
+  }
+  if (!shipping?.delivery_enabled) throw invalid("home delivery is not enabled for this store");
+  for (const it of items) {
+    const p = bySku.get(it.sku);
+    if (p && p.shippable === false) {
+      throw invalid(`${p.name} solo está disponible para recoger en tienda`);
+    }
+  }
+  const address = cleanNote(d.address);
+  if (!address || address.length < 5) throw invalid("delivery.address is required for home delivery");
+  const zone = cleanNote(d.zone);
+  const freeOver = shipping.free_over_cents;
+  const shippingCents = freeOver !== null && subtotalCents >= freeOver ? 0 : shipping.flat_fee_cents;
+  return {
+    shipping_cents: shippingCents,
+    delivery: { mode: "DELIVERY", address, ...(zone ? { zone } : {}) },
+  };
 }
 
 function priceItems(db: DB, siteId: string, raw: unknown) {
@@ -131,19 +215,22 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
     if (typeof body.expected_version === "number" && body.expected_version !== snap.n) {
       throw conflict("store catalog version changed; refresh prices before confirming", "VERSION_MISMATCH");
     }
-    const { items, total } = priceFromCatalog(snap.products, body.items);
+    const { items, total: subtotal, bySku } = priceFromCatalog(snap.products, body.items);
+    const { shipping_cents, delivery } = computeDelivery(snap.spec.shipping, body.delivery, items, bySku, subtotal);
+    const total = subtotal + shipping_cents;
+    if (total > MAX_ORDER_CENTS) throw invalid("order total exceeds the per-order ceiling");
     const open = (db.query("SELECT COUNT(*) AS n FROM orders WHERE site_id = ? AND status = 'OPEN' AND created_at > ?").get(s.id, new Date(Date.now() - 3600_000).toISOString()) as { n: number }).n;
     if (open >= 500) throw new MarketError(429, "STORE_BUSY", "too many open orders for this store; try again later");
     const id = newId("ord");
     const now = nowIso();
     const costInfo = reserveOrderInventoryInTx(db, s.id, id, items, "public");
     db.query(
-      `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,'ONLINE','MXN',?,?,0,0,?,?,?,?,'OPEN',NULL,?,?)`,
-    ).run(id, s.id, snap.versionId, JSON.stringify(items), total, total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
+      `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, shipping_cents, delivery, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
+       VALUES (?,?,?,'ONLINE','MXN',?,?,0,0,?,?,?,?,?,?,'OPEN',NULL,?,?)`,
+    ).run(id, s.id, snap.versionId, JSON.stringify(items), subtotal, shipping_cents, JSON.stringify(delivery), total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
     recordOrderBookedInTx(db, s.id, s.provider_id, id, total, 0, "public");
     recordOrderCogsInTx(db, s.id, s.provider_id, id, costInfo, "public");
-    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", total_cents: total } });
+    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", subtotal_cents: subtotal, shipping_cents, total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
 }

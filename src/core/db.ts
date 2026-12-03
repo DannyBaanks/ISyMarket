@@ -411,22 +411,40 @@ CREATE TABLE IF NOT EXISTS site_products (
   category    TEXT NOT NULL DEFAULT '',
   price_cents INTEGER NOT NULL CHECK (price_cents > 0),
   image_url   TEXT NOT NULL DEFAULT '',
+  variants    TEXT NOT NULL DEFAULT '[]',
+  shippable   INTEGER NOT NULL DEFAULT 1 CHECK (shippable IN (0,1)),
   active      INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   position    INTEGER NOT NULL DEFAULT 0,             -- order the merchant listed them in
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
   UNIQUE (site_id, sku)
 );
+CREATE TABLE IF NOT EXISTS site_media (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  filename    TEXT NOT NULL DEFAULT '',
+  mime        TEXT NOT NULL CHECK (mime IN ('image/png','image/jpeg','image/webp')),
+  bytes       INTEGER NOT NULL CHECK (bytes > 0),
+  width       INTEGER,
+  height      INTEGER,
+  sha256      TEXT NOT NULL,
+  content     BLOB NOT NULL,
+  uploaded_by TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_media_site ON site_media(site_id, created_at);
 CREATE TABLE IF NOT EXISTS orders (
   id              TEXT PRIMARY KEY,
   site_id         TEXT NOT NULL REFERENCES sites(id),
   site_version_id TEXT REFERENCES site_versions(id),    -- immutable published version used to price the order
   channel         TEXT NOT NULL CHECK (channel IN ('ONLINE','POS')),
   currency        TEXT NOT NULL DEFAULT 'MXN',
-  items           TEXT NOT NULL,                        -- JSON snapshot: sku, name, unit_cents, qty, line_cents, currency
+  items           TEXT NOT NULL,                        -- JSON snapshot: sku, name, unit_cents, qty, line_cents, currency, variant?
   subtotal_cents  INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
   discount_cents  INTEGER NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
   tax_cents       INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+  shipping_cents  INTEGER NOT NULL DEFAULT 0 CHECK (shipping_cents >= 0),
+  delivery        TEXT NOT NULL DEFAULT '{}',           -- JSON snapshot: {mode, address?, zone?, notes?}
   total_cents     INTEGER NOT NULL CHECK (total_cents > 0),
   concept         TEXT NOT NULL,
   note            TEXT NOT NULL DEFAULT '',
@@ -678,6 +696,13 @@ function migrate(db: DB) {
     }
     if (!orderCols.includes("discount_cents")) db.exec("ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0");
     if (!orderCols.includes("tax_cents")) db.exec("ALTER TABLE orders ADD COLUMN tax_cents INTEGER NOT NULL DEFAULT 0");
+    if (!orderCols.includes("shipping_cents")) db.exec("ALTER TABLE orders ADD COLUMN shipping_cents INTEGER NOT NULL DEFAULT 0");
+    if (!orderCols.includes("delivery")) db.exec("ALTER TABLE orders ADD COLUMN delivery TEXT NOT NULL DEFAULT '{}'");
+  }
+  const prodCols = (db.query("SELECT name FROM pragma_table_info('site_products')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (prodCols.length) {
+    if (!prodCols.includes("variants")) db.exec("ALTER TABLE site_products ADD COLUMN variants TEXT NOT NULL DEFAULT '[]'");
+    if (!prodCols.includes("shippable")) db.exec("ALTER TABLE site_products ADD COLUMN shippable INTEGER NOT NULL DEFAULT 1");
   }
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");

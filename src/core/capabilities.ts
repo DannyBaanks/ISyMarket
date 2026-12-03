@@ -26,15 +26,18 @@ export interface DeploymentCapabilities {
   };
   storefront: {
     multi_item_cart: "available";
-    product_variants_selector: "unavailable";
+    product_variants_selector: "available";
+    shipping_and_delivery: "available";
+    custom_palette: "available";
+    scroll_animations: "available";
     server_side_pricing_mxn: "available";
     human_only_publish: true;
-    logo_upload: "unavailable";
+    logo_upload: "available";
   };
   catalog_and_assets: {
     licensed_asset_search: "available";
     rights_gate_enforced: true;
-    chat_file_attachments: "unavailable";
+    chat_file_attachments: "available";
     accounting_ledger_summary: "available";
   };
 }
@@ -83,15 +86,18 @@ export function buildDeploymentCapabilities(opts: {
     },
     storefront: {
       multi_item_cart: "available",
-      product_variants_selector: "unavailable",
+      product_variants_selector: "available",
+      shipping_and_delivery: "available",
+      custom_palette: "available",
+      scroll_animations: "available",
       server_side_pricing_mxn: "available",
       human_only_publish: true,
-      logo_upload: "unavailable",
+      logo_upload: "available",
     },
     catalog_and_assets: {
       licensed_asset_search: "available",
       rights_gate_enforced: true,
-      chat_file_attachments: "unavailable",
+      chat_file_attachments: "available",
       accounting_ledger_summary: "available",
     },
   };

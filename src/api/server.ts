@@ -14,7 +14,7 @@ import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../mark
 import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
-import { buildVersion, createSite, getSite, listDeploys, listMySites, listVersions, previewLink, publicCatalog, publishSite, rollbackSite, servePreviewFile, servePublicFile, setProducts, updateSite } from "../commerce/sites";
+import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { availableBackends, cancelSession, getSession, listSessions, startSession, type WorkbenchConfig } from "../agents/workbench";
@@ -184,6 +184,7 @@ r("GET", "/v1/sites", ({ db, principal }) => listMySites(db, principal()));
 r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/sites/:id/media", ({ db, principal, params }) => ({ media: listSiteMedia(db, principal(), params[0]!) }));
 r("POST", "/v1/sites/:id/versions", ({ db, principal, params, opts }) => buildVersion(db, principal(), params[0]!, opts.publicUrl), true, true);
 r("GET", "/v1/sites/:id/versions", ({ db, principal, params }) => listVersions(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => previewLink(db, principal(), params[0]!, params[1]!));
@@ -358,6 +359,51 @@ export function createApp(db: DB, opts: AppOptions) {
         return json(res.status, res.body);
       }
       if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, tooMany);
+      if (req.method === "GET" && url.pathname.startsWith("/media/")) {
+        const m = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
+        const res = m ? serveSiteMedia(db, m[1]!, m[2]!) : null;
+        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      if (req.method === "POST" && /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.test(url.pathname)) {
+        const m = /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.exec(url.pathname)!;
+        if ((retry = limiter.blocked("authFail", ip))) return tooMany(retry);
+        let p: Principal;
+        try {
+          p = authenticate(db, req.headers.get("authorization"));
+        } catch (e) {
+          limiter.hit("authFail", ip);
+          throw e;
+        }
+        if ((retry = limiter.hit("sensitive", p.userId))) return tooMany(retry);
+        const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+        let bytes: Uint8Array;
+        let filename = "foto.jpg";
+        let declaredMime: string | undefined;
+        if (ct.includes("multipart/form-data")) {
+          const form = await req.formData();
+          const f = form.get("file");
+          if (!(f instanceof File)) throw invalid("multipart form must include a 'file' field");
+          if (f.size > 5 * 1024 * 1024) throw invalid("image exceeds 5 MB limit");
+          bytes = new Uint8Array(await f.arrayBuffer());
+          filename = f.name || filename;
+          declaredMime = f.type || undefined;
+        } else {
+          const raw = await req.text();
+          if (raw.length > 8 * 1024 * 1024) throw invalid("body too large");
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = asObject(JSON.parse(raw));
+          } catch {
+            throw invalid("body must be multipart/form-data or JSON with data_base64");
+          }
+          if (typeof parsed.data_base64 !== "string" || !parsed.data_base64) throw invalid("data_base64 is required");
+          const b64 = parsed.data_base64.replace(/^data:[^;]+;base64,/, "");
+          bytes = new Uint8Array(Buffer.from(b64, "base64"));
+          if (typeof parsed.filename === "string" && parsed.filename) filename = parsed.filename;
+          if (typeof parsed.mime === "string" && parsed.mime) declaredMime = parsed.mime;
+        }
+        return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime }));
+      }
       if (req.method === "GET" && url.pathname.startsWith("/s/")) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
         if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });

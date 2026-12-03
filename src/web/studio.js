@@ -35,6 +35,7 @@ const TOOL_LABELS = {
   site_get: "Leyendo tienda actual",
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
+  site_list_media: "Revisando fotos subidas",
   site_build_preview: "Compilando vista previa",
   site_build_version: "Compilando vista previa",
   "catalog.list": "Revisando catálogo",
@@ -88,6 +89,7 @@ const state = {
   activeSite: null,
   activeVersions: [],
   activeOrders: [],
+  pendingFiles: [], // [{ file, previewUrl }]
   previewUrl: null,
   artifactTab: "preview", // preview | shop | details
   viewport: "desktop",
@@ -371,7 +373,14 @@ function renderMessages(forceScroll = false) {
 
   for (const turn of thread) {
     if (turn.role === "user") {
-      box.append(h("div", { class: "turn user" }, h("div", { class: "bubble-user" }, turn.text)));
+      const kids = [];
+      if (turn.photos?.length) {
+        kids.push(h("div", { class: "msg-photos" }, ...turn.photos.map((ph) =>
+          h("img", { src: ph.url, alt: ph.filename || "Foto subida", loading: "lazy" }),
+        )));
+      }
+      kids.push(h("div", { class: "bubble-user" }, turn.text));
+      box.append(h("div", { class: "turn user" }, ...kids));
       continue;
     }
 
@@ -581,8 +590,75 @@ function setRunningUI(running) {
   $("#stop-btn").hidden = !running;
 }
 
+function renderAttachStrip() {
+  const strip = $("#attach-strip");
+  if (!strip) return;
+  if (!state.pendingFiles.length) {
+    strip.hidden = true;
+    strip.replaceChildren();
+    return;
+  }
+  strip.hidden = false;
+  strip.replaceChildren(
+    ...state.pendingFiles.map((item, idx) =>
+      h("div", { class: "attach-chip" },
+        h("img", { src: item.previewUrl, alt: item.file.name }),
+        h("span", {}, item.file.name),
+        h("button", {
+          type: "button",
+          "aria-label": "Quitar " + item.file.name,
+          onclick: () => {
+            URL.revokeObjectURL(item.previewUrl);
+            state.pendingFiles.splice(idx, 1);
+            renderAttachStrip();
+          },
+        }, "×"),
+      ),
+    ),
+  );
+}
+
+function addPendingFiles(fileList) {
+  const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
+  for (const file of [...fileList]) {
+    if (state.pendingFiles.length >= 6) {
+      toast("Máximo 6 fotos por mensaje.");
+      break;
+    }
+    if (!allowed.has(file.type)) {
+      toast("Solo se permiten fotos PNG, JPG o WebP.");
+      continue;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast(`${file.name} supera el límite de 5 MB.`);
+      continue;
+    }
+    state.pendingFiles.push({ file, previewUrl: URL.createObjectURL(file) });
+  }
+  renderAttachStrip();
+}
+
+async function uploadPendingFiles(siteId) {
+  const uploaded = [];
+  const files = state.pendingFiles.splice(0);
+  renderAttachStrip();
+  for (const item of files) {
+    URL.revokeObjectURL(item.previewUrl);
+    const fd = new FormData();
+    fd.append("file", item.file, item.file.name);
+    const headers = {};
+    if (state.account?.token) headers.authorization = `Bearer ${state.account.token}`;
+    const res = await fetch(`/v1/sites/${siteId}/media`, { method: "POST", headers, body: fd });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error?.message || `Error al subir ${item.file.name}`);
+    uploaded.push({ id: j.id, url: j.url, filename: j.filename });
+  }
+  return uploaded;
+}
+
 async function sendPrompt(rawText) {
-  const text = rawText.trim();
+  const hasPhotos = state.pendingFiles.length > 0;
+  const text = rawText.trim() || (hasPhotos ? "Subí estas fotos para usarlas en mi tienda." : "");
   if (!text || state.runningSessionId) return;
 
   $("#prompt").value = "";
@@ -613,8 +689,13 @@ async function sendPrompt(rawText) {
       await refreshSites();
     }
 
+    const uploadedPhotos = hasPhotos ? await uploadPendingFiles(siteId) : [];
+    const agentTask = uploadedPhotos.length
+      ? `${text}\n\n[Fotos subidas por el comerciante (puedes usarlas en productos o logo):\n${uploadedPhotos.map((p) => `- ${p.filename}: ${p.url}`).join("\n")}\n]`
+      : text;
+
     const thread = (state.threads[siteId] ||= []);
-    thread.push({ role: "user", text });
+    thread.push({ role: "user", text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
     const agentTurn = {
       role: "agent",
       backend: state.selectedBackend,
@@ -631,7 +712,7 @@ async function sendPrompt(rawText) {
 
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
       backend: state.selectedBackend,
-      task: text.slice(0, 1950),
+      task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;
     let after = 0;
@@ -740,6 +821,15 @@ function wireEvents() {
   $("#composer").addEventListener("submit", (e) => {
     e.preventDefault();
     sendPrompt(ta.value);
+  });
+  $("#attach-btn")?.addEventListener("click", () => $("#photo-input")?.click());
+  $("#photo-input")?.addEventListener("change", (e) => {
+    if (e.target.files?.length) addPendingFiles(e.target.files);
+    e.target.value = "";
+  });
+  ta.addEventListener("paste", (e) => {
+    const imgs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (imgs.length) addPendingFiles(imgs);
   });
   $("#stop-btn").addEventListener("click", async () => {
     if (!state.runningSessionId) return;

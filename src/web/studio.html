@@ -76,9 +76,14 @@
 
     <div class="composer-wrap">
       <form class="composer" id="composer">
-        <textarea id="prompt" rows="1" placeholder="Describe la tienda que quieres crear o pide un cambio…" autocomplete="off"></textarea>
+        <div class="attach-strip" id="attach-strip" hidden></div>
+        <textarea id="prompt" rows="1" placeholder="Describe la tienda que quieres crear, sube fotos o pide un cambio…" autocomplete="off"></textarea>
         <div class="composer-bar">
           <div class="composer-tools">
+            <input type="file" id="photo-input" accept="image/png,image/jpeg,image/webp" multiple hidden>
+            <button type="button" class="icon-btn attach-btn" id="attach-btn" title="Subir fotos de productos o logo (PNG, JPG, WebP)" aria-label="Subir fotos o logo">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2.5"/><circle cx="7.5" cy="8.5" r="1.2"/><path d="M17 13l-3.6-3.6a1.2 1.2 0 0 0-1.7 0L6 15"/></svg>
+            </button>
             <label class="backend-wrap" title="Motor del agente">
               <span class="backend-dot" id="backend-dot"></span>
               <select id="backend-select" aria-label="Motor del agente"></select>

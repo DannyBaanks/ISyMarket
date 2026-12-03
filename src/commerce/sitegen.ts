@@ -17,14 +17,41 @@ const THEME_DIR = join(VENDOR_DIR, "lab/capabilities/theme/templates");
 export const THEMES = ["conversion", "clean-commerce", "minimal", "dark", "editorial-luxury", "industrial-retail", "technical-dark"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
+export interface PaletteSpec {
+  bg?: string | null;
+  surface?: string | null;
+  primary?: string | null;
+  accent?: string | null;
+  text?: string | null;
+}
+
+export interface ShippingSpec {
+  pickup_enabled: boolean;
+  pickup_address: string;
+  delivery_enabled: boolean;
+  flat_fee_cents: number;
+  free_over_cents: number | null;
+  zones: string[];
+  notes: string;
+}
+
 export interface SiteSpec {
   name: string;
   tagline: string;
   about: string;
   theme: ThemeName;
   accent: string | null;
+  logo_url?: string | null;
+  palette?: PaletteSpec | null;
+  animations?: "subtle" | "none";
+  shipping?: ShippingSpec | null;
   contact: { whatsapp: string; phone: string; email: string; address: string };
   faq: Array<{ q: string; a: string }>;
+}
+
+export interface ProductVariantGroup {
+  label: string;
+  options: string[];
 }
 
 export interface ProductRow {
@@ -34,6 +61,8 @@ export interface ProductRow {
   category: string;
   price_cents: number;
   image_url: string;
+  variants?: ProductVariantGroup[];
+  shippable?: boolean;
 }
 
 /**
@@ -60,25 +89,84 @@ export function validSlug(v: unknown): string {
   return s;
 }
 
-/** Only https/http images; data:, javascript:, protocol-relative and anything else are refused. */
+const LOCAL_MEDIA_RE = /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(png|jpg|webp)$/;
+
+/** Only https/http images or server-stored /media/ uploads; data:, javascript:, protocol-relative and anything else are refused. */
 export function safeImageUrl(v: unknown, field: string): string {
   const s = text(v, field, 500);
   if (!s) return "";
+  if (LOCAL_MEDIA_RE.test(s)) return s;
   let u: URL;
   try {
     u = new URL(s);
   } catch {
-    throw invalid(`${field} must be an absolute https URL`);
+    throw invalid(`${field} must be an absolute https URL or /media/ upload path`);
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") throw invalid(`${field} must be an http(s) URL`);
   return u.toString();
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function optionalHex(v: unknown, field: string): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || !HEX_COLOR_RE.test(v)) throw invalid(`${field} must be #rrggbb`);
+  return v;
 }
 
 export function validateSpec(body: Record<string, unknown>): SiteSpec {
   const theme = (body.theme ?? "conversion") as string;
   if (!(THEMES as readonly string[]).includes(theme)) throw invalid(`theme must be one of ${THEMES.join(", ")}`);
   const accentRaw = body.accent ?? null;
-  if (accentRaw !== null && (typeof accentRaw !== "string" || !/^#[0-9a-fA-F]{6}$/.test(accentRaw))) throw invalid("accent must be #rrggbb");
+  if (accentRaw !== null && (typeof accentRaw !== "string" || !HEX_COLOR_RE.test(accentRaw))) throw invalid("accent must be #rrggbb");
+  const logoRaw = body.logo_url ?? null;
+  const logoUrl = logoRaw === null || logoRaw === "" ? null : safeImageUrl(logoRaw, "logo_url");
+
+  let palette: PaletteSpec | null = null;
+  if (body.palette !== undefined && body.palette !== null) {
+    if (typeof body.palette !== "object" || Array.isArray(body.palette)) throw invalid("palette must be an object");
+    const p = body.palette as Record<string, unknown>;
+    const parsed: PaletteSpec = {
+      bg: optionalHex(p.bg, "palette.bg"),
+      surface: optionalHex(p.surface, "palette.surface"),
+      primary: optionalHex(p.primary, "palette.primary"),
+      accent: optionalHex(p.accent, "palette.accent"),
+      text: optionalHex(p.text, "palette.text"),
+    };
+    if (Object.values(parsed).some((x) => x !== null)) palette = parsed;
+  }
+
+  const animRaw = body.animations ?? "subtle";
+  if (animRaw !== "subtle" && animRaw !== "none") throw invalid("animations must be 'subtle' or 'none'");
+
+  let shipping: ShippingSpec | null = null;
+  if (body.shipping !== undefined && body.shipping !== null) {
+    if (typeof body.shipping !== "object" || Array.isArray(body.shipping)) throw invalid("shipping must be an object");
+    const sh = body.shipping as Record<string, unknown>;
+    const pickupEnabled = sh.pickup_enabled === undefined ? true : Boolean(sh.pickup_enabled);
+    const deliveryEnabled = sh.delivery_enabled === undefined ? false : Boolean(sh.delivery_enabled);
+    const flatFee = sh.flat_fee_cents === undefined || sh.flat_fee_cents === null ? 0 : sh.flat_fee_cents;
+    if (typeof flatFee !== "number" || !Number.isInteger(flatFee) || flatFee < 0 || flatFee > 500_000) {
+      throw invalid("shipping.flat_fee_cents must be an integer 0..500000");
+    }
+    const freeOver = sh.free_over_cents === undefined || sh.free_over_cents === null ? null : sh.free_over_cents;
+    if (freeOver !== null && (typeof freeOver !== "number" || !Number.isInteger(freeOver) || freeOver < 100 || freeOver > 5_000_000)) {
+      throw invalid("shipping.free_over_cents must be null or an integer 100..5000000");
+    }
+    const zonesRaw = sh.zones ?? [];
+    if (!Array.isArray(zonesRaw) || zonesRaw.length > 25) throw invalid("shipping.zones must be a list of at most 25 zones");
+    const zones = zonesRaw.map((z, i) => text(z, `shipping.zones[${i}]`, 80, 1));
+    shipping = {
+      pickup_enabled: pickupEnabled,
+      pickup_address: text(sh.pickup_address, "shipping.pickup_address", 160),
+      delivery_enabled: deliveryEnabled,
+      flat_fee_cents: flatFee,
+      free_over_cents: freeOver,
+      zones,
+      notes: text(sh.notes, "shipping.notes", 300),
+    };
+  }
+
   const c = (body.contact ?? {}) as Record<string, unknown>;
   if (typeof c !== "object" || Array.isArray(c)) throw invalid("contact must be an object");
   const digits = (v: unknown, f: string) => {
@@ -90,7 +178,7 @@ export function validateSpec(body: Record<string, unknown>): SiteSpec {
   if (email && !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(email)) throw invalid("contact.email is not an email address");
   const faqIn = body.faq ?? [];
   if (!Array.isArray(faqIn) || faqIn.length > 12) throw invalid("faq must be a list of at most 12 items");
-  return {
+  const out: SiteSpec = {
     name: text(body.name, "name", 60, 2),
     tagline: text(body.tagline, "tagline", 160),
     about: text(body.about, "about", 800),
@@ -102,6 +190,11 @@ export function validateSpec(body: Record<string, unknown>): SiteSpec {
       return { q: text(o.q, `faq[${i}].q`, 160, 1), a: text(o.a, `faq[${i}].a`, 600, 1) };
     }),
   };
+  if (logoUrl) out.logo_url = logoUrl;
+  if (palette) out.palette = palette;
+  if (animRaw !== "subtle") out.animations = animRaw;
+  if (shipping) out.shipping = shipping;
+  return out;
 }
 
 function loadTheme(name: ThemeName): Record<string, string> {
@@ -126,6 +219,29 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
   const appId = "site_" + slug.replaceAll("-", "_");
   const tokens = loadTheme(spec.theme);
   if (spec.accent) tokens["color-accent"] = spec.accent;
+  if (spec.palette) {
+    if (spec.palette.bg) {
+      tokens["color-bg"] = spec.palette.bg;
+      tokens["color-bg-alt"] = spec.palette.bg;
+    }
+    if (spec.palette.surface) {
+      tokens["color-surface"] = spec.palette.surface;
+      tokens["product-card-bg"] = spec.palette.surface;
+    }
+    if (spec.palette.primary) {
+      tokens["color-accent"] = spec.palette.primary;
+      tokens["color-accent-hover"] = spec.palette.primary;
+      tokens["color-heading"] = spec.palette.primary;
+    }
+    if (spec.palette.accent) {
+      tokens["color-accent-2"] = spec.palette.accent;
+      if (!spec.palette.primary && !spec.accent) tokens["color-accent"] = spec.palette.accent;
+    }
+    if (spec.palette.text) {
+      tokens["color-text"] = spec.palette.text;
+    }
+  }
+  const logoPath = spec.logo_url || "favicon.svg";
   const sections: string[] = [];
   const files: Record<string, string> = {};
 
@@ -138,7 +254,7 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
       eyebrow: es("Pedidos en línea · Pago con CoDi"), title: es(spec.name), tagline: es(spec.tagline),
       cta: es("Hacer pedido"), cta_href: orderPath, cta_target: "_top",
       cta2: es(products.length ? "Ver productos" : "Contacto"), cta2_href: products.length ? "#productos" : "#contacto", cta2_target: "_self",
-      logo: "favicon.svg", art: "", badge: es("Cobro directo al negocio por CoDi"),
+      logo: logoPath, art: "", badge: es("Cobro directo al negocio por CoDi"),
     },
   });
   sections.push("content/hero.iesy");
@@ -148,11 +264,18 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
       Identity: `${appId}.products`, Capability: "product_catalog", Representation: "grid", Anchor: "productos", Nav: es("Productos"),
       Content: {
         heading: es("Productos"), subheading: es("Elige y paga con CoDi desde tu banco"),
-        products: products.map((p) => ({
-          id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: p.category || "General",
-          image: p.image_url, short_description: p.description.slice(0, 140), description: p.description,
-          url: `${orderPath}?sku=${encodeURIComponent(p.sku)}`,
-        })),
+        products: products.map((p) => {
+          const variantHint = p.variants?.length
+            ? " · " + p.variants.map((v) => `${v.label}: ${v.options.join(" / ")}`).join(" · ")
+            : "";
+          const shipHint = p.shippable === false ? " · Solo en tienda" : "";
+          const fullDesc = `${p.description}${variantHint}${shipHint}`.trim();
+          return {
+            id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: p.category || "General",
+            image: p.image_url, short_description: fullDesc.slice(0, 160), description: fullDesc,
+            url: `${orderPath}?sku=${encodeURIComponent(p.sku)}`,
+          };
+        }),
       },
     });
     sections.push("content/products.iesy");
@@ -187,7 +310,7 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
   files["app.manifest.iesy"] = JSON.stringify(
     {
       Identity: `app.${appId}`, Version: "0.1", Status: "Published", Layer: "Application", Laboratory: "web",
-      Brand: spec.name, Logo: "favicon.svg", Language: { default: "es", supported: ["es"] },
+      Brand: spec.name, Logo: logoPath, Language: { default: "es", supported: ["es"] },
       Theme: "theme/site.iesy", Seo: "content/seo.iesy", Layout: "single_page",
       Pages: [{ slug: "index", sections }],
       Footer: { line: es(`${spec.name} — sitio creado con ISyMarket`), meta: "Materializado por ISyCo Web Laboratory (webbench)" },

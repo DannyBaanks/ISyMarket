@@ -5,8 +5,8 @@ import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, 
 import { actsForProvider } from "../market/catalog";
 import { BuildError, materializeSite } from "./build";
 import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
-import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type SiteSpec } from "./sitegen";
-import { assertVersionAssetsAllowed } from "./assets";
+import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type ProductVariantGroup, type SiteSpec } from "./sitegen";
+import { assertVersionAssetsAllowed, validateImageBinary } from "./assets";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -31,10 +31,34 @@ function requireOwner(db: DB, p: Principal, site: Record<string, any>) {
   if (!actsForProvider(db, p, site.provider_id)) throw notFound("site not found");
 }
 
+function parseVariants(raw: unknown): ProductVariantGroup[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as ProductVariantGroup[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 function products(db: DB, siteId: string, onlyActive = true): ProductRow[] {
-  return db
-    .query(`SELECT sku, name, description, category, price_cents, image_url FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
-    .all(siteId) as ProductRow[];
+  const rows = db
+    .query(`SELECT sku, name, description, category, price_cents, image_url, variants, shippable FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
+    .all(siteId) as Array<Record<string, any>>;
+  return rows.map((r) => {
+    const v = parseVariants(r.variants);
+    const out: ProductRow = {
+      sku: r.sku,
+      name: r.name,
+      description: r.description,
+      category: r.category,
+      price_cents: r.price_cents,
+      image_url: r.image_url,
+    };
+    if (v.length) out.variants = v;
+    if (r.shippable === 0) out.shippable = false;
+    return out;
+  });
 }
 
 export function createSite(db: DB, p: Principal, body: Record<string, unknown>) {
@@ -78,7 +102,37 @@ export function validateProducts(list: unknown) {
     const price = o.price_cents;
     if (typeof price !== "number" || !Number.isInteger(price) || price < 100 || price > 10_000_000) throw invalid(`products[${i}].price_cents must be an integer 100..10000000`);
     const t = (v: unknown, f: string, max: number, min = 0) => siteText(v, `products[${i}].${f}`, max, min);
-    return { sku, name: t(o.name, "name", 80, 1), description: t(o.description, "description", 600), category: t(o.category, "category", 40), price_cents: price, image_url: safeImageUrl(o.image_url, `products[${i}].image_url`) };
+    const variantsRaw = o.variants ?? [];
+    if (!Array.isArray(variantsRaw) || variantsRaw.length > 3) throw invalid(`products[${i}].variants must be a list of at most 3 groups`);
+    const seenLabels = new Set<string>();
+    const variants: ProductVariantGroup[] = variantsRaw.map((vr, vi) => {
+      const vo = (vr ?? {}) as Record<string, unknown>;
+      const label = siteText(vo.label, `products[${i}].variants[${vi}].label`, 40, 1);
+      if (seenLabels.has(label.toLowerCase())) throw invalid(`products[${i}].variants: duplicate label ${label}`);
+      seenLabels.add(label.toLowerCase());
+      if (!Array.isArray(vo.options) || vo.options.length < 1 || vo.options.length > 20) {
+        throw invalid(`products[${i}].variants[${vi}].options must be a list of 1-20 values`);
+      }
+      const seenOpts = new Set<string>();
+      const options = vo.options.map((opt, oi) => {
+        const val = siteText(opt, `products[${i}].variants[${vi}].options[${oi}]`, 40, 1);
+        if (seenOpts.has(val.toLowerCase())) throw invalid(`products[${i}].variants[${vi}]: duplicate option ${val}`);
+        seenOpts.add(val.toLowerCase());
+        return val;
+      });
+      return { label, options };
+    });
+    const shippable = o.shippable === undefined ? true : Boolean(o.shippable);
+    return {
+      sku,
+      name: t(o.name, "name", 80, 1),
+      description: t(o.description, "description", 600),
+      category: t(o.category, "category", 40),
+      price_cents: price,
+      image_url: safeImageUrl(o.image_url, `products[${i}].image_url`),
+      variants,
+      shippable,
+    };
   });
 }
 
@@ -93,15 +147,66 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
     db.query("UPDATE site_products SET active = 0, updated_at = ? WHERE site_id = ?").run(now, id);
     for (const [pos, r] of rows.entries()) {
       db.query(
-        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, active, position, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,1,?,?,?)
+        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, active, position, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)
          ON CONFLICT (site_id, sku) DO UPDATE SET name = excluded.name, description = excluded.description, category = excluded.category,
-           price_cents = excluded.price_cents, image_url = excluded.image_url, active = 1, position = excluded.position, updated_at = excluded.updated_at`,
-      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, pos, now, now);
+           price_cents = excluded.price_cents, image_url = excluded.image_url, variants = excluded.variants, shippable = excluded.shippable,
+           active = 1, position = excluded.position, updated_at = excluded.updated_at`,
+      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, pos, now, now);
     }
     appendEvent(db, { actor: p.userId, type: "site.products_set", entity: "site", entityId: id, data: { count: rows.length } });
     return { site_id: id, products: products(db, id) };
   }).immediate();
+}
+
+const MIME_TO_EXT: Record<string, "png" | "jpg" | "webp"> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+
+/** Upload a merchant-owned photo (PNG/JPEG/WebP, magic-byte checked, max 5MB) bound to this site. */
+export function uploadSiteMedia(db: DB, p: Principal, siteId: string, input: { bytes: Uint8Array; filename?: string; declaredMime?: string }) {
+  requireScope(p, "site:write");
+  const s = loadSite(db, siteId);
+  requireOwner(db, p, s);
+  const info = validateImageBinary(input.bytes, input.declaredMime);
+  const ext = MIME_TO_EXT[info.mime];
+  if (!ext) throw invalid("only PNG, JPEG or WebP images are supported");
+  const cleanName = siteText(input.filename ?? `foto.${ext}`, "filename", 120) || `foto.${ext}`;
+  return db.transaction(() => {
+    const id = newId("med");
+    const now = nowIso();
+    db.query(
+      `INSERT INTO site_media (id, site_id, filename, mime, bytes, sha256, content, uploaded_by, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    ).run(id, siteId, cleanName, info.mime, info.bytes, info.sha256, input.bytes, p.userId, now);
+    appendEvent(db, { actor: p.userId, type: "site.media_uploaded", entity: "site", entityId: siteId, data: { media_id: id, mime: info.mime, bytes: info.bytes, sha256: info.sha256 } });
+    return { id, url: `/media/${id}.${ext}`, filename: cleanName, mime: info.mime, bytes: info.bytes, sha256: info.sha256, created_at: now };
+  }).immediate();
+}
+
+export function listSiteMedia(db: DB, p: Principal, siteId: string) {
+  const s = loadSite(db, siteId);
+  requireOwner(db, p, s);
+  const rows = db
+    .query("SELECT id, filename, mime, bytes, sha256, created_at FROM site_media WHERE site_id = ? ORDER BY created_at DESC LIMIT 60")
+    .all(siteId) as Array<{ id: string; filename: string; mime: string; bytes: number; sha256: string; created_at: string }>;
+  return rows.map((r) => ({ ...r, url: `/media/${r.id}.${MIME_TO_EXT[r.mime] ?? "jpg"}` }));
+}
+
+export function serveSiteMedia(db: DB, mediaId: string, ext: string): Response | null {
+  const row = db.query("SELECT mime, content, sha256 FROM site_media WHERE id = ?").get(mediaId) as { mime: string; content: Uint8Array; sha256: string } | null;
+  if (!row || MIME_TO_EXT[row.mime] !== ext) return null;
+  return new Response(Buffer.from(row.content), {
+    headers: {
+      "content-type": row.mime,
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "cache-control": "public, max-age=31536000, immutable",
+      etag: `"${row.sha256.slice(0, 32)}"`,
+    },
+  });
 }
 
 export function getSite(db: DB, p: Principal, id: string) {
@@ -143,6 +248,9 @@ function versionRow(db: DB, siteId: string, versionId: unknown) {
  * it gets a preview link (token shown once). Agents bound to the store may do this (site:write);
  * only a person publishes it.
  */
+const SUBTLE_ANIMATION_SNIPPET =
+  `<style data-isymarket-anim>html{scroll-behavior:smooth}@keyframes ismFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}section,article{animation:ismFadeUp .55s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}section,article{animation:none}}</style>`;
+
 export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?: string | null) {
   requireScope(p, "site:write");
   const s = loadSite(db, id);
@@ -165,6 +273,16 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   } catch (e) {
     if (e instanceof BuildError) throw new MarketError(422, "BUILD_FAILED", e.message);
     throw e;
+  }
+  if (spec.animations !== "none") {
+    const idx = built.files.find((f) => f.path === "index.html");
+    if (idx) {
+      const html = new TextDecoder().decode(idx.content);
+      const patched = html.includes("</head>") ? html.replace("</head>", `${SUBTLE_ANIMATION_SNIPPET}</head>`) : html + SUBTLE_ANIMATION_SNIPPET;
+      idx.content = new TextEncoder().encode(patched);
+      idx.sha256 = sha256Hex(idx.content);
+      built.buildSha256 = sha256Hex(built.files.map((f) => `${f.path}\t${f.sha256}`).join("\n"));
+    }
   }
   const token = newPreviewToken();
   return db.transaction(() => {
@@ -356,6 +474,9 @@ export function publicCatalog(db: DB, slug: string) {
     name: snap.spec.name,
     tagline: snap.spec.tagline,
     accent: snap.spec.accent,
+    logo_url: snap.spec.logo_url ?? null,
+    palette: snap.spec.palette ?? null,
+    shipping: snap.spec.shipping ?? null,
     site_url: `/s/${s.slug}/`,
     site_version_id: snap.versionId,
     published_version: snap.n,

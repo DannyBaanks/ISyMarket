@@ -50,10 +50,14 @@ describe("ISyMarket Studio Audit Gates (STU-01..STU-11)", () => {
     expect(caps.payments.unsupported_gateways).toContain("PayPal");
     expect(caps.hosting.free_subdomain_isymarket_mx).toBe("unavailable");
     expect(caps.hosting.custom_domains).toBe("unavailable");
-    expect(caps.storefront.product_variants_selector).toBe("unavailable");
+    expect(caps.storefront.product_variants_selector).toBe("available");
+    expect(caps.storefront.shipping_and_delivery).toBe("available");
+    expect(caps.storefront.custom_palette).toBe("available");
+    expect(caps.storefront.scroll_animations).toBe("available");
+    expect(caps.storefront.logo_upload).toBe("available");
     expect(caps.storefront.human_only_publish).toBe(true);
     expect(caps.catalog_and_assets.rights_gate_enforced).toBe(true);
-    expect(caps.catalog_and_assets.chat_file_attachments).toBe("unavailable");
+    expect(caps.catalog_and_assets.chat_file_attachments).toBe("available");
 
     const prompt = buildSystemPrompt(caps);
     expect(prompt).toContain("<capacidades_reales>");
@@ -194,5 +198,153 @@ describe("ISyMarket Studio Audit Gates (STU-01..STU-11)", () => {
     // studio_capabilities tool works via callTool
     const capsTool = await callTool(db, `Bearer ${tokA}`, site.json.id, "studio_capabilities", {}, capRes.json);
     expect((capsTool as any).payments.provider).toBe("pey");
+  });
+
+  test("Café Bruma capabilities: photo/logo upload, product variants, shipping rules, custom palette & animations", async () => {
+    const db = openDb(":memory:");
+    const pey = new FixturePeyClient();
+    const payments: PaymentsConfig = {
+      mode: "fixture",
+      client: pey,
+      webhookSecret: SECRET,
+      accountOwnerHandle: "bruma",
+      platformAuthorized: false,
+      qrExpirationS: 900,
+    };
+    const app = createApp(db, { devSignup: true, payments, hosting: new LocalHosting() });
+    const call = async (method: string, path: string, body?: unknown, token?: string) => {
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers["content-type"] = "application/json";
+      if (token) headers.authorization = `Bearer ${token}`;
+      const res = await app(new Request(`http://127.0.0.1${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined }));
+      const txt = await res.text();
+      return { status: res.status, json: txt ? JSON.parse(txt) : null, headers: res.headers };
+    };
+
+    const u = await call("POST", "/v1/users", { handle: "bruma", name: "Café Bruma" });
+    const tok = u.json.token;
+    const prov = await call("POST", "/v1/providers", { display_name: "Café Bruma", kind: "HUMAN" }, tok);
+    const site = await call("POST", "/v1/sites", { provider_id: prov.json.id, slug: "cafe-bruma", name: "Café Bruma" }, tok);
+    const siteId = site.json.id;
+
+    // 1. Photo upload: valid 1x1 PNG accepted; fake SVG/text rejected
+    const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const up = await call("POST", `/v1/sites/${siteId}/media`, { data_base64: tinyPngB64, filename: "bolsa-cafe.png", mime: "image/png" }, tok);
+    expect(up.status).toBe(201);
+    expect(up.json.url).toMatch(/^\/media\/med_[0-9a-z]{26}\.png$/);
+
+    const badUp = await call("POST", `/v1/sites/${siteId}/media`, { data_base64: Buffer.from("<svg onload=alert(1)>").toString("base64"), filename: "evil.svg" }, tok);
+    expect(badUp.status).toBe(400);
+
+    // Public media serves with nosniff
+    const mediaRes = await app(new Request(`http://127.0.0.1${up.json.url}`));
+    expect(mediaRes.status).toBe(200);
+    expect(mediaRes.headers.get("content-type")).toBe("image/png");
+    expect(mediaRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    // site_list_media workbench tool lists uploaded photo
+    const listed = await callTool(db, `Bearer ${tok}`, siteId, "site_list_media", {});
+    expect((listed as any).media.length).toBe(1);
+    expect((listed as any).media[0].url).toBe(up.json.url);
+
+    // 2. Custom palette (crema, café, verde olivo) + logo + shipping + animations; reject CSS injection
+    const badPal = await call("POST", `/v1/sites/${siteId}/spec`, {
+      name: "Café Bruma",
+      theme: "clean-commerce",
+      palette: { bg: "#F5F0E6; body{display:none}" },
+    }, tok);
+    expect(badPal.status).toBe(400);
+
+    const specRes = await call("POST", `/v1/sites/${siteId}/spec`, {
+      name: "Café Bruma",
+      tagline: "Productores de Oaxaca y Veracruz",
+      about: "Un espacio para relajarse y trabajar.",
+      theme: "clean-commerce",
+      logo_url: up.json.url,
+      palette: { bg: "#F5F0E6", surface: "#FFFDF9", primary: "#5C3D2E", accent: "#556B2F", text: "#2C221E" },
+      animations: "subtle",
+      shipping: {
+        pickup_enabled: true,
+        pickup_address: "Av. Álvaro Obregón 120, Roma Norte, CDMX",
+        delivery_enabled: true,
+        flat_fee_cents: 4500,
+        free_over_cents: 40000,
+        zones: ["Roma Norte", "Condesa"],
+        notes: "Solo enviamos bolsas de café; bebidas solo para recoger en tienda.",
+      },
+    }, tok);
+    expect(specRes.status).toBe(201);
+
+    // 3. Products with variants (En grano / Molido) + shippable: false for drinks
+    const prodRes = await call("POST", `/v1/sites/${siteId}/products`, {
+      products: [
+        { sku: "ESPRESSO", name: "Espresso", price_cents: 4500, category: "Bebidas", shippable: false },
+        { sku: "FLAT-WHITE", name: "Flat white", price_cents: 6500, category: "Bebidas", shippable: false },
+        {
+          sku: "BOLSA-250",
+          name: "Bolsa de café 250 g",
+          price_cents: 22000,
+          category: "Café en bolsa",
+          image_url: up.json.url,
+          shippable: true,
+          variants: [{ label: "Presentación", options: ["En grano", "Molido"] }],
+        },
+      ],
+    }, tok);
+    expect(prodRes.status).toBe(201);
+
+    // Publish and verify materialized HTML includes palette colors & subtle scroll animations
+    const pub = await call("POST", `/v1/sites/${siteId}/publish`, {}, tok);
+    expect(pub.status).toBe(201);
+    const htmlRes = await app(new Request("http://127.0.0.1/s/cafe-bruma/"));
+    const html = await htmlRes.text();
+    expect(html).toContain("#F5F0E6");
+    expect(html).toContain("#5C3D2E");
+    expect(html).toContain("#556B2F");
+    expect(html).toContain("data-isymarket-anim");
+
+    // Public catalog returns variants, shippable, shipping, logo_url, palette
+    const cat = await call("GET", "/v1/public/stores/cafe-bruma");
+    expect(cat.status).toBe(200);
+    expect(cat.json.shipping.flat_fee_cents).toBe(4500);
+    expect(cat.json.products.find((p: any) => p.sku === "BOLSA-250").variants[0].options).toEqual(["En grano", "Molido"]);
+    expect(cat.json.products.find((p: any) => p.sku === "ESPRESSO").shippable).toBe(false);
+
+    // 4. Online orders: reject invalid variant, reject DELIVERY with non-shippable drink, compute server-side shipping
+    const badVar = await call("POST", "/v1/public/stores/cafe-bruma/orders", {
+      items: [{ sku: "BOLSA-250", qty: 1, variant: { Presentación: "Soluble" } }],
+    });
+    expect(badVar.status).toBe(400);
+
+    const badShipDrink = await call("POST", "/v1/public/stores/cafe-bruma/orders", {
+      items: [{ sku: "ESPRESSO", qty: 1 }],
+      delivery: { mode: "DELIVERY", address: "Colima 150, Roma Norte" },
+    });
+    expect(badShipDrink.status).toBe(400);
+
+    // 1 bag ($220) + delivery ($45) = $265 MXN
+    const ordPaidShip = await call("POST", "/v1/public/stores/cafe-bruma/orders", {
+      items: [{ sku: "BOLSA-250", qty: 1, variant: { Presentación: "En grano" } }],
+      delivery: { mode: "DELIVERY", address: "Colima 150, Roma Norte" },
+    });
+    expect(ordPaidShip.status).toBe(201);
+    expect(ordPaidShip.json.order.subtotal_cents).toBe(22000);
+    expect(ordPaidShip.json.order.shipping_cents).toBe(4500);
+    expect(ordPaidShip.json.order.total_cents).toBe(26500);
+    expect(ordPaidShip.json.order.items[0].variant).toEqual({ Presentación: "En grano" });
+
+    // 2 bags with different variants ($440 >= $400) -> free shipping ($0)
+    const ordFreeShip = await call("POST", "/v1/public/stores/cafe-bruma/orders", {
+      items: [
+        { sku: "BOLSA-250", qty: 1, variant: { Presentación: "En grano" } },
+        { sku: "BOLSA-250", qty: 1, variant: { Presentación: "Molido" } },
+      ],
+      delivery: { mode: "DELIVERY", address: "Colima 150, Roma Norte" },
+    });
+    expect(ordFreeShip.status).toBe(201);
+    expect(ordFreeShip.json.order.items.length).toBe(2);
+    expect(ordFreeShip.json.order.subtotal_cents).toBe(44000);
+    expect(ordFreeShip.json.order.shipping_cents).toBe(0);
+    expect(ordFreeShip.json.order.total_cents).toBe(44000);
   });
 });
