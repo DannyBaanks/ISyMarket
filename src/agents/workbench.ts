@@ -9,6 +9,9 @@ import { conflict, forbidden, invalid, MarketError, newId, notFound, nowIso } fr
 import { actsForProvider } from "../market/catalog";
 import { buildVersion, getSite, listVersions, setProducts, updateSite } from "../commerce/sites";
 import { THEMES } from "../commerce/sitegen";
+import { getMerchantOffer, listMerchantOffers, previewCsvImport, validateOfferInput } from "../commerce/catalog_engine";
+import { accountingSummary, listLedgerEntries, reconcileSiteLedger } from "../commerce/accounting";
+import { getAsset, searchAssetCandidates } from "../commerce/assets";
 
 /*
  Agent workbench ("Taller del agente"): a merchant gives an instruction about ONE of their sites and
@@ -123,16 +126,171 @@ export const WORKBENCH_TOOLS: ToolDef[] = [
 ];
 const TOOL_BY_NAME = new Map(WORKBENCH_TOOLS.map((t) => [t.name, t]));
 
-/** Run one tool call as the session's agent token. Errors come back as data, never as internals. */
+/**
+ * Extended deterministic workbench tools (M3): catalog, licensed assets & read-only accounting.
+ * LLM proposes; deterministic server tools compute, validate and enforce tenant/rights/human gates.
+ * No SQL, no shell, no direct ledger mutation, no asset approval/assignment, no publishing.
+ */
+export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
+  {
+    name: "catalog.list",
+    description: "List merchant offers for this site with pagination (tenant-scoped, read-only).",
+    parameters: obj({ limit: { type: "integer" }, offset: { type: "integer" } }),
+    run: (db, p, siteId, args) => listMerchantOffers(db, p, siteId, { limit: Number(args.limit ?? 50), offset: Number(args.offset ?? 0) }),
+  },
+  {
+    name: "catalog.get",
+    description: "Get one merchant offer by SKU including recent inventory movements (read-only).",
+    parameters: obj({ sku: { type: "string" } }, ["sku"]),
+    run: (db, p, siteId, args) => getMerchantOffer(db, p, siteId, String(args.sku ?? "")),
+  },
+  {
+    name: "catalog.search",
+    description: "Search merchant offers by name, SKU, category or exact GTIN (read-only).",
+    parameters: obj({ q: { type: "string" }, limit: { type: "integer" } }, ["q"]),
+    run: (db, p, siteId, args) => listMerchantOffers(db, p, siteId, { q: String(args.q ?? ""), limit: Number(args.limit ?? 20) }),
+  },
+  {
+    name: "catalog.propose_import",
+    description: "Validate a CSV catalog import in dry-run mode (never mutates DB; returns preview and exceptions for human approval).",
+    parameters: obj({ csv: { type: "string" }, mapping: { type: "object" } }, ["csv"]),
+    run: (db, p, siteId, args) => ({
+      ...previewCsvImport(db, p, siteId, { csv: String(args.csv ?? ""), mapping: args.mapping as any }),
+      requires_human_approval: true,
+    }),
+  },
+  {
+    name: "catalog.propose_change",
+    description: "Validate a proposed offer/price/stock change without mutating the catalog (human approval required to apply).",
+    parameters: obj({ offer: { type: "object" } }, ["offer"]),
+    run: (db, p, siteId, args) => {
+      if (!args.offer || typeof args.offer !== "object" || Array.isArray(args.offer)) throw invalid("offer must be an object");
+      const validated = validateOfferInput(args.offer as Record<string, unknown>);
+      let current: Record<string, unknown> | null = null;
+      try {
+        current = getMerchantOffer(db, p, siteId, validated.sku);
+      } catch {
+        current = null;
+      }
+      return {
+        proposed: true,
+        mutated: false,
+        requires_human_approval: true,
+        sku: validated.sku,
+        current_price_cents: current ? (current as any).price_cents : null,
+        proposed_price_cents: validated.price_cents,
+        validated,
+      };
+    },
+  },
+  {
+    name: "assets.search_candidates",
+    description: "Search licensed image candidates with separate ProductMatcher and RightsGate evaluation (read-only; metadata is UNTRUSTED_DATA).",
+    parameters: obj({
+      gtin: { type: ["string", "null"] },
+      brand: { type: "string" },
+      name: { type: "string" },
+      variant: { type: "string" },
+      content_value: { type: "number" },
+      content_unit: { type: "string" },
+      packaging: { type: "string" },
+      region: { type: "string" },
+      is_artisanal: { type: "boolean" },
+    }),
+    run: (_db, _p, _siteId, args) => searchAssetCandidates(args as any),
+  },
+  {
+    name: "assets.get_rights",
+    description: "Inspect the server-evaluated rights, license, provenance and publishable status of one asset belonging to this site.",
+    parameters: obj({ asset_id: { type: "string" } }, ["asset_id"]),
+    run: (db, p, siteId, args) => getAsset(db, p, siteId, String(args.asset_id ?? "")),
+  },
+  {
+    name: "assets.propose_assign",
+    description: "Propose assigning an ALLOWED asset to a SKU. Never assigns or approves: merchant human confirmation is required.",
+    parameters: obj({ sku: { type: "string" }, asset_id: { type: "string" } }, ["sku", "asset_id"]),
+    run: (db, p, siteId, args) => {
+      const offer = getMerchantOffer(db, p, siteId, String(args.sku ?? ""));
+      const asset = getAsset(db, p, siteId, String(args.asset_id ?? ""));
+      if (!asset.publishable) {
+        throw conflict(`cannot propose blocked/review/expired asset (${asset.rights_decision})`, "RIGHTS_NOT_ALLOWED");
+      }
+      return {
+        proposed: true,
+        assigned: false,
+        requires_human_approval: true,
+        sku: (offer as any).sku,
+        asset_id: asset.id,
+        rights_decision: asset.rights_decision,
+        match_kind: asset.match_kind,
+        attribution_text: asset.attribution_text,
+      };
+    },
+  },
+  {
+    name: "accounting.summary",
+    description: "Read-only operational accounting summary (MXN centavos). Distinguishes ordered, confirmed cash, simulated cash, receivables and known costs.",
+    parameters: obj({ from: { type: "string" }, to: { type: "string" } }),
+    run: (db, p, siteId, args) => accountingSummary(db, p, siteId, { from: args.from ? String(args.from) : undefined, to: args.to ? String(args.to) : undefined }),
+  },
+  {
+    name: "accounting.list_entries",
+    description: "Read-only paginated list of operational ledger entries for this site.",
+    parameters: obj({ from: { type: "string" }, to: { type: "string" }, kind: { type: "string" }, limit: { type: "integer" }, offset: { type: "integer" } }),
+    run: (db, p, siteId, args) =>
+      listLedgerEntries(db, p, siteId, {
+        from: args.from ? String(args.from) : undefined,
+        to: args.to ? String(args.to) : undefined,
+        kind: args.kind ? String(args.kind) : undefined,
+        limit: args.limit ? Number(args.limit) : 50,
+        offset: args.offset ? Number(args.offset) : 0,
+      }),
+  },
+  {
+    name: "accounting.reconcile_preview",
+    description: "Read-only reconciliation preview comparing orders and settlements against the operational ledger.",
+    parameters: obj({}),
+    run: (db, p, siteId) => reconcileSiteLedger(db, p, siteId),
+  },
+];
+
+export const ALL_WORKBENCH_TOOLS: ToolDef[] = [...WORKBENCH_TOOLS, ...EXTENDED_WORKBENCH_TOOLS];
+const ALL_TOOL_BY_NAME = new Map(ALL_WORKBENCH_TOOLS.map((t) => [t.name, t]));
+
+/** Run one tool call as the session's agent token. Errors come back as data, never as internals. Audit-logged. */
 export async function callTool(db: DB, authz: string, siteId: string, name: string, args: unknown) {
-  const tool = TOOL_BY_NAME.get(name);
+  const tool = ALL_TOOL_BY_NAME.get(name);
   if (!tool) return { error: { code: "UNKNOWN_TOOL", message: `no tool named ${name}; available: ${[...TOOL_BY_NAME.keys()].join(", ")}` } };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { error: { code: "BAD_ARGUMENTS", message: "arguments must be a JSON object" } };
+  let actor = "unauthenticated";
   try {
     const p = authenticate(db, authz); // re-checked on every call: revocation and expiry apply mid-session
+    actor = p.userId;
     requireScope(p, "site:write");
-    return await tool.run(db, p, siteId, args as Record<string, unknown>);
+    const result = await tool.run(db, p, siteId, args as Record<string, unknown>);
+    db.transaction(() =>
+      appendEvent(db, {
+        actor,
+        type: "workbench.tool_called",
+        entity: "site",
+        entityId: siteId,
+        data: { tool: name, outcome: "OK" },
+      }),
+    ).immediate();
+    return result;
   } catch (e) {
+    const code = e instanceof MarketError ? e.code : "INTERNAL";
+    try {
+      db.transaction(() =>
+        appendEvent(db, {
+          actor,
+          type: "workbench.tool_called",
+          entity: "site",
+          entityId: siteId,
+          data: { tool: name, outcome: code },
+        }),
+      ).immediate();
+    } catch {}
     if (e instanceof MarketError) return { error: { code: e.code, message: e.message } };
     console.error("[workbench] tool error", e);
     return { error: { code: "INTERNAL", message: "internal error" } };
