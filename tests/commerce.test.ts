@@ -139,8 +139,10 @@ test("online order: anonymous, prices from the server, token required to see it"
   expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 100 }] })).status).toBe(400);
   const draft = await store(env, { publish: false });
   expect((await env.h.anon.call("POST", `/v1/public/stores/${draft.slug}/orders`, { items: [{ sku: "PASTOR", qty: 1 }] })).status).toBe(404);
-  // deactivated products cannot be ordered, and the catalog only shows active ones
+  // deactivated products in the draft stay live until published; once published they cannot be ordered
   await s.merchant.call("POST", `/v1/sites/${s.siteId}/products`, { products: PRODUCTS.slice(1) });
+  expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 1 }] })).status).toBe(201);
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/publish`)).status).toBe(201);
   expect((await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "PASTOR", qty: 1 }] })).status).toBe(400);
   const cat = await env.h.anon.call("GET", `/v1/public/stores/${s.slug}`);
   expect(cat.json.products.map((p: any) => p.sku)).toEqual(["SUADERO", "AGUA"]);
@@ -294,8 +296,7 @@ test("anonymous store actions are rate limited per IP", async () => {
   const cfg: PaymentsConfig = { mode: "fixture", client: pey, webhookSecret: SECRET, accountOwnerHandle: null, platformAuthorized: false, qrExpirationS: 900 };
   const h = harness(cfg, { limits: { shop: { max: 3, windowS: 60 } } });
   const env = { h, pey, cfg };
-  const s = await store(env, { publish: false });
-  h.db.query("UPDATE sites SET status = 'PUBLISHED' WHERE id = ?").run(s.siteId);
+  const s = await store(env, { publish: true });
   const codes: number[] = [];
   for (let i = 0; i < 5; i++) codes.push((await h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "AGUA", qty: 1 }] })).status);
   expect(codes).toEqual([201, 201, 201, 429, 429]);

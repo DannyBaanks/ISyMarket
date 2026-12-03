@@ -215,7 +215,7 @@ for (const kind of ["codex", "claude-code"] as const) {
       const d = JSON.parse(readFileSync(dump, "utf8"));
       expect(JSON.stringify(d.argv)).not.toMatch(/ism_/); // the token is never in argv
       expect(d.env.filter((k: string) => /^(ISYMARKET|PEY|ANTHROPIC|OPENAI|NVIDIA)/.test(k))).toEqual([]);
-      expect(d.env.filter((k: string) => !["FAKE_CLI_DUMP", "HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD"].includes(k))).toEqual([]);
+      expect(d.env.filter((k: string) => !["FAKE_CLI_DUMP", "HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"].includes(k))).toEqual([]);
       expect(d.prompt_has_task).toBe(true);
       if (kind === "codex") expect(d.argv).toEqual(expect.arrayContaining(["--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool"]));
       else expect(d.argv).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]));

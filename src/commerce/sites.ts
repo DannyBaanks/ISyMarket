@@ -329,12 +329,33 @@ export function servePreviewFile(db: DB, versionId: string, token: string, path:
   return f ? fileResponse(f, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" }) : null;
 }
 
-/** Public catalog for the order page: only published sites, only active products, server prices. */
+/** Immutable published snapshot (spec + products) for a live site. Never reads the mutable draft. */
+export function publishedSnapshot(db: DB, siteId: string, publishedVersionId: string | null): { versionId: string; n: number; spec: SiteSpec; products: ProductRow[] } {
+  if (!publishedVersionId) throw notFound("store not found");
+  const live = db.query("SELECT id, n, spec, products FROM site_versions WHERE id = ? AND site_id = ?").get(publishedVersionId, siteId) as
+    | { id: string; n: number; spec: string; products: string }
+    | null;
+  if (!live) throw notFound("store not found");
+  const parsedProducts = JSON.parse(live.products) as unknown;
+  // Legacy migrated rows from pre-versioned DBs recorded '"unknown: migrated"'; real versions always store an array.
+  const prods = Array.isArray(parsedProducts) ? (parsedProducts as ProductRow[]) : products(db, siteId);
+  return { versionId: live.id, n: live.n, spec: JSON.parse(live.spec) as SiteSpec, products: prods };
+}
+
+/** Public catalog for the order page: only published sites, immutable snapshot of published spec & products. */
 export function publicCatalog(db: DB, slug: string) {
-  const s = db.query("SELECT id, slug, spec, status, published_version_id FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
-  if (!s || s.status !== "PUBLISHED") throw notFound("store not found");
-  // Public texts come from the version a person published, never from the draft (which agents edit).
-  const live = s.published_version_id ? (db.query("SELECT spec FROM site_versions WHERE id = ?").get(s.published_version_id) as { spec: string } | null) : null;
-  const spec = JSON.parse(live?.spec ?? s.spec) as SiteSpec;
-  return { slug: s.slug, name: spec.name, tagline: spec.tagline, accent: spec.accent, site_url: `/s/${s.slug}/`, products: products(db, s.id) };
+  const s = db.query("SELECT id, slug, status, published_version_id FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
+  if (!s || s.status !== "PUBLISHED" || !s.published_version_id) throw notFound("store not found");
+  const snap = publishedSnapshot(db, s.id, s.published_version_id);
+  return {
+    slug: s.slug,
+    name: snap.spec.name,
+    tagline: snap.spec.tagline,
+    accent: snap.spec.accent,
+    site_url: `/s/${s.slug}/`,
+    site_version_id: snap.versionId,
+    published_version: snap.n,
+    currency: "MXN",
+    products: snap.products,
+  };
 }

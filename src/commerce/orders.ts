@@ -5,6 +5,7 @@ import { canonical, conflict, invalid, MarketError, newId, notFound, nowIso, sha
 import { actsForProvider } from "../market/catalog";
 import { mxnToCents, PeyError, type PeyClient, type PeyTransaction } from "../payments/pey_client";
 import type { PaymentsConfig } from "../payments/payments";
+import { publishedSnapshot } from "./sites";
 
 /*
  Orders for sites (ONLINE, anonymous buyer) and for the counter (POS, cashier logged in).
@@ -50,15 +51,23 @@ function canSee(db: DB, o: Record<string, any>, who: { token?: string | null; pr
 
 function publicView(db: DB, o: Record<string, any>) {
   const site = db.query("SELECT slug, spec FROM sites WHERE id = ?").get(o.site_id) as { slug: string; spec: string };
+  const ver = o.site_version_id ? (db.query("SELECT n, spec FROM site_versions WHERE id = ?").get(o.site_version_id) as { n: number; spec: string } | null) : null;
+  const storeName = (JSON.parse(ver?.spec ?? site.spec) as { name: string }).name;
   const pay = db
     .query("SELECT id, method, status, amount_cents, qr_string, qr_image, link_url, expires_at, live, payout_route FROM order_payments WHERE order_id = ? ORDER BY created_at DESC LIMIT 1")
     .get(o.id) as Record<string, any> | null;
   const tx = pay ? (db.query("SELECT transaction_id, payment_method, amount_cents, date_paid FROM order_transactions WHERE order_payment_id = ? AND role = 'SETTLEMENT'").get(pay.id) as Record<string, any> | null) : null;
   return {
     id: o.id,
-    store: { slug: site.slug, name: (JSON.parse(site.spec) as { name: string }).name },
+    site_version_id: o.site_version_id ?? null,
+    site_version: ver?.n ?? null,
+    store: { slug: site.slug, name: storeName },
     channel: o.channel,
+    currency: o.currency ?? "MXN",
     items: JSON.parse(o.items),
+    subtotal_cents: o.subtotal_cents || o.total_cents,
+    discount_cents: o.discount_cents ?? 0,
+    tax_cents: o.tax_cents ?? 0,
     total_cents: o.total_cents,
     concept: o.concept,
     status: o.status,
@@ -68,12 +77,12 @@ function publicView(db: DB, o: Record<string, any>) {
 }
 
 function siteForOrders(db: DB, slug: string) {
-  const s = db.query("SELECT id, slug, provider_id, status, spec FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
-  if (!s || s.status !== "PUBLISHED") throw notFound("store not found");
+  const s = db.query("SELECT id, slug, provider_id, status, spec, published_version_id FROM sites WHERE slug = ?").get(slug) as Record<string, any> | null;
+  if (!s || s.status !== "PUBLISHED" || !s.published_version_id) throw notFound("store not found");
   return s;
 }
 
-function priceItems(db: DB, siteId: string, raw: unknown) {
+function normalizeRequestedItems(raw: unknown) {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ITEMS) throw invalid(`items must be a list of 1-${MAX_ITEMS}`);
   const merged = new Map<string, number>();
   for (const [i, it] of raw.entries()) {
@@ -84,36 +93,52 @@ function priceItems(db: DB, siteId: string, raw: unknown) {
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw invalid(`items[${i}].qty must be 1-${MAX_QTY}`);
     merged.set(sku, (merged.get(sku) ?? 0) + qty);
   }
+  return merged;
+}
+
+function priceFromCatalog(catalog: Array<{ sku: string; name: string; price_cents: number }>, raw: unknown) {
+  const merged = normalizeRequestedItems(raw);
+  const bySku = new Map(catalog.map((p) => [p.sku, p]));
   const items = [...merged].map(([sku, qty]) => {
-    const p = db.query("SELECT sku, name, price_cents FROM site_products WHERE site_id = ? AND sku = ? AND active = 1").get(siteId, sku) as
-      | { sku: string; name: string; price_cents: number }
-      | null;
+    const p = bySku.get(sku);
     if (!p) throw invalid(`product ${sku} is not available`);
     if (qty > MAX_QTY) throw invalid(`qty for ${sku} exceeds ${MAX_QTY}`);
-    return { sku, name: p.name, unit_cents: p.price_cents, qty, line_cents: p.price_cents * qty };
+    return { sku, name: p.name, unit_cents: p.price_cents, qty, line_cents: p.price_cents * qty, currency: "MXN" };
   });
   const total = items.reduce((a, b) => a + b.line_cents, 0);
   if (total > MAX_ORDER_CENTS) throw invalid("order total exceeds the per-order ceiling");
   return { items, total };
 }
 
+function priceItems(db: DB, siteId: string, raw: unknown) {
+  const rows = db.query("SELECT sku, name, price_cents FROM site_products WHERE site_id = ? AND active = 1").all(siteId) as Array<{ sku: string; name: string; price_cents: number }>;
+  return priceFromCatalog(rows, raw);
+}
+
 const cleanNote = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 280) : "");
 
-/** Anonymous online order from the store page. Returns the order token ONCE. */
+/** Anonymous online order from the store page. Always prices against the live published snapshot. Returns the order token ONCE. */
 export function createOnlineOrder(db: DB, slug: string, body: Record<string, unknown>) {
-  const s = siteForOrders(db, slug);
-  const { items, total } = priceItems(db, s.id, body.items);
   const token = newOrderToken();
-  const name = (JSON.parse(s.spec) as { name: string }).name;
   return db.transaction(() => {
+    const s = siteForOrders(db, slug);
+    const snap = publishedSnapshot(db, s.id, s.published_version_id);
+    if (typeof body.expected_version_id === "string" && body.expected_version_id !== snap.versionId) {
+      throw conflict("store catalog version changed; refresh prices before confirming", "VERSION_MISMATCH");
+    }
+    if (typeof body.expected_version === "number" && body.expected_version !== snap.n) {
+      throw conflict("store catalog version changed; refresh prices before confirming", "VERSION_MISMATCH");
+    }
+    const { items, total } = priceFromCatalog(snap.products, body.items);
     const open = (db.query("SELECT COUNT(*) AS n FROM orders WHERE site_id = ? AND status = 'OPEN' AND created_at > ?").get(s.id, new Date(Date.now() - 3600_000).toISOString()) as { n: number }).n;
     if (open >= 500) throw new MarketError(429, "STORE_BUSY", "too many open orders for this store; try again later");
     const id = newId("ord");
     const now = nowIso();
-    db.query("INSERT INTO orders (id, site_id, channel, items, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at) VALUES (?,?,'ONLINE',?,?,?,?,?,'OPEN',NULL,?,?)").run(
-      id, s.id, JSON.stringify(items), total, `${name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now,
-    );
-    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, channel: "ONLINE", total_cents: total } });
+    db.query(
+      `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
+       VALUES (?,?,?,'ONLINE','MXN',?,?,0,0,?,?,?,?,'OPEN',NULL,?,?)`,
+    ).run(id, s.id, snap.versionId, JSON.stringify(items), total, total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
+    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
 }
@@ -121,26 +146,27 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
 /** Counter sale: the cashier types an amount (or picks products). Needs a human session with payment:write. */
 export function createPosOrder(db: DB, p: Principal, siteId: string, body: Record<string, unknown>) {
   requireScope(p, "payment:write");
-  const s = db.query("SELECT id, slug, provider_id, status, spec FROM sites WHERE id = ?").get(siteId) as Record<string, any> | null;
-  if (!s || !actsForProvider(db, p, s.provider_id)) throw notFound("site not found");
-  let items: unknown[];
-  let total: number;
-  if (body.items !== undefined) ({ items, total } = priceItems(db, s.id, body.items));
-  else {
-    const amount = body.amount_cents;
-    if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 100 || amount > MAX_ORDER_CENTS) throw invalid("amount_cents must be an integer 100..5000000");
-    total = amount;
-    items = [{ sku: "CAJA", name: cleanNote(body.concept) || "Venta en mostrador", unit_cents: amount, qty: 1, line_cents: amount }];
-  }
   const token = newOrderToken();
   return db.transaction(() => {
+    const s = db.query("SELECT id, slug, provider_id, status, spec, published_version_id FROM sites WHERE id = ?").get(siteId) as Record<string, any> | null;
+    if (!s || !actsForProvider(db, p, s.provider_id)) throw notFound("site not found");
+    let items: unknown[];
+    let total: number;
+    if (body.items !== undefined) ({ items, total } = priceItems(db, s.id, body.items));
+    else {
+      const amount = body.amount_cents;
+      if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 100 || amount > MAX_ORDER_CENTS) throw invalid("amount_cents must be an integer 100..5000000");
+      total = amount;
+      items = [{ sku: "CAJA", name: cleanNote(body.concept) || "Venta en mostrador", unit_cents: amount, qty: 1, line_cents: amount, currency: "MXN" }];
+    }
     const id = newId("ord");
     const now = nowIso();
     const concept = (cleanNote(body.concept) || (JSON.parse(s.spec) as { name: string }).name).slice(0, 30);
-    db.query("INSERT INTO orders (id, site_id, channel, items, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at) VALUES (?,?,'POS',?,?,?,?,?,'OPEN',?,?,?)").run(
-      id, s.id, JSON.stringify(items), total, concept, cleanNote(body.note), sha256Hex("isymarket-order:" + token), p.userId, now, now,
-    );
-    appendEvent(db, { actor: p.userId, type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, channel: "POS", total_cents: total } });
+    db.query(
+      `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
+       VALUES (?,?,?,'POS','MXN',?,?,0,0,?,?,?,?,'OPEN',?,?,?)`,
+    ).run(id, s.id, s.published_version_id ?? null, JSON.stringify(items), total, total, concept, cleanNote(body.note), sha256Hex("isymarket-order:" + token), p.userId, now, now);
+    appendEvent(db, { actor: p.userId, type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: s.published_version_id ?? null, channel: "POS", total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
 }

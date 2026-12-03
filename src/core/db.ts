@@ -418,18 +418,23 @@ CREATE TABLE IF NOT EXISTS site_products (
   UNIQUE (site_id, sku)
 );
 CREATE TABLE IF NOT EXISTS orders (
-  id           TEXT PRIMARY KEY,
-  site_id      TEXT NOT NULL REFERENCES sites(id),
-  channel      TEXT NOT NULL CHECK (channel IN ('ONLINE','POS')),
-  items        TEXT NOT NULL,                        -- JSON snapshot: sku, name, unit_cents, qty (server prices)
-  total_cents  INTEGER NOT NULL CHECK (total_cents > 0),
-  concept      TEXT NOT NULL,
-  note         TEXT NOT NULL DEFAULT '',
-  access_hash  TEXT NOT NULL,                        -- sha256 of the buyer's order token; the token is never stored
-  status       TEXT NOT NULL CHECK (status IN ('OPEN','PAID','CANCELLED')),
-  created_by   TEXT REFERENCES users(id),            -- the cashier for POS; NULL for anonymous online orders
-  created_at   TEXT NOT NULL,
-  updated_at   TEXT NOT NULL
+  id              TEXT PRIMARY KEY,
+  site_id         TEXT NOT NULL REFERENCES sites(id),
+  site_version_id TEXT REFERENCES site_versions(id),    -- immutable published version used to price the order
+  channel         TEXT NOT NULL CHECK (channel IN ('ONLINE','POS')),
+  currency        TEXT NOT NULL DEFAULT 'MXN',
+  items           TEXT NOT NULL,                        -- JSON snapshot: sku, name, unit_cents, qty, line_cents, currency
+  subtotal_cents  INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
+  discount_cents  INTEGER NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  tax_cents       INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+  total_cents     INTEGER NOT NULL CHECK (total_cents > 0),
+  concept         TEXT NOT NULL,
+  note            TEXT NOT NULL DEFAULT '',
+  access_hash     TEXT NOT NULL,                        -- sha256 of the buyer's order token; the token is never stored
+  status          TEXT NOT NULL CHECK (status IN ('OPEN','PAID','CANCELLED')),
+  created_by      TEXT REFERENCES users(id),            -- the cashier for POS; NULL for anonymous online orders
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS order_payments (
   id                 TEXT PRIMARY KEY,
@@ -508,6 +513,17 @@ function migrate(db: DB) {
   if (grantCols.length && !grantCols.includes("terms_hash")) db.exec("ALTER TABLE execution_grants ADD COLUMN terms_hash TEXT NOT NULL DEFAULT ''");
   const siteCols = (db.query("SELECT name FROM pragma_table_info('sites')").all() as Array<{ name: string }>).map((c) => c.name);
   if (siteCols.length && !siteCols.includes("published_version_id")) db.exec("ALTER TABLE sites ADD COLUMN published_version_id TEXT REFERENCES site_versions(id)");
+  const orderCols = (db.query("SELECT name FROM pragma_table_info('orders')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (orderCols.length) {
+    if (!orderCols.includes("site_version_id")) db.exec("ALTER TABLE orders ADD COLUMN site_version_id TEXT REFERENCES site_versions(id)");
+    if (!orderCols.includes("currency")) db.exec("ALTER TABLE orders ADD COLUMN currency TEXT NOT NULL DEFAULT 'MXN'");
+    if (!orderCols.includes("subtotal_cents")) {
+      db.exec("ALTER TABLE orders ADD COLUMN subtotal_cents INTEGER NOT NULL DEFAULT 0");
+      db.exec("UPDATE orders SET subtotal_cents = total_cents WHERE subtotal_cents = 0");
+    }
+    if (!orderCols.includes("discount_cents")) db.exec("ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0");
+    if (!orderCols.includes("tax_cents")) db.exec("ALTER TABLE orders ADD COLUMN tax_cents INTEGER NOT NULL DEFAULT 0");
+  }
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");
     // Tokens issued before expiry existed get the default lifetime from now, not "forever".
