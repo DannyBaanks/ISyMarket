@@ -54,7 +54,7 @@ function picture(sector:string,i:number,accent:string,ink:string):string{
  '<rect x="82" y="100" width="196" height="126" rx="18"/><path d="M82 129h196M180 100v126" stroke="#ffffff" stroke-width="4" opacity=".8"/><circle cx="180" cy="100" r="30" fill="currentColor"/>'
  ];
  const shape=(art[sector]??fallback)[i]!;
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300"><rect width="360" height="300" fill="${ink}" opacity=".10"/><circle cx="${i===1?224:146}" cy="132" r="110" fill="${accent}" opacity=".13"/><ellipse cx="180" cy="252" rx="112" ry="11" fill="${ink}" opacity=".12"/><g fill="${accent}" color="${accent}">${shape}</g><text x="16" y="284" fill="${ink}" font-size="10" font-family="sans-serif" opacity=".72">ILUSTRACIÓN DEMO · 0${i+1}</text></svg>`;
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300"><rect width="360" height="300" fill="${ink}" opacity=".10"/><circle cx="${i===1?224:146}" cy="132" r="110" fill="${accent}" opacity=".13"/><ellipse cx="180" cy="252" rx="112" ry="11" fill="${ink}" opacity=".12"/><g fill="${accent}" color="${accent}">${shape}</g><text x="180" y="284" text-anchor="middle" fill="${ink}" font-size="10" font-family="sans-serif" opacity=".72">ILUSTRACIÓN DEMO · 0${i+1}</text></svg>`;
  return "data:image/svg+xml;base64,"+Buffer.from(svg).toString("base64");
 }
 export function artisticDemo(t:TemplateManifest,base:SiteSpec): {spec:SiteSpec;products:ProductRow[]}|undefined{
