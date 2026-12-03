@@ -717,3 +717,8 @@ a:hover { text-decoration: underline; }
 .tpl-tag.ok{color:#4ade80;border-color:rgba(74,222,128,.35)}
 .tpl-tag.warn{color:#fbbf24;border-color:rgba(251,191,36,.35)}
 .tpl-tag.bad{color:#f87171;border-color:rgba(248,113,113,.35)}
+.gemini-prompt-box{font-size:.82rem;line-height:1.4;padding:9px 11px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--fg);user-select:all}
+.gemini-dropzone{border:1.5px dashed var(--border);border-radius:9px;padding:14px;text-align:center;font-size:.8rem;color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s}
+.gemini-dropzone:hover,.gemini-dropzone:focus,.gemini-dropzone.over{border-color:var(--accent);background:rgba(59,130,246,.08);outline:none;color:var(--fg)}
+.gemini-applied{display:flex;align-items:center;gap:10px;text-align:left}
+.gemini-applied img{width:56px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--border)}

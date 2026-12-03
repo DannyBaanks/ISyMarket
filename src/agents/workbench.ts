@@ -363,6 +363,34 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "assets.suggest_external_prompt",
+    description:
+      "Prepare an interactive card in Studio chat with a ready-to-paste image prompt, a 'Copy prompt & open Gemini' button (opens gemini.google.com in the user's own browser tab), and a 1-click paste/drop zone so the merchant can paste the generated image directly onto the hero banner, logo, or a product.",
+    parameters: obj(
+      {
+        prompt: { type: "string" },
+        title: { type: "string" },
+        sku: { type: "string" },
+        role: { type: "string", enum: ["hero", "product", "logo"] },
+      },
+      ["prompt"],
+    ),
+    run: (_db, _p, _siteId, args) => {
+      const prompt = String(args.prompt ?? "").trim().slice(0, 800);
+      if (!prompt) throw invalid("prompt is required");
+      const role = args.role === "hero" || args.role === "logo" ? args.role : "product";
+      return {
+        external_prompt: true,
+        provider: "gemini",
+        url: "https://gemini.google.com/app",
+        prompt,
+        title: String(args.title ?? "Imagen con tu cuenta de Gemini").trim().slice(0, 120),
+        target_sku: typeof args.sku === "string" && args.sku.trim() ? args.sku.trim() : null,
+        target_role: role,
+      };
+    },
+  },
+  {
     name: "assets.get_rights",
     description: "Inspect the server-evaluated rights, license, provenance and publishable status of one asset belonging to this site.",
     parameters: obj({ asset_id: { type: "string" } }, ["asset_id"]),
@@ -591,7 +619,7 @@ Reglas de verdad operativa (estrictas):
 - Variantes y opciones (tallas, molido/en grano, sabores): SÍ existe selector de variantes por producto en el carrito. Cuando un producto tenga opciones (por ejemplo, "En grano" vs "Molido" o tallas 25–28), configúralas directamente como variantes del producto en lugar de duplicar el producto, salvo que el comerciante prefiera productos separados o precios distintos.
 - Envíos y entregas a domicilio: SÍ puedes configurar recolección en tienda y envío a domicilio (tarifa fija, mínimo para envío gratis, colonias/zonas cubiertas y notas), así como marcar qué productos son solo para recoger en tienda (por ejemplo, bebidas preparadas) y cuáles sí se envían (por ejemplo, bolsas de café). Nunca inventes direcciones ni tarifas que el comerciante no te dio.
 - Colores y animaciones: además del tema base, puedes configurar una paleta personalizada completa (fondo, tarjetas, color principal, acento y texto, p. ej. crema, café y verde olivo) y animaciones suaves al hacer scroll.
-- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida para su portada o productos, usa assets.generate_image (NVIDIA NIM FLUX.1-schnell) con un prompt visual detallado en inglés: Studio YA muestra automáticamente la galería interactiva debajo de tu mensaje para que el comerciante elija y asigne con 1 clic (NO preguntes si quiere ver la galería ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
+- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida, puedes usar assets.generate_image (NVIDIA NIM FLUX.1-schnell) o assets.suggest_external_prompt (muestra una tarjeta con botón "Copiar prompt y abrir Gemini" + zona de pegar Ctrl+V directo al producto o portada, usando la propia cuenta del usuario). Studio YA muestra automáticamente la tarjeta/galería interactiva debajo de tu mensaje (NO preguntes si quiere verla ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
 - Plantillas y editor visual: ya existen 20 plantillas visuales publicadas. Cuando el comerciante quiera empezar una tienda, elegir diseño o cambiar el estilo (por ejemplo "quiero una tienda de café"), llama primero a site_recommend_templates con su giro/estilo para que Studio muestre automáticamente tarjetas visuales interactivas con miniaturas y botón de 1 clic directo en el chat (evita obligarlo a copiar IDs). También puedes aplicar una plantilla directamente con site_apply_template si el comerciante ya pidió una específica; aplicar una plantilla nunca altera productos, precios, variantes ni envíos.
 - Publicación y autoridad: NO puedes publicar ni cobrar; el comerciante revisa la vista previa y publica con el botón "Publicar tienda". Nunca digas que algo ya está publicado o pagado si una herramienta no lo confirmó.
 - Nunca inventes precios, teléfonos, correos, direcciones, existencias ni ventas.

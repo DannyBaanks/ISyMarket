@@ -54,6 +54,7 @@ const TOOL_LABELS = {
   "catalog.propose_change": "Proponiendo cambio de catálogo",
   "assets.search_candidates": "Buscando imágenes licenciadas",
   "assets.generate_image": "Generando imagen con FLUX (NVIDIA NIM)",
+  "assets.suggest_external_prompt": "Preparando tarjeta para tu cuenta de Gemini",
   "assets.get_rights": "Verificando derechos de imagen",
   "assets.propose_assign": "Proponiendo imagen para producto",
   "accounting.summary": "Consultando resumen contable",
@@ -441,6 +442,10 @@ function renderMessages(forceScroll = false) {
       parts.push(renderChatPhotoPicker(turn));
     }
 
+    if (turn.geminiCard?.prompt) {
+      parts.push(renderChatGeminiCard(turn));
+    }
+
     if (turn.builtVersion) {
       parts.push(h("div", { class: "inline-card" },
         h("div", {},
@@ -816,6 +821,17 @@ async function sendPrompt(rawText) {
             if ((rawName === "site_recommend_templates" || rawName === "site_list_templates") && ev.data?.ok !== false) {
               const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
               if (list.length) agentTurn.templateCards = list;
+            }
+            if (rawName === "assets.suggest_external_prompt" && ev.data?.ok !== false && parsedResult?.prompt) {
+              agentTurn.geminiCard = {
+                prompt: parsedResult.prompt,
+                title: parsedResult.title || "Crear imagen en tu cuenta de Gemini",
+                url: parsedResult.url || "https://gemini.google.com/app",
+                targetSku: parsedResult.target_sku || null,
+                targetRole: parsedResult.target_role || "product",
+                appliedUrl: null,
+                appliedTarget: null,
+              };
             }
             if ((rawName === "assets.search_candidates" || rawName === "assets.generate_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
@@ -1254,6 +1270,129 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
     toast("No se pudo asignar la foto: " + err.message);
     return false;
   }
+}
+
+function renderChatGeminiCard(turn) {
+  const card = turn.geminiCard;
+  const products = state.activeSite?.products || [];
+  const defaultTarget =
+    card.targetSku ||
+    (card.targetRole === "logo" ? "__logo__" : card.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+
+  const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para la imagen de Gemini" },
+    ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
+    h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
+    h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
+  );
+
+  const handleFile = async (file) => {
+    if (!file || !state.activeSiteId) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      toast("Usa una imagen PNG, JPG o WebP");
+      return;
+    }
+    const siteId = state.activeSiteId;
+    const targetValue = sel.value;
+    const role = targetValue === "__logo__" ? "logo" : targetValue === "__hero__" ? "hero" : "product";
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result || ""));
+        fr.onerror = () => rej(new Error("No se pudo leer la imagen"));
+        fr.readAsDataURL(file);
+      });
+      const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const up = await api("POST", `/v1/sites/${siteId}/media`, {
+        data_base64: b64,
+        filename: file.name || `gemini-${Date.now()}.png`,
+        role,
+      });
+      const fakeCand = {
+        candidate_id: `gem_${up.id}`,
+        source_url: up.url,
+        local_media: true,
+        publishable: true,
+        title: card.title,
+        alt_text: card.title,
+      };
+      if (!turn.photoPicker) turn.photoPicker = { query: "", targetSku: null, candidates: [], assigned: {} };
+      const ok = await applyLicensedPhotoFromUI(fakeCand, targetValue, turn);
+      if (ok) {
+        card.appliedUrl = up.url;
+        card.appliedTarget = targetValue;
+        save();
+        renderMessages();
+      }
+    } catch (err) {
+      toast("Error subiendo imagen: " + err.message);
+    }
+  };
+
+  const fileInput = h("input", {
+    type: "file",
+    accept: "image/png,image/jpeg,image/webp",
+    hidden: true,
+    onchange: (e) => {
+      const f = e.target.files?.[0];
+      if (f) handleFile(f);
+      e.target.value = "";
+    },
+  });
+
+  const dropZone = h("div", {
+    class: "gemini-dropzone",
+    tabindex: "0",
+    role: "button",
+    "aria-label": "Pegar imagen con Ctrl+V, arrastrar o hacer clic para subir",
+    onclick: () => fileInput.click(),
+    onpaste: (e) => {
+      const img = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+      if (img) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleFile(img);
+      }
+    },
+    ondragover: (e) => { e.preventDefault(); dropZone.classList.add("over"); },
+    ondragleave: () => dropZone.classList.remove("over"),
+    ondrop: (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("over");
+      const img = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+      if (img) handleFile(img);
+    },
+  },
+    card.appliedUrl
+      ? h("div", { class: "gemini-applied" },
+          h("img", { src: card.appliedUrl, alt: card.title }),
+          h("span", {}, `✓ Asignada a ${card.appliedTarget === "__hero__" ? "Portada" : card.appliedTarget === "__logo__" ? "Logo" : card.appliedTarget} · Clic o Ctrl+V para reemplazar`),
+        )
+      : h("span", {}, "📋 Haz clic aquí y presiona Ctrl+V para pegar tu imagen de Gemini, o arrastra/sube el archivo"),
+  );
+
+  return h("div", { class: "chat-picker gemini-card" },
+    h("div", { class: "chat-picker-head" },
+      h("div", {},
+        h("strong", {}, `✨ ${card.title}`),
+        h("span", {}, "Genera la imagen en tu propia cuenta de Gemini y pégala aquí directo."),
+      ),
+      h("button", {
+        type: "button",
+        class: "primary-btn",
+        onclick: async () => {
+          try { await navigator.clipboard.writeText(card.prompt); toast("Prompt copiado — pégalo en Gemini"); } catch {}
+          window.open(card.url || "https://gemini.google.com/app", "_blank", "noopener");
+        },
+      }, "Copiar prompt y abrir Gemini ↗"),
+    ),
+    h("div", { class: "gemini-prompt-box" }, card.prompt),
+    h("div", { class: "ed-row" },
+      h("span", { class: "detail-muted" }, "Asignar a:"),
+      sel,
+    ),
+    dropZone,
+    fileInput,
+  );
 }
 
 function renderChatPhotoPicker(turn) {
