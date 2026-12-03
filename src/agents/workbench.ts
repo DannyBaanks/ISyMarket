@@ -909,7 +909,7 @@ export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ??
   const backends: AgentBackend[] = [];
   if (env.ISYMARKET_AGENT_FIXTURE === "1") backends.push(new FixtureBackend());
   const nimKey = env.ISYMARKET_NIM_API_KEY || env.NVIDIA_API_KEY;
-  if (nimKey) backends.push(new NimBackend(nimKey, env.ISYMARKET_NIM_MODEL || "moonshotai/kimi-k3.1-pro", env.ISYMARKET_NIM_BASE_URL || undefined));
+  if (nimKey) backends.push(new NimBackend(nimKey, env.ISYMARKET_NIM_MODEL || "nvidia/nemotron-3-ultra-550b-a55b", env.ISYMARKET_NIM_BASE_URL || undefined));
   const operatorHandles = (env.ISYMARKET_OPERATOR_HANDLES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const cli = { codex: env.ISYMARKET_AGENT_CODEX === "1", claude: env.ISYMARKET_AGENT_CLAUDE_CODE === "1" };
   if ((cli.codex || cli.claude) && !operatorHandles.length) throw new Error("ISYMARKET_AGENT_CODEX / ISYMARKET_AGENT_CLAUDE_CODE need ISYMARKET_OPERATOR_HANDLES");
