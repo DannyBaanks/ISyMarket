@@ -23,6 +23,7 @@ import { adjustInventory, commitCsvImport, getMerchantOffer, listMerchantOffers,
 import { accountingSummary, exportLedgerCsv, listLedgerEntries, reconcileSiteLedger, recordExpense, recordRefund, reverseEntry } from "../commerce/accounting";
 import { approveAsset, assignAssetToOffer, getAsset, listAssets, registerAsset, revokeAsset, searchAssetCandidates } from "../commerce/assets";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
+import { buildDeploymentCapabilities } from "../core/capabilities";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
@@ -55,7 +56,7 @@ const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
-const PEYHOST_CORS_PATH = /^\/v1\/(health|config|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/orders)?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
+const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/orders)?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
 
 export function matchCorsOrigin(origin: string | null, allowlist?: string[]): string | null {
   if (!origin || !allowlist?.length) return null;
@@ -190,7 +191,8 @@ r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db,
 r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
 r("GET", "/v1/agent/backends", ({ db, principal, opts }) => ({ backends: availableBackends(db, principal(), opts.workbench) }));
-r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts }) => startSession(db, principal(), opts.workbench, params[0]!, body));
+r("GET", "/v1/capabilities", ({ pay, opts }) => buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }), false);
+r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay }) => startSession(db, principal(), opts.workbench, params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl })));
 r("GET", "/v1/sites/:id/agent-sessions", ({ db, principal, params }) => listSessions(db, principal(), params[0]!));
 r("GET", "/v1/agent-sessions/:id", ({ db, principal, params, url }) => getSession(db, principal(), params[0]!, Number(url.searchParams.get("after") ?? 0)));
 r("POST", "/v1/agent-sessions/:id/cancel", ({ db, principal, params }) => cancelSession(db, principal(), params[0]!));

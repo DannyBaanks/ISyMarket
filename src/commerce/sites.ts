@@ -117,7 +117,7 @@ export function getSite(db: DB, p: Principal, id: string) {
 export function listMySites(db: DB, p: Principal) {
   const rows = db
     .query(
-      `SELECT s.id, s.slug, s.status, s.provider_id, s.build_sha256, s.built_at, s.updated_at FROM sites s
+      `SELECT s.id, s.slug, json_extract(s.spec, '$.name') AS name, s.status, s.provider_id, s.build_sha256, s.built_at, s.updated_at FROM sites s
        JOIN providers pr ON pr.id = s.provider_id WHERE pr.operator_user_id = ? ORDER BY s.created_at`,
     )
     .all(p.userId) as Array<Record<string, any>>;
