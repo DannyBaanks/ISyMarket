@@ -1,0 +1,47 @@
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8798/studio
+```
+
+Salida verificada el 2026-12-03:
+
+```text
+200
+```
+
+La regla: **guardar o compilar un borrador nunca equivale a publicarlo ni a realizar un pago.** Revisa antes de publicar; los pagos de prueba no demuestran cobros reales.
+
+Abre http://127.0.0.1:8798/studio y selecciona una tienda. Abre «Ver vista previa» y la pestaña «Editor».
+
+- Toca un bloque. Sus controles aparecen en una franja contextual encima del lienzo, sin tapar el texto. Cambia ancho, esquinas, alineación, sombra o fondo; usa ↑/↓ para ordenar.
+- Haz doble clic en texto editable. Enter guarda, Shift+Enter permite otra línea y Escape descarta. La nota del pie y las respuestas FAQ se guardan en sus campos propios. Abre la pregunta antes de editar su respuesta.
+- Los nombres de productos vienen del catálogo: edítalos mediante el catálogo o el agente, no como texto del encabezado.
+- Usa «+ Bloque» para añadir texto, CTA o FAQ. El CTA conserva título, descripción y etiqueta del botón.
+- Ctrl+Z y Ctrl+Y (también Cmd+Z y Cmd+Shift+Z) controlan el historial cuando el foco está en el lienzo. Dentro de un campo de texto respetan la edición local; termina de escribir antes de deshacer operaciones del documento.
+- Mientras se guarda, el lienzo espera a terminar la recarga. Los cambios rápidos de controles se procesan en orden. Si hay un conflicto con otro editor, se muestra el error y se recarga el documento: revisa y repite el cambio rechazado.
+- «Compilar borrador» genera la vista previa. La nueva versión del compilador evita reutilizar HTML de antes de estas correcciones. Las versiones publicadas anteriores siguen siendo inmutables; revisa una nueva compilación antes de publicar cambios.
+- Cancelar al agente interrumpe nuevas solicitudes y escrituras del orquestador. Los cambios de etapas ya guardadas antes de cancelar permanecen en el borrador y se pueden revisar/deshacer.
+
+Para verificar las regresiones (requiere Bun y Chromium en `/usr/bin/google-chrome`):
+
+```bash
+/home/danny/.bun/bin/bun test
+```
+
+Salida de la ejecución final, conservada completa en `evidence/audit_fixes_20261203/suite.log`:
+
+```text
+173 pass
+0 fail
+1709 expect() calls
+Ran 173 tests across 25 files. [23.85s]
+```
+
+| Estado | Significado y siguiente paso |
+|---|---|
+| READY_FOR_REVIEW | El build superó controles estructurales. Revisa visualmente la vista previa. |
+| BLOCKED | Hay problemas bloqueantes, por ejemplo catálogo vacío. Corrígelos y vuelve a ejecutar. |
+| PLACEHOLDER | Falta la imagen; sube una o usa el flujo indicado para generarla. |
+| CANCELLED / token revocado | El trabajo no puede seguir escribiendo. Revisa los cambios parciales ya guardados. |
+| REVISION_CONFLICT | Otro cambio ganó la carrera. El documento se recarga; revisa antes de repetir. |
+
+Trampas: las tres etapas del orquestador son deterministas, no tres agentes independientes. Su auditoría es **estructural**, ligada al hash del build, y declara `visual_verified: false`. El editor mantiene el iframe aislado y carga su puente desde el propio servidor; no habilites `allow-same-origin` ni relajes la CSP para arreglar interacciones. La prueba de Chromium no sustituye una prueba con el dedo en un dispositivo real.

@@ -247,3 +247,13 @@ descripción/imagen plegadas; chevrons en los `<details>`. Bug visto en captura:
 de publicar abre con foco en «Cancelar» y cierra con Escape, sin desbordamiento horizontal a 390 px,
 three.js no se carga en Mercado, `data-mode` = `3d` / `3d:estático` (movimiento reducido). Decisión ADR 0004.
 Evidencia: `evidence/ui_redesign/{after_v2,after_v2_nowebgl,after_v2_reduced,a11y_cost}` + `SHA256SUMS.after_v2.txt`.
+
+## 2026-12-03 · Cierre de auditoría del Editor y orquestador
+
+Commit 7122f37: revocación/cancelación durante FLUX, bindings inline de footer/FAQ,
+visibilidad por dispositivo, CTA, historial desde iframe, cola y descarte de respuestas
+obsoletas, auditoría estructural ligada a bytes/hashes del build con bloqueantes.
+Chromium encontró además que CSP bloqueaba el puente inline y la barra tapaba texto:
+puente externo propio y controles en franja reservada. Cache de builds incluye versión
+explícita del compilador. Suite: 173 pass, 0 fail; TypeScript limpio. Guía: GUIA.md.
+Evidencia y límites: evidence/audit_fixes_20261203/RESULT.md; no pagos ni publicaciones reales.

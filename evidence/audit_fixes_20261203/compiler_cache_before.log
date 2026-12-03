@@ -1,0 +1,30 @@
+bun test v1.4.2 (744846f84)
+
+tests/studio_regressions.test.ts:
+(pass) revocation during FLUX prevents subsequent image, document and build writes [23.76ms]
+(pass) desktop-only hiding preserves the mobile node and desktop styles are emitted [6.17ms]
+(pass) quick CTA renders heading, body and its configured button label [5.01ms]
+(pass) inline bindings distinguish footer note and never bind product names or FAQ answers to headings [3.13ms]
+(pass) structural auditor blocks empty catalog and receipts identify the exact audited build [17.08ms]
+(pass) preview returns document and HTML from one revision [3.51ms]
+(pass) an already aborted session cannot start orchestration through the workbench [4.02ms]
+(pass) session abort reaches the FLUX request and prevents image writes [10.46ms]
+(pass) audit follows edits made during image generation and binds receipts to immutable bytes [15.81ms]
+108 |  const first=await buildVersion(h.db,p,id);
+109 |  const row=h.db.query('SELECT spec FROM site_versions WHERE id=?').get(first.id) as any;const legacy=JSON.parse(row.spec);delete legacy._document_compiler;
+110 |  const legacyId=newId('ver');
+111 |  h.db.query('INSERT INTO site_versions (id,site_id,n,spec,products,build_sha256,build_ms,created_by,created_at) SELECT ?,site_id,n+1,?,products,build_sha256,build_ms,created_by,created_at FROM site_versions WHERE id=?').run(legacyId,canonical(legacy),first.id);
+112 |  h.db.query('INSERT INTO site_version_files(version_id,path,mime,content,sha256) SELECT ?,path,mime,content,sha256 FROM site_version_files WHERE version_id=?').run(legacyId,first.id);
+113 |  const second=await buildVersion(h.db,p,id);expect(second.id).not.toBe(legacyId);
+                                                                        ^
+error: expect(received).not.toBe(expected)
+
+Expected: not "ver_01m8xka9eygmey6evcpr9616aw"
+
+      at <anonymous> (/home/danny/Development/ISyCo Git/ISyMarket/tests/studio_regressions.test.ts:113:67)
+(fail) rebuilding a document invalidates cached versions from an older compiler [5.09ms]
+
+ 9 pass
+ 1 fail
+ 31 expect() calls
+Ran 10 tests across 1 file. [198.00ms]
