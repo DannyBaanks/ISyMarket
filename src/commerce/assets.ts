@@ -40,6 +40,7 @@ export const DEFAULT_ALLOWED_ASSET_HOSTS = new Set([
   "static.openfoodfacts.org",
   "api.openverse.org",
   "upload.wikimedia.org",
+  "thumb.wikimedia.org",
   "cdn.merchant-feed.example",
   "assets.isymarket.example",
 ]);
@@ -836,8 +837,16 @@ export interface EvaluatedCandidate {
   candidate_id: string;
   source_kind: SourceKind;
   source_url: string;
+  preview_url: string;
   title: string;
   alt_text: string;
+  author: string;
+  license_url: string;
+  commercial_use: boolean;
+  modifications_allowed: boolean;
+  cache_allowed: boolean;
+  third_party_brand_risk: boolean;
+  evidence: Record<string, unknown>;
   untrusted_data: true;
   match: MatchResult;
   rights: RightsResult;
@@ -845,6 +854,119 @@ export interface EvaluatedCandidate {
   match_kind: MatchKind;
   license_code: string;
   attribution_text: string;
+}
+
+function mapWikimediaLicense(rawShort: string, rawUrl: string): {
+  license_code: string;
+  commercial_use: boolean;
+  modifications_allowed: boolean;
+} {
+  const s = rawShort.toUpperCase();
+  const u = rawUrl.toLowerCase();
+  if (s.includes("NC") || u.includes("by-nc")) {
+    return { license_code: "CC_BY_NC", commercial_use: false, modifications_allowed: !s.includes("ND") };
+  }
+  if (s.includes("ND") || u.includes("by-nd")) {
+    return { license_code: "CC_BY_ND", commercial_use: true, modifications_allowed: false };
+  }
+  if (s.includes("CC0") || u.includes("/publicdomain/zero")) {
+    return { license_code: "CC0", commercial_use: true, modifications_allowed: true };
+  }
+  if (s === "PUBLIC DOMAIN" || s.startsWith("PD") || u.includes("/publicdomain/mark")) {
+    return { license_code: "PUBLIC_DOMAIN", commercial_use: true, modifications_allowed: true };
+  }
+  if (s.includes("CC BY-SA") || u.includes("/licenses/by-sa/")) {
+    return { license_code: "CC_BY_SA", commercial_use: true, modifications_allowed: true };
+  }
+  if (s.includes("CC BY") || u.includes("/licenses/by/")) {
+    return { license_code: "CC_BY", commercial_use: true, modifications_allowed: true };
+  }
+  return { license_code: "UNKNOWN", commercial_use: false, modifications_allowed: false };
+}
+
+/** Live Wikimedia Commons licensed-photo provider (opt-in; fail-soft on network errors). */
+export class WikimediaCommonsAssetProvider implements AssetProvider {
+  readonly name = "wikimedia_commons";
+  private readonly limit: number;
+  constructor(limit = 6) {
+    this.limit = Math.max(1, Math.min(12, limit));
+  }
+
+  async search(query: ProductIdentity): Promise<AssetCandidate[]> {
+    const q = `${query.brand} ${query.name}`.trim();
+    if (!q) return [];
+    const params = new URLSearchParams({
+      action: "query",
+      format: "json",
+      generator: "search",
+      gsrnamespace: "6",
+      gsrlimit: String(this.limit),
+      gsrsearch: `${q} filetype:bitmap`,
+      prop: "imageinfo",
+      iiprop: "url|extmetadata|mime|size",
+      iiurlwidth: "640",
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
+        signal: ctrl.signal,
+        headers: { "user-agent": "ISyMarket/1.0 (https://isymarket.local; licensed-asset-search)" },
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { query?: { pages?: Record<string, any> } };
+      const pages = Object.values(data.query?.pages ?? {});
+      const out: AssetCandidate[] = [];
+      for (const pg of pages) {
+        const info = pg?.imageinfo?.[0];
+        if (!info) continue;
+        const mime = String(info.mime ?? "").toLowerCase();
+        if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) continue;
+        const sourceUrl = String(info.url || "");
+        const thumbUrl = String(info.thumburl || sourceUrl);
+        if (!sourceUrl.startsWith("https://upload.wikimedia.org/")) continue;
+        const meta = info.extmetadata ?? {};
+        const licShort = sanitizeUntrustedText(meta.LicenseShortName?.value ?? "", 60);
+        const licUrl = sanitizeUntrustedText(meta.LicenseUrl?.value ?? "", 200);
+        const author = sanitizeUntrustedText(meta.Artist?.value ?? meta.Credit?.value ?? "Wikimedia Commons contributor", 120) || "Wikimedia Commons contributor";
+        const desc = sanitizeUntrustedText(meta.ObjectName?.value ?? meta.ImageDescription?.value ?? String(pg.title ?? "").replace(/^File:/i, ""), 140);
+        const provenanceUrl = sanitizeUntrustedText(info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(pg.title ?? ""))}`, 240);
+        const mapped = mapWikimediaLicense(licShort, licUrl);
+        const fallbackLicUrl =
+          licUrl ||
+          (mapped.license_code === "CC0"
+            ? "https://creativecommons.org/publicdomain/zero/1.0/"
+            : mapped.license_code === "CC_BY_SA"
+              ? "https://creativecommons.org/licenses/by-sa/4.0/"
+              : mapped.license_code === "CC_BY"
+                ? "https://creativecommons.org/licenses/by/4.0/"
+                : provenanceUrl);
+        out.push({
+          candidate_id: `wm_${pg.pageid ?? sha256Hex(sourceUrl).slice(0, 10)}`,
+          source_kind: "WIKIMEDIA",
+          source_url: sourceUrl,
+          title: desc || q,
+          alt_text: desc || q,
+          identity: normalizeProductIdentity({ name: desc || q, region: query.region || "MX", is_artisanal: true }),
+          match_kind: "ILLUSTRATIVE",
+          license_code: mapped.license_code,
+          license_url: fallbackLicUrl,
+          author,
+          attribution_text: `${author} · ${licShort || mapped.license_code} (Wikimedia Commons)`,
+          commercial_use: mapped.commercial_use,
+          modifications_allowed: mapped.modifications_allowed,
+          cache_allowed: true,
+          third_party_brand_risk: false,
+          evidence: { provenance_url: provenanceUrl, preview_url: thumbUrl, wikimedia_page_id: pg.pageid ?? null, license_short: licShort },
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 /** Run the full Semantic ImageResolver + RightsGate pipeline with real latency/coverage metrics. */
@@ -880,8 +1002,16 @@ export async function searchAssetCandidates(
       candidate_id: c.candidate_id,
       source_kind: c.source_kind,
       source_url: c.source_url,
+      preview_url: typeof c.evidence?.preview_url === "string" && c.evidence.preview_url.startsWith("https://") ? c.evidence.preview_url : c.source_url,
       title: sanitizeUntrustedText(c.title, 160),
       alt_text: sanitizeUntrustedText(c.alt_text, 160),
+      author: sanitizeUntrustedText(c.author ?? "", 120),
+      license_url: c.license_url ?? "",
+      commercial_use: Boolean(c.commercial_use),
+      modifications_allowed: Boolean(c.modifications_allowed),
+      cache_allowed: Boolean(c.cache_allowed),
+      third_party_brand_risk: Boolean(c.third_party_brand_risk),
+      evidence: c.evidence ?? {},
       untrusted_data: true,
       match,
       rights,

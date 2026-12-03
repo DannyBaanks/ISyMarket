@@ -429,6 +429,86 @@ export function serveTemplatePreview(templateId: string): Response {
   });
 }
 
+const SECTOR_SYNONYMS: Record<string, string[]> = {
+  cafe: ["cafe", "cafeteria", "espresso", "latte", "barista", "grano", "tostador", "bebidas", "coffee"],
+  panaderia: ["pan", "panaderia", "masa madre", "horno", "croissant", "baguette", "bolleria", "panes"],
+  streetwear: ["streetwear", "urbano", "tenis", "sneakers", "sudadera", "gorra", "drop", "hype", "calle", "ropa urbana"],
+  abarrotes: ["abarrotes", "tiendita", "miscelanea", "despensa", "super", "comestibles", "esquina"],
+  joyeria: ["joyeria", "joyas", "anillo", "collar", "aretes", "plata", "oro", "lujo", "accesorios"],
+  restaurante: ["restaurante", "comida", "tacos", "cocina", "menu", "taqueria", "fonda", "bistro", "platos", "hamburguesas", "pizza"],
+  electronica: ["electronica", "tech", "tecnologia", "gadgets", "audifonos", "computo", "consola", "teclado", "bocina", "celular"],
+  moda: ["moda", "ropa", "boutique", "vestidos", "coleccion", "editorial", "prendas", "bolsos", "fashion"],
+  floreria: ["floreria", "flores", "ramos", "botanica", "plantas", "arreglos", "jardin"],
+  cosmetica: ["cosmetica", "skincare", "piel", "belleza", "crema", "jabon", "suero", "maquillaje", "cuidado"],
+  libreria: ["libreria", "libros", "lectura", "editorial", "novela", "cuadernos", "revista"],
+  papeleria: ["papeleria", "libretas", "lapices", "plumones", "oficina", "escolar", "diseno", "arte"],
+  mascotas: ["mascotas", "perros", "gatos", "veterinaria", "correa", "croquetas", "pet"],
+  ferreteria: ["ferreteria", "herramientas", "taller", "construccion", "taladro", "industrial", "suministros"],
+  muebles: ["muebles", "interiorismo", "hogar", "decoracion", "sillon", "mesa", "lampara", "arquitectura"],
+  artesanias: ["artesanias", "artesanal", "barro", "textil", "hecho a mano", "ceramica", "oaxaca", "oficio"],
+  reposteria: ["reposteria", "pasteles", "pasteleria", "postres", "galletas", "dulces", "cupcakes", "tartas"],
+  deporte: ["deporte", "outdoor", "fitness", "gym", "senderismo", "mochila", "correr", "camping", "atletico"],
+  bienestar: ["bienestar", "spa", "yoga", "velas", "masaje", "holistico", "terapia", "salud", "relajacion"],
+  mercado_local: ["mercado", "productores", "organico", "verduras", "fruta", "miel", "local", "rancho", "campo"],
+};
+
+function normSearch(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Rank PUBLISHED templates for a merchant's business description so Studio can render 1-click visual cards in chat. */
+export function recommendTemplates(query: string, opts?: { sector?: string; limit?: number }) {
+  const reg = loadTemplateRegistry();
+  const published = reg.templates.filter((t) => t.status === "PUBLISHED");
+  const limit = Math.max(1, Math.min(8, Number(opts?.limit ?? 4) || 4));
+  const qNorm = normSearch(`${query || ""} ${opts?.sector || ""}`);
+  const tokens = qNorm.split(" ").filter((t) => t.length >= 2);
+
+  const scored = published.map((t) => {
+    let score = 0;
+    const sectorNorm = normSearch(t.sector);
+    const hay = normSearch(`${t.id} ${t.title} ${t.description} ${t.sector} ${t.aesthetic_tags.join(" ")}`);
+    const syns = SECTOR_SYNONYMS[t.sector] ?? [];
+
+    if (opts?.sector && normSearch(opts.sector) === sectorNorm) score += 20;
+    for (const syn of syns) {
+      if (qNorm.includes(syn)) score += syn.includes(" ") ? 14 : 10;
+    }
+    for (const tok of tokens) {
+      if (sectorNorm === tok) score += 12;
+      else if (hay.includes(tok)) score += 4;
+    }
+    return { t, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.t.id.localeCompare(b.t.id));
+  const picks = scored.slice(0, limit).map(({ t, score }) => ({
+    id: t.id,
+    revision: t.revision,
+    status: t.status,
+    title: t.title,
+    description: t.description,
+    sector: t.sector,
+    aesthetic_tags: t.aesthetic_tags,
+    layout_kind: t.layout_kind,
+    thumbnail_url: `/v1/templates/${encodeURIComponent(t.id)}/thumbnail/desktop`,
+    preview_url: `/v1/templates/${encodeURIComponent(t.id)}/preview`,
+    relevance_score: score,
+  }));
+
+  return {
+    query: query.trim(),
+    total_published: published.length,
+    templates: picks,
+  };
+}
+
 /** Hydrate a template's DocumentIR with the merchant's existing brand text/logo/contact while keeping template layout/tokens. */
 function hydrateTemplateForSpec(tplDoc: DocumentIR, spec: SiteSpec): DocumentIR {
   const doc: DocumentIR = JSON.parse(JSON.stringify(tplDoc));

@@ -36,6 +36,7 @@ const TOOL_LABELS = {
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
   site_list_media: "Revisando fotos subidas",
+  site_recommend_templates: "Buscando las mejores plantillas para tu tienda",
   site_list_templates: "Consultando catálogo de plantillas",
   site_get_template: "Leyendo detalles de plantilla",
   site_preview_template: "Generando vista previa de plantilla",
@@ -431,6 +432,14 @@ function renderMessages(forceScroll = false) {
       parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, renderMarkdown(turn.text, document)));
     }
 
+    if (turn.templateCards?.length) {
+      parts.push(renderChatTemplatePicker(turn));
+    }
+
+    if (turn.photoPicker?.candidates?.length) {
+      parts.push(renderChatPhotoPicker(turn));
+    }
+
     if (turn.builtVersion) {
       parts.push(h("div", { class: "inline-card" },
         h("div", {},
@@ -793,8 +802,30 @@ async function sendPrompt(rawText) {
               last.done = true;
               last.ok = ev.data?.ok !== false;
             }
-            if ((ev.data?.name === "site_build_preview" || ev.data?.name === "site_build_version") && ev.data?.ok !== false) {
-              agentTurn.builtVersion = ev.data?.result?.n || "nueva";
+            const rawName = String(ev.data?.name || last?.tool || "").replace(/^mcp__[^_]+__/, "");
+            let parsedResult = ev.data?.result;
+            if (Array.isArray(parsedResult) && parsedResult[0]?.text) {
+              try { parsedResult = JSON.parse(parsedResult.map((x) => x.text || "").join("")); } catch {}
+            } else if (typeof parsedResult === "string" && parsedResult.trim().startsWith("{")) {
+              try { parsedResult = JSON.parse(parsedResult); } catch {}
+            }
+            if ((rawName === "site_build_preview" || rawName === "site_build_version") && ev.data?.ok !== false) {
+              agentTurn.builtVersion = parsedResult?.n || "nueva";
+            }
+            if ((rawName === "site_recommend_templates" || rawName === "site_list_templates") && ev.data?.ok !== false) {
+              const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
+              if (list.length) agentTurn.templateCards = list;
+            }
+            if (rawName === "assets.search_candidates" && ev.data?.ok !== false) {
+              const cands = (parsedResult?.candidates || []).slice(0, 8);
+              if (cands.length) {
+                agentTurn.photoPicker = {
+                  query: parsedResult?.query || parsedResult?.target?.name || "",
+                  targetSku: parsedResult?.target_sku || null,
+                  candidates: cands,
+                  assigned: {},
+                };
+              }
             }
           } else if (ev.kind === "assistant" && ev.data?.text) {
             agentTurn.text = ev.data.text;
@@ -1033,8 +1064,8 @@ async function renderTemplatesBrowser() {
   );
 }
 
-async function applyTemplateFromUI(templateId) {
-  if (!state.activeSiteId || !templateId) return;
+async function applyTemplateFromUI(templateId, openTab = "editor") {
+  if (!state.activeSiteId || !templateId) return false;
   try {
     const doc = await api("GET", `/v1/sites/${state.activeSiteId}/document`);
     await api("POST", `/v1/sites/${state.activeSiteId}/templates/apply`, {
@@ -1046,11 +1077,181 @@ async function applyTemplateFromUI(templateId) {
     state.editorDoc = null;
     toast("Plantilla aplicada al borrador (productos y precios intactos)");
     await loadActiveSite(state.activeSiteId, true);
-    state.artifactTab = "editor";
+    state.artifactTab = openTab;
+    setArtifactOpen(true);
     renderArtifact();
+    return true;
   } catch (err) {
     toast("No se pudo aplicar: " + err.message);
+    return false;
   }
+}
+
+function renderChatTemplatePicker(turn) {
+  return h("div", { class: "chat-picker" },
+    h("div", { class: "chat-picker-head" },
+      h("div", {},
+        h("strong", {}, "Plantillas recomendadas para tu tienda"),
+        h("span", {}, "Haz clic para previsualizar o elegir sin copiar códigos."),
+      ),
+      h("button", {
+        type: "button",
+        class: "subtle-btn",
+        onclick: () => {
+          state.templatePreviewId = null;
+          state.artifactTab = "templates";
+          setArtifactOpen(true);
+          renderArtifact();
+        },
+      }, "Ver las 20"),
+    ),
+    h("div", { class: "chat-tpl-grid" }, ...turn.templateCards.map((t) => {
+      const chosen = turn.appliedTemplateId === t.id;
+      return h("div", { class: "chat-tpl-card" + (chosen ? " chosen" : "") },
+        h("button", {
+          type: "button",
+          class: "tpl-preview-thumb",
+          "aria-label": "Previsualizar " + t.title,
+          onclick: () => {
+            state.templatePreviewId = t.id;
+            state.artifactTab = "templates";
+            setArtifactOpen(true);
+            renderArtifact();
+          },
+        }, h("img", { src: t.thumbnail_url || `/v1/templates/${encodeURIComponent(t.id)}/thumbnail/desktop`, alt: "Vista previa de " + t.title, loading: "lazy" })),
+        h("div", { class: "chat-tpl-meta" },
+          h("span", { class: "tpl-tag" }, t.sector),
+          h("strong", {}, t.title),
+          h("p", {}, t.description || ""),
+        ),
+        h("div", { class: "tpl-actions" },
+          h("button", {
+            type: "button",
+            class: "subtle-btn",
+            onclick: () => {
+              state.templatePreviewId = t.id;
+              state.artifactTab = "templates";
+              setArtifactOpen(true);
+              renderArtifact();
+            },
+          }, "Previsualizar"),
+          h("button", {
+            type: "button",
+            class: chosen ? "subtle-btn" : "primary-btn",
+            onclick: async () => {
+              const ok = await applyTemplateFromUI(t.id, "preview");
+              if (ok) {
+                turn.appliedTemplateId = t.id;
+                save();
+                renderMessages();
+              }
+            },
+          }, chosen ? "✓ Elegida" : "Elegir"),
+        ),
+      );
+    })),
+  );
+}
+
+async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
+  if (!state.activeSiteId || !candidate?.publishable) return false;
+  const siteId = state.activeSiteId;
+  try {
+    const reg = await api("POST", `/v1/sites/${siteId}/assets`, {
+      source_kind: candidate.source_kind,
+      source_url: candidate.source_url,
+      license_code: candidate.license_code,
+      license_url: candidate.license_url || "",
+      author: candidate.author || "",
+      attribution_text: candidate.attribution_text || "",
+      commercial_use: candidate.commercial_use !== false,
+      modifications_allowed: candidate.modifications_allowed !== false,
+      cache_allowed: candidate.cache_allowed !== false,
+      third_party_brand_risk: Boolean(candidate.third_party_brand_risk),
+      match_kind: candidate.match_kind || "ILLUSTRATIVE",
+      alt_text: candidate.alt_text || candidate.title || "",
+      evidence: candidate.evidence || {},
+    });
+    await api("POST", `/v1/sites/${siteId}/assets/${encodeURIComponent(reg.id)}/approve`, {});
+
+    if (targetValue === "__logo__") {
+      await api("PATCH", `/v1/sites/${siteId}`, { logo_url: reg.source_url });
+    } else if (targetValue) {
+      let assignedViaOffer = false;
+      try {
+        await api("POST", `/v1/sites/${siteId}/assets/assign`, { sku: targetValue, asset_id: reg.id });
+        assignedViaOffer = true;
+      } catch {
+        assignedViaOffer = false;
+      }
+      if (!assignedViaOffer) {
+        const fresh = await api("GET", `/v1/sites/${siteId}`);
+        const prods = (fresh.products || []).map((p) => (p.sku === targetValue ? { ...p, image_url: reg.source_url } : p));
+        await api("POST", `/v1/sites/${siteId}/products`, { products: prods });
+      }
+    }
+
+    await api("POST", `/v1/sites/${siteId}/versions`, {});
+    turn.photoPicker.assigned = { ...(turn.photoPicker.assigned || {}), [candidate.candidate_id]: targetValue };
+    save();
+    toast(targetValue === "__logo__" ? "Foto asignada como logo y vista previa actualizada" : `Foto asignada a ${targetValue} y vista previa actualizada`);
+    await loadActiveSite(siteId, true);
+    state.artifactTab = "preview";
+    setArtifactOpen(true);
+    renderArtifact();
+    renderMessages();
+    return true;
+  } catch (err) {
+    toast("No se pudo asignar la foto: " + err.message);
+    return false;
+  }
+}
+
+function renderChatPhotoPicker(turn) {
+  const picker = turn.photoPicker;
+  const products = state.activeSite?.products || [];
+  const defaultTarget = picker.targetSku || products[0]?.sku || "__logo__";
+
+  return h("div", { class: "chat-picker" },
+    h("div", { class: "chat-picker-head" },
+      h("div", {},
+        h("strong", {}, `Fotos con licencia${picker.query ? `: ${picker.query}` : ""}`),
+        h("span", {}, "Selecciona el producto o logo y haz clic en Usar foto (aprobación humana en 1 clic)."),
+      ),
+    ),
+    h("div", { class: "chat-photo-grid" }, ...picker.candidates.map((c) => {
+      const decision = c.rights?.decision || (c.publishable ? "ALLOWED" : "BLOCKED");
+      const assignedTo = picker.assigned?.[c.candidate_id] || null;
+      const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para " + c.title },
+        ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
+        h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
+      );
+      return h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") },
+        h("div", { class: "chat-photo-thumb" },
+          h("img", { src: c.preview_url || c.source_url, alt: c.alt_text || c.title || "Foto licenciada", loading: "lazy" }),
+        ),
+        h("div", { class: "chat-photo-meta" },
+          h("div", { class: "ed-row" },
+            h("span", { class: "tpl-tag" }, c.license_code || "LICENCIA"),
+            h("span", { class: "tpl-tag " + (decision === "ALLOWED" ? "ok" : decision === "REVIEW" ? "warn" : "bad") },
+              decision === "ALLOWED" ? "Permitida" : decision === "REVIEW" ? "Revisión" : "Bloqueada"),
+          ),
+          h("strong", {}, c.title || "Imagen sin título"),
+          h("p", {}, c.attribution_text || c.author || c.source_kind),
+        ),
+        c.publishable
+          ? h("div", { class: "chat-photo-actions" },
+              sel,
+              h("button", {
+                type: "button",
+                class: assignedTo ? "subtle-btn" : "primary-btn",
+                onclick: () => applyLicensedPhotoFromUI(c, sel.value, turn),
+              }, assignedTo ? `✓ En ${assignedTo === "__logo__" ? "logo" : assignedTo}` : "Usar foto"),
+            )
+          : h("div", { class: "detail-muted" }, (c.rights?.reasons || ["No autorizada para uso comercial"]).slice(0, 1).join("")),
+      );
+    })),
+  );
 }
 
 async function loadAndRenderEditor(siteId) {

@@ -325,4 +325,36 @@ describe("ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11
     expect(dupRes.status).toBe(201);
     expect(dupRes.json.warnings?.length).toBeGreaterThanOrEqual(2);
   });
+
+  test("T12: site_recommend_templates ranks matching PUBLISHED templates with thumbnails & Studio exposes 1-click chat pickers", async () => {
+    const { db, call } = setupApp();
+    try {
+      const u = await call("POST", "/v1/users", { handle: "rec_check", name: "Rec Check" });
+      const tok = u.json.token;
+      const prov = await call("POST", "/v1/providers", { display_name: "Rec Check", kind: "HUMAN" }, tok);
+      const site = await call("POST", "/v1/sites", { provider_id: prov.json.id, slug: "rec-check", name: "Café Demo" }, tok);
+      const siteId = site.json.id;
+
+      const cafeRec = (await callTool(db, `Bearer ${tok}`, siteId, "site_recommend_templates", {
+        query: "quiero una tienda de café de especialidad y espresso",
+        limit: 4,
+      })) as any;
+      expect(cafeRec.templates.length).toBe(4);
+      expect(cafeRec.templates[0].id).toBe("tpl_03_cafe_especialidad");
+      expect(cafeRec.templates[0].thumbnail_url).toBe("/v1/templates/tpl_03_cafe_especialidad/thumbnail/desktop");
+
+      const snkRec = (await callTool(db, `Bearer ${tok}`, siteId, "site_recommend_templates", {
+        query: "tienda de tenis urbanos y sudaderas streetwear",
+        limit: 3,
+      })) as any;
+      expect(snkRec.templates[0].id).toBe("tpl_01_streetwear");
+
+      const studioJs = readFileSync(join(import.meta.dir, "..", "src", "web", "studio.js"), "utf8");
+      expect(studioJs).toContain("renderChatTemplatePicker");
+      expect(studioJs).toContain("renderChatPhotoPicker");
+      expect(studioJs).toContain("site_recommend_templates");
+    } finally {
+      db.close();
+    }
+  });
 });
