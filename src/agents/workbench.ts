@@ -7,7 +7,7 @@ import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { conflict, forbidden, invalid, MarketError, newId, notFound, nowIso } from "../core/util";
 import { actsForProvider } from "../market/catalog";
-import { buildVersion, getSite, listSiteMedia, listVersions, setProducts, updateSite } from "../commerce/sites";
+import { buildVersion, getSite, listSiteMedia, listVersions, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
 import { THEMES } from "../commerce/sitegen";
 import { getMerchantOffer, listMerchantOffers, previewCsvImport, validateOfferInput } from "../commerce/catalog_engine";
 import { accountingSummary, listLedgerEntries, reconcileSiteLedger } from "../commerce/accounting";
@@ -287,6 +287,82 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "assets.generate_image",
+    description:
+      "Generate an original editorial or product photograph using NVIDIA NIM FLUX.1-schnell, save it into this site's media library (/media/...), and display it in Studio chat with a 1-click button so the merchant can assign it to the hero banner, logo, or any product.",
+    parameters: obj(
+      {
+        prompt: { type: "string" },
+        title: { type: "string" },
+        sku: { type: "string" },
+        role: { type: "string", enum: ["hero", "product", "logo"] },
+        width: { type: "integer" },
+        height: { type: "integer" },
+      },
+      ["prompt"],
+    ),
+    run: async (db, p, siteId, args) => {
+      const apiKey = process.env.ISYMARKET_NIM_API_KEY || process.env.NVIDIA_API_KEY;
+      if (!apiKey) throw conflict("NVIDIA NIM API key is not configured for image generation", "IMAGE_GEN_UNAVAILABLE");
+      const prompt = String(args.prompt ?? "").trim().slice(0, 600);
+      if (!prompt) throw invalid("prompt is required");
+      const role = args.role === "hero" || args.role === "logo" ? args.role : "product";
+      const width = Math.max(512, Math.min(1024, Number(args.width ?? (role === "hero" ? 1024 : 768)) || 768));
+      const height = Math.max(512, Math.min(1024, Number(args.height ?? (role === "hero" ? 768 : 768)) || 768));
+      const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({ prompt, width, height, steps: 4 }),
+        signal: AbortSignal.timeout(65_000),
+      });
+      if (!res.ok) {
+        const msg = (await res.text().catch(() => "")).slice(0, 200);
+        throw new MarketError(502, "IMAGE_GEN_FAILED", `NVIDIA NIM FLUX failed (${res.status}): ${msg}`);
+      }
+      const data = (await res.json()) as { image?: string; artifacts?: Array<{ base64?: string }> };
+      const b64 = data.artifacts?.[0]?.base64 || data.image || "";
+      if (!b64) throw new MarketError(502, "IMAGE_GEN_FAILED", "NVIDIA NIM returned no image payload");
+      const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+      const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+      const ext = isPng ? "png" : "jpg";
+      const mime = isPng ? "image/png" : "image/jpeg";
+      const title = String(args.title ?? prompt).trim().slice(0, 120) || "Imagen generada";
+      const media = uploadSiteMedia(db, p, siteId, {
+        bytes,
+        filename: `flux-${Date.now()}.${ext}`,
+        declaredMime: mime,
+        role,
+      });
+      return {
+        generated: true,
+        query: title,
+        target_sku: typeof args.sku === "string" && args.sku.trim() ? args.sku.trim() : null,
+        target_role: role,
+        candidates: [
+          {
+            candidate_id: `flux_${media.id}`,
+            source_kind: "MERCHANT_UPLOAD",
+            source_url: media.url,
+            preview_url: media.url,
+            local_media: true,
+            title,
+            alt_text: title,
+            author: "NVIDIA NIM · FLUX.1-schnell",
+            license_code: "AI_GENERATED",
+            attribution_text: "Imagen generada con FLUX.1-schnell (NVIDIA NIM)",
+            publishable: true,
+            match_kind: role === "hero" ? "HERO_AMBIENT" : "ILLUSTRATIVE",
+            rights: { decision: "ALLOWED", publishable: true, reasons: ["original AI-generated asset via NVIDIA NIM FLUX.1-schnell"] },
+          },
+        ],
+      };
+    },
+  },
+  {
     name: "assets.get_rights",
     description: "Inspect the server-evaluated rights, license, provenance and publishable status of one asset belonging to this site.",
     parameters: obj({ asset_id: { type: "string" } }, ["asset_id"]),
@@ -515,7 +591,7 @@ Reglas de verdad operativa (estrictas):
 - Variantes y opciones (tallas, molido/en grano, sabores): SÍ existe selector de variantes por producto en el carrito. Cuando un producto tenga opciones (por ejemplo, "En grano" vs "Molido" o tallas 25–28), configúralas directamente como variantes del producto en lugar de duplicar el producto, salvo que el comerciante prefiera productos separados o precios distintos.
 - Envíos y entregas a domicilio: SÍ puedes configurar recolección en tienda y envío a domicilio (tarifa fija, mínimo para envío gratis, colonias/zonas cubiertas y notas), así como marcar qué productos son solo para recoger en tienda (por ejemplo, bebidas preparadas) y cuáles sí se envían (por ejemplo, bolsas de café). Nunca inventes direcciones ni tarifas que el comerciante no te dio.
 - Colores y animaciones: además del tema base, puedes configurar una paleta personalizada completa (fondo, tarjetas, color principal, acento y texto, p. ej. crema, café y verde olivo) y animaciones suaves al hacer scroll.
-- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación para sus productos o portada, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art" o "artisan sourdough bread", nunca nombres de países/ciudades como "café México"), y sku si es para un producto concreto: Studio YA muestra automáticamente la galería visual interactiva debajo de tu mensaje para que el comerciante elija con 1 clic (NO preguntes si quiere ver la galería ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
+- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida para su portada o productos, usa assets.generate_image (NVIDIA NIM FLUX.1-schnell) con un prompt visual detallado en inglés: Studio YA muestra automáticamente la galería interactiva debajo de tu mensaje para que el comerciante elija y asigne con 1 clic (NO preguntes si quiere ver la galería ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
 - Plantillas y editor visual: ya existen 20 plantillas visuales publicadas. Cuando el comerciante quiera empezar una tienda, elegir diseño o cambiar el estilo (por ejemplo "quiero una tienda de café"), llama primero a site_recommend_templates con su giro/estilo para que Studio muestre automáticamente tarjetas visuales interactivas con miniaturas y botón de 1 clic directo en el chat (evita obligarlo a copiar IDs). También puedes aplicar una plantilla directamente con site_apply_template si el comerciante ya pidió una específica; aplicar una plantilla nunca altera productos, precios, variantes ni envíos.
 - Publicación y autoridad: NO puedes publicar ni cobrar; el comerciante revisa la vista previa y publica con el botón "Publicar tienda". Nunca digas que algo ya está publicado o pagado si una herramienta no lo confirmó.
 - Nunca inventes precios, teléfonos, correos, direcciones, existencias ni ventas.
@@ -804,7 +880,8 @@ export interface WorkbenchConfig {
 export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ?? "data/isymarket.sqlite"): WorkbenchConfig {
   const backends: AgentBackend[] = [];
   if (env.ISYMARKET_AGENT_FIXTURE === "1") backends.push(new FixtureBackend());
-  if (env.ISYMARKET_NIM_API_KEY) backends.push(new NimBackend(env.ISYMARKET_NIM_API_KEY, env.ISYMARKET_NIM_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b", env.ISYMARKET_NIM_BASE_URL || undefined));
+  const nimKey = env.ISYMARKET_NIM_API_KEY || env.NVIDIA_API_KEY;
+  if (nimKey) backends.push(new NimBackend(nimKey, env.ISYMARKET_NIM_MODEL || "moonshotai/kimi-k3.1-pro", env.ISYMARKET_NIM_BASE_URL || undefined));
   const operatorHandles = (env.ISYMARKET_OPERATOR_HANDLES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const cli = { codex: env.ISYMARKET_AGENT_CODEX === "1", claude: env.ISYMARKET_AGENT_CLAUDE_CODE === "1" };
   if ((cli.codex || cli.claude) && !operatorHandles.length) throw new Error("ISYMARKET_AGENT_CODEX / ISYMARKET_AGENT_CLAUDE_CODE need ISYMARKET_OPERATOR_HANDLES");

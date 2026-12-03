@@ -53,6 +53,7 @@ const TOOL_LABELS = {
   "catalog.propose_import": "Analizando importación CSV",
   "catalog.propose_change": "Proponiendo cambio de catálogo",
   "assets.search_candidates": "Buscando imágenes licenciadas",
+  "assets.generate_image": "Generando imagen con FLUX (NVIDIA NIM)",
   "assets.get_rights": "Verificando derechos de imagen",
   "assets.propose_assign": "Proponiendo imagen para producto",
   "accounting.summary": "Consultando resumen contable",
@@ -816,14 +817,17 @@ async function sendPrompt(rawText) {
               const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
               if (list.length) agentTurn.templateCards = list;
             }
-            if (rawName === "assets.search_candidates" && ev.data?.ok !== false) {
+            if ((rawName === "assets.search_candidates" || rawName === "assets.generate_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
               if (cands.length) {
+                const prev = agentTurn.photoPicker?.candidates || [];
+                const merged = rawName === "assets.generate_image" ? [...cands, ...prev].slice(0, 8) : cands;
                 agentTurn.photoPicker = {
                   query: parsedResult?.query || parsedResult?.target?.name || "",
                   targetSku: parsedResult?.target_sku || null,
-                  candidates: cands,
-                  assigned: {},
+                  targetRole: parsedResult?.target_role || null,
+                  candidates: merged,
+                  assigned: agentTurn.photoPicker?.assigned || {},
                 };
               }
             }
@@ -1075,6 +1079,8 @@ async function applyTemplateFromUI(templateId, openTab = "editor") {
     await api("POST", `/v1/sites/${state.activeSiteId}/versions`, {});
     state.templatePreviewId = null;
     state.editorDoc = null;
+    const f = $("#preview-frame");
+    if (f) f.dataset.src = "";
     toast("Plantilla aplicada al borrador (productos y precios intactos)");
     await loadActiveSite(state.activeSiteId, true);
     state.artifactTab = openTab;
@@ -1088,6 +1094,27 @@ async function applyTemplateFromUI(templateId, openTab = "editor") {
 }
 
 function renderChatTemplatePicker(turn) {
+  if (turn.appliedTemplateId && !turn.templatesExpanded) {
+    const chosenTpl = turn.templateCards.find((t) => t.id === turn.appliedTemplateId);
+    return h("div", { class: "inline-card" },
+      h("div", {},
+        h("strong", {}, `✓ Plantilla aplicada: ${chosenTpl?.title || turn.appliedTemplateId}`),
+        h("span", {}, "Vista previa actualizada con tus productos y precios intactos."),
+      ),
+      h("div", { class: "ed-row" },
+        h("button", {
+          type: "button",
+          class: "subtle-btn",
+          onclick: () => { turn.templatesExpanded = true; renderMessages(); },
+        }, "Cambiar"),
+        h("button", {
+          type: "button",
+          class: "pill-btn",
+          onclick: () => { state.artifactTab = "preview"; setArtifactOpen(true); renderArtifact(); },
+        }, "Ver vista previa"),
+      ),
+    );
+  }
   return h("div", { class: "chat-picker" },
     h("div", { class: "chat-picker-head" },
       h("div", {},
@@ -1142,6 +1169,7 @@ function renderChatTemplatePicker(turn) {
               const ok = await applyTemplateFromUI(t.id, "preview");
               if (ok) {
                 turn.appliedTemplateId = t.id;
+                turn.templatesExpanded = false;
                 save();
                 renderMessages();
               }
@@ -1157,49 +1185,62 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
   if (!state.activeSiteId || !candidate?.publishable) return false;
   const siteId = state.activeSiteId;
   try {
-    const reg = await api("POST", `/v1/sites/${siteId}/assets`, {
-      source_kind: candidate.source_kind,
-      source_url: candidate.source_url,
-      license_code: candidate.license_code,
-      license_url: candidate.license_url || "",
-      author: candidate.author || "",
-      attribution_text: candidate.attribution_text || "",
-      commercial_use: candidate.commercial_use !== false,
-      modifications_allowed: candidate.modifications_allowed !== false,
-      cache_allowed: candidate.cache_allowed !== false,
-      third_party_brand_risk: Boolean(candidate.third_party_brand_risk),
-      match_kind: candidate.match_kind || "ILLUSTRATIVE",
-      alt_text: candidate.alt_text || candidate.title || "",
-      evidence: candidate.evidence || {},
-    });
-    await api("POST", `/v1/sites/${siteId}/assets/${encodeURIComponent(reg.id)}/approve`, {});
+    const isLocalMedia = Boolean(candidate.local_media) || String(candidate.source_url || "").startsWith("/media/");
+    let finalUrl = candidate.source_url;
+    let regId = null;
+
+    if (!isLocalMedia) {
+      const reg = await api("POST", `/v1/sites/${siteId}/assets`, {
+        source_kind: candidate.source_kind,
+        source_url: candidate.source_url,
+        license_code: candidate.license_code,
+        license_url: candidate.license_url || "",
+        author: candidate.author || "",
+        attribution_text: candidate.attribution_text || "",
+        commercial_use: candidate.commercial_use !== false,
+        modifications_allowed: candidate.modifications_allowed !== false,
+        cache_allowed: candidate.cache_allowed !== false,
+        third_party_brand_risk: Boolean(candidate.third_party_brand_risk),
+        match_kind: candidate.match_kind || "ILLUSTRATIVE",
+        alt_text: candidate.alt_text || candidate.title || "",
+        evidence: candidate.evidence || {},
+      });
+      await api("POST", `/v1/sites/${siteId}/assets/${encodeURIComponent(reg.id)}/approve`, {});
+      finalUrl = reg.source_url;
+      regId = reg.id;
+    }
 
     if (targetValue === "__logo__") {
-      await api("PATCH", `/v1/sites/${siteId}`, { logo_url: reg.source_url });
+      await api("PATCH", `/v1/sites/${siteId}`, { logo_url: finalUrl });
     } else if (targetValue === "__hero__") {
       const doc = await api("GET", `/v1/sites/${siteId}/document`);
       const findHero = (n) => (n?.type === "hero" ? n.id : (n?.children || []).map(findHero).find(Boolean));
-      const heroId = findHero(doc?.document?.root) || "hero_main";
+      const heroId = findHero(doc?.document?.root);
+      if (!heroId) throw new Error("No se encontró el bloque de portada en este borrador");
       await api("POST", `/v1/sites/${siteId}/document/patch`, {
         expected_revision: doc.revision,
-        ops: [{ op: "node.set_asset", id: heroId, field: "image_url", url: reg.source_url, alt: reg.alt_text || candidate.title || "Portada" }],
+        ops: [{ op: "node.set_asset", node_id: heroId, role: "hero", url: finalUrl, alt: candidate.alt_text || candidate.title || "Portada" }],
       });
     } else if (targetValue) {
       let assignedViaOffer = false;
-      try {
-        await api("POST", `/v1/sites/${siteId}/assets/assign`, { sku: targetValue, asset_id: reg.id });
-        assignedViaOffer = true;
-      } catch {
-        assignedViaOffer = false;
+      if (regId) {
+        try {
+          await api("POST", `/v1/sites/${siteId}/assets/assign`, { sku: targetValue, asset_id: regId });
+          assignedViaOffer = true;
+        } catch {
+          assignedViaOffer = false;
+        }
       }
       if (!assignedViaOffer) {
         const fresh = await api("GET", `/v1/sites/${siteId}`);
-        const prods = (fresh.products || []).map((p) => (p.sku === targetValue ? { ...p, image_url: reg.source_url } : p));
+        const prods = (fresh.products || []).map((p) => (p.sku === targetValue ? { ...p, image_url: finalUrl } : p));
         await api("POST", `/v1/sites/${siteId}/products`, { products: prods });
       }
     }
 
     await api("POST", `/v1/sites/${siteId}/versions`, {});
+    const f = $("#preview-frame");
+    if (f) f.dataset.src = "";
     turn.photoPicker.assigned = { ...(turn.photoPicker.assigned || {}), [candidate.candidate_id]: targetValue };
     save();
     toast(targetValue === "__logo__" ? "Foto asignada como logo y vista previa actualizada" : targetValue === "__hero__" ? "Foto asignada a la portada y vista previa actualizada" : `Foto asignada a ${targetValue} y vista previa actualizada`);
