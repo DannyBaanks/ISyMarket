@@ -16,8 +16,9 @@ import { assertVersionAssetsAllowed } from "./assets";
 
 export const MAX_PRODUCTS = 200;
 
-export function orderPathFor(slug: string) {
-  return `/tienda/${slug}`;
+export function orderPathFor(slug: string, publicUrl?: string | null) {
+  const base = publicUrl && /^https?:\/\//i.test(publicUrl.trim()) ? publicUrl.trim().replace(/\/$/, "") : "";
+  return `${base}/tienda/${slug}`;
 }
 
 function loadSite(db: DB, id: string) {
@@ -142,7 +143,7 @@ function versionRow(db: DB, siteId: string, versionId: unknown) {
  * it gets a preview link (token shown once). Agents bound to the store may do this (site:write);
  * only a person publishes it.
  */
-export async function buildVersion(db: DB, p: Principal, id: string) {
+export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?: string | null) {
   requireScope(p, "site:write");
   const s = loadSite(db, id);
   requireOwner(db, p, s);
@@ -157,7 +158,7 @@ export async function buildVersion(db: DB, p: Principal, id: string) {
     const link = previewLink(db, p, id, latest.id);
     return { id: v.id, n: v.n, build_sha256: v.build_sha256, reused: true, preview_url: link.preview_url, preview_expires_at: link.preview_expires_at };
   }
-  const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug));
+  const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug, publicUrl));
   let built;
   try {
     built = await materializeSite(app.appId, app.files);
@@ -232,12 +233,12 @@ async function withSiteLock<T>(siteId: string, fn: () => Promise<T>): Promise<T>
  * Make a version live: deploy to the hosting provider first (failure => nothing changes), then swap
  * the pointer in one transaction. Without version_id, the current draft is built first (one step).
  */
-export async function publishSite(db: DB, p: Principal, id: string, body: Record<string, unknown> = {}, hosting: HostingProvider = new LocalHosting()) {
+export async function publishSite(db: DB, p: Principal, id: string, body: Record<string, unknown> = {}, hosting: HostingProvider = new LocalHosting(), publicUrl?: string | null) {
   requireScope(p, "site:publish");
   const s = loadSite(db, id);
   requireOwner(db, p, s);
   if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
-  const versionId = body.version_id === undefined ? (await buildVersion(db, p, id)).id : versionRow(db, id, body.version_id).id;
+  const versionId = body.version_id === undefined ? (await buildVersion(db, p, id, publicUrl)).id : versionRow(db, id, body.version_id).id;
   return activate(db, p, s, versionId, "PUBLISH", hosting);
 }
 

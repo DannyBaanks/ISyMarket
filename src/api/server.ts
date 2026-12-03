@@ -37,8 +37,10 @@ export interface AppOptions {
   mcpAllowedOrigins?: string[];
   /** Host header values accepted on /mcp. Unset = any (bind to loopback or put a proxy in front). */
   mcpAllowedHosts?: string[];
-  /** Absolute public URL of this server (https in live mode). Needed for pey payment links (card). */
+  /** Absolute public URL of this server (https in live mode). Needed for pey payment links (card) and external static hosting (PeyHost). */
   publicUrl?: string | null;
+  /** PeyHost CORS allowlist for public storefront/order checkout routes ONLY (e.g. https://shop.netlify.app or https://*.netlify.app). */
+  corsOrigins?: string[];
   /** Where published site versions are deployed (default: served by ISyMarket itself). */
   hosting?: HostingProvider;
   /** Site assistant (D2): proposes a site spec from a description. null/undefined = disabled. */
@@ -52,6 +54,36 @@ const LOCAL_HOSTING = new LocalHosting();
 const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions)$|agent-sessions\/[^/]+\/cancel$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
+/** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
+const PEYHOST_CORS_PATH = /^\/v1\/(health|config|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/orders)?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
+
+export function matchCorsOrigin(origin: string | null, allowlist?: string[]): string | null {
+  if (!origin || !allowlist?.length) return null;
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (u.origin !== origin) return null;
+  const localHttp = u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1");
+  if (u.protocol !== "https:" && !localHttp) return null;
+  for (const raw of allowlist) {
+    const p = raw.trim();
+    if (!p) continue;
+    if (p === origin) return origin;
+    if (p.startsWith("https://*.")) {
+      const suffix = p.slice("https://*".length).toLowerCase();
+      if (!/^\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(suffix)) continue;
+      const host = u.hostname.toLowerCase();
+      if (u.protocol === "https:" && u.port === "" && host.endsWith(suffix)) {
+        const label = host.slice(0, -suffix.length);
+        if (/^[a-z0-9-]+$/.test(label)) return origin;
+      }
+    }
+  }
+  return null;
+}
 
 type Handler = (ctx: { db: DB; pay: PaymentsConfig; opts: AppOptions; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
@@ -151,11 +183,11 @@ r("GET", "/v1/sites", ({ db, principal }) => listMySites(db, principal()));
 r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
-r("POST", "/v1/sites/:id/versions", ({ db, principal, params }) => buildVersion(db, principal(), params[0]!), true, true);
+r("POST", "/v1/sites/:id/versions", ({ db, principal, params, opts }) => buildVersion(db, principal(), params[0]!, opts.publicUrl), true, true);
 r("GET", "/v1/sites/:id/versions", ({ db, principal, params }) => listVersions(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => previewLink(db, principal(), params[0]!, params[1]!));
 r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
-r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
+r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
 r("GET", "/v1/agent/backends", ({ db, principal, opts }) => ({ backends: availableBackends(db, principal(), opts.workbench) }));
 r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts }) => startSession(db, principal(), opts.workbench, params[0]!, body));
@@ -283,6 +315,14 @@ export function createApp(db: DB, opts: AppOptions) {
     }
     try {
       res.headers.set("x-request-id", rid);
+      const pathname = new URL(req.url).pathname;
+      if (PEYHOST_CORS_PATH.test(pathname)) {
+        const allowed = matchCorsOrigin(req.headers.get("origin"), opts.corsOrigins);
+        if (allowed) {
+          res.headers.set("access-control-allow-origin", allowed);
+          res.headers.set("vary", "Origin");
+        }
+      }
     } catch {}
     return res;
   };
@@ -293,6 +333,20 @@ export function createApp(db: DB, opts: AppOptions) {
     const ip = fwd || server?.requestIP?.(req)?.address || "local";
     let retry = limiter.hit("global", ip);
     if (retry) return tooMany(retry);
+    if (req.method === "OPTIONS" && PEYHOST_CORS_PATH.test(url.pathname)) {
+      const allowed = matchCorsOrigin(req.headers.get("origin"), opts.corsOrigins);
+      if (!allowed) return new Response(null, { status: 403 });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": allowed,
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, X-Order-Token",
+          "access-control-max-age": "600",
+          vary: "Origin",
+        },
+      });
+    }
     try {
       if (req.method === "POST" && url.pathname === "/v1/webhooks/pey") {
         if ((retry = limiter.hit("webhook", ip))) return tooMany(retry);
