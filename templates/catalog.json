@@ -2,470 +2,530 @@
   "schema": "isymarket.template-catalog/v1",
   "counts": {
     "total": 22,
-    "published": 0,
-    "reserved": 20,
+    "published": 20,
+    "reserved": 0,
     "technical_fixtures": 2
   },
   "templates": [
     {
       "id": "tpl_01_streetwear",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Streetwear Urbano",
-      "description": "Slot reservado #01 para plantilla de Streetwear Urbano (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Asfalto / 01",
+      "description": "Streetwear brutalista: manifiesto, escaparate angular y catálogo compacto",
       "sector": "streetwear",
       "aesthetic_tags": [
+        "feature",
         "streetwear",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "feature_01",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_01_streetwear/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_01_streetwear/preview_mobile.png"
       },
-      "sha256": "b5b48cd04b89db2c9d17fda59734273a422588e0689d816b7bbf1289c435dc60"
+      "sha256": "6de2cb10de709e557761d1e576af607e5cf82d28a3a6451c000f01b108096bf5"
     },
     {
       "id": "tpl_02_panaderia_artesanal",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Panadería Artesanal",
-      "description": "Slot reservado #02 para plantilla de Panadería Artesanal (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Miga & Tiempo",
+      "description": "Panadería editorial: portada de revista, relato de oficio y escaparate de horno",
       "sector": "panaderia",
       "aesthetic_tags": [
+        "story",
         "panaderia",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "story_02",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_02_panaderia_artesanal/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_02_panaderia_artesanal/preview_mobile.png"
       },
-      "sha256": "c534e57ecfeeff9b720526d849af674b7ddc8667c3bd113309da05cb9d65e04b"
+      "sha256": "f65d676fad3113f90a902697a9c8128ce70547f92d2a7a71202065675b9036d5"
     },
     {
       "id": "tpl_03_cafe_especialidad",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Café de Especialidad",
-      "description": "Slot reservado #03 para plantilla de Café de Especialidad (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Bruma / Café",
+      "description": "Café de especialidad: menú editorial, pausa visual y ritual de origen",
       "sector": "cafe",
       "aesthetic_tags": [
+        "menu",
         "cafe",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "menu_03",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_03_cafe_especialidad/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_03_cafe_especialidad/preview_mobile.png"
       },
-      "sha256": "351db182bb8657a524de32bdd16e7a3bd329664b42831d6ad1e9f3ade9fa08a7"
+      "sha256": "c82ff0d3aaac82a7f6a3119ec4db7d99b1b2cc4375f70ded5c5066202b50004d"
     },
     {
       "id": "tpl_04_abarrotes",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Abarrotes y Tienda de Barrio",
-      "description": "Slot reservado #04 para plantilla de Abarrotes y Tienda de Barrio (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "La Esquina",
+      "description": "Abarrotes: señalética de mercado, catálogo primero y fichas de compra rápidas",
       "sector": "abarrotes",
       "aesthetic_tags": [
+        "catalog",
         "abarrotes",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "catalog_04",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_04_abarrotes/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_04_abarrotes/preview_mobile.png"
       },
-      "sha256": "f44c17e39e3dd5ec67cd1547dde6a1c0d2d13273ae17caaba1def816468e4841"
+      "sha256": "17f0c8cea0034b2880f642ccfe4664898f54f0e82a75ec4c45da98244d3ed01f"
     },
     {
       "id": "tpl_05_joyeria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Joyería de Autor",
-      "description": "Slot reservado #05 para plantilla de Joyería de Autor (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Áurea",
+      "description": "Joyería de autor: vitrina asimétrica, grandes márgenes y detalle de pieza",
       "sector": "joyeria",
       "aesthetic_tags": [
+        "feature",
         "joyeria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "feature_05",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_05_joyeria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_05_joyeria/preview_mobile.png"
       },
-      "sha256": "a62933c7c22cde62cbea2921a53a7659a38a7b7de7812eb5e9f93e43df4f1817"
+      "sha256": "0ec7865228ee0f7eb35b70e60bfb55dc26a52d94307f1b251b3de2f4c10841f5"
     },
     {
       "id": "tpl_06_restaurante",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Restaurante y Cocina",
-      "description": "Slot reservado #06 para plantilla de Restaurante y Cocina (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Fuego & Mesa",
+      "description": "Restaurante: cartel gastronómico, menú en filas y contraste cálido",
       "sector": "restaurante",
       "aesthetic_tags": [
+        "menu",
         "restaurante",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "menu_06",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_06_restaurante/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_06_restaurante/preview_mobile.png"
       },
-      "sha256": "6768300ed960945b29bb34ef6e5c62e6d319b19cad3ac2b4c9e5ae382e12d437"
+      "sha256": "ae7e3c2c6b0551198bf02df2a2d79b4889dcfb4e16bd3bca19c939304cb5d1eb"
     },
     {
       "id": "tpl_07_electronica",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Electrónica y Audio",
-      "description": "Slot reservado #07 para plantilla de Electrónica y Audio (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Circuito",
+      "description": "Electrónica: consola técnica, escaparate de especificaciones y cuadrícula modular",
       "sector": "electronica",
       "aesthetic_tags": [
+        "catalog",
         "electronica",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "catalog_07",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_07_electronica/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_07_electronica/preview_mobile.png"
       },
-      "sha256": "bc0a65d2e736e8d0a1152fb161d0aa7cecca873dbbbd6d9feaf73f11df29fc26"
+      "sha256": "096bcb693320d893595a56a107595e30f5add0ee57994537661e8520cb6d28ab"
     },
     {
       "id": "tpl_08_moda_editorial",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Moda Editorial",
-      "description": "Slot reservado #08 para plantilla de Moda Editorial (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Edición / 08",
+      "description": "Moda: revista de colección, ritmo de página y escaparate en dos columnas",
       "sector": "moda",
       "aesthetic_tags": [
+        "story",
         "moda",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "story_08",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_08_moda_editorial/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_08_moda_editorial/preview_mobile.png"
       },
-      "sha256": "5de6d18fe9ba953e9c37b5a7f1b9073be0a3365889b8ca7a57ee67f00e43d086"
+      "sha256": "4089d4a783dcf8f48be15cbf886633f42cc5301ec7f22edcc13ccfa0e6a151cb"
     },
     {
       "id": "tpl_09_floreria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Florería Botánica",
-      "description": "Slot reservado #09 para plantilla de Florería Botánica (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Herbario",
+      "description": "Florería: composición botánica, galería suave y secciones orgánicas",
       "sector": "floreria",
       "aesthetic_tags": [
+        "gallery",
         "floreria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "gallery_09",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_09_floreria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_09_floreria/preview_mobile.png"
       },
-      "sha256": "e8a0963b59f54fbc678f401c8401aa9e3de506830300ac454afd65a5ba15f00a"
+      "sha256": "42ed30f432522b8b0da4fca854de8a59e171f2e1d966d56646d6a90175a4e1d5"
     },
     {
       "id": "tpl_10_cosmetica",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Cosmética y Cuidado Personal",
-      "description": "Slot reservado #10 para plantilla de Cosmética y Cuidado Personal (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Materia",
+      "description": "Cosmética: laboratorio sensorial, bodegón escultórico y ritual de cuidado",
       "sector": "cosmetica",
       "aesthetic_tags": [
+        "feature",
         "cosmetica",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "feature_10",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_10_cosmetica/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_10_cosmetica/preview_mobile.png"
       },
-      "sha256": "358864fb2f5c56d3a93fccf30451d569d6de52aa52be1436c0847c6fd0588ef8"
+      "sha256": "6b6b631289639bbee9fbb8d52a0dc9edf6b761444b95f031542d0c448ca06d10"
     },
     {
       "id": "tpl_11_libreria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Librería Independiente",
-      "description": "Slot reservado #11 para plantilla de Librería Independiente (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Margen",
+      "description": "Librería: índice editorial, estantes en filas y recomendación destacada",
       "sector": "libreria",
       "aesthetic_tags": [
+        "index",
         "libreria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "index_11",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_11_libreria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_11_libreria/preview_mobile.png"
       },
-      "sha256": "92667017c51619ceb5f4bc1addebe0078b3d07e70dd0e20ad7635e57319f0bef"
+      "sha256": "abf27fbf93dd8ea17142aec2b993acb4b109b7ea0dc3640d01c1a31a42b9de58"
     },
     {
       "id": "tpl_12_papeleria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Papelería y Diseño",
-      "description": "Slot reservado #12 para plantilla de Papelería y Diseño (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Punto & Línea",
+      "description": "Papelería: composición gráfica, módulos de color y catálogo creativo",
       "sector": "papeleria",
       "aesthetic_tags": [
+        "gallery",
         "papeleria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "gallery_12",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_12_papeleria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_12_papeleria/preview_mobile.png"
       },
-      "sha256": "fd6770929b4169cc29c0f56cf54378fde590358db8d184b5579ebfbda2948099"
+      "sha256": "72dce364babadebe6d8d6c893327f6bff41ceae783658e5d43cc3a9822129d03"
     },
     {
       "id": "tpl_13_mascotas",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Tienda de Mascotas",
-      "description": "Slot reservado #13 para plantilla de Tienda de Mascotas (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Manada",
+      "description": "Mascotas: gráfica expresiva, módulos redondeados y compra por necesidades",
       "sector": "mascotas",
       "aesthetic_tags": [
+        "catalog",
         "mascotas",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "catalog_13",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_13_mascotas/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_13_mascotas/preview_mobile.png"
       },
-      "sha256": "c3c2f2e5f62f495e7608ef697b11bd2b7c56c933172e2b4f3f23062c5acf4f28"
+      "sha256": "54d1606918113934ffdff93c2946100f86fee11cc850ab1a2801c54f286f4ec9"
     },
     {
       "id": "tpl_14_ferreteria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Ferretería y Herramientas",
-      "description": "Slot reservado #14 para plantilla de Ferretería y Herramientas (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Taller 14",
+      "description": "Ferretería: señalética industrial, inventario denso y especificaciones claras",
       "sector": "ferreteria",
       "aesthetic_tags": [
+        "index",
         "ferreteria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "index_14",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_14_ferreteria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_14_ferreteria/preview_mobile.png"
       },
-      "sha256": "87be342573205d13bdc274c5362ded3c7937d7de43e7c41dc75d90a16a8bec6b"
+      "sha256": "f44e79068d24e633cc3f145b693391b310e970d2dc8a0453b4ec193fdcd77f73"
     },
     {
       "id": "tpl_15_muebles_interiorismo",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Muebles e Interiorismo",
-      "description": "Slot reservado #15 para plantilla de Muebles e Interiorismo (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Habitar",
+      "description": "Muebles: arquitectura, escala, galería horizontal y materiales",
       "sector": "muebles",
       "aesthetic_tags": [
+        "gallery",
         "muebles",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "gallery_15",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_15_muebles_interiorismo/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_15_muebles_interiorismo/preview_mobile.png"
       },
-      "sha256": "bf67691fee1f8f5b1b8c7889573dddadc7a092a7953e2ce4f0b38661e48353b6"
+      "sha256": "2d0579366048e5db543bab01ba775e8a26dfc0ab00d5ff113d296838dd3b37d4"
     },
     {
       "id": "tpl_16_artesanias",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Artesanías Mexicanas",
-      "description": "Slot reservado #16 para plantilla de Artesanías Mexicanas (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Raíz",
+      "description": "Artesanías: geometría textil, relato de oficio y colección de piezas",
       "sector": "artesanias",
       "aesthetic_tags": [
+        "story",
         "artesanias",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "story_16",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_16_artesanias/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_16_artesanias/preview_mobile.png"
       },
-      "sha256": "29b00e8f6fa134c794374c25ae23bc0755360d78237d6150b08801043ae9a687"
+      "sha256": "f26f4ad951708b4281a2c9fcce82b48a554db8e110b1a557a7a676a84e277895"
     },
     {
       "id": "tpl_17_reposteria",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Repostería Fina",
-      "description": "Slot reservado #17 para plantilla de Repostería Fina (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Azúcar de Nube",
+      "description": "Repostería: cartel lúdico, composición suave y galería de ocasiones",
       "sector": "reposteria",
       "aesthetic_tags": [
+        "gallery",
         "reposteria",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "gallery_17",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_17_reposteria/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_17_reposteria/preview_mobile.png"
       },
-      "sha256": "48ccbd1f8adc55142f58bb817a07010385af8fc5a6a333f8efbca00d33bbd55f"
+      "sha256": "90526631a72b371870d99fc3d4ea1f8b1620601f6e75e2d8c9fb8dabb54382aa"
     },
     {
       "id": "tpl_18_deporte_outdoor",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Deporte y Outdoor",
-      "description": "Slot reservado #18 para plantilla de Deporte y Outdoor (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Cota",
+      "description": "Outdoor: cartel cinético, contraste mineral y selección por equipo",
       "sector": "deporte",
       "aesthetic_tags": [
+        "feature",
         "deporte",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "feature_18",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_18_deporte_outdoor/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_18_deporte_outdoor/preview_mobile.png"
       },
-      "sha256": "fa856834fda4eb94e9c6b37fe37c45e16c105b0105fe18c8b16452c73e5ff208"
+      "sha256": "38bfa5ad3d1b2f0e24387c69a4397ed71a0a3c00c81760f9f826a0feb27dbf77"
     },
     {
       "id": "tpl_19_bienestar",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Bienestar y Salud",
-      "description": "Slot reservado #19 para plantilla de Bienestar y Salud (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Pausa",
+      "description": "Bienestar: ritmo sereno, espacio negativo y navegación por rituales",
       "sector": "bienestar",
       "aesthetic_tags": [
+        "story",
         "bienestar",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "story_19",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_19_bienestar/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_19_bienestar/preview_mobile.png"
       },
-      "sha256": "efaec32c45e31c486af0ded5c02236d0cde6a9b1d94ce3fbf118ef00fc3f4ca7"
+      "sha256": "e25a867ad3d32743c69cacd928283f666318329b23b93463978ec6a771c88bdc"
     },
     {
       "id": "tpl_20_mercado_local",
-      "revision": "0.0.0",
-      "status": "RESERVED",
-      "title": "Mercado Local y Productores",
-      "description": "Slot reservado #20 para plantilla de Mercado Local y Productores (pendiente de implementación artística).",
+      "revision": "1.0.0",
+      "status": "PUBLISHED",
+      "title": "Territorio",
+      "description": "Mercado local: cartel de productores, mosaico de temporada y catálogo accesible",
       "sector": "mercado_local",
       "aesthetic_tags": [
+        "catalog",
         "mercado_local",
-        "reserved"
+        "original"
       ],
-      "layout_kind": "pending",
+      "layout_kind": "catalog_20",
       "capabilities": [
         "product_grid",
         "variants",
-        "shipping_rules"
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
       ],
       "preview_refs": {
-        "desktop": "",
-        "mobile": ""
+        "desktop": "templates/contributions/tpl_20_mercado_local/preview_desktop.png",
+        "mobile": "templates/contributions/tpl_20_mercado_local/preview_mobile.png"
       },
-      "sha256": "29c45405ee73e2e98dccceed8592ef6456c276b4b012eecdc3c291363eab6b8f"
+      "sha256": "b80db3103d1996141abf6b1c073baf17631446c9f88966b3c28d5aa7c8ab7cc3"
     },
     {
       "id": "fx_dark_streetwear",

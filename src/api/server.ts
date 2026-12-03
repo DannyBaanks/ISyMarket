@@ -16,7 +16,7 @@ import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
 import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
-import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, serveTemplatePreview } from "../commerce/templates";
+import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, serveTemplatePreview, serveTemplateThumbnail } from "../commerce/templates";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { availableBackends, cancelSession, getSession, listSessions, startSession, type WorkbenchConfig } from "../agents/workbench";
@@ -213,6 +213,12 @@ routes.push({
   pattern: /^\/v1\/templates\/([a-z0-9][a-z0-9_-]{2,48})\/preview$/,
   auth: false,
   handler: ({ params }) => serveTemplatePreview(params[0]!),
+});
+routes.push({
+  method: "GET",
+  pattern: /^\/v1\/templates\/([a-z0-9][a-z0-9_-]{2,48})\/thumbnail\/(desktop|mobile)$/,
+  auth: false,
+  handler: ({ params }) => serveTemplateThumbnail(params[0]!, params[1] as "desktop" | "mobile"),
 });
 r("POST", "/v1/sites/:id/templates/apply", ({ db, principal, params, body }) => applyTemplateToSite(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/document", ({ db, principal, params }) => getSiteDocument(db, principal(), params[0]!));

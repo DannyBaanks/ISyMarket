@@ -994,10 +994,13 @@ async function renderTemplatesBrowser() {
     }
   }
   const cat = state.templatesCatalog;
-  const ready = (cat.templates || []).filter((t) => t.status !== "RESERVED");
+  const ready = (cat.templates || []).filter((t) => t.status === "PUBLISHED");
+  const fixtures = (cat.templates || []).filter((t) => t.status === "TECHNICAL_FIXTURE");
   const reserved = (cat.templates || []).filter((t) => t.status === "RESERVED");
 
   const cardFor = (t) => h("div", { class: "tpl-card" + (t.status === "RESERVED" ? " reserved" : "") },
+    ...(t.status !== "RESERVED" ? [h("button", { class: "tpl-preview-thumb", "aria-label": "Previsualizar " + t.title, onclick: () => { state.templatePreviewId = t.id; renderArtifact(); } },
+      h("img", { src: `/v1/templates/${encodeURIComponent(t.id)}/thumbnail/desktop`, alt: "Vista previa de " + t.title, loading: "lazy" }))] : []),
     h("div", { class: "ed-row" },
       h("span", { class: "tpl-tag" }, t.sector),
       h("span", { class: "tpl-tag" }, t.status === "TECHNICAL_FIXTURE" ? "Fixture técnico" : t.status === "PUBLISHED" ? "Publicada" : "Reservada"),
@@ -1019,10 +1022,14 @@ async function renderTemplatesBrowser() {
       h("div", { class: "detail-muted" }, "Aplicar una plantilla actualiza solo el borrador visual sin modificar productos, precios, variantes ni envíos."),
       h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...ready.map(cardFor)),
     ),
-    h("div", { class: "detail-box" },
-      h("h3", {}, `20 slots reservados para biblioteca final (${reserved.length} pendientes)`),
+    ...(reserved.length ? [h("div", { class: "detail-box" },
+      h("h3", {}, `Slots pendientes (${reserved.length})`),
       h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...reserved.map(cardFor)),
-    ),
+    )] : []),
+    ...(fixtures.length ? [h("details", { class: "detail-box" },
+      h("summary", {}, `Fixtures técnicas (${fixtures.length})`),
+      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...fixtures.map(cardFor)),
+    )] : []),
   );
 }
 

@@ -1,0 +1,218 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "tpl_06_restaurante",
+  "revision": "1.0.0",
+  "status": "PUBLISHED",
+  "title": "Fuego & Mesa",
+  "description": "Restaurante: cartel gastronómico, menú en filas y contraste cálido",
+  "sector": "restaurante",
+  "aesthetic_tags": [
+    "menu",
+    "restaurante",
+    "original"
+  ],
+  "layout_kind": "menu_06",
+  "capabilities": [
+    "product_grid",
+    "variants",
+    "shipping_rules",
+    "custom_palette",
+    "scroll_animations"
+  ],
+  "slots": [
+    "header",
+    "hero",
+    "product_grid",
+    "text",
+    "faq",
+    "contact",
+    "footer"
+  ],
+  "tokens": {
+    "color-bg": "#201513",
+    "color-surface": "#32201B",
+    "color-primary": "#FFF0D9",
+    "color-accent": "#B43B25",
+    "color-text": "#FFF0D9",
+    "color-muted": "#D6BCAF",
+    "color-border": "#644036",
+    "font-display": "Impact, Arial Black, sans-serif",
+    "font-body": "system-ui, sans-serif",
+    "radius-card": "4px"
+  },
+  "breakpoints": {
+    "desktop": {
+      "container_max": "1160px",
+      "columns": 2,
+      "padding": "32px"
+    },
+    "mobile": {
+      "container_max": "100%",
+      "columns": 1,
+      "padding": "16px"
+    }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "decorative_css",
+      "license": "ORIGINAL_CODE",
+      "provenance": "ChatGPT original abstract decoration; not merchant photography"
+    },
+    {
+      "slot": "brand_logo",
+      "role": "logo",
+      "required": false,
+      "fallback": "monogram",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload"
+    },
+    {
+      "slot": "product_images",
+      "role": "product",
+      "required": false,
+      "fallback": "named_placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload; preview drawings are illustrative only"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/contributions/tpl_06_restaurante/preview_desktop.png",
+    "mobile": "templates/contributions/tpl_06_restaurante/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "tpl_06_restaurante",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#201513",
+      "color-surface": "#32201B",
+      "color-primary": "#FFF0D9",
+      "color-accent": "#B43B25",
+      "color-text": "#FFF0D9",
+      "color-muted": "#D6BCAF",
+      "color-border": "#644036",
+      "font-display": "Impact, Arial Black, sans-serif",
+      "font-body": "system-ui, sans-serif",
+      "radius-card": "4px"
+    },
+    "breakpoints": {
+      "desktop": {
+        "container_max": "1160px",
+        "columns": 2,
+        "padding": "32px"
+      },
+      "mobile": {
+        "container_max": "100%",
+        "columns": 1,
+        "padding": "16px"
+      }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": {
+        "title": "Fuego & Mesa"
+      },
+      "layout": {
+        "display": "stack",
+        "gap": "36px"
+      },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": {
+            "brand": "Fuego & Mesa",
+            "cta_label": "Hacer pedido"
+          },
+          "layout": {
+            "display": "flex",
+            "align": "center",
+            "justify": "between"
+          }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "A LA MESA",
+            "title": "Fuego & Mesa",
+            "tagline": "",
+            "cta_label": "Hacer pedido",
+            "cta2_label": "Ver catálogo",
+            "role": "hero"
+          },
+          "children": [
+            {
+              "id": "hero_motto",
+              "type": "text",
+              "props": {
+                "heading": "El sabor manda"
+              }
+            }
+          ]
+        },
+        {
+          "id": "menu_intro",
+          "type": "section",
+          "props": {},
+          "children": [
+            {
+              "id": "story_section",
+              "type": "text",
+              "props": {
+                "heading": "Una mesa, muchas historias",
+                "body": ""
+              }
+            }
+          ]
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": {
+            "heading": "La carta",
+            "subheading": "Explora el catálogo y elige tu pedido."
+          }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": {
+            "heading": "Contacto"
+          }
+        },
+        {
+          "id": "faq_main",
+          "type": "faq",
+          "props": {
+            "heading": "Antes de pedir"
+          }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": {
+            "line": "Fuego & Mesa"
+          }
+        }
+      ]
+    }
+  }
+}

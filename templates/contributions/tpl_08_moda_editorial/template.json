@@ -1,0 +1,235 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "tpl_08_moda_editorial",
+  "revision": "1.0.0",
+  "status": "PUBLISHED",
+  "title": "Edición / 08",
+  "description": "Moda: revista de colección, ritmo de página y escaparate en dos columnas",
+  "sector": "moda",
+  "aesthetic_tags": [
+    "story",
+    "moda",
+    "original"
+  ],
+  "layout_kind": "story_08",
+  "capabilities": [
+    "product_grid",
+    "variants",
+    "shipping_rules",
+    "custom_palette",
+    "scroll_animations"
+  ],
+  "slots": [
+    "header",
+    "hero",
+    "product_grid",
+    "text",
+    "faq",
+    "contact",
+    "footer"
+  ],
+  "tokens": {
+    "color-bg": "#F9F8F5",
+    "color-surface": "#E8E4DE",
+    "color-primary": "#211E1C",
+    "color-accent": "#57433A",
+    "color-text": "#211E1C",
+    "color-muted": "#67615C",
+    "color-border": "#D0CAC3",
+    "font-display": "Georgia, serif",
+    "font-body": "system-ui, sans-serif",
+    "radius-card": "0px"
+  },
+  "breakpoints": {
+    "desktop": {
+      "container_max": "1160px",
+      "columns": 2,
+      "padding": "32px"
+    },
+    "mobile": {
+      "container_max": "100%",
+      "columns": 2,
+      "padding": "16px"
+    }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "decorative_css",
+      "license": "ORIGINAL_CODE",
+      "provenance": "ChatGPT original abstract decoration; not merchant photography"
+    },
+    {
+      "slot": "brand_logo",
+      "role": "logo",
+      "required": false,
+      "fallback": "monogram",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload"
+    },
+    {
+      "slot": "product_images",
+      "role": "product",
+      "required": false,
+      "fallback": "named_placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload; preview drawings are illustrative only"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/contributions/tpl_08_moda_editorial/preview_desktop.png",
+    "mobile": "templates/contributions/tpl_08_moda_editorial/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "tpl_08_moda_editorial",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#F9F8F5",
+      "color-surface": "#E8E4DE",
+      "color-primary": "#211E1C",
+      "color-accent": "#57433A",
+      "color-text": "#211E1C",
+      "color-muted": "#67615C",
+      "color-border": "#D0CAC3",
+      "font-display": "Georgia, serif",
+      "font-body": "system-ui, sans-serif",
+      "radius-card": "0px"
+    },
+    "breakpoints": {
+      "desktop": {
+        "container_max": "1160px",
+        "columns": 2,
+        "padding": "32px"
+      },
+      "mobile": {
+        "container_max": "100%",
+        "columns": 2,
+        "padding": "16px"
+      }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": {
+        "title": "Edición / 08"
+      },
+      "layout": {
+        "display": "stack",
+        "gap": "36px"
+      },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": {
+            "brand": "Edición / 08",
+            "cta_label": "Hacer pedido"
+          },
+          "layout": {
+            "display": "flex",
+            "align": "center",
+            "justify": "between"
+          }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "COLECCIÓN / ESTUDIO",
+            "title": "Edición / 08",
+            "tagline": "",
+            "cta_label": "Hacer pedido",
+            "cta2_label": "Ver catálogo",
+            "role": "hero"
+          },
+          "children": [
+            {
+              "id": "hero_motto",
+              "type": "text",
+              "props": {
+                "heading": "Vestir es una forma de mirar"
+              }
+            }
+          ]
+        },
+        {
+          "id": "editorial_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "24px"
+          },
+          "children": [
+            {
+              "id": "story_section",
+              "type": "text",
+              "props": {
+                "heading": "Una mirada propia",
+                "body": ""
+              }
+            },
+            {
+              "id": "feature_main",
+              "type": "product_feature",
+              "props": {}
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": {
+            "heading": "La edición",
+            "subheading": "Explora el catálogo y elige tu pedido."
+          }
+        },
+        {
+          "id": "faq_main",
+          "type": "faq",
+          "props": {
+            "heading": "Antes de pedir"
+          }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": {
+            "heading": "Contacto"
+          }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": {
+            "line": "Edición / 08"
+          }
+        }
+      ]
+    }
+  }
+}

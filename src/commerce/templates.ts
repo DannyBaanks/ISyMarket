@@ -1,3 +1,4 @@
+import { artisticDemo } from "./template-preview-data";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { requireScope, type Principal } from "../core/auth";
@@ -393,12 +394,25 @@ export function renderTemplatePreviewHtml(
   if (!tpl.document || tpl.status === "RESERVED") {
     throw conflict(`template ${templateId} is RESERVED and not yet implemented`, "TEMPLATE_RESERVED");
   }
-  const spec = override?.spec ?? PREVIEW_FIXTURE_SPEC;
-  const products = override?.products ?? PREVIEW_FIXTURE_PRODUCTS;
+  const demo = override ? undefined : artisticDemo(tpl, PREVIEW_FIXTURE_SPEC);
+  const spec = override?.spec ?? demo?.spec ?? PREVIEW_FIXTURE_SPEC;
+  const products = override?.products ?? demo?.products ?? PREVIEW_FIXTURE_PRODUCTS;
   const orderPath = override?.orderPath ?? "/tienda/demo";
   const hydrated = hydrateTemplateForSpec(tpl.document, spec);
   const html = compileDocumentToHtml(hydrated, spec, products, orderPath, { animations: spec.animations });
   return { html, sha256: sha256Hex(html), template: tpl };
+}
+
+/** Read only canonical, registered preview screenshots; never resolve user paths. */
+export function serveTemplateThumbnail(templateId: string, viewport: "desktop" | "mobile"): Response {
+  const tpl = loadTemplateRegistry().byId.get(templateId);
+  if (!tpl || tpl.status === "RESERVED") throw notFound("template thumbnail not found");
+  const group = tpl.status === "TECHNICAL_FIXTURE" ? "fixtures" : "contributions";
+  const path = join(TEMPLATES_ROOT, group, tpl.id, `preview_${viewport}.png`);
+  if (!existsSync(path)) throw notFound("template thumbnail not found");
+  return new Response(Bun.file(path), { headers: {
+    "content-type": "image/png", "x-content-type-options": "nosniff", "cache-control": "no-cache"
+  } });
 }
 
 export function serveTemplatePreview(templateId: string): Response {

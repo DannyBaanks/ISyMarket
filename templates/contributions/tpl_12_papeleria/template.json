@@ -1,0 +1,216 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "tpl_12_papeleria",
+  "revision": "1.0.0",
+  "status": "PUBLISHED",
+  "title": "Punto & Línea",
+  "description": "Papelería: composición gráfica, módulos de color y catálogo creativo",
+  "sector": "papeleria",
+  "aesthetic_tags": [
+    "gallery",
+    "papeleria",
+    "original"
+  ],
+  "layout_kind": "gallery_12",
+  "capabilities": [
+    "product_grid",
+    "variants",
+    "shipping_rules",
+    "custom_palette",
+    "scroll_animations"
+  ],
+  "slots": [
+    "header",
+    "hero",
+    "product_grid",
+    "text",
+    "faq",
+    "contact",
+    "footer"
+  ],
+  "tokens": {
+    "color-bg": "#F6F4FF",
+    "color-surface": "#FFFFFF",
+    "color-primary": "#30204A",
+    "color-accent": "#6144B1",
+    "color-text": "#30204A",
+    "color-muted": "#6B5B83",
+    "color-border": "#DAD1EA",
+    "font-display": "Arial Black, Arial, sans-serif",
+    "font-body": "system-ui, sans-serif",
+    "radius-card": "14px"
+  },
+  "breakpoints": {
+    "desktop": {
+      "container_max": "1320px",
+      "columns": 3,
+      "padding": "32px"
+    },
+    "mobile": {
+      "container_max": "100%",
+      "columns": 2,
+      "padding": "16px"
+    }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "decorative_css",
+      "license": "ORIGINAL_CODE",
+      "provenance": "ChatGPT original abstract decoration; not merchant photography"
+    },
+    {
+      "slot": "brand_logo",
+      "role": "logo",
+      "required": false,
+      "fallback": "monogram",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload"
+    },
+    {
+      "slot": "product_images",
+      "role": "product",
+      "required": false,
+      "fallback": "named_placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload; preview drawings are illustrative only"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/contributions/tpl_12_papeleria/preview_desktop.png",
+    "mobile": "templates/contributions/tpl_12_papeleria/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "tpl_12_papeleria",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#F6F4FF",
+      "color-surface": "#FFFFFF",
+      "color-primary": "#30204A",
+      "color-accent": "#6144B1",
+      "color-text": "#30204A",
+      "color-muted": "#6B5B83",
+      "color-border": "#DAD1EA",
+      "font-display": "Arial Black, Arial, sans-serif",
+      "font-body": "system-ui, sans-serif",
+      "radius-card": "14px"
+    },
+    "breakpoints": {
+      "desktop": {
+        "container_max": "1320px",
+        "columns": 3,
+        "padding": "32px"
+      },
+      "mobile": {
+        "container_max": "100%",
+        "columns": 2,
+        "padding": "16px"
+      }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": {
+        "title": "Punto & Línea"
+      },
+      "layout": {
+        "display": "stack",
+        "gap": "36px"
+      },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": {
+            "brand": "Punto & Línea",
+            "cta_label": "Hacer pedido"
+          },
+          "layout": {
+            "display": "flex",
+            "align": "center",
+            "justify": "between"
+          }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "IDEAS EN PAPEL",
+            "title": "Punto & Línea",
+            "tagline": "",
+            "cta_label": "Hacer pedido",
+            "cta2_label": "Ver catálogo",
+            "role": "hero"
+          },
+          "children": [
+            {
+              "id": "hero_motto",
+              "type": "text",
+              "props": {
+                "heading": "Haz espacio para crear"
+              }
+            }
+          ]
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": {
+            "heading": "Materiales",
+            "subheading": "Explora el catálogo y elige tu pedido."
+          }
+        },
+        {
+          "id": "feature_main",
+          "type": "product_feature",
+          "props": {}
+        },
+        {
+          "id": "story_section",
+          "type": "text",
+          "props": {
+            "heading": "Todo empieza con una línea",
+            "body": ""
+          }
+        },
+        {
+          "id": "faq_main",
+          "type": "faq",
+          "props": {
+            "heading": "Antes de pedir"
+          }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": {
+            "heading": "Contacto"
+          }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": {
+            "line": "Punto & Línea"
+          }
+        }
+      ]
+    }
+  }
+}

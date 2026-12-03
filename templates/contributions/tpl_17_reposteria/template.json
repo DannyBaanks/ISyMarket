@@ -1,0 +1,216 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "tpl_17_reposteria",
+  "revision": "1.0.0",
+  "status": "PUBLISHED",
+  "title": "Azúcar de Nube",
+  "description": "Repostería: cartel lúdico, composición suave y galería de ocasiones",
+  "sector": "reposteria",
+  "aesthetic_tags": [
+    "gallery",
+    "reposteria",
+    "original"
+  ],
+  "layout_kind": "gallery_17",
+  "capabilities": [
+    "product_grid",
+    "variants",
+    "shipping_rules",
+    "custom_palette",
+    "scroll_animations"
+  ],
+  "slots": [
+    "header",
+    "hero",
+    "product_grid",
+    "text",
+    "faq",
+    "contact",
+    "footer"
+  ],
+  "tokens": {
+    "color-bg": "#FFF0F3",
+    "color-surface": "#FFFFFF",
+    "color-primary": "#652D47",
+    "color-accent": "#A53763",
+    "color-text": "#652D47",
+    "color-muted": "#805B6D",
+    "color-border": "#EFC9D7",
+    "font-display": "Trebuchet MS, Arial, sans-serif",
+    "font-body": "system-ui, sans-serif",
+    "radius-card": "32px"
+  },
+  "breakpoints": {
+    "desktop": {
+      "container_max": "1320px",
+      "columns": 3,
+      "padding": "32px"
+    },
+    "mobile": {
+      "container_max": "100%",
+      "columns": 2,
+      "padding": "16px"
+    }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "decorative_css",
+      "license": "ORIGINAL_CODE",
+      "provenance": "ChatGPT original abstract decoration; not merchant photography"
+    },
+    {
+      "slot": "brand_logo",
+      "role": "logo",
+      "required": false,
+      "fallback": "monogram",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload"
+    },
+    {
+      "slot": "product_images",
+      "role": "product",
+      "required": false,
+      "fallback": "named_placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "merchant upload; preview drawings are illustrative only"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/contributions/tpl_17_reposteria/preview_desktop.png",
+    "mobile": "templates/contributions/tpl_17_reposteria/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "tpl_17_reposteria",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#FFF0F3",
+      "color-surface": "#FFFFFF",
+      "color-primary": "#652D47",
+      "color-accent": "#A53763",
+      "color-text": "#652D47",
+      "color-muted": "#805B6D",
+      "color-border": "#EFC9D7",
+      "font-display": "Trebuchet MS, Arial, sans-serif",
+      "font-body": "system-ui, sans-serif",
+      "radius-card": "32px"
+    },
+    "breakpoints": {
+      "desktop": {
+        "container_max": "1320px",
+        "columns": 3,
+        "padding": "32px"
+      },
+      "mobile": {
+        "container_max": "100%",
+        "columns": 2,
+        "padding": "16px"
+      }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": {
+        "title": "Azúcar de Nube"
+      },
+      "layout": {
+        "display": "stack",
+        "gap": "36px"
+      },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": {
+            "brand": "Azúcar de Nube",
+            "cta_label": "Hacer pedido"
+          },
+          "layout": {
+            "display": "flex",
+            "align": "center",
+            "justify": "between"
+          }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "DULCES MOMENTOS",
+            "title": "Azúcar de Nube",
+            "tagline": "",
+            "cta_label": "Hacer pedido",
+            "cta2_label": "Ver catálogo",
+            "role": "hero"
+          },
+          "children": [
+            {
+              "id": "hero_motto",
+              "type": "text",
+              "props": {
+                "heading": "Celebra lo pequeño"
+              }
+            }
+          ]
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": {
+            "heading": "La vitrina",
+            "subheading": "Explora el catálogo y elige tu pedido."
+          }
+        },
+        {
+          "id": "feature_main",
+          "type": "product_feature",
+          "props": {}
+        },
+        {
+          "id": "story_section",
+          "type": "text",
+          "props": {
+            "heading": "Para compartir",
+            "body": ""
+          }
+        },
+        {
+          "id": "faq_main",
+          "type": "faq",
+          "props": {
+            "heading": "Antes de pedir"
+          }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": {
+            "heading": "Contacto"
+          }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": {
+            "line": "Azúcar de Nube"
+          }
+        }
+      ]
+    }
+  }
+}

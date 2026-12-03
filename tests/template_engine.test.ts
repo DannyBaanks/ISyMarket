@@ -42,11 +42,11 @@ function setupApp() {
 }
 
 describe("ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11)", () => {
-  test("T02: registry validation, 20 reserved slots separated from 2 technical fixtures, zero absolute paths, compact catalog", async () => {
+  test("T02: registry validation, 20 published contributions separated from 2 technical fixtures, zero absolute paths, compact catalog", async () => {
     const reg = loadTemplateRegistry();
-    expect(reg.counts.reserved).toBe(20);
+    expect(reg.counts.reserved).toBe(0);
     expect(reg.counts.technical_fixtures).toBe(2);
-    expect(reg.counts.published).toBe(0);
+    expect(reg.counts.published).toBe(20);
     expect(reg.counts.total).toBe(22);
 
     const rawCatalog = readFileSync(join(TEMPLATES_ROOT, "catalog.json"), "utf8");
@@ -56,7 +56,7 @@ describe("ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11
     const { call } = setupApp();
     const listAll = await call("GET", "/v1/templates?limit=50");
     expect(listAll.status).toBe(200);
-    expect(listAll.json.counts.reserved).toBe(20);
+    expect(listAll.json.counts.reserved).toBe(0);
     expect(listAll.json.counts.technical_fixtures).toBe(2);
     expect(listAll.json.templates.length).toBe(22);
     // Compact metadata only: never dumps raw HTML or full IR trees
@@ -79,9 +79,52 @@ describe("ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11
     expect(prev.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
     expect(prev.headers.get("content-security-policy")).not.toContain("allow-same-origin");
 
-    // Reserved slot cannot be previewed or applied yet
+    // Former reserved slot is now a real contribution; unknown ID remains rejected
     const resPrev = await call("GET", "/v1/templates/tpl_01_streetwear/preview");
-    expect(resPrev.status).toBe(409);
+    expect(resPrev.status).toBe(200);
+    expect(resPrev.text).toContain("Asfalto / 01");
+    for (const viewport of ["desktop","mobile"]) {
+      const thumb = await call("GET", "/v1/templates/tpl_01_streetwear/thumbnail/" + viewport);
+      expect(thumb.status).toBe(200);
+      expect(thumb.headers.get("content-type")).toBe("image/png");
+    }
+    expect((await call("GET", "/v1/templates/tpl_not_real/thumbnail/desktop")).status).toBe(404);
+    expect((await call("GET", "/v1/templates/tpl_not_real/preview")).status).toBe(404);
+  });
+
+  test("All 20 contributions apply to a real draft without changing the commercial catalog or live snapshot", async () => {
+    const { db, call } = setupApp();
+    try {
+      const user = await call("POST", "/v1/users", { handle: "templatecheck", name: "Template Check" });
+      const token = user.json.token;
+      const prov = await call("POST", "/v1/providers", { display_name: "Template Check", kind: "HUMAN" }, token);
+      const site = await call("POST", "/v1/sites", { provider_id: prov.json.id, slug: "template-check", name: "Template Check" }, token);
+      const id = site.json.id;
+      const base = `/v1/sites/${id}`;
+      const data = await call("POST", base + "/products", { products: [
+        {sku:"ONE",name:"Real product",price_cents:12345,category:"Test",shippable:false,variants:[{label:"Size",options:["S","M"]}]}
+      ] }, token);
+      expect(data.status).toBe(201);
+      expect((await call("POST", base + "/publish", {}, token)).status).toBe(201);
+      const live = (await call("GET","/s/template-check/")).text;
+      const before = (await call("GET",base,undefined,token)).json;
+      let rev = 0;
+      for (const tpl of loadTemplateRegistry().templates.filter(t => t.status === "PUBLISHED")) {
+        const applied = await call("POST",base+"/templates/apply",{template_id:tpl.id,expected_revision:rev},token);
+        expect(applied.status).toBe(201);
+        rev = applied.json.revision;
+        const after = (await call("GET",base,undefined,token)).json;
+        expect(after.products).toEqual(before.products);
+        expect(after.spec).toEqual(before.spec);
+        expect((await call("GET","/s/template-check/")).text).toBe(live);
+        const doc = (await call("GET",base+"/document",undefined,token)).json.document;
+        const html = compileDocumentToHtml(doc,after.spec,after.products,"/tienda/template-check");
+        expect(html).toContain("Real product");
+        expect(html).toContain("Template Check");
+        expect(html).not.toContain("ILUSTRACIÓN DEMO");
+        expect(html).not.toContain("data:image/svg+xml;base64,");
+      }
+    } finally { db.close(); }
   });
 
   test("T03/T04/T05: template apply preserves commercial data, deterministic IR->HTML roundtrip, move/resize/style & undo/redo", async () => {

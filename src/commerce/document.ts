@@ -1,3 +1,4 @@
+import { templateArtCss } from "./template-art";
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -909,7 +910,7 @@ function renderNodeHtml(
   if (node.responsive?.mobile) {
     const mobCss = nodeInlineCss(node.responsive.mobile.layout, node.responsive.mobile.style);
     const hideCss = node.responsive.mobile.hidden ? "display:none!important;" : "";
-    if (mobCss || hideCss) mobileRules.push(`[data-node-id="${node.id}"]{${mobCss};${hideCss}}`);
+    if (mobCss || hideCss) mobileRules.push(`[data-node-id="${node.id}"]{${mobCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hideCss}}`);
   }
   const attrs = `data-node-id="${esc(node.id)}" data-node-type="${esc(node.type)}"${inline ? ` style="${esc(inline)}"` : ""}`;
   const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules)).join("\n");
@@ -1077,6 +1078,9 @@ img{max-width:100%;display:block}
 @media (max-width:720px){
   .ism-page{max-width:${doc.breakpoints.mobile.container_max};padding:${doc.breakpoints.mobile.padding}}
   .ism-grid{grid-template-columns:repeat(${doc.breakpoints.mobile.columns},minmax(0,1fr))}
+}
+${templateArtCss(doc)}
+@media (max-width:720px){
   ${mobileRules.join("\n  ")}
 }
 ${animCss}

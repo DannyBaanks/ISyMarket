@@ -1,7 +1,267 @@
 {
-  "base_ephemeral": "http://127.0.0.1:41183",
-  "captured_at": "2026-12-03T04:03:01.719Z",
+  "base_ephemeral": "http://127.0.0.1:44195",
+  "captured_at": "2026-12-03T04:36:54.718Z",
   "templates": [
+    {
+      "id": "tpl_01_streetwear",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_01_streetwear/preview_desktop.png",
+        "sha256": "a3ac6e3b89e60dd56eab0c75690bcd0b334a04def80920ad612c8c7b70f8d1ac"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_01_streetwear/preview_mobile.png",
+        "sha256": "c6677f1f07dc72a375508710e8c8f961004da2c1765c223af391c5a08ccdc888"
+      }
+    },
+    {
+      "id": "tpl_02_panaderia_artesanal",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_02_panaderia_artesanal/preview_desktop.png",
+        "sha256": "a6ea7602120b01c96c8d96ce18e140db71bab37080b14306acf908d9198ee959"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_02_panaderia_artesanal/preview_mobile.png",
+        "sha256": "aa0c3120d0918e4afd0321d5751fd174f2eb71a7ea850f1802c2a49d66aab948"
+      }
+    },
+    {
+      "id": "tpl_03_cafe_especialidad",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_03_cafe_especialidad/preview_desktop.png",
+        "sha256": "9547aa2088c64d09149205da4db55e319e8da61e0e5bffe2101685519bfaf80c"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_03_cafe_especialidad/preview_mobile.png",
+        "sha256": "3f72b8a6459aec18f8530f95179b0d5d18f2ec8f1721c3583f9343f9f81e8465"
+      }
+    },
+    {
+      "id": "tpl_04_abarrotes",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_04_abarrotes/preview_desktop.png",
+        "sha256": "bba087fdf2eaac5045eca3ad6b2123d0ebc8474f23f36352ba39e6607d94a784"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_04_abarrotes/preview_mobile.png",
+        "sha256": "d7803e9bf8bd69ba71ab30129d817abbf2dfe2423ac9e3875e7357917a74f5c8"
+      }
+    },
+    {
+      "id": "tpl_05_joyeria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_05_joyeria/preview_desktop.png",
+        "sha256": "fc51128cf7aa17a2e9c7853540d9a47c6427e52dc025d22e7da93eb580369614"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_05_joyeria/preview_mobile.png",
+        "sha256": "9e387395de9d13ad78d1b8377dd1f984be80bc1945f6bf4815449a5a25334fbe"
+      }
+    },
+    {
+      "id": "tpl_06_restaurante",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_06_restaurante/preview_desktop.png",
+        "sha256": "c7dbce27eada4e384ddbcdbb76d72867d020154974705c3cba358c545b4528ec"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_06_restaurante/preview_mobile.png",
+        "sha256": "7454c3f65b07990f863fc3fa365e5e765454b5cd1ddc95b40b48326481aaa582"
+      }
+    },
+    {
+      "id": "tpl_07_electronica",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_07_electronica/preview_desktop.png",
+        "sha256": "4a5f4a34a45a1ac372c5bd286df477e8704dc9658a52978643524473544d9f43"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_07_electronica/preview_mobile.png",
+        "sha256": "81a4ca5bb445f4920c858321b15a3ba5056aa13acb40bdd84bbf868d74271563"
+      }
+    },
+    {
+      "id": "tpl_08_moda_editorial",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_08_moda_editorial/preview_desktop.png",
+        "sha256": "0980187bc21f155fcb884c086185f79fa1c4f47f7485bbb3082e7f5948c554d6"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_08_moda_editorial/preview_mobile.png",
+        "sha256": "389030290081a2d33dc859a0e6f015eb998239d876c0cce28ff03afdc183726a"
+      }
+    },
+    {
+      "id": "tpl_09_floreria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_09_floreria/preview_desktop.png",
+        "sha256": "735bc11283680680ca2637083264b955db1053f7704fd0416209bab9f7163efe"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_09_floreria/preview_mobile.png",
+        "sha256": "750e5a03fad4df1bbc46fcffefdd942a3c78af9eaf04fb0ec433624fab80a1c5"
+      }
+    },
+    {
+      "id": "tpl_10_cosmetica",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_10_cosmetica/preview_desktop.png",
+        "sha256": "0c60fdc0a236623f5a7b0fa86bd1d6700656536cd6e942ba318d6c72dd8befbb"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_10_cosmetica/preview_mobile.png",
+        "sha256": "b3f9a23ef4819ac769cc58060082c7269f70f147b2e29b896f6a4d0afe602301"
+      }
+    },
+    {
+      "id": "tpl_11_libreria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_11_libreria/preview_desktop.png",
+        "sha256": "6c9c9cab53daa2fd4ca3432743e8fcd4032fe7a9a7fdccaacf5f1bc542ce6312"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_11_libreria/preview_mobile.png",
+        "sha256": "b5db788d2b92273bf99accbc1d427489184ff08bf061650de2b4a82ceeff3f46"
+      }
+    },
+    {
+      "id": "tpl_12_papeleria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_12_papeleria/preview_desktop.png",
+        "sha256": "34d7dfbf6416d313c0b34dcdb730121873caddcdc57302c9d0341bd7dc9a5857"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_12_papeleria/preview_mobile.png",
+        "sha256": "2b2c13612f9b819107253721916707714ba7d963d162ff0d0c8af2d6feec85dc"
+      }
+    },
+    {
+      "id": "tpl_13_mascotas",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_13_mascotas/preview_desktop.png",
+        "sha256": "89fd97591e5950dbc1a7c47570110d4b658212b8a57c96d71aed98f6d83207d1"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_13_mascotas/preview_mobile.png",
+        "sha256": "6f3c857ec489951123963a5d50875d3fb23b38481fdab961a4861757469d787a"
+      }
+    },
+    {
+      "id": "tpl_14_ferreteria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_14_ferreteria/preview_desktop.png",
+        "sha256": "9113596e76d93b8ce29abe5fe5a36073b7a597f2ff51872df44feb01a43b436d"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_14_ferreteria/preview_mobile.png",
+        "sha256": "0faefecb18f32830671cd32f4358e59a40e51c5c08ddc983f04acc2dec4f8bdc"
+      }
+    },
+    {
+      "id": "tpl_15_muebles_interiorismo",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_15_muebles_interiorismo/preview_desktop.png",
+        "sha256": "2dd88bbd634aa855b11bea9e5c9b65462eb7b6a2350e2c5977efbca4487211f3"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_15_muebles_interiorismo/preview_mobile.png",
+        "sha256": "b163e924ff5fc8d30df11494515301576de72018894a8f3e35970cdd6846a387"
+      }
+    },
+    {
+      "id": "tpl_16_artesanias",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_16_artesanias/preview_desktop.png",
+        "sha256": "e30664bc548587921c26cab0172a9fb05ddd1d1566ba8df285a0290297c8e282"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_16_artesanias/preview_mobile.png",
+        "sha256": "056d4820d741f177f68fcc16ace31bda5578910bbb6d2cd85cfabc00dacfd5e8"
+      }
+    },
+    {
+      "id": "tpl_17_reposteria",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_17_reposteria/preview_desktop.png",
+        "sha256": "fe6d84e05a706ccb35cdd3d05606fc0501498cba251b9f0170904b60bede7cd4"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_17_reposteria/preview_mobile.png",
+        "sha256": "be8b8de4fc4840e588d9e2d5ecc2646c89d0994ccd4f4fbca8d2f777aee35db4"
+      }
+    },
+    {
+      "id": "tpl_18_deporte_outdoor",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_18_deporte_outdoor/preview_desktop.png",
+        "sha256": "b99764b3adf4b23919389170f0cb7dcf3966e40a48cd013f44fbda9dd42410bd"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_18_deporte_outdoor/preview_mobile.png",
+        "sha256": "d17ce4aa61a5fad8ae36f96732d07f0f5e47cf62b377699867d5b6385ec5cb0c"
+      }
+    },
+    {
+      "id": "tpl_19_bienestar",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_19_bienestar/preview_desktop.png",
+        "sha256": "dd1a818e0d2347f96e7b6e236eba550fe64872a74ba2e4dd3d6598c3968ea454"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_19_bienestar/preview_mobile.png",
+        "sha256": "9477b4528d627bd5579bc45c1691e951c6786f1c1ffc8a4c7863dcfcad8a53dc"
+      }
+    },
+    {
+      "id": "tpl_20_mercado_local",
+      "status": "PUBLISHED",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/contributions/tpl_20_mercado_local/preview_desktop.png",
+        "sha256": "53118107d3f596f75b1ee5996c09223e5cd6b43ccfb2651da36f258c54a6a2fa"
+      },
+      "mobile": {
+        "path": "templates/contributions/tpl_20_mercado_local/preview_mobile.png",
+        "sha256": "9aff5956f7be37e01c959a8425d01352d96db4853e50a567e68e22fd06a0714f"
+      }
+    },
     {
       "id": "fx_dark_streetwear",
       "status": "TECHNICAL_FIXTURE",
@@ -12,7 +272,7 @@
       },
       "mobile": {
         "path": "templates/fixtures/fx_dark_streetwear/preview_mobile.png",
-        "sha256": "3399745b2ff2ca8902c61b2b31f5ba51a9a35d218d573b5c0ee371bbb9b5d1ed"
+        "sha256": "7ba2014ad789ac08a2f7d8b15a1e1d22567062b9d7495cc3bd8995892b3952eb"
       }
     },
     {
@@ -25,7 +285,7 @@
       },
       "mobile": {
         "path": "templates/fixtures/fx_editorial_cafe/preview_mobile.png",
-        "sha256": "dd4c416a521677d65ab754382ee5dd92f503cd491e578fa8595e2b00ff0117f6"
+        "sha256": "9e0fb4e396af92d09f630986452d74702393a3091cf25936f2c7a6db3099bfe8"
       }
     }
   ],

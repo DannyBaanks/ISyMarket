@@ -1,0 +1,1172 @@
+{
+  "schema": "isymarket.chatgpt-template-audit/v1",
+  "templates": 20,
+  "checks": 40,
+  "passed": 40,
+  "results": [
+    {
+      "id": "tpl_01_streetwear",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_01_streetwear",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_02_panaderia_artesanal",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_02_panaderia_artesanal",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_03_cafe_especialidad",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_03_cafe_especialidad",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_04_abarrotes",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_04_abarrotes",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_05_joyeria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_05_joyeria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_06_restaurante",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_06_restaurante",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_07_electronica",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_07_electronica",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_08_moda_editorial",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_08_moda_editorial",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_09_floreria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_09_floreria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_10_cosmetica",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_10_cosmetica",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_11_libreria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_11_libreria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_12_papeleria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_12_papeleria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_13_mascotas",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_13_mascotas",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_14_ferreteria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_14_ferreteria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_15_muebles_interiorismo",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_15_muebles_interiorismo",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_16_artesanias",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_16_artesanias",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_17_reposteria",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_17_reposteria",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_18_deporte_outdoor",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_18_deporte_outdoor",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_19_bienestar",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_19_bienestar",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 10,
+      "errors": []
+    },
+    {
+      "id": "tpl_20_mercado_local",
+      "height": 800,
+      "ok": true,
+      "width": 1280,
+      "scrollWidth": 1280,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    },
+    {
+      "id": "tpl_20_mercado_local",
+      "height": 844,
+      "ok": true,
+      "width": 390,
+      "scrollWidth": 390,
+      "headings": 1,
+      "products": 3,
+      "images": [
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        },
+        {
+          "loaded": true
+        }
+      ],
+      "orders": [
+        "/tienda/demo?sku=DEMO-01",
+        "/tienda/demo?sku=DEMO-02",
+        "/tienda/demo?sku=DEMO-03"
+      ],
+      "focusable": 9,
+      "errors": []
+    }
+  ]
+}
