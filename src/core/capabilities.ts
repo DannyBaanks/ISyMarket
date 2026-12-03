@@ -1,5 +1,7 @@
 import type { HostingProvider } from "../commerce/hosting";
 import type { PaymentsConfig } from "../payments/payments";
+import { loadTemplateRegistry } from "../commerce/templates";
+import { DOCUMENT_SCHEMA } from "../commerce/document";
 
 export type CapabilityState = "available" | "demo" | "live" | "unavailable";
 
@@ -38,7 +40,27 @@ export interface DeploymentCapabilities {
     licensed_asset_search: "available";
     rights_gate_enforced: true;
     chat_file_attachments: "available";
+    asset_roles_supported: readonly string[];
     accounting_ledger_summary: "available";
+  };
+  template_library: {
+    status: "available";
+    schema: "isymarket.template-catalog/v1";
+    published_templates: number;
+    reserved_slots: number;
+    technical_fixtures: number;
+    draft_only_apply: true;
+    preserves_commercial_data: true;
+    discovery_tools: readonly string[];
+  };
+  visual_document_engine: {
+    status: "available";
+    schema: typeof DOCUMENT_SCHEMA;
+    shared_human_agent_ops: readonly string[];
+    undo_redo: "available";
+    optimistic_concurrency: true;
+    iframe_selection_bridge: "postMessage_nonce_sandboxed";
+    not_yet_implemented: readonly string[];
   };
 }
 
@@ -57,6 +79,7 @@ export function buildDeploymentCapabilities(opts: {
   const hasPublicHttps = Boolean(opts.publicUrl && (mode !== "live" || opts.publicUrl.startsWith("https://")));
   const methodState: CapabilityState = mode === "live" ? "live" : mode === "fixture" ? "demo" : "unavailable";
   const linkState: CapabilityState = mode === "off" ? "unavailable" : hasPublicHttps ? methodState : "unavailable";
+  const tplCounts = loadTemplateRegistry().counts;
 
   return {
     schema: "isymarket.capabilities/v1",
@@ -98,7 +121,37 @@ export function buildDeploymentCapabilities(opts: {
       licensed_asset_search: "available",
       rights_gate_enforced: true,
       chat_file_attachments: "available",
+      asset_roles_supported: ["hero", "lifestyle", "logo", "product", "decorative", "placeholder"],
       accounting_ledger_summary: "available",
+    },
+    template_library: {
+      status: "available",
+      schema: "isymarket.template-catalog/v1",
+      published_templates: tplCounts.published,
+      reserved_slots: tplCounts.reserved,
+      technical_fixtures: tplCounts.technical_fixtures,
+      draft_only_apply: true,
+      preserves_commercial_data: true,
+      discovery_tools: ["site_list_templates", "site_get_template", "site_preview_template", "site_apply_template"],
+    },
+    visual_document_engine: {
+      status: "available",
+      schema: DOCUMENT_SCHEMA,
+      shared_human_agent_ops: [
+        "node.insert",
+        "node.remove",
+        "node.move",
+        "node.resize",
+        "node.set_text",
+        "node.set_style",
+        "node.set_asset",
+        "layout.set_breakpoint",
+        "tokens.set",
+      ],
+      undo_redo: "available",
+      optimistic_concurrency: true,
+      iframe_selection_bridge: "postMessage_nonce_sandboxed",
+      not_yet_implemented: ["drag_and_drop_canvas_reparenting", "freeform_vector_drawing"],
     },
   };
 }

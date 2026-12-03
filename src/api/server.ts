@@ -14,7 +14,9 @@ import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../mark
 import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
-import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
+import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
+import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
+import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, serveTemplatePreview } from "../commerce/templates";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { availableBackends, cancelSession, getSession, listSessions, startSession, type WorkbenchConfig } from "../agents/workbench";
@@ -185,6 +187,54 @@ r("GET", "/v1/sites/:id", ({ db, principal, params }) => getSite(db, principal()
 r("POST", "/v1/sites/:id/spec", ({ db, principal, params, body }) => updateSite(db, principal(), params[0]!, body), true, true);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/media", ({ db, principal, params }) => ({ media: listSiteMedia(db, principal(), params[0]!) }));
+// ---- Template Library v1 & Visual Document Engine
+r(
+  "GET",
+  "/v1/templates",
+  ({ url }) =>
+    listTemplates({
+      sector: url.searchParams.get("sector") ?? undefined,
+      style: url.searchParams.get("style") ?? undefined,
+      status: url.searchParams.get("status") ?? undefined,
+      include_fixtures: url.searchParams.get("include_fixtures") === "0" ? false : true,
+      limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
+      offset: url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : undefined,
+    }),
+  false,
+);
+routes.push({
+  method: "GET",
+  pattern: /^\/v1\/templates\/([a-z0-9][a-z0-9_-]{2,48})$/,
+  auth: false,
+  handler: ({ params }) => getTemplateDetails(params[0]!),
+});
+routes.push({
+  method: "GET",
+  pattern: /^\/v1\/templates\/([a-z0-9][a-z0-9_-]{2,48})\/preview$/,
+  auth: false,
+  handler: ({ params }) => serveTemplatePreview(params[0]!),
+});
+r("POST", "/v1/sites/:id/templates/apply", ({ db, principal, params, body }) => applyTemplateToSite(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/sites/:id/document", ({ db, principal, params }) => getSiteDocument(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/document/patch", ({ db, principal, params, body }) => patchSiteDocument(db, principal(), params[0]!, body), true, true);
+r("POST", "/v1/sites/:id/document/undo", ({ db, principal, params, body }) => undoRedoSiteDocument(db, principal(), params[0]!, "undo", body.expected_revision as number | undefined));
+r("POST", "/v1/sites/:id/document/redo", ({ db, principal, params, body }) => undoRedoSiteDocument(db, principal(), params[0]!, "redo", body.expected_revision as number | undefined));
+r("GET", "/v1/sites/:id/document/preview", ({ db, principal, params, url, opts }) => {
+  const p = principal();
+  const siteId = params[0]!;
+  const nonce = url.searchParams.get("nonce") ?? undefined;
+  if (url.searchParams.get("format") === "html") {
+    return renderDraftDocumentPreview(db, p, siteId, { editorNonce: nonce, publicUrl: opts.publicUrl });
+  }
+  const s = getSite(db, p, siteId) as Record<string, any>;
+  const docState = getSiteDocument(db, p, siteId);
+  const editorNonce = nonce && /^[a-zA-Z0-9_-]{8,64}$/.test(nonce) ? nonce : newId("edn");
+  const html = compileDocumentToHtml(docState.document, s.spec, s.products, s.order_url, {
+    editorNonce,
+    animations: s.spec.animations,
+  });
+  return { site_id: siteId, revision: docState.revision, editor_nonce: editorNonce, html, html_sha256: sha256Hex(html) };
+});
 r("POST", "/v1/sites/:id/versions", ({ db, principal, params, opts }) => buildVersion(db, principal(), params[0]!, opts.publicUrl), true, true);
 r("GET", "/v1/sites/:id/versions", ({ db, principal, params }) => listVersions(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => previewLink(db, principal(), params[0]!, params[1]!));
@@ -379,6 +429,7 @@ export function createApp(db: DB, opts: AppOptions) {
         let bytes: Uint8Array;
         let filename = "foto.jpg";
         let declaredMime: string | undefined;
+        let role: string | undefined;
         if (ct.includes("multipart/form-data")) {
           const form = await req.formData();
           const f = form.get("file");
@@ -387,6 +438,8 @@ export function createApp(db: DB, opts: AppOptions) {
           bytes = new Uint8Array(await f.arrayBuffer());
           filename = f.name || filename;
           declaredMime = f.type || undefined;
+          const rf = form.get("role");
+          if (typeof rf === "string" && rf) role = rf;
         } else {
           const raw = await req.text();
           if (raw.length > 8 * 1024 * 1024) throw invalid("body too large");
@@ -401,8 +454,9 @@ export function createApp(db: DB, opts: AppOptions) {
           bytes = new Uint8Array(Buffer.from(b64, "base64"));
           if (typeof parsed.filename === "string" && parsed.filename) filename = parsed.filename;
           if (typeof parsed.mime === "string" && parsed.mime) declaredMime = parsed.mime;
+          if (typeof parsed.role === "string" && parsed.role) role = parsed.role;
         }
-        return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime }));
+        return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime, role }));
       }
       if (req.method === "GET" && url.pathname.startsWith("/s/")) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
