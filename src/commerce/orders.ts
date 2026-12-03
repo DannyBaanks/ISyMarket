@@ -6,6 +6,8 @@ import { actsForProvider } from "../market/catalog";
 import { mxnToCents, PeyError, type PeyClient, type PeyTransaction } from "../payments/pey_client";
 import type { PaymentsConfig } from "../payments/payments";
 import { publishedSnapshot } from "./sites";
+import { releaseOrderInventoryInTx, reserveOrderInventoryInTx } from "./catalog_engine";
+import { recordOrderBookedInTx, recordOrderCogsInTx, recordOrderPaymentInTx, reverseOrderEntriesInTx } from "./accounting";
 
 /*
  Orders for sites (ONLINE, anonymous buyer) and for the counter (POS, cashier logged in).
@@ -134,10 +136,13 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
     if (open >= 500) throw new MarketError(429, "STORE_BUSY", "too many open orders for this store; try again later");
     const id = newId("ord");
     const now = nowIso();
+    const costInfo = reserveOrderInventoryInTx(db, s.id, id, items, "public");
     db.query(
       `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
        VALUES (?,?,?,'ONLINE','MXN',?,?,0,0,?,?,?,?,'OPEN',NULL,?,?)`,
     ).run(id, s.id, snap.versionId, JSON.stringify(items), total, total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
+    recordOrderBookedInTx(db, s.id, s.provider_id, id, total, 0, "public");
+    recordOrderCogsInTx(db, s.id, s.provider_id, id, costInfo, "public");
     appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
@@ -161,11 +166,16 @@ export function createPosOrder(db: DB, p: Principal, siteId: string, body: Recor
     }
     const id = newId("ord");
     const now = nowIso();
+    const costInfo = body.items !== undefined
+      ? reserveOrderInventoryInTx(db, s.id, id, items as Array<{ sku: string; qty: number }>, p.userId)
+      : [];
     const concept = (cleanNote(body.concept) || (JSON.parse(s.spec) as { name: string }).name).slice(0, 30);
     db.query(
       `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
        VALUES (?,?,?,'POS','MXN',?,?,0,0,?,?,?,?,'OPEN',?,?,?)`,
     ).run(id, s.id, s.published_version_id ?? null, JSON.stringify(items), total, total, concept, cleanNote(body.note), sha256Hex("isymarket-order:" + token), p.userId, now, now);
+    recordOrderBookedInTx(db, s.id, s.provider_id, id, total, 0, p.userId);
+    if (costInfo.length) recordOrderCogsInTx(db, s.id, s.provider_id, id, costInfo, p.userId);
     appendEvent(db, { actor: p.userId, type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: s.published_version_id ?? null, channel: "POS", total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
@@ -347,6 +357,8 @@ async function verifyOrderTx(db: DB, client: PeyClient, orderPaymentId: string, 
     db.query("INSERT INTO order_transactions (transaction_id, order_payment_id, role, amount_cents, payment_method, date_paid, verified_at) VALUES (?,?,'SETTLEMENT',?,?,?,?)").run(transactionId, orderPaymentId, paidCents, tx.paymentMethod ?? "CODI", tx.datePaid ?? null, now);
     db.query("UPDATE order_payments SET status = 'CONFIRMED', updated_at = ? WHERE id = ?").run(now, orderPaymentId);
     db.query("UPDATE orders SET status = 'PAID', updated_at = ? WHERE id = ? AND status = 'OPEN'").run(now, cur.order_id);
+    const ordSite = db.query("SELECT o.site_id, s.provider_id FROM orders o JOIN sites s ON s.id = o.site_id WHERE o.id = ?").get(cur.order_id) as { site_id: string; provider_id: string };
+    recordOrderPaymentInTx(db, ordSite.site_id, ordSite.provider_id, cur.order_id, transactionId, paidCents, cur.live === 1, "pey");
     appendEvent(db, { actor: "pey", type: "order.paid", entity: "order", entityId: cur.order_id, data: { order_payment_id: orderPaymentId, transaction_id: transactionId, amount_cents: paidCents, payment_method: tx.paymentMethod ?? "CODI", live: cur.live === 1 } });
     return "CONFIRMED";
   }).immediate();
@@ -417,6 +429,9 @@ export function cancelOrder(db: DB, p: Principal, orderId: string) {
     const live = db.query("SELECT 1 FROM order_payments WHERE order_id = ? AND status IN ('AWAITING_BANK','CONFIRMED')").get(orderId);
     if (live) throw conflict("a payment is being settled for this order", "INVALID_STATE");
     db.query("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(nowIso(), orderId);
+    const siteRow = db.query("SELECT provider_id FROM sites WHERE id = ?").get(o.site_id) as { provider_id: string };
+    releaseOrderInventoryInTx(db, o.site_id, orderId, p.userId);
+    reverseOrderEntriesInTx(db, o.site_id, siteRow.provider_id, orderId, p.userId);
     appendEvent(db, { actor: p.userId, type: "order.cancelled", entity: "order", entityId: orderId });
     return getOrder(db, orderId, { principal: p });
   }).immediate();

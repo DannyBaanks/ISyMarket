@@ -484,6 +484,115 @@ CREATE TABLE IF NOT EXISTS payment_anomalies (
   detail             TEXT NOT NULL,
   created_at         TEXT NOT NULL
 );
+
+-- ---- M1: CatalogEngine (global products vs merchant offers, inventory, CSV imports) & AccountingEngine (operational ledger)
+CREATE TABLE IF NOT EXISTS catalog_products (
+  id            TEXT PRIMARY KEY,
+  gtin          TEXT UNIQUE,                        -- optional GS1 GTIN-8/12/13/14 (preserves leading zeros); NULL for artisanal items
+  brand         TEXT NOT NULL DEFAULT '',
+  name          TEXT NOT NULL,
+  variant       TEXT NOT NULL DEFAULT '',
+  content_value REAL,
+  content_unit  TEXT NOT NULL DEFAULT '',
+  packaging     TEXT NOT NULL DEFAULT '',
+  region        TEXT NOT NULL DEFAULT 'MX',
+  lang          TEXT NOT NULL DEFAULT 'es',
+  category      TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ARCHIVED')),
+  aliases       TEXT NOT NULL DEFAULT '[]',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS merchant_offers (
+  id                TEXT PRIMARY KEY,
+  site_id           TEXT NOT NULL REFERENCES sites(id),
+  provider_id       TEXT NOT NULL REFERENCES providers(id),
+  sku               TEXT NOT NULL,
+  global_product_id TEXT REFERENCES catalog_products(id),
+  gtin              TEXT,                           -- normalized copy; NOT unique across merchants or offers
+  name              TEXT NOT NULL,
+  description       TEXT NOT NULL DEFAULT '',
+  category          TEXT NOT NULL DEFAULT '',
+  price_cents       INTEGER NOT NULL CHECK (price_cents > 0),
+  currency          TEXT NOT NULL DEFAULT 'MXN' CHECK (currency = 'MXN'),
+  tax_rate_bps      INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
+  cost_cents        INTEGER CHECK (cost_cents IS NULL OR cost_cents >= 0),
+  track_inventory   INTEGER NOT NULL DEFAULT 0 CHECK (track_inventory IN (0,1)),
+  stock_qty         INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+  stock_unit        TEXT NOT NULL DEFAULT 'pza',
+  available         INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0,1)),
+  revision          INTEGER NOT NULL DEFAULT 1,
+  image_url         TEXT NOT NULL DEFAULT '',
+  asset_id          TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (site_id, sku)
+);
+CREATE INDEX IF NOT EXISTS merchant_offers_provider ON merchant_offers(provider_id, site_id);
+CREATE INDEX IF NOT EXISTS merchant_offers_gtin ON merchant_offers(site_id, gtin);
+CREATE TABLE IF NOT EXISTS inventory_movements (
+  id              TEXT PRIMARY KEY,
+  site_id         TEXT NOT NULL REFERENCES sites(id),
+  offer_id        TEXT NOT NULL REFERENCES merchant_offers(id),
+  sku             TEXT NOT NULL,
+  delta           INTEGER NOT NULL,
+  balance_after   INTEGER NOT NULL CHECK (balance_after >= 0),
+  reason          TEXT NOT NULL CHECK (reason IN ('INITIAL','RESTOCK','SALE','REFUND','CANCEL','ADJUSTMENT')),
+  ref_type        TEXT NOT NULL,
+  ref_id          TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  actor           TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS inventory_movements_no_update BEFORE UPDATE ON inventory_movements
+  BEGIN SELECT RAISE(ABORT, 'inventory movements are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS inventory_movements_no_delete BEFORE DELETE ON inventory_movements
+  BEGIN SELECT RAISE(ABORT, 'inventory movements are append-only'); END;
+CREATE TABLE IF NOT EXISTS catalog_imports (
+  id              TEXT PRIMARY KEY,
+  site_id         TEXT NOT NULL REFERENCES sites(id),
+  idempotency_key TEXT UNIQUE,
+  status          TEXT NOT NULL CHECK (status IN ('PREVIEW','COMMITTED')),
+  summary         TEXT NOT NULL,
+  actor           TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ledger_entries (
+  id                TEXT PRIMARY KEY,
+  site_id           TEXT NOT NULL REFERENCES sites(id),
+  provider_id       TEXT NOT NULL REFERENCES providers(id),
+  idempotency_key   TEXT NOT NULL UNIQUE,
+  kind              TEXT NOT NULL CHECK (kind IN ('ORDER_BOOKED','PAYMENT_CONFIRMED','PAYMENT_SIMULATED','COGS','EXPENSE','DISCOUNT','REFUND','INVENTORY_ADJUSTMENT','REVERSAL')),
+  currency          TEXT NOT NULL DEFAULT 'MXN' CHECK (currency = 'MXN'),
+  amount_cents      INTEGER NOT NULL CHECK (amount_cents > 0),
+  simulated         INTEGER NOT NULL DEFAULT 0 CHECK (simulated IN (0,1)),
+  ref_type          TEXT NOT NULL,
+  ref_id            TEXT NOT NULL,
+  reverses_entry_id TEXT REFERENCES ledger_entries(id),
+  memo              TEXT NOT NULL DEFAULT '',
+  actor             TEXT NOT NULL,
+  occurred_at       TEXT NOT NULL,
+  created_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ledger_entries_site ON ledger_entries(site_id, occurred_at);
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_entries_one_reversal ON ledger_entries(reverses_entry_id) WHERE reverses_entry_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ledger_lines (
+  id           TEXT PRIMARY KEY,
+  entry_id     TEXT NOT NULL REFERENCES ledger_entries(id),
+  account      TEXT NOT NULL,
+  debit_cents  INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+  credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+  CHECK ((debit_cents > 0 AND credit_cents = 0) OR (credit_cents > 0 AND debit_cents = 0))
+);
+CREATE INDEX IF NOT EXISTS ledger_lines_entry ON ledger_lines(entry_id);
+CREATE TRIGGER IF NOT EXISTS ledger_entries_no_update BEFORE UPDATE ON ledger_entries
+  BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ledger_entries_no_delete BEFORE DELETE ON ledger_entries
+  BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ledger_lines_no_update BEFORE UPDATE ON ledger_lines
+  BEGIN SELECT RAISE(ABORT, 'ledger lines are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ledger_lines_no_delete BEFORE DELETE ON ledger_lines
+  BEGIN SELECT RAISE(ABORT, 'ledger lines are append-only'); END;
 `;
 
 export type DB = Database;

@@ -19,6 +19,8 @@ import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { availableBackends, cancelSession, getSession, listSessions, startSession, type WorkbenchConfig } from "../agents/workbench";
 import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
+import { adjustInventory, commitCsvImport, getMerchantOffer, listMerchantOffers, previewCsvImport, upsertGlobalProduct, upsertMerchantOffer } from "../commerce/catalog_engine";
+import { accountingSummary, exportLedgerCsv, listLedgerEntries, reconcileSiteLedger, recordExpense, recordRefund, reverseEntry } from "../commerce/accounting";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
 export interface AppOptions {
@@ -168,6 +170,50 @@ r("POST", "/v1/orders/:id/pay", ({ db, pay, opts, req, principal, params, body }
 r("POST", "/v1/orders/:id/refresh", ({ db, pay, req, principal, params }) => refreshOrder(db, pay, params[0]!, buyer(req, principal)), false);
 r("GET", "/v1/orders/:id/receipt", ({ db, req, principal, params }) => orderReceipt(db, params[0]!, buyer(req, principal)), false);
 r("POST", "/v1/orders/:id/cancel", ({ db, principal, params }) => cancelOrder(db, principal(), params[0]!));
+// ---- M1: CatalogEngine & AccountingEngine
+r("POST", "/v1/catalog/products", ({ db, principal, body }) => upsertGlobalProduct(db, principal(), body));
+r("GET", "/v1/sites/:id/offers", ({ db, principal, params, url }) =>
+  listMerchantOffers(db, principal(), params[0]!, {
+    q: url.searchParams.get("q") ?? undefined,
+    limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
+    offset: url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : undefined,
+  }),
+);
+r("POST", "/v1/sites/:id/offers", ({ db, principal, params, body }) => upsertMerchantOffer(db, principal(), params[0]!, body));
+routes.push({
+  method: "GET",
+  pattern: new RegExp(`^/v1/sites/${ID}/offers/([A-Za-z0-9_-]{1,32})$`),
+  auth: true,
+  handler: ({ db, principal, params }) => getMerchantOffer(db, principal(), params[0]!, params[1]!),
+});
+r("POST", "/v1/sites/:id/inventory/adjust", ({ db, principal, params, body }) => adjustInventory(db, principal(), params[0]!, body as any));
+r("POST", "/v1/sites/:id/catalog/import/preview", ({ db, principal, params, body }) => previewCsvImport(db, principal(), params[0]!, body as any));
+r("POST", "/v1/sites/:id/catalog/import/commit", ({ db, principal, params, body }) => commitCsvImport(db, principal(), params[0]!, body as any));
+r("GET", "/v1/sites/:id/accounting/summary", ({ db, principal, params, url }) =>
+  accountingSummary(db, principal(), params[0]!, { from: url.searchParams.get("from") ?? undefined, to: url.searchParams.get("to") ?? undefined }),
+);
+r("GET", "/v1/sites/:id/accounting/entries", ({ db, principal, params, url }) =>
+  listLedgerEntries(db, principal(), params[0]!, {
+    from: url.searchParams.get("from") ?? undefined,
+    to: url.searchParams.get("to") ?? undefined,
+    kind: url.searchParams.get("kind") ?? undefined,
+    limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
+    offset: url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : undefined,
+  }),
+);
+r("GET", "/v1/sites/:id/accounting/reconcile", ({ db, principal, params }) => reconcileSiteLedger(db, principal(), params[0]!));
+routes.push({
+  method: "GET",
+  pattern: new RegExp(`^/v1/sites/${ID}/accounting/export\\.csv$`),
+  auth: true,
+  handler: ({ db, principal, params, url }) =>
+    new Response(exportLedgerCsv(db, principal(), params[0]!, { from: url.searchParams.get("from") ?? undefined, to: url.searchParams.get("to") ?? undefined }), {
+      headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    }),
+});
+r("POST", "/v1/sites/:id/accounting/expenses", ({ db, principal, params, body }) => recordExpense(db, principal(), params[0]!, body as any));
+r("POST", "/v1/sites/:id/accounting/refunds", ({ db, principal, params, body }) => recordRefund(db, principal(), params[0]!, body as any));
+r("POST", "/v1/sites/:id/accounting/entries/:id/reverse", ({ db, principal, params, body }) => reverseEntry(db, principal(), params[0]!, params[1]!, body as any));
 // FIXTURE ONLY: simulate the payer completing the open charge of an order (QR, push or card link).
 r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, params, body }) => {
   if (pay.mode !== "fixture" || !pay.client || pay.client.live) throw new MarketError(404, "NOT_FOUND", "no such route");
