@@ -1,0 +1,25 @@
+import { harness } from '../../tests/helpers';
+import { authenticate } from '../../src/core/auth';
+import { getSite, buildVersion } from '../../src/commerce/sites';
+import { getSiteDocument, applyOps, compileDocumentToHtml } from '../../src/commerce/document';
+import { runStudioOrchestrator } from '../../src/agents/orchestrator';
+const h=harness(); const u=await h.user('audit_local');
+const prov=await u.call('POST','/v1/providers',{kind:'HUMAN',display_name:'Audit'});
+const s=await u.call('POST','/v1/sites',{provider_id:prov.json.id,slug:'audit-local',name:'Audit'});
+const id=s.json.id; const p=authenticate(h.db,'Bearer '+u.token);
+const site=getSite(h.db,p,id); const original=getSiteDocument(h.db,p,id).document;
+const compile=(d:any)=>compileDocumentToHtml(d,site.spec,site.products,site.order_url);
+const hidden=applyOps(original,[{op:'node.set_hidden',node_id:'hero_main',hidden:true,breakpoint:'desktop'}]).next;
+const cta=applyOps(original,[{op:'node.insert',parent_id:original.root.id,node:{id:'audit_cta',type:'cta',props:{heading:'UNIQUE_HEADING',body:'UNIQUE_BODY',cta_label:'UNIQUE_BUTTON'}}}]).next;
+const r:any={desktop_hidden_mobile_visible_setting:hidden.root.children?.find(n=>n.id==='hero_main')?.responsive,hero_exists_in_compiled_html:compile(hidden).includes('data-node-id="hero_main"'),quick_cta_heading_rendered:compile(cta).includes('UNIQUE_HEADING'),quick_cta_body_rendered:compile(cta).includes('UNIQUE_BODY'),quick_cta_button_rendered:compile(cta).includes('UNIQUE_BUTTON')};
+const rev0=getSiteDocument(h.db,p,id).revision;
+process.env.ISYMARKET_NIM_API_KEY='audit-not-a-real-key';
+let revokedRevision=0;
+const result=await runStudioOrchestrator(h.db,p,id,{goal:'storefront audit',max_flux_images:1,fetchImpl:async()=>{
+  revokedRevision=getSiteDocument(h.db,p,id).revision;
+  h.db.query("UPDATE api_tokens SET revoked_at = datetime('now')").run();
+  return new Response(JSON.stringify({artifacts:[{base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='+' '.repeat(40)}]}),{headers:{'content-type':'application/json'}});
+}});
+r.revoked_revision=revokedRevision; r.final_revision=getSiteDocument(h.db,p,id).revision; r.orchestrator_status_after_revocation=result.status; r.assets=result.assets.map(a=>a.status); r.no_products_findings=result.findings;
+console.log(JSON.stringify(r,null,2));
+h.db.close();

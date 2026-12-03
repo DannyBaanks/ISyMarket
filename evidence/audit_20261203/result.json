@@ -1,0 +1,20 @@
+{
+  "desktop_hidden_mobile_visible_setting": {
+    "desktop": {
+      "hidden": true
+    }
+  },
+  "hero_exists_in_compiled_html": false,
+  "quick_cta_heading_rendered": false,
+  "quick_cta_body_rendered": false,
+  "quick_cta_button_rendered": false,
+  "revoked_revision": 2,
+  "final_revision": 3,
+  "orchestrator_status_after_revocation": "READY_FOR_REVIEW",
+  "assets": [
+    "GENERATED"
+  ],
+  "no_products_findings": [
+    "Catálogo vacío: agrega al menos 1 producto con precio en MXN."
+  ]
+}

@@ -1,0 +1,213 @@
+bun test v1.4.2 (744846f84)
+
+tests/slice.test.ts:
+(pass) vertical slice: publish task -> bid -> contract -> both sign -> deliver -> accept [11.99ms]
+(pass) services: provider publishes, anyone discovers by kind [3.76ms]
+(pass) DETERMINISTIC acceptance: server verdict, provider cannot judge itself [6.28ms]
+(pass) HYBRID: passing validators still need the buyer [6.07ms]
+(pass) input validation rejects nonsense [3.30ms]
+
+tests/site_versions.test.ts:
+(pass) preview before publish; publish by version; edit -> preview v2 while v1 stays live; rollback [141.85ms]
+(pass) versions are immutable in the database; preview tokens are stored hashed and expire [63.39ms]
+(pass) an agent bound to the store may build a preview but never publish or roll back [49.49ms]
+(pass) two merchants are isolated: no listing, building, publishing, rolling back or previewing across stores [88.16ms]
+(pass) hosting provider failure is atomic: the live version does not move; netlify-mock dedupes blobs [94.01ms]
+(pass) a database from before versions: published site_files become version 1 on open (copied, not moved) [52.97ms]
+(pass) previewing an unchanged draft reuses the newest version instead of minting a copy [88.16ms]
+
+tests/builder.test.ts:
+(pass) socket build == local bwrap build (same sha256) [84.82ms]
+(pass) concurrent socket builds do not collide (per-job work dir) [70.13ms]
+(pass) oversized body 413, garbage input is a failed build not a crash, server stays up [113.54ms]
+(pass) builder down => BuildError (fails closed), not a hang [0.57ms]
+
+tests/worker.test.ts:
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > environment: only PATH/LC_ALL, canary env not inherited [9.54ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > filesystem: host canaries in /tmp, $HOME and the repo are not visible [38.08ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > ransomware: cannot write host files; root is read-only; host file unchanged [9.43ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > network: no route out (TCP to a public IP and to loopback both fail) [3004.50ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > processes: own pid namespace, cannot see host processes [9.81ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > fork bomb dies on NPROC=1 without touching the host [3002.49ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > memory cap: a 400 MB allocation fails under a 64 MB address-space limit [24.56ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > wall-time limit kills an infinite loop; no process left behind [1237.78ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > output cap stops a flood [9.40ms]
+(pass) sandbox isolation probes (bash builtins only: the profile forbids fork) > cancellation aborts a running sandbox and cleans up [532.32ms]
+(pass) grants and runs through the API (deny by default) > no grant, no run; agent cannot create grants; limits above the ceiling are refused [6.96ms]
+(pass) grants and runs through the API (deny by default) > run under a grant: fixed operation, input only on stdin, receipt bound to identity and verifiable [17.08ms]
+(pass) grants and runs through the API (deny by default) > revoked or expired grant refuses; foreign agent cannot use someone else's grant [8.01ms]
+(pass) grants and runs through the API (deny by default) > a new signed version of the terms voids earlier grants [19.37ms]
+
+tests/m0_published_snapshot.test.ts:
+(pass) M0: published snapshot decoupling (draft vs published catalog & orders) > draft product/price edits stay private; public catalog and online orders use published snapshot only [57.83ms]
+(pass) M0: published snapshot decoupling (draft vs published catalog & orders) > publish v2, pay v2 order, rollback to v1: prior paid order stays immutable and PAID, new orders use v1 [106.68ms]
+(pass) M0: published snapshot decoupling (draft vs published catalog & orders) > concurrent online orders during publish/rollback never mix prices across versions [92.12ms]
+
+tests/work.test.ts:
+(pass) phase 3 work functions > acceptance request is informational: delivery stays PENDING_REVIEW, duplicate returns the same id [6.34ms]
+(pass) phase 3 work functions > heartbeat is throttled, progress is evented, neither changes the contract [5.41ms]
+(pass) phase 3 work functions > quote never moves money; inspect wraps buyer text as untrusted [5.27ms]
+(pass) phase 3 work functions > worker profile: agent sets its own provider only [5.61ms]
+(pass) events per principal (S01 for events) > parties see their contract events; others and sibling agents do not [7.88ms]
+(pass) events per principal (S01 for events) > delegate sees only its buyer's tasks plus public publications [5.19ms]
+(pass) events per principal (S01 for events) > SSE stream resumes from Last-Event-ID and dies when the token is revoked [1611.31ms]
+
+tests/m1_catalog_accounting.test.ts:
+(pass) M1: CatalogEngine gates (CAT-01..CAT-06) > CAT-01: GTIN preserves leading zeros, validates GS1 checksum, allows artisanal null GTIN, and scopes SKU per merchant [5.94ms]
+(pass) M1: CatalogEngine gates (CAT-01..CAT-06) > CAT-02: CSV import preview validates rows, reports exceptions without mutating, and commits idempotently [5.98ms]
+(pass) M1: CatalogEngine gates (CAT-01..CAT-06) > CAT-03 & CAT-04: transactional anti-oversell concurrency, cancel restore, idempotent adjust, append-only movements [54.62ms]
+(pass) M1: CatalogEngine gates (CAT-01..CAT-06) > CAT-05 & CAT-06: cross-tenant IDOR blocked (404) and invalid currency/price rejected [4.84ms]
+(pass) M1: AccountingEngine gates (LED-01..LED-06) > LED-01: MXN minor-unit safety, overflow, currency & explicit bps rounding [0.21ms]
+(pass) M1: AccountingEngine gates (LED-01..LED-06) > LED-02, LED-03, LED-04 & LED-05: balanced append-only ledger, simulated vs confirmed cash, unknown cost protection & reconciliation [53.64ms]
+(pass) M1: AccountingEngine gates (LED-01..LED-06) > LED-06: agent cannot mutate ledger (403), cross-tenant reads blocked (404), CSV neutralizes formula injection [5.27ms]
+
+tests/auth_tokens.test.ts:
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > expired token is rejected [4.53ms]
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > token without expiry fails closed [5.24ms]
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > revoked agent token stops working; agent cannot revoke or mint [5.97ms]
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > ttl above the ceiling is rejected [6.77ms]
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > delegate token publishes tasks but cannot award, sign, pay or hold other scopes [6.93ms]
+(pass) tokens: expiry, revocation, delegate scopes (S02/S03) > tampered row: delegate kind with human-only scopes still cannot use them [5.16ms]
+(pass) rate limits (S09) > auth failures lock the IP out with 429, valid tokens included [5.06ms]
+(pass) rate limits (S09) > sign-up is limited per IP [5.04ms]
+(pass) rate limits (S09) > sensitive writes are limited per user, not per token [4.40ms]
+(pass) rate limits (S09) > X-Forwarded-For is ignored unless trustProxy [3.07ms]
+(pass) migration from a phase-2 database > adds kind/expires_at, marks provider-bound rows as agents, keeps rows [56.77ms]
+(pass) F01 regression: sign-up gate > devSignup=false refuses POST /v1/users (was bypassed in a0f6b64) [3.30ms]
+
+tests/mcp.test.ts:
+(pass) MCP over http > initialize + tools/list: exactly the documented tools, none with financial/contractual authority [34.07ms]
+(pass) MCP over http > full agent flow: search -> bid -> (human awards+signs over HTTP) -> deliver -> request acceptance [44.32ms]
+(pass) MCP over http > authorization parity: agent cannot publish; a foreign agent cannot see the contract; bad ids rejected by schema [17.98ms]
+(pass) MCP over stdio > initialize + tools/list: exactly the documented tools, none with financial/contractual authority [107.85ms]
+(pass) MCP over stdio > full agent flow: search -> bid -> (human awards+signs over HTTP) -> deliver -> request acceptance [240.90ms]
+(pass) MCP over stdio > authorization parity: agent cannot publish; a foreign agent cannot see the contract; bad ids rejected by schema [199.53ms]
+(pass) MCP HTTP transport guards > no token -> 401 with WWW-Authenticate [3.88ms]
+(pass) MCP HTTP transport guards > foreign Origin -> 403 even with a valid token (DNS rebinding) [0.91ms]
+(pass) MCP HTTP transport guards > GET (standalone SSE) refused in stateless mode [0.31ms]
+(pass) MCP HTTP transport guards > revocation applies to an already-connected client on its next call (HTTP and stdio) [107.36ms]
+(pass) MCP HTTP transport guards > stdio refuses to start without a valid token [76.32ms]
+
+tests/template_engine.test.ts:
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > T02: registry validation, 20 published contributions separated from 2 technical fixtures, zero absolute paths, compact catalog [46.92ms]
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > All 20 contributions apply to a real draft without changing the commercial catalog or live snapshot [131.94ms]
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > T03/T04/T05: template apply preserves commercial data, deterministic IR->HTML roundtrip, move/resize/style & undo/redo [60.59ms]
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > T06/T07: concurrency conflict, atomic rollback, tenant isolation, XSS/CSP/postMessage negative controls [13.27ms]
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > T09/T10/T11: workbench tools receipts, legacy migration + rollback, Café Bruma & Distrito Sneaker fixtures [63.42ms]
+(pass) ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11) > T12: site_recommend_templates ranks matching PUBLISHED templates with thumbnails & Studio exposes 1-click chat pickers [11.67ms]
+
+tests/security.test.ts:
+(pass) isolation: a third user cannot see or touch a contract (404, no existence leak) [4.57ms]
+(pass) impersonation: bidding or delivering as a provider you do not operate is refused [5.48ms]
+(pass) contract tamper: signing with a forged hash or a stale version fails; parties/beneficiary/amount cannot be changed unilaterally [5.18ms]
+(pass) race: two concurrent awards on one task produce exactly one contract [4.25ms]
+(pass) duplicate task: same Idempotency-Key replays; different body with same key is 409 [4.21ms]
+(pass) agent tokens: can bid and deliver for their provider, can never sign, accept, award or mint tokens [5.43ms]
+(pass) self-dealing: a buyer cannot bid on their own task [3.30ms]
+(pass) deliverables are inert data: script-like content is stored verbatim, never interpreted, and flagged untrusted [5.41ms]
+(pass) audit chain detects tampering even when the trigger is bypassed [5.29ms]
+(pass) unauthenticated and malformed tokens are refused [3.17ms]
+
+tests/payments.test.ts:
+(pass) our verifier agrees with the official standardwebhooks library in both directions [5.84ms]
+(pass) QR happy path: accepted -> QR -> signed webhook -> pey says PAID -> CONFIRMED, contract CLOSED, receipt [8.57ms]
+(pass) push notification path confirms through GET /transaction [6.46ms]
+(pass) forged, altered, stale and unsigned webhooks are refused and change nothing [6.27ms]
+(pass) a correctly signed webhook still cannot confirm a payment pey does not report as PAID [6.23ms]
+(pass) PENDING transactions wait; refresh confirms once pey says PAID [5.81ms]
+(pass) webhook replay is idempotent; a second payment of the same QR is an anomaly, not a balance [6.85ms]
+(pass) wrong amount paid is recorded as anomaly and does not confirm [6.53ms]
+(pass) no route lets a party, agent or client declare a payment as made [7.37ms]
+(pass) payment gates: only after acceptance, only the buyer, one open request, only eligible payout routes [6.58ms]
+(pass) pey failures: rejection allows retry; lost response blocks a second QR, and a later webhook adopts it [6.66ms]
+(pass) pey unreachable during verification: webhook answers 500 and the redelivery is processed [6.29ms]
+(pass) isolation: third parties cannot read payments or receipts [7.14ms]
+(pass) real and fixture records cannot share a database; payments off by default [5.59ms]
+(pass) webhook stores only a hash of the body (payer account data is not kept) [5.91ms]
+
+tests/workbench.test.ts:
+(pass) workbenchFromEnv: CLI backends need operators and get an absolute database path [1.57ms]
+(pass) AgyBackend: parses account:model spec and stream-json MCP events [0.20ms]
+(pass) disabled by default: no backends, 503 [7.61ms]
+(pass) fixture agent edits the draft and builds a preview; nothing is published; its token dies with the session [59.26ms]
+(pass) who may start, see and cancel: owner only; agents never; operator-only backends hidden from merchants [65.45ms]
+(pass) NIM: request shape, hostile tool calls are refused as data, validation holds [59.76ms]
+(pass) NIM: a looping agent is stopped at the tool-call cap; provider errors do not leak the key [29.54ms]
+(pass) cancel: the session stops and its token is revoked at once [7.64ms]
+(pass) codex: official-CLI path over MCP, token via a file that is deleted, minimal env, no publish tool [303.47ms]
+(pass) claude-code: official-CLI path over MCP, token via a file that is deleted, minimal env, no publish tool [297.92ms]
+
+tests/assistant.test.ts:
+(pass) assistant disabled by default: 503 [5.57ms]
+(pass) fixture model: deterministic, validated proposal; nothing stored; the merchant creates the site from it [4.90ms]
+(pass) a hostile or broken model cannot get past validation (422) and nothing is stored [15.10ms]
+(pass) an agent may ask for a proposal but still cannot publish; description bounds enforced [3.55ms]
+(pass) Claude adapter: request shape, explicit key only (ambient ANTHROPIC_* ignored), structured output parsed [13.29ms]
+(pass) Claude adapter: refusal -> 422 LLM_REFUSED; API error -> 502 LLM_FAILED (no key in the message) [6.27ms]
+
+tests/webhooks.test.ts:
+(pass) matches the Standard Webhooks reference vector [0.07ms]
+(pass) rejects tampered body, wrong secret, old timestamp, missing headers [0.13ms]
+(pass) accepts any one valid signature among several (secret rotation) [0.03ms]
+
+tests/peyhost_netlify.test.ts:
+(pass) PeyHost CORS + NetlifyHosting > matchCorsOrigin enforces exact + single-label HTTPS wildcard and rejects spoofs [0.21ms]
+(pass) PeyHost CORS + NetlifyHosting > orderPathFor keeps local relative path by default and uses publicUrl when configured [0.04ms]
+(pass) PeyHost CORS + NetlifyHosting > scoped CORS allows public PeyHost checkout from Netlify and blocks admin/merchant routes [50.73ms]
+(pass) PeyHost CORS + NetlifyHosting > NetlifyHosting uploads only required SHA-1 digests and fails atomically without leaking token [0.85ms]
+
+tests/commerce.test.ts:
+(pass) publish materializes the site with the vendored webbench, in the sandbox; served with an opaque-origin CSP [54.24ms]
+(pass) site spec: javascript: images, CSS in the accent, reserved slugs and duplicate slugs are refused [5.22ms]
+(pass) an agent bound to the store may edit products but can never hold site:publish or payment:write [3.74ms]
+(pass) online order: anonymous, prices from the server, token required to see it [99.40ms]
+(pass) CoDi QR: order -> QR to the merchant's own account -> signed webhook -> pey PAID -> order PAID, receipt [50.73ms]
+(pass) forged webhook, wrong amount and a second payment never mark an order paid [53.39ms]
+(pass) card via pey payment link: only on the merchant's own account; webhook + GET link + GET transaction [53.15ms]
+(pass) card link is refused on the platform (5.4) route and without a public https URL [94.73ms]
+(pass) a store whose owner is not the pey account holder cannot charge (terms §3.3) [50.00ms]
+(pass) counter (caja): cashier types an amount, sends a CoDi push to the customer's phone; paid only after pey confirms [55.02ms]
+(pass) anonymous store actions are rate limited per IP [48.38ms]
+(pass) store page routes serve the market's own page with the strict CSP [4.07ms]
+
+tests/m2_assets_rights.test.ts:
+(pass) M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSET-08) > ASSET-01 & ASSET-02: Pepsi 600ml MX exact vs Zero/Lata/355ml/US; identical image without rights is BLOCKED; good license != exact match [1.29ms]
+(pass) M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSET-08) > ASSET-03 & ASSET-04: OFF => REVIEW, ND/UNKNOWN => BLOCKED, stock => ILLUSTRATIVE only, artisanal own photo => EXACT+ALLOWED [0.25ms]
+(pass) M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSET-08) > ASSET-05 & ASSET-07: human approval never overrides missing rights, agent cannot approve/assign, cross-tenant isolated [6.88ms]
+(pass) M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSET-08) > ASSET-06: SSRF/IP/allowlist blocking, binary magic-bytes & active SVG rejection, untrusted metadata sanitization [0.45ms]
+(pass) M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSET-08) > ASSET-08: revoking an asset removes it from draft and blocks rollback resurrection (409 ASSET_BLOCKED) [92.34ms]
+
+tests/studio_v2.test.ts:
+(pass) frameworks: storefront, spa, showcase_3d compile distinct output and spa script is excluded from editor [5.00ms]
+(pass) tactile ops: node.duplicate, node.set_hidden, undo/redo, CAS conflict, and XSS rejection [5.36ms]
+(pass) orchestrator: runs 3 bounded stages, preserves prices, emits honest placeholders and never publishes [12.08ms]
+
+tests/security_lab.test.ts:
+(pass) S01 IDOR: every private object of world A is invisible to every principal of world B > cross matrix (buyer, seller, agent of B) x (contract, delivery, payment, receipt, events, run, grant, quote, status) [35.04ms]
+(pass) S06 amount/beneficiary are server-side > client-supplied amount/beneficiary are ignored; terms are frozen once work is accepted [6.39ms]
+(pass) S08 races (coupon-style double spend) > 10 concurrent accepts, payment requests and same-key requests: one transition, one QR, one execution [8.63ms]
+(pass) S12 web shell: no upload or execution surface > multipart, path traversal and odd static names are refused; deliveries stay inert text [5.11ms]
+(pass) S13 SQL injection > hostile strings in every query parameter and text field are data; schema and counts unchanged [8.09ms]
+(pass) S15 logs > denied attempts are recorded with a correlation id, no raw IP and no token value [4.86ms]
+(pass) S15 logs > tampering in the middle is detected; tail truncation is NOT detectable without an external anchor [4.42ms]
+
+tests/m3_workbench_e2e.test.ts:
+(pass) M3: Workbench tools & full E2E commerce flow (TOOL-01..TOOL-05) > TOOL-01..TOOL-05: full E2E CSV -> agent proposals -> human approval -> WebBench publish -> online order -> fixture payment -> reconciled ledger [53.01ms]
+(pass) M3: Workbench tools & full E2E commerce flow (TOOL-01..TOOL-05) > Negative controls: IDOR across tenants, blocked asset proposal refused, no SQL/shell/ledger mutation tools, prompt injection neutralized [4.75ms]
+
+tests/studio_audit.test.ts:
+(pass) ISyMarket Studio Audit Gates (STU-01..STU-11) > STU-04/STU-05/STU-06/STU-09: server-owned capability registry & commercial Mexican Spanish prompt [3.01ms]
+(pass) ISyMarket Studio Audit Gates (STU-01..STU-11) > STU-07: safe Markdown renders tables/<br>/lists/links and neutralizes XSS payloads [1.11ms]
+(pass) ISyMarket Studio Audit Gates (STU-01..STU-11) > STU-01/STU-02/STU-10/STU-11: Distrito Sneaker exact 6 MXN prices, live sidebar name sync, draft isolation, preview CSP [51.29ms]
+(pass) ISyMarket Studio Audit Gates (STU-01..STU-11) > Café Bruma capabilities: photo/logo upload, product variants, shipping rules, custom palette & animations [53.71ms]
+
+vendor/webbench/lab/capabilities/assistant/assistant.test.cjs:
+(pass) does not treat an availability question as the customer name [5.70ms]
+(pass) availability question before starting a quote offers the request flow [0.51ms]
+(pass) answers availability questions during the form without consuming the next answer [1.23ms]
+(pass) keeps wedding details in a labeled summary and model context after completion [1.39ms]
+
+ 161 pass
+ 0 fail
+ 1663 expect() calls
+Ran 161 tests across 23 files. [14.48s]
