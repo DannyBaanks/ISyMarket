@@ -42,6 +42,8 @@ const TOOL_LABELS = {
   site_preview_template: "Generando vista previa de plantilla",
   site_apply_template: "Aplicando plantilla al borrador",
   isymarket_design: "Diseñando experiencia visual (ISyMarket Design)",
+  isymarket_design: "Aplicando diseño 3D / framework",
+  studio_orchestrate: "Orquestando Arquitecto + Arte + Auditor",
   "document.get": "Leyendo documento visual",
   "document.patch": "Editando documento visual",
   "document.undo": "Deshaciendo cambio visual",
@@ -873,7 +875,7 @@ async function sendPrompt(rawText) {
             } else if (typeof parsedResult === "string" && parsedResult.trim().startsWith("{")) {
               try { parsedResult = JSON.parse(parsedResult); } catch {}
             }
-            if ((rawName === "site_build_preview" || rawName === "site_build_version" || rawName === "isymarket_design") && ev.data?.ok !== false) {
+            if ((rawName === "site_build_preview" || rawName === "site_build_version" || rawName === "isymarket_design" || rawName === "studio_orchestrate") && ev.data?.ok !== false) {
               agentTurn.builtVersion = parsedResult?.n || "nueva";
               const f = $("#preview-frame");
               if (f) f.dataset.src = "";
@@ -882,7 +884,7 @@ async function sendPrompt(rawText) {
               const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
               if (list.length) agentTurn.templateCards = list;
             }
-            if ((rawName === "assets.suggest_external_prompt" || rawName === "assets_suggest_external_prompt") && ev.data?.ok !== false && (parsedResult?.items?.length || parsedResult?.prompt)) {
+            if ((rawName === "assets.suggest_external_prompt" || rawName === "assets_suggest_external_prompt" || rawName === "studio_orchestrate") && ev.data?.ok !== false && (parsedResult?.items?.length || parsedResult?.prompt)) {
               const incoming = Array.isArray(parsedResult.items) && parsedResult.items.length
                 ? parsedResult.items
                 : [parsedResult];
