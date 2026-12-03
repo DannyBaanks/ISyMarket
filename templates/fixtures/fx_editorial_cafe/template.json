@@ -1,0 +1,140 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "fx_editorial_cafe",
+  "revision": "1.0.0",
+  "status": "TECHNICAL_FIXTURE",
+  "title": "Fixture Técnico: Editorial Cálido (Café)",
+  "description": "Fixture técnico mínimo para validar el motor de plantillas y edición visual con composición editorial cálida, paleta crema/café/olivo y cuadrícula de productos.",
+  "sector": "cafe",
+  "aesthetic_tags": ["editorial", "warm", "artisanal", "light"],
+  "layout_kind": "editorial_split",
+  "capabilities": ["product_grid", "variants", "shipping_rules", "custom_palette", "scroll_animations"],
+  "slots": ["header", "hero", "product_grid", "text", "faq", "contact", "footer"],
+  "tokens": {
+    "color-bg": "#F5F0E6",
+    "color-surface": "#FFFDF9",
+    "color-primary": "#5C3D2E",
+    "color-accent": "#556B2F",
+    "color-text": "#2C221E",
+    "color-muted": "#6E5D53",
+    "color-border": "#E3D8C8",
+    "font-display": "Georgia, 'Times New Roman', serif",
+    "font-body": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "radius-card": "16px"
+  },
+  "breakpoints": {
+    "desktop": { "container_max": "1160px", "columns": 3, "padding": "28px" },
+    "mobile": { "container_max": "100%", "columns": 1, "padding": "16px" }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "fixture:none"
+    },
+    {
+      "slot": "brand_logo",
+      "role": "logo",
+      "required": false,
+      "fallback": "monogram",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "fixture:none"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/fixtures/fx_editorial_cafe/preview_desktop.png",
+    "mobile": "templates/fixtures/fx_editorial_cafe/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "fx_editorial_cafe",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#F5F0E6",
+      "color-surface": "#FFFDF9",
+      "color-primary": "#5C3D2E",
+      "color-accent": "#556B2F",
+      "color-text": "#2C221E",
+      "color-muted": "#6E5D53",
+      "color-border": "#E3D8C8",
+      "font-display": "Georgia, 'Times New Roman', serif",
+      "font-body": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+      "radius-card": "16px"
+    },
+    "breakpoints": {
+      "desktop": { "container_max": "1160px", "columns": 3, "padding": "28px" },
+      "mobile": { "container_max": "100%", "columns": 1, "padding": "16px" }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": { "title": "Café de Especialidad" },
+      "layout": { "display": "stack", "gap": "32px", "width": "full" },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": { "brand": "Café de Especialidad", "logo_url": "", "cta_label": "Hacer pedido" },
+          "layout": { "display": "flex", "justify": "between", "align": "center", "width": "full" }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "Tostado de origen · Pedidos con CoDi",
+            "title": "Café de Especialidad",
+            "tagline": "Granos de altura seleccionados directamente con productores locales.",
+            "cta_label": "Pedir en línea",
+            "cta2_label": "Ver menú",
+            "image_url": "",
+            "role": "hero"
+          },
+          "layout": { "display": "stack", "gap": "18px", "width": "full" },
+          "style": { "padding": "48px 32px", "radius": "20px" }
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": { "heading": "Menú y bolsas de café", "subheading": "Elige presentación o bebida y paga directo con pey / CoDi" },
+          "layout": { "display": "grid", "columns": 3, "gap": "20px", "width": "full" },
+          "responsive": { "mobile": { "layout": { "columns": 1, "gap": "14px" } } }
+        },
+        {
+          "id": "story_section",
+          "type": "text",
+          "props": { "heading": "Nuestra historia", "body": "Trabajamos con pequeños productores para traer lotes frescos de temporada." },
+          "layout": { "width": "wide" },
+          "style": { "padding": "32px 28px", "radius": "16px" }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": { "heading": "Visítanos o haz tu pedido", "subtitle": "Atención directa y cobro seguro sin intermediarios" },
+          "layout": { "width": "full" }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": { "line": "Fixture Editorial Cálido — ISyMarket", "note": "Los pagos van directo a la cuenta del comercio." },
+          "layout": { "width": "full" }
+        }
+      ]
+    }
+  }
+}

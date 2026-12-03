@@ -1,0 +1,131 @@
+{
+  "schema": "isymarket.template/v1",
+  "id": "fx_dark_streetwear",
+  "revision": "1.0.0",
+  "status": "TECHNICAL_FIXTURE",
+  "title": "Fixture Técnico: Oscuro Técnico (Streetwear)",
+  "description": "Fixture técnico mínimo para validar composición oscura de alto contraste, tipografía geométrica, producto destacado y cuadrícula compacta.",
+  "sector": "streetwear",
+  "aesthetic_tags": ["dark", "technical", "bold", "streetwear"],
+  "layout_kind": "grid_drop",
+  "capabilities": ["product_grid", "product_feature", "variants", "shipping_rules", "scroll_animations"],
+  "slots": ["header", "hero", "product_feature", "product_grid", "contact", "footer"],
+  "tokens": {
+    "color-bg": "#0B0D11",
+    "color-surface": "#141820",
+    "color-primary": "#F8FAFC",
+    "color-accent": "#22C55E",
+    "color-text": "#E2E8F0",
+    "color-muted": "#94A3B8",
+    "color-border": "#262C38",
+    "font-display": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "font-body": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "radius-card": "10px"
+  },
+  "breakpoints": {
+    "desktop": { "container_max": "1260px", "columns": 4, "padding": "24px" },
+    "mobile": { "container_max": "100%", "columns": 1, "padding": "14px" }
+  },
+  "assets": [
+    {
+      "slot": "hero_image",
+      "role": "hero",
+      "required": false,
+      "fallback": "placeholder",
+      "license": "MERCHANT_OR_GENERATED",
+      "provenance": "fixture:none"
+    }
+  ],
+  "requirements": {
+    "min_products": 0,
+    "supports_variants": true,
+    "supports_shipping": true
+  },
+  "compatibility": {
+    "document_schema": "isymarket.document/v1",
+    "min_engine": "1.0.0"
+  },
+  "preview_refs": {
+    "desktop": "templates/fixtures/fx_dark_streetwear/preview_desktop.png",
+    "mobile": "templates/fixtures/fx_dark_streetwear/preview_mobile.png"
+  },
+  "fallbacks": {
+    "missing_product_image": "named_placeholder",
+    "missing_logo": "brand_monogram"
+  },
+  "document": {
+    "schema": "isymarket.document/v1",
+    "template_id": "fx_dark_streetwear",
+    "template_revision": "1.0.0",
+    "tokens": {
+      "color-bg": "#0B0D11",
+      "color-surface": "#141820",
+      "color-primary": "#F8FAFC",
+      "color-accent": "#22C55E",
+      "color-text": "#E2E8F0",
+      "color-muted": "#94A3B8",
+      "color-border": "#262C38",
+      "font-display": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+      "font-body": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+      "radius-card": "10px"
+    },
+    "breakpoints": {
+      "desktop": { "container_max": "1260px", "columns": 4, "padding": "24px" },
+      "mobile": { "container_max": "100%", "columns": 1, "padding": "14px" }
+    },
+    "root": {
+      "id": "page_root",
+      "type": "page",
+      "props": { "title": "Drop Urbano" },
+      "layout": { "display": "stack", "gap": "26px", "width": "full" },
+      "children": [
+        {
+          "id": "header_main",
+          "type": "header",
+          "props": { "brand": "Drop Urbano", "logo_url": "", "cta_label": "Comprar" },
+          "layout": { "display": "flex", "justify": "between", "align": "center", "width": "full" }
+        },
+        {
+          "id": "hero_main",
+          "type": "hero",
+          "props": {
+            "eyebrow": "Colección limitada · Envío a todo México",
+            "title": "Drop Urbano",
+            "tagline": "Siluetas seleccionadas con pago directo en MXN.",
+            "cta_label": "Explorar catálogo",
+            "cta2_label": "Ver piezas",
+            "image_url": "",
+            "role": "hero"
+          },
+          "layout": { "display": "stack", "gap": "14px", "width": "full" },
+          "style": { "padding": "44px 28px", "radius": "12px" }
+        },
+        {
+          "id": "featured_drop",
+          "type": "product_feature",
+          "props": { "sku": "" },
+          "layout": { "width": "full" }
+        },
+        {
+          "id": "catalog_grid",
+          "type": "product_grid",
+          "props": { "heading": "Catálogo completo", "subheading": "Precios reales en MXN" },
+          "layout": { "display": "grid", "columns": 4, "gap": "16px", "width": "full" },
+          "responsive": { "mobile": { "layout": { "columns": 1, "gap": "12px" } } }
+        },
+        {
+          "id": "contact_section",
+          "type": "contact",
+          "props": { "heading": "Atención directa", "subtitle": "Resuelve dudas sobre tallas y envíos" },
+          "layout": { "width": "full" }
+        },
+        {
+          "id": "footer_main",
+          "type": "footer",
+          "props": { "line": "Fixture Oscuro Técnico — ISyMarket", "note": "Los pagos van directo a la cuenta del comercio." },
+          "layout": { "width": "full" }
+        }
+      ]
+    }
+  }
+}

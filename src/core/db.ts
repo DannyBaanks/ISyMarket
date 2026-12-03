@@ -423,6 +423,7 @@ CREATE TABLE IF NOT EXISTS site_media (
   id          TEXT PRIMARY KEY,
   site_id     TEXT NOT NULL REFERENCES sites(id),
   filename    TEXT NOT NULL DEFAULT '',
+  role        TEXT NOT NULL DEFAULT 'product' CHECK (role IN ('hero','lifestyle','logo','product','decorative','placeholder')),
   mime        TEXT NOT NULL CHECK (mime IN ('image/png','image/jpeg','image/webp')),
   bytes       INTEGER NOT NULL CHECK (bytes > 0),
   width       INTEGER,
@@ -433,6 +434,28 @@ CREATE TABLE IF NOT EXISTS site_media (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS site_media_site ON site_media(site_id, created_at);
+-- Visual Document Engine: single source of truth for editable site documents, revisions & undo/redo
+CREATE TABLE IF NOT EXISTS site_documents (
+  site_id           TEXT PRIMARY KEY REFERENCES sites(id),
+  revision          INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  cursor_rev        INTEGER NOT NULL DEFAULT 1 CHECK (cursor_rev >= 1),
+  max_rev           INTEGER NOT NULL DEFAULT 1 CHECK (max_rev >= 1),
+  template_id       TEXT,
+  template_revision TEXT,
+  doc_json          TEXT NOT NULL,
+  updated_by        TEXT NOT NULL REFERENCES users(id),
+  updated_at        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_document_revisions (
+  site_id    TEXT NOT NULL REFERENCES sites(id),
+  rev        INTEGER NOT NULL CHECK (rev >= 1),
+  doc_json   TEXT NOT NULL,
+  op_summary TEXT NOT NULL DEFAULT '',
+  diff_json  TEXT NOT NULL DEFAULT '{}',
+  actor      TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (site_id, rev)
+);
 CREATE TABLE IF NOT EXISTS orders (
   id              TEXT PRIMARY KEY,
   site_id         TEXT NOT NULL REFERENCES sites(id),
@@ -703,6 +726,10 @@ function migrate(db: DB) {
   if (prodCols.length) {
     if (!prodCols.includes("variants")) db.exec("ALTER TABLE site_products ADD COLUMN variants TEXT NOT NULL DEFAULT '[]'");
     if (!prodCols.includes("shippable")) db.exec("ALTER TABLE site_products ADD COLUMN shippable INTEGER NOT NULL DEFAULT 1");
+  }
+  const mediaCols = (db.query("SELECT name FROM pragma_table_info('site_media')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (mediaCols.length && !mediaCols.includes("role")) {
+    db.exec("ALTER TABLE site_media ADD COLUMN role TEXT NOT NULL DEFAULT 'product'");
   }
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");

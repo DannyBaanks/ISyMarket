@@ -1,0 +1,27 @@
+{
+  "schema": "isymarket.template-slots/v1",
+  "owner": "chatgpt",
+  "note": "20 reserved template IDs for ChatGPT artistic direction and implementation. Titles and directions may be refined by ChatGPT without breaking stable IDs.",
+  "slots": [
+    { "slot": 1, "id": "tpl_01_streetwear", "sector": "streetwear", "suggested_title": "Streetwear Urbano", "status": "RESERVED" },
+    { "slot": 2, "id": "tpl_02_panaderia_artesanal", "sector": "panaderia", "suggested_title": "Panadería Artesanal", "status": "RESERVED" },
+    { "slot": 3, "id": "tpl_03_cafe_especialidad", "sector": "cafe", "suggested_title": "Café de Especialidad", "status": "RESERVED" },
+    { "slot": 4, "id": "tpl_04_abarrotes", "sector": "abarrotes", "suggested_title": "Abarrotes y Tienda de Barrio", "status": "RESERVED" },
+    { "slot": 5, "id": "tpl_05_joyeria", "sector": "joyeria", "suggested_title": "Joyería de Autor", "status": "RESERVED" },
+    { "slot": 6, "id": "tpl_06_restaurante", "sector": "restaurante", "suggested_title": "Restaurante y Cocina", "status": "RESERVED" },
+    { "slot": 7, "id": "tpl_07_electronica", "sector": "electronica", "suggested_title": "Electrónica y Audio", "status": "RESERVED" },
+    { "slot": 8, "id": "tpl_08_moda_editorial", "sector": "moda", "suggested_title": "Moda Editorial", "status": "RESERVED" },
+    { "slot": 9, "id": "tpl_09_floreria", "sector": "floreria", "suggested_title": "Florería Botánica", "status": "RESERVED" },
+    { "slot": 10, "id": "tpl_10_cosmetica", "sector": "cosmetica", "suggested_title": "Cosmética y Cuidado Personal", "status": "RESERVED" },
+    { "slot": 11, "id": "tpl_11_libreria", "sector": "libreria", "suggested_title": "Librería Independiente", "status": "RESERVED" },
+    { "slot": 12, "id": "tpl_12_papeleria", "sector": "papeleria", "suggested_title": "Papelería y Diseño", "status": "RESERVED" },
+    { "slot": 13, "id": "tpl_13_mascotas", "sector": "mascotas", "suggested_title": "Tienda de Mascotas", "status": "RESERVED" },
+    { "slot": 14, "id": "tpl_14_ferreteria", "sector": "ferreteria", "suggested_title": "Ferretería y Herramientas", "status": "RESERVED" },
+    { "slot": 15, "id": "tpl_15_muebles_interiorismo", "sector": "muebles", "suggested_title": "Muebles e Interiorismo", "status": "RESERVED" },
+    { "slot": 16, "id": "tpl_16_artesanias", "sector": "artesanias", "suggested_title": "Artesanías Mexicanas", "status": "RESERVED" },
+    { "slot": 17, "id": "tpl_17_reposteria", "sector": "reposteria", "suggested_title": "Repostería Fina", "status": "RESERVED" },
+    { "slot": 18, "id": "tpl_18_deporte_outdoor", "sector": "deporte", "suggested_title": "Deporte y Outdoor", "status": "RESERVED" },
+    { "slot": 19, "id": "tpl_19_bienestar", "sector": "bienestar", "suggested_title": "Bienestar y Salud", "status": "RESERVED" },
+    { "slot": 20, "id": "tpl_20_mercado_local", "sector": "mercado_local", "suggested_title": "Mercado Local y Productores", "status": "RESERVED" }
+  ]
+}

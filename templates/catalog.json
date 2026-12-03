@@ -1,0 +1,525 @@
+{
+  "schema": "isymarket.template-catalog/v1",
+  "counts": {
+    "total": 22,
+    "published": 0,
+    "reserved": 20,
+    "technical_fixtures": 2
+  },
+  "templates": [
+    {
+      "id": "tpl_01_streetwear",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Streetwear Urbano",
+      "description": "Slot reservado #01 para plantilla de Streetwear Urbano (pendiente de implementación artística).",
+      "sector": "streetwear",
+      "aesthetic_tags": [
+        "streetwear",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "b5b48cd04b89db2c9d17fda59734273a422588e0689d816b7bbf1289c435dc60"
+    },
+    {
+      "id": "tpl_02_panaderia_artesanal",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Panadería Artesanal",
+      "description": "Slot reservado #02 para plantilla de Panadería Artesanal (pendiente de implementación artística).",
+      "sector": "panaderia",
+      "aesthetic_tags": [
+        "panaderia",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "c534e57ecfeeff9b720526d849af674b7ddc8667c3bd113309da05cb9d65e04b"
+    },
+    {
+      "id": "tpl_03_cafe_especialidad",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Café de Especialidad",
+      "description": "Slot reservado #03 para plantilla de Café de Especialidad (pendiente de implementación artística).",
+      "sector": "cafe",
+      "aesthetic_tags": [
+        "cafe",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "351db182bb8657a524de32bdd16e7a3bd329664b42831d6ad1e9f3ade9fa08a7"
+    },
+    {
+      "id": "tpl_04_abarrotes",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Abarrotes y Tienda de Barrio",
+      "description": "Slot reservado #04 para plantilla de Abarrotes y Tienda de Barrio (pendiente de implementación artística).",
+      "sector": "abarrotes",
+      "aesthetic_tags": [
+        "abarrotes",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "f44c17e39e3dd5ec67cd1547dde6a1c0d2d13273ae17caaba1def816468e4841"
+    },
+    {
+      "id": "tpl_05_joyeria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Joyería de Autor",
+      "description": "Slot reservado #05 para plantilla de Joyería de Autor (pendiente de implementación artística).",
+      "sector": "joyeria",
+      "aesthetic_tags": [
+        "joyeria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "a62933c7c22cde62cbea2921a53a7659a38a7b7de7812eb5e9f93e43df4f1817"
+    },
+    {
+      "id": "tpl_06_restaurante",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Restaurante y Cocina",
+      "description": "Slot reservado #06 para plantilla de Restaurante y Cocina (pendiente de implementación artística).",
+      "sector": "restaurante",
+      "aesthetic_tags": [
+        "restaurante",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "6768300ed960945b29bb34ef6e5c62e6d319b19cad3ac2b4c9e5ae382e12d437"
+    },
+    {
+      "id": "tpl_07_electronica",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Electrónica y Audio",
+      "description": "Slot reservado #07 para plantilla de Electrónica y Audio (pendiente de implementación artística).",
+      "sector": "electronica",
+      "aesthetic_tags": [
+        "electronica",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "bc0a65d2e736e8d0a1152fb161d0aa7cecca873dbbbd6d9feaf73f11df29fc26"
+    },
+    {
+      "id": "tpl_08_moda_editorial",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Moda Editorial",
+      "description": "Slot reservado #08 para plantilla de Moda Editorial (pendiente de implementación artística).",
+      "sector": "moda",
+      "aesthetic_tags": [
+        "moda",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "5de6d18fe9ba953e9c37b5a7f1b9073be0a3365889b8ca7a57ee67f00e43d086"
+    },
+    {
+      "id": "tpl_09_floreria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Florería Botánica",
+      "description": "Slot reservado #09 para plantilla de Florería Botánica (pendiente de implementación artística).",
+      "sector": "floreria",
+      "aesthetic_tags": [
+        "floreria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "e8a0963b59f54fbc678f401c8401aa9e3de506830300ac454afd65a5ba15f00a"
+    },
+    {
+      "id": "tpl_10_cosmetica",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Cosmética y Cuidado Personal",
+      "description": "Slot reservado #10 para plantilla de Cosmética y Cuidado Personal (pendiente de implementación artística).",
+      "sector": "cosmetica",
+      "aesthetic_tags": [
+        "cosmetica",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "358864fb2f5c56d3a93fccf30451d569d6de52aa52be1436c0847c6fd0588ef8"
+    },
+    {
+      "id": "tpl_11_libreria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Librería Independiente",
+      "description": "Slot reservado #11 para plantilla de Librería Independiente (pendiente de implementación artística).",
+      "sector": "libreria",
+      "aesthetic_tags": [
+        "libreria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "92667017c51619ceb5f4bc1addebe0078b3d07e70dd0e20ad7635e57319f0bef"
+    },
+    {
+      "id": "tpl_12_papeleria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Papelería y Diseño",
+      "description": "Slot reservado #12 para plantilla de Papelería y Diseño (pendiente de implementación artística).",
+      "sector": "papeleria",
+      "aesthetic_tags": [
+        "papeleria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "fd6770929b4169cc29c0f56cf54378fde590358db8d184b5579ebfbda2948099"
+    },
+    {
+      "id": "tpl_13_mascotas",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Tienda de Mascotas",
+      "description": "Slot reservado #13 para plantilla de Tienda de Mascotas (pendiente de implementación artística).",
+      "sector": "mascotas",
+      "aesthetic_tags": [
+        "mascotas",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "c3c2f2e5f62f495e7608ef697b11bd2b7c56c933172e2b4f3f23062c5acf4f28"
+    },
+    {
+      "id": "tpl_14_ferreteria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Ferretería y Herramientas",
+      "description": "Slot reservado #14 para plantilla de Ferretería y Herramientas (pendiente de implementación artística).",
+      "sector": "ferreteria",
+      "aesthetic_tags": [
+        "ferreteria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "87be342573205d13bdc274c5362ded3c7937d7de43e7c41dc75d90a16a8bec6b"
+    },
+    {
+      "id": "tpl_15_muebles_interiorismo",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Muebles e Interiorismo",
+      "description": "Slot reservado #15 para plantilla de Muebles e Interiorismo (pendiente de implementación artística).",
+      "sector": "muebles",
+      "aesthetic_tags": [
+        "muebles",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "bf67691fee1f8f5b1b8c7889573dddadc7a092a7953e2ce4f0b38661e48353b6"
+    },
+    {
+      "id": "tpl_16_artesanias",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Artesanías Mexicanas",
+      "description": "Slot reservado #16 para plantilla de Artesanías Mexicanas (pendiente de implementación artística).",
+      "sector": "artesanias",
+      "aesthetic_tags": [
+        "artesanias",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "29b00e8f6fa134c794374c25ae23bc0755360d78237d6150b08801043ae9a687"
+    },
+    {
+      "id": "tpl_17_reposteria",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Repostería Fina",
+      "description": "Slot reservado #17 para plantilla de Repostería Fina (pendiente de implementación artística).",
+      "sector": "reposteria",
+      "aesthetic_tags": [
+        "reposteria",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "48ccbd1f8adc55142f58bb817a07010385af8fc5a6a333f8efbca00d33bbd55f"
+    },
+    {
+      "id": "tpl_18_deporte_outdoor",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Deporte y Outdoor",
+      "description": "Slot reservado #18 para plantilla de Deporte y Outdoor (pendiente de implementación artística).",
+      "sector": "deporte",
+      "aesthetic_tags": [
+        "deporte",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "fa856834fda4eb94e9c6b37fe37c45e16c105b0105fe18c8b16452c73e5ff208"
+    },
+    {
+      "id": "tpl_19_bienestar",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Bienestar y Salud",
+      "description": "Slot reservado #19 para plantilla de Bienestar y Salud (pendiente de implementación artística).",
+      "sector": "bienestar",
+      "aesthetic_tags": [
+        "bienestar",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "efaec32c45e31c486af0ded5c02236d0cde6a9b1d94ce3fbf118ef00fc3f4ca7"
+    },
+    {
+      "id": "tpl_20_mercado_local",
+      "revision": "0.0.0",
+      "status": "RESERVED",
+      "title": "Mercado Local y Productores",
+      "description": "Slot reservado #20 para plantilla de Mercado Local y Productores (pendiente de implementación artística).",
+      "sector": "mercado_local",
+      "aesthetic_tags": [
+        "mercado_local",
+        "reserved"
+      ],
+      "layout_kind": "pending",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules"
+      ],
+      "preview_refs": {
+        "desktop": "",
+        "mobile": ""
+      },
+      "sha256": "29c45405ee73e2e98dccceed8592ef6456c276b4b012eecdc3c291363eab6b8f"
+    },
+    {
+      "id": "fx_dark_streetwear",
+      "revision": "1.0.0",
+      "status": "TECHNICAL_FIXTURE",
+      "title": "Fixture Técnico: Oscuro Técnico (Streetwear)",
+      "description": "Fixture técnico mínimo para validar composición oscura de alto contraste, tipografía geométrica, producto destacado y cuadrícula compacta.",
+      "sector": "streetwear",
+      "aesthetic_tags": [
+        "dark",
+        "technical",
+        "bold",
+        "streetwear"
+      ],
+      "layout_kind": "grid_drop",
+      "capabilities": [
+        "product_grid",
+        "product_feature",
+        "variants",
+        "shipping_rules",
+        "scroll_animations"
+      ],
+      "preview_refs": {
+        "desktop": "templates/fixtures/fx_dark_streetwear/preview_desktop.png",
+        "mobile": "templates/fixtures/fx_dark_streetwear/preview_mobile.png"
+      },
+      "sha256": "332e4651b46bea3d124c43ca16f1d5016ab968460156faac5b42b2421dca6b62"
+    },
+    {
+      "id": "fx_editorial_cafe",
+      "revision": "1.0.0",
+      "status": "TECHNICAL_FIXTURE",
+      "title": "Fixture Técnico: Editorial Cálido (Café)",
+      "description": "Fixture técnico mínimo para validar el motor de plantillas y edición visual con composición editorial cálida, paleta crema/café/olivo y cuadrícula de productos.",
+      "sector": "cafe",
+      "aesthetic_tags": [
+        "editorial",
+        "warm",
+        "artisanal",
+        "light"
+      ],
+      "layout_kind": "editorial_split",
+      "capabilities": [
+        "product_grid",
+        "variants",
+        "shipping_rules",
+        "custom_palette",
+        "scroll_animations"
+      ],
+      "preview_refs": {
+        "desktop": "templates/fixtures/fx_editorial_cafe/preview_desktop.png",
+        "mobile": "templates/fixtures/fx_editorial_cafe/preview_mobile.png"
+      },
+      "sha256": "513f4489314a8618a9e6707e11666f50ff638191949f410e52d27cc17e8d26a0"
+    }
+  ]
+}

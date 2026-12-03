@@ -7,6 +7,7 @@ import { BuildError, materializeSite } from "./build";
 import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
 import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type ProductVariantGroup, type SiteSpec } from "./sitegen";
 import { assertVersionAssetsAllowed, validateImageBinary } from "./assets";
+import { ASSET_ROLES, compileDocumentToHtml, getSiteDocument, type AssetRole, type DocumentIR } from "./document";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -155,7 +156,29 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
       ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, pos, now, now);
     }
     appendEvent(db, { actor: p.userId, type: "site.products_set", entity: "site", entityId: id, data: { count: rows.length } });
-    return { site_id: id, products: products(db, id) };
+    // Detect unintended reuse of a single photo (e.g. store interior/hero) across multiple SKUs
+    const warnings: string[] = [];
+    const imgCounts = new Map<string, string[]>();
+    for (const r of rows) {
+      if (r.image_url) {
+        const list = imgCounts.get(r.image_url) ?? [];
+        list.push(r.sku);
+        imgCounts.set(r.image_url, list);
+      }
+    }
+    for (const [url, skus] of imgCounts) {
+      if (skus.length >= 2) {
+        warnings.push(`Misma imagen (${url}) asignada a ${skus.length} productos (${skus.join(", ")}); considera asignar fotos individuales por SKU o dejar marcador temporal.`);
+      }
+      const m = /^\/media\/(med_[0-9a-z]{26})\./.exec(url);
+      if (m) {
+        const mr = db.query("SELECT role FROM site_media WHERE id = ? AND site_id = ?").get(m[1]!, id) as { role: string } | null;
+        if (mr && (mr.role === "hero" || mr.role === "lifestyle" || mr.role === "logo")) {
+          warnings.push(`La imagen ${url} tiene rol '${mr.role}', no 'product' (asignada a ${skus.join(", ")}).`);
+        }
+      }
+    }
+    return { site_id: id, products: products(db, id), ...(warnings.length ? { warnings } : {}) };
   }).immediate();
 }
 
@@ -166,23 +189,24 @@ const MIME_TO_EXT: Record<string, "png" | "jpg" | "webp"> = {
 };
 
 /** Upload a merchant-owned photo (PNG/JPEG/WebP, magic-byte checked, max 5MB) bound to this site. */
-export function uploadSiteMedia(db: DB, p: Principal, siteId: string, input: { bytes: Uint8Array; filename?: string; declaredMime?: string }) {
+export function uploadSiteMedia(db: DB, p: Principal, siteId: string, input: { bytes: Uint8Array; filename?: string; declaredMime?: string; role?: string }) {
   requireScope(p, "site:write");
   const s = loadSite(db, siteId);
   requireOwner(db, p, s);
   const info = validateImageBinary(input.bytes, input.declaredMime);
   const ext = MIME_TO_EXT[info.mime];
   if (!ext) throw invalid("only PNG, JPEG or WebP images are supported");
+  const role: AssetRole = input.role && (ASSET_ROLES as readonly string[]).includes(input.role) ? (input.role as AssetRole) : "product";
   const cleanName = siteText(input.filename ?? `foto.${ext}`, "filename", 120) || `foto.${ext}`;
   return db.transaction(() => {
     const id = newId("med");
     const now = nowIso();
     db.query(
-      `INSERT INTO site_media (id, site_id, filename, mime, bytes, sha256, content, uploaded_by, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-    ).run(id, siteId, cleanName, info.mime, info.bytes, info.sha256, input.bytes, p.userId, now);
-    appendEvent(db, { actor: p.userId, type: "site.media_uploaded", entity: "site", entityId: siteId, data: { media_id: id, mime: info.mime, bytes: info.bytes, sha256: info.sha256 } });
-    return { id, url: `/media/${id}.${ext}`, filename: cleanName, mime: info.mime, bytes: info.bytes, sha256: info.sha256, created_at: now };
+      `INSERT INTO site_media (id, site_id, filename, role, mime, bytes, sha256, content, uploaded_by, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    ).run(id, siteId, cleanName, role, info.mime, info.bytes, info.sha256, input.bytes, p.userId, now);
+    appendEvent(db, { actor: p.userId, type: "site.media_uploaded", entity: "site", entityId: siteId, data: { media_id: id, role, mime: info.mime, bytes: info.bytes, sha256: info.sha256 } });
+    return { id, url: `/media/${id}.${ext}`, filename: cleanName, role, mime: info.mime, bytes: info.bytes, sha256: info.sha256, created_at: now };
   }).immediate();
 }
 
@@ -190,8 +214,8 @@ export function listSiteMedia(db: DB, p: Principal, siteId: string) {
   const s = loadSite(db, siteId);
   requireOwner(db, p, s);
   const rows = db
-    .query("SELECT id, filename, mime, bytes, sha256, created_at FROM site_media WHERE site_id = ? ORDER BY created_at DESC LIMIT 60")
-    .all(siteId) as Array<{ id: string; filename: string; mime: string; bytes: number; sha256: string; created_at: string }>;
+    .query("SELECT id, filename, role, mime, bytes, sha256, created_at FROM site_media WHERE site_id = ? ORDER BY created_at DESC LIMIT 60")
+    .all(siteId) as Array<{ id: string; filename: string; role: string; mime: string; bytes: number; sha256: string; created_at: string }>;
   return rows.map((r) => ({ ...r, url: `/media/${r.id}.${MIME_TO_EXT[r.mime] ?? "jpg"}` }));
 }
 
@@ -258,40 +282,58 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   if (s.status === "SUSPENDED") throw conflict("site is suspended", "INVALID_STATE");
   const spec = JSON.parse(s.spec) as SiteSpec;
   const prods = products(db, id);
+  const docRow = db.query("SELECT doc_json, revision FROM site_documents WHERE site_id = ?").get(id) as { doc_json: string; revision: number } | null;
+  const specFingerprint = docRow ? canonical({ ...spec, _doc_sha256: sha256Hex(docRow.doc_json) }) : s.spec;
   // Nothing changed since the newest version: hand out a fresh preview link for it instead of
   // minting an identical vN+1 (the UI showed v5, v6, v7 with the same build hash).
   const latest = db.query("SELECT id, spec, products FROM site_versions WHERE site_id = ? ORDER BY n DESC LIMIT 1").get(id) as { id: string; spec: string; products: string } | null;
-  if (latest && latest.spec === s.spec && latest.products === canonical(prods)) {
+  if (latest && latest.spec === specFingerprint && latest.products === canonical(prods)) {
     const v = versionRow(db, id, latest.id);
     const link = previewLink(db, p, id, latest.id);
     return { id: v.id, n: v.n, build_sha256: v.build_sha256, reused: true, preview_url: link.preview_url, preview_expires_at: link.preview_expires_at };
   }
-  const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug, publicUrl));
-  let built;
-  try {
-    built = await materializeSite(app.appId, app.files);
-  } catch (e) {
-    if (e instanceof BuildError) throw new MarketError(422, "BUILD_FAILED", e.message);
-    throw e;
-  }
-  if (spec.animations !== "none") {
-    const idx = built.files.find((f) => f.path === "index.html");
-    if (idx) {
-      const html = new TextDecoder().decode(idx.content);
-      const patched = html.includes("</head>") ? html.replace("</head>", `${SUBTLE_ANIMATION_SNIPPET}</head>`) : html + SUBTLE_ANIMATION_SNIPPET;
-      idx.content = new TextEncoder().encode(patched);
-      idx.sha256 = sha256Hex(idx.content);
-      built.buildSha256 = sha256Hex(built.files.map((f) => `${f.path}\t${f.sha256}`).join("\n"));
+  let built: { files: Array<{ path: string; mime: string; content: Uint8Array; sha256: string }>; buildSha256: string; durationMs: number };
+  if (docRow) {
+    const t0 = performance.now();
+    const doc = JSON.parse(docRow.doc_json) as DocumentIR;
+    const html = compileDocumentToHtml(doc, spec, prods, orderPathFor(s.slug, publicUrl), { animations: spec.animations });
+    const bytes = new TextEncoder().encode(html);
+    const hash = sha256Hex(bytes);
+    built = {
+      files: [{ path: "index.html", mime: "text/html; charset=utf-8", content: bytes, sha256: hash }],
+      buildSha256: sha256Hex(`index.html\t${hash}`),
+      durationMs: Math.max(1, Math.round(performance.now() - t0)),
+    };
+  } else {
+    const app = buildAppFiles(s.slug, spec, prods, orderPathFor(s.slug, publicUrl));
+    try {
+      built = await materializeSite(app.appId, app.files);
+    } catch (e) {
+      if (e instanceof BuildError) throw new MarketError(422, "BUILD_FAILED", e.message);
+      throw e;
+    }
+    if (spec.animations !== "none") {
+      const idx = built.files.find((f) => f.path === "index.html");
+      if (idx) {
+        const html = new TextDecoder().decode(idx.content);
+        const patched = html.includes("</head>") ? html.replace("</head>", `${SUBTLE_ANIMATION_SNIPPET}</head>`) : html + SUBTLE_ANIMATION_SNIPPET;
+        idx.content = new TextEncoder().encode(patched);
+        idx.sha256 = sha256Hex(idx.content);
+        built.buildSha256 = sha256Hex(built.files.map((f) => `${f.path}\t${f.sha256}`).join("\n"));
+      }
     }
   }
   const token = newPreviewToken();
   return db.transaction(() => {
     const cur = loadSite(db, id);
-    if (cur.spec !== s.spec || canonical(products(db, id)) !== canonical(prods)) throw conflict("the site changed while it was being built; build again", "STALE_BUILD");
+    const curDoc = db.query("SELECT doc_json FROM site_documents WHERE site_id = ?").get(id) as { doc_json: string } | null;
+    if (cur.spec !== s.spec || canonical(products(db, id)) !== canonical(prods) || (curDoc?.doc_json ?? null) !== (docRow?.doc_json ?? null)) {
+      throw conflict("the site changed while it was being built; build again", "STALE_BUILD");
+    }
     const n = ((db.query("SELECT max(n) AS n FROM site_versions WHERE site_id = ?").get(id) as { n: number | null }).n ?? 0) + 1;
     const vid = newId("ver");
     const now = nowIso();
-    db.query("INSERT INTO site_versions (id, site_id, n, spec, products, build_sha256, build_ms, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(vid, id, n, s.spec, canonical(prods), built.buildSha256, built.durationMs, p.userId, now);
+    db.query("INSERT INTO site_versions (id, site_id, n, spec, products, build_sha256, build_ms, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(vid, id, n, specFingerprint, canonical(prods), built.buildSha256, built.durationMs, p.userId, now);
     for (const f of built.files) db.query("INSERT INTO site_version_files (version_id, path, mime, content, sha256) VALUES (?,?,?,?,?)").run(vid, f.path, f.mime, f.content, f.sha256);
     const expires = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
     db.query("INSERT INTO site_previews (token_hash, version_id, expires_at, created_by, created_at) VALUES (?,?,?,?,?)").run(sha256Hex(token), vid, expires, p.userId, now);
@@ -449,6 +491,27 @@ export function servePreviewFile(db: DB, versionId: string, token: string, path:
     | { mime: string; content: Uint8Array; sha256: string }
     | null;
   return f ? fileResponse(f, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" }) : null;
+}
+
+/** Compile the current draft document for live editor preview (with optional postMessage nonce). Never publishes. */
+export function renderDraftDocumentPreview(
+  db: DB,
+  p: Principal,
+  siteId: string,
+  opts: { editorNonce?: string; publicUrl?: string | null } = {},
+): Response {
+  const s = loadSite(db, siteId);
+  requireOwner(db, p, s);
+  const spec = JSON.parse(s.spec) as SiteSpec;
+  const prods = products(db, siteId);
+  const docState = getSiteDocument(db, p, siteId);
+  const nonce = opts.editorNonce && /^[a-zA-Z0-9_-]{8,64}$/.test(opts.editorNonce) ? opts.editorNonce : undefined;
+  const html = compileDocumentToHtml(docState.document, spec, prods, orderPathFor(s.slug, opts.publicUrl), {
+    editorNonce: nonce,
+    animations: spec.animations,
+  });
+  const bytes = new TextEncoder().encode(html);
+  return fileResponse({ mime: "text/html; charset=utf-8", content: bytes, sha256: sha256Hex(bytes) }, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" });
 }
 
 /** Immutable published snapshot (spec + products) for a live site. Never reads the mutable draft. */
