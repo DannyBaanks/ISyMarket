@@ -105,6 +105,8 @@
     <header class="artifact-head">
       <div class="seg-tabs" role="tablist">
         <button role="tab" data-art-tab="preview" class="on">Vista previa</button>
+        <button role="tab" data-art-tab="templates">Plantillas</button>
+        <button role="tab" data-art-tab="editor">Editor</button>
         <button role="tab" data-art-tab="shop">Tienda y cobro</button>
         <button role="tab" data-art-tab="details">Detalles</button>
       </div>
@@ -124,8 +126,18 @@
 
     <div class="artifact-body" id="artifact-body">
       <div class="frame-stage" id="frame-stage" data-vp="desktop">
-        <iframe id="preview-frame" title="Vista previa de la tienda" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+        <iframe id="preview-frame" title="Vista previa de la tienda" sandbox="allow-scripts allow-forms allow-popups"></iframe>
         <div class="frame-empty" id="frame-empty" hidden></div>
+      </div>
+      <div class="templates-view" id="templates-view" hidden></div>
+      <div class="editor-view" id="editor-view" hidden>
+        <div class="editor-toolbar" id="editor-toolbar"></div>
+        <div class="editor-split">
+          <div class="editor-stage" id="editor-stage" data-vp="desktop">
+            <iframe id="editor-frame" title="Editor visual del borrador" sandbox="allow-scripts allow-forms allow-popups"></iframe>
+          </div>
+          <aside class="editor-inspector" id="editor-inspector" aria-label="Inspector de documento"></aside>
+        </div>
       </div>
       <div class="details-view" id="details-view" hidden></div>
     </div>

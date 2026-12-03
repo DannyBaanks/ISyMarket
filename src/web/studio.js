@@ -36,6 +36,14 @@ const TOOL_LABELS = {
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
   site_list_media: "Revisando fotos subidas",
+  site_list_templates: "Consultando catálogo de plantillas",
+  site_get_template: "Leyendo detalles de plantilla",
+  site_preview_template: "Generando vista previa de plantilla",
+  site_apply_template: "Aplicando plantilla al borrador",
+  "document.get": "Leyendo documento visual",
+  "document.patch": "Editando documento visual",
+  "document.undo": "Deshaciendo cambio visual",
+  "document.redo": "Rehaciendo cambio visual",
   site_build_preview: "Compilando vista previa",
   site_build_version: "Compilando vista previa",
   "catalog.list": "Revisando catálogo",
@@ -90,6 +98,11 @@ const state = {
   activeVersions: [],
   activeOrders: [],
   pendingFiles: [], // [{ file, previewUrl }]
+  templatesCatalog: null,
+  templatePreviewId: null,
+  editorDoc: null, // { revision, can_undo, can_redo, document }
+  editorNonce: null,
+  editorSelectedId: null,
   previewUrl: null,
   artifactTab: "preview", // preview | shop | details
   viewport: "desktop",
@@ -442,6 +455,8 @@ function renderArtifact() {
   const frame = $("#preview-frame");
   const empty = $("#frame-empty");
   const details = $("#details-view");
+  const tplView = $("#templates-view");
+  const edView = $("#editor-view");
   const status = $("#artifact-status");
   const pubBtn = $("#publish-btn");
   const rebBtn = $("#rebuild-btn");
@@ -451,6 +466,11 @@ function renderArtifact() {
   for (const b of $$("[data-art-tab]")) b.classList.toggle("on", b.dataset.artTab === state.artifactTab);
   for (const b of $$("[data-vp]")) b.classList.toggle("on", b.dataset.vp === state.viewport);
   stage.dataset.vp = state.viewport;
+  const edStage = $("#editor-stage");
+  if (edStage) edStage.dataset.vp = state.viewport;
+
+  if (tplView) tplView.hidden = true;
+  if (edView) edView.hidden = true;
 
   if (!site) {
     stage.hidden = false;
@@ -479,6 +499,49 @@ function renderArtifact() {
     : latest
       ? `Borrador v${latest.n} · sin publicar`
       : "Borrador sin compilar";
+
+  if (state.artifactTab === "templates") {
+    details.hidden = true;
+    if (state.templatePreviewId) {
+      stage.hidden = false;
+      vpToggle.hidden = false;
+      const previewUrl = `/v1/templates/${encodeURIComponent(state.templatePreviewId)}/preview`;
+      empty.hidden = true;
+      frame.hidden = false;
+      ext.hidden = false;
+      ext.href = previewUrl;
+      if (frame.dataset.src !== previewUrl) {
+        frame.dataset.src = previewUrl;
+        frame.src = previewUrl;
+      }
+      tplView.hidden = false;
+      tplView.style.flex = "0 0 auto";
+      tplView.replaceChildren(
+        h("div", { class: "ed-row" },
+          h("button", { class: "subtle-btn", onclick: () => { state.templatePreviewId = null; renderArtifact(); } }, "← Volver a plantillas"),
+          h("button", { class: "primary-btn", onclick: () => applyTemplateFromUI(state.templatePreviewId) }, "Aplicar esta plantilla al borrador"),
+        ),
+      );
+      return;
+    }
+    stage.hidden = true;
+    vpToggle.hidden = true;
+    ext.hidden = true;
+    tplView.style.flex = "1 1 0";
+    tplView.hidden = false;
+    renderTemplatesBrowser();
+    return;
+  }
+
+  if (state.artifactTab === "editor") {
+    stage.hidden = true;
+    details.hidden = true;
+    vpToggle.hidden = false;
+    ext.hidden = true;
+    edView.hidden = false;
+    loadAndRenderEditor(site.id);
+    return;
+  }
 
   if (state.artifactTab === "details") {
     stage.hidden = true;
@@ -892,6 +955,238 @@ function wireEvents() {
   }
   $("#publish-btn").addEventListener("click", () => publishVersion(null));
   $("#rebuild-btn").addEventListener("click", () => rebuildVersion());
+
+  // Validated postMessage selection bridge from sandboxed editor iframe (no allow-same-origin)
+  window.addEventListener("message", (e) => {
+    const edFrame = $("#editor-frame");
+    if (!edFrame || e.source !== edFrame.contentWindow) return;
+    const d = e.data;
+    if (!d || typeof d !== "object" || d.nonce !== state.editorNonce) return;
+    if (d.type === "isymarket.editor.select" && typeof d.nodeId === "string") {
+      state.editorSelectedId = d.nodeId;
+      renderEditorInspector();
+    }
+  });
+
+  // Keyboard Undo/Redo inside Visual Editor tab
+  window.addEventListener("keydown", (e) => {
+    if (state.artifactTab !== "editor" || !state.activeSiteId) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      undoRedoEditor("undo");
+    } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
+      e.preventDefault();
+      undoRedoEditor("redo");
+    }
+  });
+}
+
+async function renderTemplatesBrowser() {
+  const box = $("#templates-view");
+  if (!box) return;
+  if (!state.templatesCatalog) {
+    box.replaceChildren(h("div", { class: "detail-muted" }, "Cargando catálogo de plantillas…"));
+    try {
+      state.templatesCatalog = await api("GET", "/v1/templates?limit=50", undefined, null);
+    } catch (err) {
+      box.replaceChildren(h("div", { class: "detail-muted" }, "Error cargando plantillas: " + err.message));
+      return;
+    }
+  }
+  const cat = state.templatesCatalog;
+  const ready = (cat.templates || []).filter((t) => t.status !== "RESERVED");
+  const reserved = (cat.templates || []).filter((t) => t.status === "RESERVED");
+
+  const cardFor = (t) => h("div", { class: "tpl-card" + (t.status === "RESERVED" ? " reserved" : "") },
+    h("div", { class: "ed-row" },
+      h("span", { class: "tpl-tag" }, t.sector),
+      h("span", { class: "tpl-tag" }, t.status === "TECHNICAL_FIXTURE" ? "Fixture técnico" : t.status === "PUBLISHED" ? "Publicada" : "Reservada"),
+    ),
+    h("h4", {}, t.title),
+    h("p", {}, t.description),
+    h("div", { class: "tpl-tags" }, ...(t.aesthetic_tags || []).slice(0, 4).map((tg) => h("span", { class: "tpl-tag" }, tg))),
+    t.status !== "RESERVED"
+      ? h("div", { class: "tpl-actions" },
+          h("button", { class: "subtle-btn", onclick: () => { state.templatePreviewId = t.id; renderArtifact(); } }, "Previsualizar"),
+          h("button", { class: "primary-btn", onclick: () => applyTemplateFromUI(t.id) }, "Aplicar"),
+        )
+      : h("div", { class: "detail-muted" }, `Slot ${t.id} · pendiente de diseño`),
+  );
+
+  box.replaceChildren(
+    h("div", { class: "detail-box" },
+      h("h3", {}, `Disponibles para aplicar (${ready.length})`),
+      h("div", { class: "detail-muted" }, "Aplicar una plantilla actualiza solo el borrador visual sin modificar productos, precios, variantes ni envíos."),
+      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...ready.map(cardFor)),
+    ),
+    h("div", { class: "detail-box" },
+      h("h3", {}, `20 slots reservados para biblioteca final (${reserved.length} pendientes)`),
+      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...reserved.map(cardFor)),
+    ),
+  );
+}
+
+async function applyTemplateFromUI(templateId) {
+  if (!state.activeSiteId || !templateId) return;
+  try {
+    const doc = await api("GET", `/v1/sites/${state.activeSiteId}/document`);
+    await api("POST", `/v1/sites/${state.activeSiteId}/templates/apply`, {
+      template_id: templateId,
+      expected_revision: doc.revision,
+    });
+    await api("POST", `/v1/sites/${state.activeSiteId}/versions`, {});
+    state.templatePreviewId = null;
+    state.editorDoc = null;
+    toast("Plantilla aplicada al borrador (productos y precios intactos)");
+    await loadActiveSite(state.activeSiteId, true);
+    state.artifactTab = "editor";
+    renderArtifact();
+  } catch (err) {
+    toast("No se pudo aplicar: " + err.message);
+  }
+}
+
+async function loadAndRenderEditor(siteId) {
+  const tb = $("#editor-toolbar");
+  const edFrame = $("#editor-frame");
+  if (!tb || !edFrame) return;
+  try {
+    const [docState, prev] = await Promise.all([
+      api("GET", `/v1/sites/${siteId}/document`),
+      api("GET", `/v1/sites/${siteId}/document/preview`),
+    ]);
+    state.editorDoc = docState;
+    state.editorNonce = prev.editor_nonce;
+    edFrame.srcdoc = prev.html;
+    renderEditorToolbar();
+    renderEditorInspector();
+  } catch (err) {
+    tb.replaceChildren(h("span", { class: "detail-muted" }, "Error cargando editor: " + err.message));
+  }
+}
+
+function renderEditorToolbar() {
+  const tb = $("#editor-toolbar");
+  const d = state.editorDoc;
+  if (!tb || !d) return;
+  tb.replaceChildren(
+    h("span", {}, `Documento rev ${d.revision}${d.template_id ? ` · ${d.template_id}` : ""}`),
+    h("div", { class: "ed-row" },
+      h("button", { class: "subtle-btn", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo") }, "Deshacer"),
+      h("button", { class: "subtle-btn", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo") }, "Rehacer"),
+      h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Compilar borrador"),
+    ),
+  );
+}
+
+function findNodeInTree(node, id, parent = null) {
+  if (!node) return null;
+  if (node.id === id) return { node, parent, index: -1 };
+  const kids = node.children || [];
+  for (let i = 0; i < kids.length; i++) {
+    if (kids[i].id === id) return { node: kids[i], parent: node, index: i };
+    const r = findNodeInTree(kids[i], id, kids[i]);
+    if (r) return r;
+  }
+  return null;
+}
+
+function renderEditorInspector() {
+  const insp = $("#editor-inspector");
+  const d = state.editorDoc;
+  if (!insp || !d) return;
+  const flat = [];
+  const walk = (n, depth) => {
+    flat.push({ n, depth });
+    for (const c of n.children || []) walk(c, depth + 1);
+  };
+  walk(d.document.root, 0);
+
+  const treeBox = h("div", {},
+    h("strong", {}, "Estructura"),
+    ...flat.map(({ n, depth }) =>
+      h("button", {
+        type: "button",
+        class: "ed-tree-item" + (state.editorSelectedId === n.id ? " sel" : ""),
+        style: `padding-left:${8 + depth * 10}px`,
+        onclick: () => {
+          state.editorSelectedId = n.id;
+          $("#editor-frame")?.contentWindow?.postMessage({ type: "isymarket.editor.highlight", nonce: state.editorNonce, nodeId: n.id }, "*");
+          renderEditorInspector();
+        },
+      }, h("span", {}, n.id), h("span", { class: "detail-muted" }, n.type)),
+    ),
+  );
+
+  const propsBox = h("div", { class: "detail-box" });
+  const found = state.editorSelectedId ? findNodeInTree(d.document.root, state.editorSelectedId) : null;
+  if (!found) {
+    propsBox.append(h("div", { class: "detail-muted" }, "Haz clic en un bloque en la vista previa o en el árbol para editarlo."));
+  } else {
+    const { node, parent, index } = found;
+    propsBox.append(h("h3", {}, `${node.id} (${node.type})`));
+
+    // Editable text fields
+    const textFields = ["title", "heading", "tagline", "subheading", "body", "brand", "cta_label", "line"].filter((f) => typeof node.props?.[f] === "string");
+    for (const f of textFields) {
+      const inp = h("input", { value: node.props[f] });
+      propsBox.append(h("div", { class: "ed-field" },
+        h("label", {}, f),
+        inp,
+        h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_text", node_id: node.id, field: f, value: inp.value }]) }, "Guardar texto"),
+      ));
+    }
+
+    // Reorder & responsive width
+    if (parent && node.id !== d.document.root.id) {
+      const widthSel = h("select", {}, ...["full", "wide", "medium", "narrow"].map((w) => h("option", { value: w, selected: (node.layout?.width || "full") === w }, w)));
+      widthSel.addEventListener("change", () => applyEditorOp([{ op: "node.resize", node_id: node.id, width: widthSel.value }]));
+      propsBox.append(
+        h("div", { class: "ed-field" }, h("label", {}, "Ancho responsivo"), widthSel),
+        h("div", { class: "ed-row" },
+          h("button", { class: "subtle-btn", disabled: index <= 0, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index - 1 }]) }, "Subir"),
+          h("button", { class: "subtle-btn", disabled: index >= (parent.children?.length || 1) - 1, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index + 1 }]) }, "Bajar"),
+        ),
+      );
+    }
+
+    // Style background color
+    const bgInp = h("input", { placeholder: "#FFFDF9", value: node.style?.bg || "" });
+    propsBox.append(h("div", { class: "ed-field" },
+      h("label", {}, "Fondo (#rrggbb)"),
+      bgInp,
+      h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: bgInp.value.trim() } }]) }, "Aplicar color"),
+    ));
+  }
+
+  insp.replaceChildren(treeBox, propsBox);
+}
+
+async function applyEditorOp(ops) {
+  if (!state.activeSiteId || !state.editorDoc) return;
+  try {
+    await api("POST", `/v1/sites/${state.activeSiteId}/document/patch`, {
+      expected_revision: state.editorDoc.revision,
+      ops,
+    });
+    await loadAndRenderEditor(state.activeSiteId);
+    toast("Cambio guardado en borrador");
+  } catch (err) {
+    toast("Error de edición: " + err.message);
+  }
+}
+
+async function undoRedoEditor(dir) {
+  if (!state.activeSiteId || !state.editorDoc) return;
+  try {
+    await api("POST", `/v1/sites/${state.activeSiteId}/document/${dir}`, {
+      expected_revision: state.editorDoc.revision,
+    });
+    await loadAndRenderEditor(state.activeSiteId);
+    toast(dir === "undo" ? "Cambio deshecho" : "Cambio rehecho");
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 async function boot() {
