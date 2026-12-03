@@ -136,28 +136,405 @@ const needAccount = () => page(h("div", { class: "empty" }, icon("lock", "lg"), 
 const goKey = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
 
 // ---------- market ----------
+function svgEl(tag, attrs = {}, kids = []) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  for (const k of kids) if (k) el.append(k);
+  return el;
+}
+
+function buildHeroOrbitalTelemetry() {
+  const svg = svgEl("svg", { class: "console-orbit-svg", viewBox: "0 0 360 156", "aria-hidden": "true" }, [
+    svgEl("ellipse", { cx: "282", cy: "78", rx: "118", ry: "52", fill: "none", stroke: "#47e59a", "stroke-opacity": ".14", "stroke-width": "1", transform: "rotate(-12 282 78)" }),
+    svgEl("ellipse", { cx: "282", cy: "78", rx: "84", ry: "36", fill: "none", stroke: "#47e59a", "stroke-opacity": ".24", "stroke-width": "1", transform: "rotate(-12 282 78)" }),
+    svgEl("ellipse", { cx: "282", cy: "78", rx: "50", ry: "20", fill: "none", stroke: "#faeb9e", "stroke-opacity": ".28", "stroke-width": "1", transform: "rotate(-12 282 78)" }),
+    svgEl("circle", { cx: "282", cy: "78", r: "14", fill: "#47e59a", "fill-opacity": ".92" }),
+    svgEl("circle", { cx: "224", cy: "54", r: "4.5", fill: "#faeb9e" }),
+    svgEl("circle", { cx: "338", cy: "102", r: "3.5", fill: "#e2dbff" }),
+    svgEl("path", { d: "M12 126 L48 118 L78 122 L108 92 L138 104 L168 68 L196 82 L226 48", fill: "none", stroke: "#47e59a", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" }),
+    svgEl("path", { d: "M12 126 L48 118 L78 122 L108 92 L138 104 L168 68 L196 82 L226 48 L226 144 L12 144 Z", fill: "#47e59a", "fill-opacity": ".08" }),
+  ]);
+
+  return h("aside", { class: "console-card", "aria-label": "Flujo de cobro CoDi vía Pey sin custodia" },
+    h("div", { class: "console-head" },
+      h("span", { class: "console-live" }, h("span", { class: "pulse-dot" }), "COBRO DIRECTO · PEY / CODI"),
+      h("span", { class: "console-tag" }, "01 / FLUJO"),
+    ),
+    h("div", { class: "console-metric-row" },
+      h("div", {},
+        h("div", { class: "console-figure" }, "0% custodia"),
+        h("div", { class: "console-sub" }, "El dinero viaja directo del cliente a tu CLABE"),
+      ),
+      h("div", { class: "console-pill-stack" },
+        h("span", { class: "console-pill" }, "QR CoDi + Push"),
+        h("span", { class: "console-pill subtle" }, "Webhook SHA-256"),
+      ),
+    ),
+    h("div", { class: "console-viz" }, svg),
+    h("div", { class: "console-steps" },
+      h("div", {}, h("b", {}, "01"), h("span", {}, "Pedido firmado")),
+      h("div", {}, h("b", {}, "02"), h("span", {}, "Cobro CoDi vía Pey")),
+      h("div", {}, h("b", {}, "03"), h("span", {}, "Recibo y póliza")),
+    ),
+  );
+}
+
+// Cloudex × Nebius + Antigravity motion helpers (CSP-safe, native scroll, prefers-reduced-motion aware)
+const REDUCED_MOTION = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+let activeFieldCleanup = null;
+
+function buildOdometer(text) {
+  const wrap = h("strong", { "aria-label": text });
+  let digitIdx = 0;
+  for (const ch of String(text)) {
+    if (ch >= "0" && ch <= "9") {
+      const strip = h("span", { class: "odo-strip" },
+        ...Array.from({ length: 10 }, (_, d) => h("i", { "aria-hidden": "true" }, String(d))),
+      );
+      strip.style.setProperty("--odo-val", ch);
+      strip.style.setProperty("--odo-delay", `${digitIdx * 65}ms`);
+      wrap.append(h("span", { class: "odo-digit" }, strip));
+      digitIdx += 1;
+    } else {
+      wrap.append(document.createTextNode(ch));
+    }
+  }
+  return wrap;
+}
+
+function mountMagneticField() {
+  if (activeFieldCleanup) { activeFieldCleanup(); activeFieldCleanup = null; }
+  let canvas = document.getElementById("im-bg-field");
+  if (!canvas) {
+    canvas = h("canvas", { id: "im-bg-field", class: "im-bg-field", "aria-hidden": "true" });
+    document.body.prepend(canvas);
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const isDark = () => window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? false;
+  const darkPalette = ["#47e59a", "#3a8ef5", "#a78bfa", "#f5b841", "#fb7185"];
+  const lightPalette = ["#0d5c50", "#3277ff", "#614efa", "#a64b2a", "#1e9b74"];
+  let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
+  let targetX = 0.52, targetY = 0.38, curX = 0.52, curY = 0.38;
+  let vx = 0, vy = 0, pointerActive = false;
+
+  const buildGrid = () => {
+    w = Math.max(1, window.innerWidth);
+    hgt = Math.max(1, window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(hgt * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pts = [];
+    const step = w < 640 ? 40 : 34;
+    for (let y = step * 0.5; y < hgt + step; y += step) {
+      for (let x = step * 0.5; x < w + step; x += step) {
+        const jx = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+        const jy = (Math.sin(x * 39.346 + y * 11.135) * 24634.6345) % 1;
+        pts.push({
+          x: x + (jx - 0.5) * 18,
+          y: y + (jy - 0.5) * 18,
+          ci: Math.abs(Math.floor(x * 7 + y * 13)) % 5,
+        });
+      }
+    }
+  };
+
+  const draw = (t) => {
+    ctx.clearRect(0, 0, w, hgt);
+    const time = t * 0.001;
+    const dark = isDark();
+    const palette = dark ? darkPalette : lightPalette;
+
+    if (!pointerActive) {
+      targetX = 0.52 + Math.cos(time * 0.34) * 0.22;
+      targetY = 0.42 + Math.sin(time * 0.26) * 0.16;
+    }
+    // Smooth spring-damper physics following cursor across entire viewport
+    const ax = (targetX - curX) * 0.12;
+    const ay = (targetY - curY) * 0.12;
+    vx = (vx + ax) * 0.76;
+    vy = (vy + ay) * 0.76;
+    curX += vx;
+    curY += vy;
+
+    const mx = curX * w;
+    const my = curY * hgt;
+    const maxR = Math.min(w, hgt) * 0.62;
+    const ringR = maxR * 0.52;
+    const ambientDot = dark ? "rgba(71, 229, 154, 0.08)" : "rgba(13, 92, 80, 0.09)";
+
+    for (let i = 0; i < pts.length; i += 1) {
+      const p = pts[i];
+      const dx = p.x - mx;
+      const dy = p.y - my;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR * 1.18) {
+        ctx.fillStyle = ambientDot;
+        ctx.fillRect(p.x - 0.75, p.y - 0.75, 1.5, 1.5);
+        continue;
+      }
+      const ringBell = Math.exp(-Math.pow((dist - ringR) / (maxR * 0.34), 2));
+      const coreFade = Math.min(1, dist / 52);
+      const strength = ringBell * coreFade;
+      if (strength < 0.03) continue;
+
+      const angle = Math.atan2(dy, dx);
+      const len = 2.6 + strength * 9.5;
+      const thick = 1.4 + strength * 1.5;
+      const push = strength * 10;
+
+      ctx.save();
+      ctx.translate(p.x + Math.cos(angle) * push, p.y + Math.sin(angle) * push);
+      ctx.rotate(angle);
+      ctx.globalAlpha = (dark ? 0.14 : 0.12) + strength * (dark ? 0.62 : 0.54);
+      ctx.fillStyle = palette[p.ci];
+      ctx.beginPath();
+      ctx.roundRect(-len * 0.5, -thick * 0.5, len, thick, thick * 0.5);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  const loop = (t) => {
+    if (document.hidden) { raf = 0; return; }
+    draw(t);
+    raf = requestAnimationFrame(loop);
+  };
+
+  const onMove = (e) => {
+    if (!w || !hgt) return;
+    targetX = Math.max(0, Math.min(1, e.clientX / w));
+    targetY = Math.max(0, Math.min(1, e.clientY / hgt));
+    pointerActive = true;
+  };
+  const onLeave = () => { pointerActive = false; };
+  const onResize = () => { buildGrid(); if (REDUCED_MOTION()) draw(0); };
+  const onVis = () => { if (!document.hidden && !REDUCED_MOTION() && !raf) raf = requestAnimationFrame(loop); };
+
+  buildGrid();
+  window.addEventListener("pointermove", onMove, { passive: true });
+  document.addEventListener("pointerleave", onLeave, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true });
+  document.addEventListener("visibilitychange", onVis);
+
+  if (REDUCED_MOTION()) draw(0);
+  else raf = requestAnimationFrame(loop);
+
+  activeFieldCleanup = () => {
+    if (raf) cancelAnimationFrame(raf);
+    window.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerleave", onLeave);
+    window.removeEventListener("resize", onResize);
+    document.removeEventListener("visibilitychange", onVis);
+  };
+}
+
+function attachScrollReveals(root) {
+  const targets = [...root.querySelectorAll(".im-reveal")];
+  if (!targets.length) return;
+  if (REDUCED_MOTION() || typeof IntersectionObserver === "undefined") {
+    targets.forEach((el) => el.classList.add("is-in"));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("is-in");
+        io.unobserve(entry.target);
+      }
+    }
+  }, { threshold: 0.12, rootMargin: "0px 0px -24px 0px" });
+  targets.forEach((el) => io.observe(el));
+}
+
+// Sticky header scroll elevation (native passive scroll)
+const appHeader = document.querySelector(".app-header");
+if (appHeader) {
+  const syncHeader = () => appHeader.classList.toggle("scrolled", window.scrollY > 12);
+  window.addEventListener("scroll", syncHeader, { passive: true });
+  syncHeader();
+}
+
 async function market() {
   const [tasks, services] = await Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]);
-  page(
-    h("section", { class: "hero-market" },
-      h("div", {}, h("div", { class: "eyebrow" }, "Mercado"), h("h1", {}, "Trabajo de personas, cómputo y agentes"),
-        h("p", {}, "Publica un encargo, elige una oferta, firma los términos exactos y paga con CoDi directo a quien hizo el trabajo. ISyMarket nunca toca el dinero.")),
-      h("div", { class: "kinds" },
-        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, oficios: lo que hace alguien con nombre."),
-        h("div", {}, h("b", {}, "Cómputo"), "Trabajos que corren en máquinas, con límites y aislamiento."),
-        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA operados por una persona responsable."))),
-    h("h2", {}, "Encargos abiertos"),
-    tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
-      h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
-      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
-      : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos"), h("span", {}, "Sé el primero en publicar uno."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
-    h("h2", {}, "Servicios"),
-    services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
-      h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
-      h("p", {}, s.description),
-      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
-      : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios"), h("span", {}, "Los proveedores publican aquí lo que ofrecen.")),
+  const heroSec = h("section", { class: "im-hero" },
+    h("div", { class: "im-hero-copy" },
+      h("div", { class: "im-badge-strip" },
+        h("span", { class: "im-pill-badge" }, h("span", { class: "b-dot" }), "CoDi vía Pey"),
+        h("span", { class: "im-pill-badge terra" }, h("span", { class: "b-dot" }), "0% custodia"),
+        h("span", { class: "im-pill-badge human" }, h("span", { class: "b-dot" }), "Studio CoDIA"),
+        h("span", { class: "im-pill-badge compute" }, h("span", { class: "b-dot" }), "SHA-256"),
+      ),
+      h("h1", {}, "Tu tienda lista hoy. Cobros CoDi directos a tu cuenta."),
+      h("p", { class: "im-lead" },
+        "Digitaliza tu catálogo, inventario y pedidos en minutos con Modo Fácil o con CoDIA. Cada venta se liquida con CoDi vía Pey directo a tu cuenta: ISyMarket nunca retiene ni toca tu dinero."),
+      h("div", { class: "im-cta-row" },
+        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda (Modo Fácil) ↗"),
+        h("a", { class: "btn im-btn-lg", href: "/studio" }, "Abrir Studio con CoDIA"),
+      ),
+      h("div", { class: "im-hero-sub-row" },
+        h("button", { class: "ghost im-btn-link", onclick: () => route("business") }, "Ir a Mi negocio →"),
+        h("div", { class: "im-trust-line" },
+          h("span", {}, "Sin código ni comisiones ocultas"),
+          h("span", { "aria-hidden": "true" }, "·"),
+          h("span", {}, "Publicación siempre aprobada por ti"),
+        ),
+      ),
+    ),
+    buildHeroOrbitalTelemetry(),
   );
+
+  page(
+    // 00 · HERO (Cuaderno editorial warmth + Consola live precision + Antigravity full-screen magnetic field)
+    heroSec,
+
+    // 01 · EDITORIAL 4-PILLAR STRIP (Original cadence + Cuaderno numbered rules)
+    h("section", { class: "im-section im-pillars im-reveal" },
+      h("div", { class: "im-sec-head" },
+        h("div", { class: "im-eyebrow" }, "01 / DEL MOSTRADOR A TU TIENDA EN LÍNEA"),
+        h("h2", {}, "Pensado para comerciantes reales, construido con precisión técnica."),
+      ),
+      h("div", { class: "im-pillar-grid" },
+        h("article", { class: "im-pillar" },
+          h("span", { class: "im-num" }, "01"),
+          h("h3", {}, "Modo Fácil en 4 pasos"),
+          h("p", {}, "Nombre, estilo con fotos, productos y publicación. Sin tecnicismos, con vista previa en vivo para celular y QR listo para imprimir."),
+        ),
+        h("article", { class: "im-pillar" },
+          h("span", { class: "im-num" }, "02"),
+          h("h3", {}, "Cobro CoDi directo vía Pey"),
+          h("p", {}, "Genera mensajes de cobro QR o push y concilia el pago al recibir el webhook verificado. Cero custodia de fondos en ISyMarket."),
+        ),
+        h("article", { class: "im-pillar" },
+          h("span", { class: "im-num" }, "03"),
+          h("h3", {}, "CoDIA + Studio agéntico"),
+          h("p", {}, "Pide cambios en español normal, consulta ventas o stock y deja que los agentes propongan borradores; tú decides cuándo publicar."),
+        ),
+        h("article", { class: "im-pillar" },
+          h("span", { class: "im-num" }, "04"),
+          h("h3", {}, "Contratos y catálogo auditables"),
+          h("p", {}, "Versiones inmutables, importación CSV con validación GTIN, derechos de imagen y cadena de auditoría SHA-256."),
+        ),
+      ),
+    ),
+
+    // 02 · ECOSISTEMA MODULAR (editorial hairline rows + badges, sin fatiga de cuadros)
+    h("section", { class: "im-section im-bento-sec im-reveal" },
+      h("div", { class: "im-sec-head" },
+        h("div", { class: "im-eyebrow" }, "02 / ECOSISTEMA MODULAR"),
+        h("h2", {}, "Empieza simple hoy, escala a operación completa mañana."),
+      ),
+      h("div", { class: "im-mod-list" },
+        h("a", { class: "im-mod-row", href: "/facil" },
+          h("div", { class: "im-mod-top" },
+            h("span", { class: "im-mod-tag ochre" }, "01 · SIN CÓDIGO"),
+            h("span", { class: "im-mod-cta" }, "Abrir Modo Fácil ↗"),
+          ),
+          h("h3", {}, "Modo Fácil: tu tienda lista en minutos"),
+          h("p", {}, "Asistente guiado paso a paso para fondas, cafeterías, tiendas de barrio y talleres. Sube tus fotos, arma tu menú y comparte tu enlace o QR."),
+        ),
+        h("a", { class: "im-mod-row", href: "/studio" },
+          h("div", { class: "im-mod-top" },
+            h("span", { class: "im-mod-tag mint" }, "02 · CODIA + IA"),
+            h("span", { class: "im-mod-cta" }, "Entrar a Studio ↗"),
+          ),
+          h("h3", {}, "Studio conversacional"),
+          h("p", {}, "Edita diseño, catálogo y plantillas por conversación con vista previa en vivo y aprobación humana obligatoria."),
+        ),
+        h("button", { type: "button", class: "im-mod-row", onclick: () => route("business") },
+          h("div", { class: "im-mod-top" },
+            h("span", { class: "im-mod-tag lavender" }, "03 · OPERACIÓN"),
+            h("span", { class: "im-mod-cta" }, "Gestionar negocio →"),
+          ),
+          h("h3", {}, "Catálogo, POS y contabilidad"),
+          h("p", {}, "Controla inventario, pedidos en mostrador o en línea, recibos y pólizas desde Mi negocio."),
+        ),
+        h("button", { type: "button", class: "im-mod-row", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: "smooth" }) },
+          h("div", { class: "im-mod-top" },
+            h("span", { class: "im-mod-tag blush" }, "04 · MERCADO ABIERTO"),
+            h("span", { class: "im-mod-cta" }, "Explorar encargos ↓"),
+          ),
+          h("h3", {}, "Trabajo de personas, cómputo y agentes"),
+          h("p", {}, "Publica un encargo, compara ofertas, firma los términos exactos y paga con CoDi directo a quien entregó el trabajo."),
+        ),
+      ),
+      h("div", { class: "im-cap-cloud", "aria-label": "Capacidades incluidas" },
+        ...["QR CoDi + Push", "Importación CSV + GTIN", "POS mostrador", "Webhook SHA-256", "CoDIA en español", "Versiones inmutables", "CSP estricta", "Aprobación humana"].map((label) =>
+          h("span", { class: "im-cap-pill" }, label)),
+      ),
+    ),
+
+    // 03 · CONSOLA DARK ARCHITECTURE BAND (open hairline metrics + protocol badges)
+    h("section", { class: "im-dark-band im-reveal" },
+      h("div", { class: "im-dark-copy" },
+        h("div", { class: "im-eyebrow dark" }, "03 / ARQUITECTURA DE CONFIANZA"),
+        h("h2", {}, "ISyMarket amplifica a Pey. Nunca lo sustituye ni retiene tu dinero."),
+        h("p", {}, "Toda la operación comercial vive en un núcleo verificable: DocumentIR compilado con CSP estricta, derechos de activos revisados, cotizaciones autoritativas en servidor y cobros CoDi directos a la cuenta del comercio."),
+        h("div", { class: "im-dark-actions" },
+          h("a", { class: "btn im-btn-signal", href: "/facil" }, "Probar Modo Fácil ahora ↗"),
+          h("button", { class: "btn im-btn-dark-ghost", onclick: () => route("publish") }, "Publicar un encargo"),
+        ),
+        h("div", { class: "im-dark-badges" },
+          ...["DocumentIR", "CSP estricta", "Pey CoDi", "SHA-256"].map((b) => h("span", { class: "im-dark-badge" }, b)),
+        ),
+      ),
+      h("div", { class: "im-dark-stats" },
+        h("div", { class: "dark-stat" }, buildOdometer("0%"), h("span", {}, "Custodia de fondos: cobro directo por CoDi vía Pey")),
+        h("div", { class: "dark-stat" }, buildOdometer("4 pasos"), h("span", {}, "De cero a tienda publicada con QR en Modo Fácil")),
+        h("div", { class: "dark-stat" }, buildOdometer("100%"), h("span", {}, "Aprobación humana explícita antes de publicar o cobrar")),
+        h("div", { class: "dark-stat" }, h("strong", {}, "SHA-256"), h("span", {}, "Integridad en versiones, recibos y bitácora auditable")),
+      ),
+    ),
+
+    // 04 · LIVE MARKETPLACE (Preserves 100% of live tasks & services functionality)
+    h("section", { class: "im-section", id: "mercado-vivo" },
+      h("div", { class: "im-market-head" },
+        h("div", {},
+          h("div", { class: "im-eyebrow" }, "04 / MERCADO EN VIVO"),
+          h("h2", {}, "Encargos abiertos y servicios disponibles"),
+        ),
+        h("div", { class: "row" },
+          h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
+          h("button", { onclick: () => route("provider") }, "Ser proveedor"),
+        ),
+      ),
+      h("div", { class: "kinds im-kinds" },
+        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
+        h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
+        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
+      ),
+      h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
+      tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
+        h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
+        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
+        : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
+      h("h3", { class: "im-sub-h" }, "Servicios"),
+      services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
+        h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
+        h("p", {}, s.description),
+        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
+        : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
+    ),
+
+    // 05 · CLOSING EDITORIAL CTA & FOOTER (Cuaderno warmth + Original finish)
+    h("section", { class: "im-closing im-reveal" },
+      h("div", { class: "im-eyebrow" }, "SIGUIENTE PASO"),
+      h("h2", {}, "Lleva tu negocio a internet hoy, sin perder el control."),
+      h("p", {}, "Arma tu tienda paso a paso en Modo Fácil o diseña junto a CoDIA en Studio."),
+      h("div", { class: "im-cta-row center" },
+        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda gratis ↗"),
+        h("a", { class: "btn im-btn-lg", href: "/studio" }, "Explorar Studio IA"),
+      ),
+    ),
+    h("footer", { class: "im-footer" },
+      h("div", {}, h("strong", {}, "ISyMarket"), " · Plataforma abierta de comercio y mercado con cobro CoDi vía Pey."),
+      h("div", { class: "im-footer-note" }, "ISyMarket es un proyecto independiente; no tiene afiliación oficial con Pey ni con Banxico y no custodia fondos."),
+    ),
+  );
+  mountMagneticField();
+  attachScrollReveals(document.getElementById("view"));
 }
 
 function publish() {

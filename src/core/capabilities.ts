@@ -2,6 +2,8 @@ import type { HostingProvider } from "../commerce/hosting";
 import type { PaymentsConfig } from "../payments/payments";
 import { loadTemplateRegistry } from "../commerce/templates";
 import { DOCUMENT_SCHEMA } from "../commerce/document";
+import { FRAMEWORK_REGISTRY, type BuildMode } from "../commerce/design_engine";
+import { ComponentRegistry } from "../framework/components";
 
 export type CapabilityState = "available" | "demo" | "live" | "unavailable";
 
@@ -61,6 +63,15 @@ export interface DeploymentCapabilities {
     optimistic_concurrency: true;
     iframe_selection_bridge: "postMessage_nonce_sandboxed";
     not_yet_implemented: readonly string[];
+  };
+  framework: {
+    version: string;
+    profiles: readonly BuildMode[];
+    registered_components: number;
+    component_ids: readonly string[];
+    commerce_mcp_endpoint: "/mcp/commerce";
+    public_quote_endpoint: true;
+    external_template_css: true;
   };
 }
 
@@ -140,18 +151,32 @@ export function buildDeploymentCapabilities(opts: {
       shared_human_agent_ops: [
         "node.insert",
         "node.remove",
+        "node.duplicate",
         "node.move",
         "node.resize",
         "node.set_text",
         "node.set_style",
         "node.set_asset",
+        "node.set_hidden",
+        "node.set_custom_html",
         "layout.set_breakpoint",
         "tokens.set",
+        "design.set",
+        "framework.set",
       ],
       undo_redo: "available",
       optimistic_concurrency: true,
       iframe_selection_bridge: "postMessage_nonce_sandboxed",
       not_yet_implemented: ["drag_and_drop_canvas_reparenting", "freeform_vector_drawing"],
+    },
+    framework: {
+      version: "0.2.0",
+      profiles: Object.keys(FRAMEWORK_REGISTRY) as BuildMode[],
+      registered_components: ComponentRegistry.list().length,
+      component_ids: ComponentRegistry.list().map((c) => c.id),
+      commerce_mcp_endpoint: "/mcp/commerce",
+      public_quote_endpoint: true,
+      external_template_css: true,
     },
   };
 }

@@ -1,0 +1,813 @@
+/**
+ * ISyMarket Modo Fácil — pure domain logic (zero DOM dependencies).
+ * Shared between /facil (browser) and automated unit tests.
+ */
+
+export const RESERVED_SLUGS = new Set([
+  "tienda", "studio", "facil", "api", "v1", "s", "preview", "media", "pedido", "mcp", "admin", "login", "app", "www",
+]);
+
+export const STYLE_OPTIONS = [
+  {
+    id: "clean-commerce",
+    label: "Limpio y claro",
+    desc: "Fondo blanco luminoso, ideal para cualquier negocio.",
+    bg: "#ffffff",
+    surface: "#f8fafc",
+    text: "#0f172a",
+  },
+  {
+    id: "editorial-luxury",
+    label: "Cálido artesanal",
+    desc: "Tonos crema acogedores, perfecto para comida, pan o café.",
+    bg: "#faf7f2",
+    surface: "#ffffff",
+    text: "#271c15",
+  },
+  {
+    id: "technical-dark",
+    label: "Oscuro elegante",
+    desc: "Fondo oscuro con alto contraste para moda, diseño o tecnología.",
+    bg: "#111318",
+    surface: "#1a1e26",
+    text: "#f1f5f9",
+  },
+];
+
+export const COLOR_PALETTES = [
+  { id: "esmeralda", label: "Verde botánico", hex: "#0f766e" },
+  { id: "terracota", label: "Terracota cálida", hex: "#b45309" },
+  { id: "carmesi", label: "Rojo antojo", hex: "#b91c1c" },
+  { id: "cobalto", label: "Azul confiable", hex: "#1d4ed8" },
+  { id: "ciruela", label: "Vino elegante", hex: "#7e22ce" },
+  { id: "carbon", label: "Carbón clásico", hex: "#18181b" },
+];
+
+export const BUTTON_SIZE_OPTIONS = {
+  sm: { label: "Compactos", pad: "7px 14px", fontSize: "0.84rem", radius: "8px", smPad: "5px 10px", smFontSize: "0.78rem" },
+  md: { label: "Medianos", pad: "10px 18px", fontSize: "0.92rem", radius: "10px", smPad: "7px 12px", smFontSize: "0.82rem" },
+  lg: { label: "Grandes", pad: "15px 28px", fontSize: "1.08rem", radius: "14px", smPad: "10px 18px", smFontSize: "0.94rem" },
+};
+
+export const BUSINESS_PRESETS = [
+  {
+    id: "comida",
+    title: "Comida y bebidas",
+    examples: "Taquería, cafetería, antojitos, cocina económica",
+    defaultTheme: "editorial-luxury",
+    defaultAccent: "#b45309",
+    tagline: "Preparado al momento con ingredientes frescos todos los días",
+    about: "Cocinamos con receta de casa y porciones generosas. Haz tu pedido en línea para recoger en mostrador o recibir cerca de nuestra zona.",
+    faq: [
+      { q: "¿Hacen envíos a domicilio?", a: "Sí, entregamos en la zona y también puedes pasar a recoger sin fila." },
+      { q: "¿Cómo puedo pagar?", a: "Puedes pagar al entregar o con CoDi directo a nuestra cuenta." },
+    ],
+    sampleProducts: [
+      { name: "Orden de 4 tacos al pastor", price_cents: 8500, category: "Platillos", description: "Con piña, cilantro, cebolla y salsa de la casa.", variants: [{ label: "Salsa", options: ["Verde", "Roja", "Sin picante"] }], shippable: true },
+      { name: "Quesadilla especial con queso", price_cents: 4500, category: "Antojitos", description: "Tortilla hecha a mano al comal.", variants: [], shippable: true },
+      { name: "Agua fresca de horchata 1L", price_cents: 5500, category: "Bebidas", description: "Recién preparada con canela natural.", variants: [], shippable: false },
+    ],
+  },
+  {
+    id: "panaderia",
+    title: "Panadería y postres",
+    examples: "Pasteles, pan artesanal, galletas, repostería",
+    defaultTheme: "editorial-luxury",
+    defaultAccent: "#b45309",
+    tagline: "Recién horneado cada mañana con ingredientes naturales",
+    about: "Horneamos en pequeños lotes para que siempre recibas pan suave y postres frescos para compartir.",
+    faq: [
+      { q: "¿Con cuánta anticipación pido un pastel?", a: "Para pasteles completos recomendamos pedir con 24 horas de anticipación." },
+      { q: "¿Dónde se recoge?", a: "En nuestro mostrador o coordinamos entrega por WhatsApp." },
+    ],
+    sampleProducts: [
+      { name: "Caja de 6 conchas artesanales", price_cents: 15000, category: "Pan dulce", description: "Vainilla, chocolate y matcha recién salidas del horno.", variants: [], shippable: true },
+      { name: "Rol de canela glaseado", price_cents: 5800, category: "Pan dulce", description: "Suave, con betún de queso crema.", variants: [], shippable: true },
+      { name: "Pastel de tres leches (8 rebanadas)", price_cents: 42000, category: "Pasteles", description: "Decorado con fruta fresca de temporada.", variants: [{ label: "Relleno", options: ["Durazno", "Fresa", "Nuez"] }], shippable: false },
+    ],
+  },
+  {
+    id: "ropa",
+    title: "Ropa y accesorios",
+    examples: "Boutique, calzado, playeras, bolsas, joyería",
+    defaultTheme: "clean-commerce",
+    defaultAccent: "#18181b",
+    tagline: "Prendas cómodas y bien hechas para tu día a día",
+    about: "Seleccionamos piezas duraderas con cortes favorecedores y atención directa para ayudarte a elegir tu talla.",
+    faq: [
+      { q: "¿Tienen cambios de talla?", a: "Sí, tienes 7 días para cambio de talla presentando tu comprobante." },
+      { q: "¿Hacen envíos a todo México?", a: "Sí, enviamos por paquetería con número de guía." },
+    ],
+    sampleProducts: [
+      { name: "Playera de algodón pesado", price_cents: 32000, category: "Básicos", description: "100% algodón suave que no se deforma al lavar.", variants: [{ label: "Talla", options: ["CH", "M", "G", "XG"] }], shippable: true },
+      { name: "Bolsa tote de lona gruesa", price_cents: 29000, category: "Accesorios", description: "Ideal para diario, con bolsillo interior.", variants: [], shippable: true },
+      { name: "Sudadera cuello redondo", price_cents: 65000, category: "Abrigo", description: "Interior afelpado muy suave.", variants: [{ label: "Talla", options: ["CH", "M", "G"] }], shippable: true },
+    ],
+  },
+  {
+    id: "belleza",
+    title: "Belleza y cuidado",
+    examples: "Estética, barbería, uñas, jabones, cosmética",
+    defaultTheme: "clean-commerce",
+    defaultAccent: "#0f766e",
+    tagline: "Cuidado personal con trato cercano y productos confiables",
+    about: "Te atendemos con cita o te enviamos nuestros productos de cuidado diario hechos con ingredientes suaves.",
+    faq: [
+      { q: "¿Necesito cita previa?", a: "Recomendamos apartar tu horario por WhatsApp para atenderte sin espera." },
+      { q: "¿Aceptan transferencia o CoDi?", a: "Sí, puedes pagar en el local o directo por CoDi." },
+    ],
+    sampleProducts: [
+      { name: "Corte y peinado personalizado", price_cents: 28000, category: "Servicios", description: "Incluye lavado y asesoría según tu tipo de cabello.", variants: [], shippable: false },
+      { name: "Jabón artesanal de avena y miel", price_cents: 9500, category: "Cuidado", description: "Suave para piel sensible, 100g.", variants: [], shippable: true },
+      { name: "Gelish en manos", price_cents: 24000, category: "Uñas", description: "Limpieza de cutícula y color de larga duración.", variants: [], shippable: false },
+    ],
+  },
+  {
+    id: "regalos",
+    title: "Flores, regalos y artesanía",
+    examples: "Florería, velas, cerámica, detalles personalizados",
+    defaultTheme: "editorial-luxury",
+    defaultAccent: "#7e22ce",
+    tagline: "Detalles hechos con cariño para momentos especiales",
+    about: "Armamos cada pedido a mano y podemos incluir tarjeta con dedicatoria personalizada sin costo extra.",
+    faq: [
+      { q: "¿Puedo incluir un mensaje de regalo?", a: "Claro, al hacer tu pedido escríbenos tu dedicatoria por WhatsApp." },
+      { q: "¿Entregan el mismo día?", a: "En pedidos confirmados antes de las 2:00 pm entregamos hoy mismo." },
+    ],
+    sampleProducts: [
+      { name: "Ramo de temporada con tarjeta", price_cents: 45000, category: "Flores", description: "Flores frescas del día envueltas en papel kraft.", variants: [{ label: "Tamaño", options: ["Clásico", "Grande"] }], shippable: true },
+      { name: "Vela aromática de soya (200g)", price_cents: 22000, category: "Hogar", description: "Aroma vainilla y madera, duración de 40 horas.", variants: [], shippable: true },
+      { name: "Taza de cerámica pintada a mano", price_cents: 19500, category: "Artesanía", description: "Pieza única apta para bebidas calientes.", variants: [], shippable: true },
+    ],
+  },
+  {
+    id: "servicios",
+    title: "Servicios y oficios",
+    examples: "Reparaciones, clases, mantenimiento, diseño, consultoría",
+    defaultTheme: "clean-commerce",
+    defaultAccent: "#1d4ed8",
+    tagline: "Trabajo puntual, honesto y con garantía clara",
+    about: "Atendemos hogares y negocios locales con presupuestos transparentes desde el primer contacto.",
+    faq: [
+      { q: "¿Cómo agendo un servicio?", a: "Elige el paquete que necesitas o escríbenos directo por WhatsApp." },
+      { q: "¿Dan garantía?", a: "Todos nuestros servicios incluyen garantía por escrito." },
+    ],
+    sampleProducts: [
+      { name: "Visita de diagnóstico y cotización", price_cents: 25000, category: "Diagnóstico", description: "Revisión completa en sitio; se descuenta si realizas el servicio.", variants: [], shippable: false },
+      { name: "Mantenimiento preventivo completo", price_cents: 75000, category: "Mantenimiento", description: "Limpieza, ajuste y pruebas de funcionamiento.", variants: [], shippable: false },
+      { name: "Sesión de asesoría (1 hora)", price_cents: 45000, category: "Asesoría", description: "Presencial o por videollamada.", variants: [], shippable: false },
+    ],
+  },
+];
+
+export function getPresetById(id) {
+  return BUSINESS_PRESETS.find((p) => p.id === id) || BUSINESS_PRESETS[0];
+}
+
+/**
+ * Turns a merchant's business name into a valid ISyMarket slug (3-40 chars, lowercase, digits, hyphens).
+ */
+export function slugifyStoreName(name, fallbackSuffix = "") {
+  const cleaned = String(name || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-");
+
+  let slug = cleaned.slice(0, 34).replace(/-+$/g, "");
+  if (slug.length < 3 || RESERVED_SLUGS.has(slug)) {
+    const base = slug && !RESERVED_SLUGS.has(slug) ? slug : "mi-tienda";
+    slug = `${base}-${fallbackSuffix || "mx"}`.replace(/-{2,}/g, "-").slice(0, 40);
+  }
+  if (fallbackSuffix && slug.length <= 33 && !slug.endsWith(`-${fallbackSuffix}`)) {
+    slug = `${slug}-${fallbackSuffix}`;
+  }
+  slug = slug.replace(/^-+|-+$/g, "");
+  if (slug.length < 3) slug = "mi-tienda-mx";
+  if (slug.length > 40) slug = slug.slice(0, 40).replace(/-+$/g, "");
+  return slug;
+}
+
+/**
+ * Parses a human-entered MXN price ("$120", "120.50", "1,250") into integer centavos.
+ */
+export function parsePriceToCents(raw) {
+  if (raw === null || raw === undefined) {
+    return { ok: false, cents: 0, error: "Escribe un precio en pesos." };
+  }
+  const str = String(raw).trim().replace(/[$\s,]/g, "").replace(/mxn$/i, "");
+  if (!str) {
+    return { ok: false, cents: 0, error: "Escribe un precio en pesos." };
+  }
+  if (!/^\d+(?:\.\d{1,2})?$/.test(str)) {
+    return { ok: false, cents: 0, error: "Usa solo números, por ejemplo 120 o 120.50." };
+  }
+  const num = Number(str);
+  if (!Number.isFinite(num) || num <= 0) {
+    return { ok: false, cents: 0, error: "El precio debe ser mayor a $0." };
+  }
+  const cents = Math.round(num * 100);
+  if (cents > 5_000_000) {
+    return { ok: false, cents: 0, error: "El precio máximo por producto es $50,000 MXN." };
+  }
+  return { ok: true, cents, error: null };
+}
+
+export function formatMxn(cents) {
+  const n = Number(cents || 0) / 100;
+  return "$" + n.toLocaleString("es-MX", {
+    minimumFractionDigits: Number(cents || 0) % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/**
+ * Generates an invisible, server-valid SKU from a product name so beginners never see "SKU".
+ */
+export function generateSku(name, index = 0, existingSkus = []) {
+  const used = new Set(existingSkus.map((s) => String(s).toUpperCase()));
+  const base = String(name || "")
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 14) || "PROD";
+  let candidate = `${base}-${index + 1}`;
+  let n = index + 2;
+  while (used.has(candidate)) {
+    candidate = `${base}-${n++}`;
+  }
+  return candidate.slice(0, 24);
+}
+
+/**
+ * Converts a plain comma-separated list ("Chico, Mediano, Grande") into a ProductVariantGroup[].
+ */
+export function parseVariantsLine(text, label = "Opciones") {
+  const opts = String(text || "")
+    .split(/[,/\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  if (opts.length < 2) return [];
+  const unique = [...new Set(opts)];
+  if (unique.length < 2) return [];
+  return [{ label: String(label || "Opciones").trim().slice(0, 32) || "Opciones", options: unique }];
+}
+
+export function cleanWhatsAppDigits(raw) {
+  return String(raw || "").replace(/[^\d]/g, "").slice(0, 15);
+}
+
+export function buildWhatsAppShareUrl(storeName, storeUrl) {
+  const msg = `¡Hola! Ya puedes ver mi catálogo y hacer tu pedido en línea en ${storeName || "mi tienda"}: ${storeUrl}`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Computes a beginner-friendly pre-publish readiness checklist.
+ */
+export function computePublishChecklist(draft) {
+  const nameOk = String(draft?.name || "").trim().length >= 2;
+  const taglineOk = String(draft?.tagline || "").trim().length >= 4;
+  const activeProducts = Array.isArray(draft?.products)
+    ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
+    : [];
+  const productsOk = activeProducts.length >= 1;
+  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
+  const contactOk = waDigits.length >= 10 || String(draft?.contact?.email || "").includes("@");
+  const hasPhoto = Boolean(draft?.logo_url || draft?.cover_url || activeProducts.some((p) => p.image_url));
+
+  const items = [
+    { id: "name", label: "Nombre de tu negocio", done: nameOk, required: true, step: 1 },
+    { id: "tagline", label: "Descripción corta de qué vendes", done: taglineOk, required: false, step: 1 },
+    { id: "products", label: `Al menos 1 producto con precio (${activeProducts.length} listo${activeProducts.length === 1 ? "" : "s"})`, done: productsOk, required: true, step: 3 },
+    { id: "contact", label: "Tu WhatsApp o correo de contacto", done: contactOk, required: true, step: 4 },
+    { id: "photo", label: "Al menos 1 foto o logo (recomendado)", done: hasPhoto, required: false, step: 2 },
+  ];
+
+  const requiredItems = items.filter((i) => i.required);
+  const requiredDone = requiredItems.filter((i) => i.done).length;
+  return {
+    items,
+    requiredDone,
+    totalRequired: requiredItems.length,
+    canPublish: requiredDone === requiredItems.length,
+  };
+}
+
+/**
+ * Computes step-by-step Getting Started onboarding tasks with tooltip targets & live progress.
+ */
+export function computeOnboardingTasks(draft, meta = {}) {
+  const nameDone = String(draft?.name || "").trim().length >= 2;
+  const presetDone = Boolean(meta.presetTouched || nameDone);
+  const styleDone = Boolean(meta.styleTouched || draft?.logo_url || draft?.cover_url || draft?.buttonSize === "lg");
+  const activeProducts = Array.isArray(draft?.products)
+    ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
+    : [];
+  const productDone = activeProducts.length >= 1;
+  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
+  const contactOrPublishDone = Boolean(meta.published || waDigits.length >= 10);
+
+  const tasks = [
+    {
+      id: "name",
+      step: 1,
+      target: "#f-name",
+      title: "Escribe el nombre de tu negocio",
+      tip: "Pon el nombre tal como te conocen tus clientes, o presiona “Dictar” para decirlo con tu voz.",
+      done: nameDone,
+    },
+    {
+      id: "preset",
+      step: 1,
+      target: ".preset-grid",
+      title: "Elige a qué te dedicas",
+      tip: "Al tocar tu giro preparamos textos, preguntas frecuentes y productos de ejemplo listos para editar.",
+      done: presetDone,
+    },
+    {
+      id: "style",
+      step: 2,
+      target: ".color-grid",
+      title: "Elige estilo y color de tu tienda",
+      tip: "Toca un color o escribe en el asistente de arriba algo como “cambia el tema a azul”.",
+      done: styleDone,
+    },
+    {
+      id: "product",
+      step: 3,
+      target: "#add-product-btn",
+      title: "Agrega tu primer producto",
+      tip: "Solo necesitas nombre y precio en pesos. También puedes cargar 3 ejemplos con un clic.",
+      done: productDone,
+    },
+    {
+      id: "publish",
+      step: 4,
+      target: "#f-wa",
+      title: "Pon tu WhatsApp y publica",
+      tip: "Escribe tus 10 dígitos de WhatsApp, revisa la lista y publica tu página con código QR.",
+      done: contactOrPublishDone,
+    },
+  ];
+
+  const completedCount = tasks.filter((t) => t.done).length;
+  const nextTask = tasks.find((t) => !t.done) || null;
+  return {
+    tasks,
+    completedCount,
+    totalCount: tasks.length,
+    percent: Math.round((completedCount / tasks.length) * 100),
+    allDone: completedCount === tasks.length,
+    nextTask,
+  };
+}
+
+/**
+ * Pure applier for conversational edit proposals onto a Modo Fácil draft.
+ * Returns an immutable nextDraft, summaries of applied changes, and DocumentIR CSS tokens.
+ */
+export function applyProposedActionsToDraft(draft, actions = []) {
+  const next = JSON.parse(JSON.stringify(draft || {}));
+  next.contact = { whatsapp: "", address: "", hours: "", email: "", ...(next.contact || {}) };
+  next.products = Array.isArray(next.products) ? next.products : [];
+  const applied = [];
+
+  for (const a of Array.isArray(actions) ? actions : []) {
+    if (!a || typeof a !== "object") continue;
+    if (a.type === "set_accent" && /^#[0-9a-fA-F]{6}$/.test(String(a.hex || ""))) {
+      next.accent = String(a.hex).toLowerCase();
+      applied.push(a.summary || `Color actualizado a ${next.accent}`);
+    } else if (a.type === "set_theme" && STYLE_OPTIONS.some((s) => s.id === a.theme)) {
+      next.theme = a.theme;
+      applied.push(a.summary || `Estilo actualizado`);
+    } else if (a.type === "set_button_size" && Object.prototype.hasOwnProperty.call(BUTTON_SIZE_OPTIONS, a.size)) {
+      next.buttonSize = a.size;
+      applied.push(a.summary || `Tamaño de botones actualizado`);
+    } else if (a.type === "set_tagline" && typeof a.tagline === "string" && a.tagline.trim().length >= 2) {
+      next.tagline = a.tagline.trim().slice(0, 140);
+      applied.push(a.summary || "Frase principal actualizada");
+    } else if (a.type === "set_hours" && typeof a.hours === "string") {
+      next.contact.hours = a.hours.trim().slice(0, 110);
+      applied.push(a.summary || "Horario actualizado");
+    } else if (a.type === "set_promo" && typeof a.text === "string") {
+      next.promoBanner = a.text.trim().slice(0, 120);
+      applied.push(a.summary || (next.promoBanner ? "Promoción agregada" : "Promoción quitada"));
+    } else if (a.type === "add_product" && typeof a.name === "string" && Number.isInteger(a.price_cents) && a.price_cents >= 100) {
+      const existingSkus = next.products.map((p) => p.sku).filter(Boolean);
+      next.products.push({
+        sku: generateSku(a.name, next.products.length, existingSkus),
+        name: a.name.trim().slice(0, 80),
+        price_cents: a.price_cents,
+        category: String(a.category || "General").trim().slice(0, 40) || "General",
+        description: String(a.description || "").trim().slice(0, 200),
+        variants: [],
+        shippable: true,
+        image_url: "",
+        active: true,
+      });
+      applied.push(a.summary || `Producto “${a.name}” agregado`);
+    } else if (a.type === "update_product_price" && typeof a.match === "string" && Number.isInteger(a.price_cents) && a.price_cents >= 100) {
+      const needle = a.match.trim().toLowerCase();
+      const idx = next.products.findIndex((p) => String(p?.name || "").toLowerCase().includes(needle));
+      if (idx >= 0) {
+        next.products[idx].price_cents = a.price_cents;
+        applied.push(a.summary || `Precio de ${next.products[idx].name} actualizado`);
+      }
+    } else if (a.type === "set_product_availability" && typeof a.match === "string" && typeof a.active === "boolean") {
+      const needle = a.match.trim().toLowerCase();
+      let matched = 0;
+      for (const p of next.products) {
+        if (String(p?.name || "").toLowerCase().includes(needle) || String(p?.category || "").toLowerCase().includes(needle)) {
+          p.active = a.active;
+          matched++;
+        }
+      }
+      if (matched > 0) applied.push(a.summary || `Disponibilidad actualizada (${matched})`);
+    }
+  }
+
+  const btnSpec = BUTTON_SIZE_OPTIONS[next.buttonSize] || BUTTON_SIZE_OPTIONS.md;
+  const docTokens = {
+    "btn-pad": btnSpec.pad,
+    "btn-font-size": btnSpec.fontSize,
+    "btn-radius": btnSpec.radius,
+    "btn-sm-pad": btnSpec.smPad,
+    "btn-sm-font-size": btnSpec.smFontSize,
+  };
+
+  return { nextDraft: next, applied, docTokens };
+}
+
+function escHtml(v) {
+  return String(v ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function safeCssColor(hex, fallback = "#0f766e") {
+  return /^#[0-9a-fA-F]{6}$/.test(String(hex || "").trim()) ? String(hex).trim() : fallback;
+}
+
+function safeImgUrl(url) {
+  const u = String(url || "").trim();
+  if (!u) return "";
+  if (u.startsWith("/media/") || u.startsWith("https://") || u.startsWith("data:image/")) return u;
+  return "";
+}
+
+/**
+ * Renders a deterministic, XSS-safe standalone HTML storefront preview matching ISyMarket's layout.
+ * Used for instant zero-latency preview in /facil (even offline or before server sync).
+ */
+export function renderLocalPreviewHtml(draft) {
+  const style = STYLE_OPTIONS.find((s) => s.id === draft?.theme) || STYLE_OPTIONS[0];
+  const accent = safeCssColor(draft?.accent, "#0f766e");
+  const btnSpec = BUTTON_SIZE_OPTIONS[draft?.buttonSize] || BUTTON_SIZE_OPTIONS.md;
+  const promoText = escHtml(String(draft?.promoBanner || "").trim().slice(0, 120));
+  const isDark = style.id === "technical-dark";
+  const border = isDark ? "rgba(255,255,255,.12)" : "rgba(15,23,42,.1)";
+  const muted = isDark ? "#94a3b8" : "#64748b";
+  const name = escHtml(draft?.name?.trim() || "Tu negocio");
+  const tagline = escHtml(draft?.tagline?.trim() || "Aquí aparecerá la frase principal de tu negocio.");
+  const about = escHtml(draft?.about?.trim() || "");
+  const logoUrl = safeImgUrl(draft?.logo_url);
+  const coverUrl = safeImgUrl(draft?.cover_url);
+  const wa = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
+  const waHref = wa.length >= 10
+    ? `https://wa.me/${wa.length === 10 ? "52" + wa : wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
+    : "#contacto";
+
+  const products = (Array.isArray(draft?.products) ? draft.products : []).filter((p) => p && p.active !== false);
+  const cards = products.map((p) => {
+    const img = safeImgUrl(p.image_url);
+    const media = img
+      ? `<img src="${escHtml(img)}" alt="${escHtml(p.name)}" class="p-img">`
+      : `<div class="p-ph">${escHtml(p.name)}</div>`;
+    const vars = Array.isArray(p.variants) && p.variants.length
+      ? `<div class="chips">${p.variants.map((v) => `<span class="chip">${escHtml(v.label)}: ${escHtml((v.options || []).join(" / "))}</span>`).join("")}</div>`
+      : "";
+    const pickup = p.shippable === false ? `<div class="chips"><span class="chip dash">Solo en tienda</span></div>` : "";
+    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))} MXN</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
+  }).join("\n");
+
+  const faqItems = (Array.isArray(draft?.faq) ? draft.faq : [])
+    .filter((f) => f && f.q && f.a)
+    .map((f) => `<details class="faq-item"><summary>${escHtml(f.q)}</summary><p>${escHtml(f.a)}</p></details>`)
+    .join("\n");
+
+  const contactBits = [
+    wa ? `WhatsApp: ${escHtml(wa)}` : "",
+    draft?.contact?.address ? `Ubicación: ${escHtml(draft.contact.address)}` : "",
+    draft?.contact?.hours ? `Horario: ${escHtml(draft.contact.hours)}` : "",
+    draft?.contact?.email ? `Correo: ${escHtml(draft.contact.email)}` : "",
+  ].filter(Boolean);
+
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${name}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:${style.bg};color:${style.text};font-family:"Inter",system-ui,-apple-system,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:"Fraunces",Georgia,serif;line-height:1.18;margin:0 0 .45rem}
+.promo-strip{background:${accent};color:#fff;text-align:center;padding:8px 14px;font-size:.86rem;font-weight:600;line-height:1.35}
+.wrap{max-width:960px;margin:0 auto;padding:18px 18px 44px;display:flex;flex-direction:column;gap:28px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid ${border}}
+.brand{display:flex;align-items:center;gap:10px;font-family:"Fraunces",Georgia,serif;font-weight:700;font-size:1.15rem}
+.logo{width:38px;height:38px;border-radius:10px;object-fit:cover}
+.mark{width:36px;height:36px;border-radius:10px;background:${accent};color:#fff;display:grid;place-items:center;font-weight:700}
+.nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.nav a{color:${style.text};text-decoration:none;font-size:.9rem;font-weight:500}
+.nav a.btn,.btn,.btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:${btnSpec.pad};border-radius:${btnSpec.radius};background:${accent};color:#fff;text-decoration:none;font-weight:600;font-size:${btnSpec.fontSize}}
+.btn-sm{padding:${btnSpec.smPad};font-size:${btnSpec.smFontSize}}
+.btn-ghost{display:inline-flex;align-items:center;padding:${btnSpec.pad};border-radius:${btnSpec.radius};border:1px solid ${border};color:${style.text};text-decoration:none;font-size:${btnSpec.fontSize};font-weight:500}
+.hero{background:${style.surface};border:1px solid ${border};border-radius:18px;padding:30px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px;align-items:center}
+.hero h1{font-size:clamp(1.75rem,4vw,2.7rem)}
+.lead{color:${muted};font-size:1.02rem;margin:0 0 14px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.cover{margin:0;border-radius:14px;overflow:hidden}
+.cover img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-top:12px}
+.card{background:${style.surface};border:1px solid ${border};border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card-media{aspect-ratio:4/3;background:${style.bg};overflow:hidden}
+.p-img{width:100%;height:100%;object-fit:cover;display:block}
+.p-ph{width:100%;height:100%;display:grid;place-items:center;padding:16px;text-align:center;color:${muted};font-weight:600;font-size:.92rem}
+.card-body{padding:14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.cat{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:${muted}}
+.card-body p{margin:0;font-size:.88rem;color:${muted}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.chip{font-size:.72rem;padding:2px 7px;border-radius:6px;border:1px solid ${border};color:${muted}}
+.chip.dash{border-style:dashed}
+.card-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.box{background:${style.surface};border:1px solid ${border};border-radius:16px;padding:22px}
+.muted{color:${muted}}
+.faq-item{border-top:1px solid ${border};padding:10px 0}
+.faq-item summary{cursor:pointer;font-weight:600}
+.foot{border-top:1px solid ${border};padding-top:16px;font-size:.84rem;color:${muted}}
+</style>
+</head>
+<body>
+${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
+<main class="wrap">
+  <header class="head">
+    <div class="brand">${logoUrl ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${name}">` : `<span class="mark">${escHtml((draft?.name?.trim() || "T").slice(0, 1).toUpperCase())}</span>`}<span>${name}</span></div>
+    <nav class="nav"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a></nav>
+  </header>
+  <section class="hero">
+    <div>
+      <h1>${name}</h1>
+      <p class="lead">${tagline}</p>
+      <div class="actions"><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a><a class="btn-ghost" href="#productos">Ver productos</a></div>
+    </div>
+    ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}"></figure>` : ""}
+  </section>
+  <section id="productos">
+    <h2>Productos</h2>
+    <p class="muted">Precios en pesos mexicanos (MXN)</p>
+    ${products.length ? `<div class="grid">${cards}</div>` : `<div class="box"><p class="muted">Agrega tu primer producto en el Paso 3 y aparecerá aquí al instante.</p></div>`}
+  </section>
+  ${about ? `<section class="box"><h2>Sobre nosotros</h2><p>${about}</p></section>` : ""}
+  ${faqItems ? `<section class="box"><h2>Preguntas frecuentes</h2>${faqItems}</section>` : ""}
+  <section id="contacto" class="box">
+    <h2>Contacto y entregas</h2>
+    ${contactBits.length ? contactBits.map((b) => `<p>${b}</p>`).join("") : `<p class="muted">Agrega tu WhatsApp en el Paso 4 para que tus clientes puedan escribirte con un toque.</p>`}
+  </section>
+  <footer class="foot">${name} · Hecho con ISyMarket</footer>
+</main>
+</body>
+</html>`;
+}
+
+/* ============================================================================
+ * Spec-compliant QR Code Generator (ISO/IEC 18004, Versions 1–6, Byte mode, ECC M)
+ * Pure JS, zero external network dependencies — produces real scannable SVGs.
+ * ============================================================================ */
+
+const QR_VERSIONS_M = [
+  // [version, size, dataCodewords, ecCodewordsPerBlock, blocks, alignmentCenters]
+  { v: 1, size: 21, dataCW: 16, ecCW: 10, blocks: 1, align: [] },
+  { v: 2, size: 25, dataCW: 28, ecCW: 16, blocks: 1, align: [6, 18] },
+  { v: 3, size: 29, dataCW: 44, ecCW: 26, blocks: 1, align: [6, 22] },
+  { v: 4, size: 33, dataCW: 64, ecCW: 18, blocks: 2, align: [6, 26] },
+  { v: 5, size: 37, dataCW: 86, ecCW: 24, blocks: 2, align: [6, 30] },
+  { v: 6, size: 41, dataCW: 108, ecCW: 16, blocks: 4, align: [6, 34] },
+];
+
+const GF_EXP = new Uint8Array(512);
+const GF_LOG = new Uint8Array(256);
+(() => {
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    GF_EXP[i] = x;
+    GF_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+})();
+
+function gfMul(a, b) {
+  return a === 0 || b === 0 ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+}
+
+function rsGeneratorPoly(degree) {
+  let poly = [1];
+  for (let i = 0; i < degree; i++) {
+    const next = new Array(poly.length + 1).fill(0);
+    const factor = GF_EXP[i];
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= gfMul(poly[j], factor);
+    }
+    poly = next;
+  }
+  return poly;
+}
+
+function rsComputeEc(data, ecLen) {
+  const gen = rsGeneratorPoly(ecLen);
+  const res = new Uint8Array(ecLen);
+  for (const b of data) {
+    const factor = b ^ res[0];
+    res.copyWithin(0, 1);
+    res[ecLen - 1] = 0;
+    if (factor !== 0) {
+      for (let j = 0; j < ecLen; j++) {
+        res[j] ^= gfMul(gen[j + 1], factor);
+      }
+    }
+  }
+  return res;
+}
+
+function computeFormatBits(ecBits, mask) {
+  const data = (ecBits << 3) | mask;
+  let rem = data << 10;
+  const poly = 0b10100110111;
+  for (let i = 14; i >= 10; i--) {
+    if ((rem >> i) & 1) rem ^= poly << (i - 10);
+  }
+  return ((data << 10) | rem) ^ 0b101010000010010;
+}
+
+export function encodeQrMatrix(text) {
+  const bytes = new TextEncoder().encode(String(text || ""));
+  const spec = QR_VERSIONS_M.find((s) => bytes.length + 2 <= s.dataCW) || QR_VERSIONS_M[QR_VERSIONS_M.length - 1];
+  const payload = bytes.slice(0, spec.dataCW - 2);
+
+  // Build bit buffer: Byte mode (0100), 8-bit length, payload, terminator, pad bytes
+  const bits = [];
+  const pushBits = (val, len) => {
+    for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
+  };
+  pushBits(0b0100, 4);
+  pushBits(payload.length, 8);
+  for (const b of payload) pushBits(b, 8);
+  const maxBits = spec.dataCW * 8;
+  for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
+  while (bits.length % 8 !== 0) bits.push(0);
+  const dataBytes = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
+    dataBytes.push(v);
+  }
+  const pads = [0xec, 0x11];
+  let pi = 0;
+  while (dataBytes.length < spec.dataCW) dataBytes.push(pads[pi++ % 2]);
+
+  // Split into RS blocks & interleave
+  const blockLen = Math.floor(spec.dataCW / spec.blocks);
+  const dataBlocks = [];
+  const ecBlocks = [];
+  for (let b = 0; b < spec.blocks; b++) {
+    const slice = dataBytes.slice(b * blockLen, (b + 1) * blockLen);
+    dataBlocks.push(slice);
+    ecBlocks.push(rsComputeEc(slice, spec.ecCW));
+  }
+  const codewords = [];
+  for (let i = 0; i < blockLen; i++) for (const db of dataBlocks) codewords.push(db[i]);
+  for (let i = 0; i < spec.ecCW; i++) for (const eb of ecBlocks) codewords.push(eb[i]);
+
+  // Allocate grid: 0 = light, 1 = dark; isFunc marks reserved function modules
+  const n = spec.size;
+  const grid = Array.from({ length: n }, () => new Uint8Array(n));
+  const isFunc = Array.from({ length: n }, () => new Uint8Array(n));
+
+  const setMod = (r, c, dark) => {
+    if (r < 0 || c < 0 || r >= n || c >= n) return;
+    grid[r][c] = dark ? 1 : 0;
+    isFunc[r][c] = 1;
+  };
+
+  // Finder patterns + separators
+  const drawFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const r = r0 + dr;
+        const c = c0 + dc;
+        if (r < 0 || c < 0 || r >= n || c >= n) continue;
+        const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const dark = inOuter && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+        setMod(r, c, dark);
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, n - 7);
+  drawFinder(n - 7, 0);
+
+  // Timing patterns
+  for (let i = 8; i < n - 8; i++) {
+    setMod(6, i, i % 2 === 0);
+    setMod(i, 6, i % 2 === 0);
+  }
+
+  // Alignment patterns
+  for (const ar of spec.align) {
+    for (const ac of spec.align) {
+      if ((ar === 6 && ac === 6) || (ar === 6 && ac === n - 7) || (ar === n - 7 && ac === 6)) continue;
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+          setMod(ar + dr, ac + dc, dark);
+        }
+      }
+    }
+  }
+
+  // Reserve format info areas + dark module
+  for (let i = 0; i <= 8; i++) {
+    if (i !== 6) {
+      isFunc[8][i] = 1;
+      isFunc[i][8] = 1;
+    }
+  }
+  for (let i = n - 8; i < n; i++) {
+    isFunc[8][i] = 1;
+    isFunc[i][8] = 1;
+  }
+  setMod(n - 8, 8, true);
+
+  // Place data bits in zigzag columns
+  let bitIdx = 0;
+  const totalBits = codewords.length * 8;
+  for (let right = n - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    const upward = ((right + 1) & 2) === 0;
+    for (let vert = 0; vert < n; vert++) {
+      const r = upward ? n - 1 - vert : vert;
+      for (let j = 0; j < 2; j++) {
+        const c = right - j;
+        if (isFunc[r][c]) continue;
+        let bit = 0;
+        if (bitIdx < totalBits) {
+          bit = (codewords[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+        }
+        // Apply mask 0: (r + c) % 2 === 0
+        if ((r + c) % 2 === 0) bit ^= 1;
+        grid[r][c] = bit;
+        bitIdx++;
+      }
+    }
+  }
+
+  // Write format info for ECC Level M (ecBits = 0b00) and Mask 0
+  const fmt = computeFormatBits(0b00, 0);
+  for (let i = 0; i <= 5; i++) setMod(8, i, ((fmt >> (14 - i)) & 1) === 1);
+  setMod(8, 7, ((fmt >> 8) & 1) === 1);
+  setMod(8, 8, ((fmt >> 7) & 1) === 1);
+  setMod(7, 8, ((fmt >> 6) & 1) === 1);
+  for (let i = 9; i < 15; i++) setMod(14 - i, 8, ((fmt >> (14 - i)) & 1) === 1);
+
+  for (let i = 0; i < 8; i++) setMod(n - 1 - i, 8, ((fmt >> (14 - i)) & 1) === 1);
+  for (let i = 8; i < 15; i++) setMod(8, n - 15 + i, ((fmt >> (14 - i)) & 1) === 1);
+
+  return grid;
+}
+
+export function renderQrSvg(text, { size = 220, fg = "#18181b", bg = "#ffffff", quiet = 4 } = {}) {
+  const grid = encodeQrMatrix(text);
+  const n = grid.length;
+  const total = n + quiet * 2;
+  const rects = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (grid[r][c]) {
+        rects.push(`M${c + quiet},${r + quiet}h1v1h-1z`);
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="${size}" height="${size}" role="img" aria-label="Código QR de tu tienda" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="${escHtml(bg)}"/><path d="${rects.join("")}" fill="${escHtml(fg)}"/></svg>`;
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f2ea">
+<title>ISyMarket — Modo Fácil · Crea tu tienda paso a paso</title>
+<link rel="preload" href="/font-inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/font-fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/facil.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top-bar">
+  <a class="brand" href="/" aria-label="ISyMarket Inicio">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="9" fill="#0d5c50"/>
+      <circle cx="16" cy="16" r="11" fill="none" stroke="#47e59a" stroke-opacity=".28" stroke-width="1"/>
+      <path d="M9.5 22V11.8L16 17.2l6.5-5.4V22" fill="none" stroke="#fbfaf6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="16" cy="8.8" r="2.1" fill="#52f2a8"/>
+    </svg>
+    <span>ISy<b>Market</b></span>
+  </a>
+
+  <nav class="step-nav" id="step-nav" aria-label="Pasos para crear tu página">
+    <button type="button" class="step-link on" data-step="1">1. Tu negocio</button>
+    <button type="button" class="step-link" data-step="2">2. Estilo y fotos</button>
+    <button type="button" class="step-link" data-step="3">3. Tus productos</button>
+    <button type="button" class="step-link" data-step="4">4. Publicar</button>
+  </nav>
+
+  <div class="top-actions">
+    <button type="button" class="btn-primary top-cta" id="top-publish-cta">Publicar mi página</button>
+  </div>
+</header>
+
+<main class="workspace" id="workspace">
+  <section class="builder-col" aria-label="Asistente paso a paso">
+    <div class="builder-meta">
+      <span id="step-counter">Paso 1 de 4</span>
+      <span aria-hidden="true">·</span>
+      <span id="save-status">Se guarda automáticamente</span>
+      <button type="button" class="text-action" id="guide-toggle-btn">Guía (0/5)</button>
+      <button type="button" class="text-action" id="undo-btn" disabled>Deshacer</button>
+      <a class="text-action" id="studio-link" href="/studio">Modo avanzado</a>
+    </div>
+
+    <div class="progress-track" aria-hidden="true">
+      <div class="progress-fill" id="progress-fill" style="width:25%"></div>
+    </div>
+
+    <div id="guide-overlay-host"></div>
+    <div id="converse-host"></div>
+
+    <div class="step-container" id="step-container"></div>
+
+    <div class="step-footer" id="step-footer">
+      <button type="button" class="btn-secondary" id="prev-btn">Anterior</button>
+      <button type="button" class="btn-secondary mobile-only" id="mobile-preview-btn">Ver cómo queda</button>
+      <button type="button" class="btn-primary" id="next-btn">Siguiente paso</button>
+    </div>
+  </section>
+
+  <aside class="preview-col" id="preview-col" aria-label="Vista previa en vivo de tu página">
+    <div class="preview-bar">
+      <div class="preview-caption">
+        <strong id="preview-title">Así se ve tu página</strong>
+        <span id="preview-hint">Nadie verá estos cambios hasta que presiones Publicar</span>
+      </div>
+      <div class="preview-controls">
+        <div class="seg" role="group" aria-label="Tamaño de vista previa">
+          <button type="button" class="seg-btn on" data-vp="mobile">Celular</button>
+          <button type="button" class="seg-btn" data-vp="desktop">Computadora</button>
+        </div>
+        <button type="button" class="btn-secondary mobile-only" id="close-preview-btn">Volver a editar</button>
+      </div>
+    </div>
+    <div class="preview-stage" id="preview-stage" data-vp="mobile">
+      <div class="device-frame">
+        <iframe id="live-preview-frame" title="Vista previa de tu tienda" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/facil.js" type="module"></script>
+</body>
+</html>

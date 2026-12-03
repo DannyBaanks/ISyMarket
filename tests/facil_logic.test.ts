@@ -1,0 +1,180 @@
+import { describe, expect, test } from "bun:test";
+import {
+  applyProposedActionsToDraft,
+  BUSINESS_PRESETS,
+  BUTTON_SIZE_OPTIONS,
+  buildWhatsAppShareUrl,
+  cleanWhatsAppDigits,
+  computeOnboardingTasks,
+  computePublishChecklist,
+  encodeQrMatrix,
+  formatMxn,
+  generateSku,
+  getPresetById,
+  parsePriceToCents,
+  parseVariantsLine,
+  renderLocalPreviewHtml,
+  renderQrSvg,
+  slugifyStoreName,
+} from "../src/web/facil_logic.js";
+
+describe("Modo Fácil pure logic", () => {
+  test("slugifyStoreName normalizes accents, symbols, and avoids reserved slugs", () => {
+    expect(slugifyStoreName("Tacos Doña Lupe!")).toBe("tacos-dona-lupe");
+    expect(slugifyStoreName("Café & Pan Ñoño", "ab12")).toBe("cafe-pan-nono-ab12");
+    expect(slugifyStoreName("tienda")).not.toBe("tienda");
+    expect(slugifyStoreName("studio")).not.toBe("studio");
+    expect(slugifyStoreName("a")).toMatch(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/);
+  });
+
+  test("parsePriceToCents parses MXN formats and returns Spanish errors on invalid input", () => {
+    expect(parsePriceToCents("120")).toEqual({ ok: true, cents: 12000, error: null });
+    expect(parsePriceToCents("$ 1,250.50 MXN")).toEqual({ ok: true, cents: 125050, error: null });
+    expect(parsePriceToCents("0").ok).toBe(false);
+    expect(parsePriceToCents("-50").ok).toBe(false);
+    expect(parsePriceToCents("gratis").ok).toBe(false);
+    expect(parsePriceToCents("999999").ok).toBe(false);
+    expect(formatMxn(12000)).toBe("$120");
+    expect(formatMxn(12050)).toBe("$120.50");
+  });
+
+  test("generateSku produces unique valid SKUs and parseVariantsLine extracts options", () => {
+    const s1 = generateSku("Taco al Pastor", 0, []);
+    const s2 = generateSku("Taco al Pastor", 0, [s1]);
+    expect(s1).toBe("TACO-AL-PASTOR-1");
+    expect(s2).toBe("TACO-AL-PASTOR-2");
+    expect(parseVariantsLine("Chico, Mediano, Grande", "Tamaño")).toEqual([
+      { label: "Tamaño", options: ["Chico", "Mediano", "Grande"] },
+    ]);
+    expect(parseVariantsLine("Solo uno")).toEqual([]);
+  });
+
+  test("computePublishChecklist accurately reports readiness and WhatsApp links", () => {
+    const incomplete = computePublishChecklist({ name: "Panadería Sol", products: [], contact: {} });
+    expect(incomplete.canPublish).toBe(false);
+    expect(incomplete.requiredDone).toBe(1);
+    expect(incomplete.totalRequired).toBe(3);
+
+    const ready = computePublishChecklist({
+      name: "Panadería Sol",
+      tagline: "Pan de masa madre",
+      products: [{ name: "Concha", price_cents: 2500, active: true }],
+      contact: { whatsapp: "55 1234 5678" },
+    });
+    expect(ready.canPublish).toBe(true);
+    expect(ready.requiredDone).toBe(3);
+    expect(cleanWhatsAppDigits("+52 55-1234-5678")).toBe("525512345678");
+    expect(buildWhatsAppShareUrl("Panadería Sol", "https://example.com/s/pan-sol/")).toContain("https://wa.me/?text=");
+  });
+
+  test("presets and style options use valid server THEMES and escape XSS safely", async () => {
+    const { THEMES } = await import("../src/commerce/sitegen");
+    const { STYLE_OPTIONS } = await import("../src/web/facil_logic.js");
+    const validThemes = new Set<string>(THEMES);
+    for (const s of STYLE_OPTIONS) expect(validThemes.has(s.id)).toBe(true);
+    for (const p of BUSINESS_PRESETS) expect(validThemes.has(p.defaultTheme)).toBe(true);
+    expect(BUSINESS_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(getPresetById("comida").sampleProducts.length).toBe(3);
+    const html = renderLocalPreviewHtml({
+      name: 'Tienda <script>alert("xss")</script>',
+      tagline: "Sabores reales",
+      theme: "editorial-luxury",
+      accent: "red;background:url(x)",
+      buttonSize: "lg",
+      promoBanner: 'Promo <img src=x onerror=alert(2)>',
+      products: [{ name: "<img onerror=alert(1)>", price_cents: 9900, active: true }],
+      contact: { whatsapp: "5512345678" },
+    });
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain("<img onerror");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img src=x onerror=alert(2)&gt;");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain('data-btn-size="lg"');
+    expect(html).toContain("promo-strip");
+    expect(html).toContain("#0f766e"); // invalid accent falls back safely
+  });
+
+  test("computeOnboardingTasks tracks all 5 guided steps and active target accurately", () => {
+    const empty = computeOnboardingTasks({ name: "", products: [], contact: {} }, { published: false, styleTouched: false });
+    expect(empty.totalCount).toBe(5);
+    expect(empty.completedCount).toBe(0);
+    expect(empty.percent).toBe(0);
+    expect(empty.nextTask?.id).toBe("name");
+    expect(empty.nextTask?.target).toBe("#f-name");
+
+    const mid = computeOnboardingTasks(
+      { name: "Panadería La Espiga", products: [{ name: "Concha", price_cents: 2500, active: true }], contact: {} },
+      { published: false, styleTouched: true },
+    );
+    expect(mid.completedCount).toBe(4);
+    expect(mid.percent).toBe(80);
+    expect(mid.nextTask?.id).toBe("publish");
+    expect(mid.nextTask?.step).toBe(4);
+
+    const allDone = computeOnboardingTasks(
+      { name: "Panadería La Espiga", products: [{ name: "Concha", price_cents: 2500, active: true }], contact: { whatsapp: "5512345678" } },
+      { published: true, styleTouched: true },
+    );
+    expect(allDone.completedCount).toBe(5);
+    expect(allDone.percent).toBe(100);
+    expect(allDone.allDone).toBe(true);
+    expect(allDone.nextTask).toBeNull();
+  });
+
+  test("applyProposedActionsToDraft applies visual, button size, promo, and catalog updates immutably", () => {
+    expect(Object.keys(BUTTON_SIZE_OPTIONS)).toEqual(["sm", "md", "lg"]);
+    const base = {
+      name: "Café Sol",
+      tagline: "Café de origen",
+      theme: "editorial-luxury",
+      accent: "#0f766e",
+      buttonSize: "md",
+      promoBanner: "",
+      contact: { whatsapp: "5512345678", hours: "Lun-Sáb 9:00-18:00" },
+      products: [{ sku: "HORCHATA-1", name: "Agua de horchata", price_cents: 3500, category: "Bebidas", active: true }],
+    };
+    const res = applyProposedActionsToDraft(base, [
+      { type: "set_accent", hex: "#1d4ed8", label: "Azul confiable", summary: "Cambiar color a azul" },
+      { type: "set_button_size", size: "lg", label: "Grande", summary: "Hacer botones grandes" },
+      { type: "set_promo", text: "15% este fin de semana", summary: "Mostrar promo" },
+      { type: "add_product", name: "Café americano", price_cents: 4500, category: "Bebidas", description: "Recién molido", summary: "Agregar café" },
+      { type: "set_product_availability", match: "horchata", active: false, summary: "Pausar horchata" },
+    ]);
+    // Base draft was not mutated
+    expect(base.accent).toBe("#0f766e");
+    expect(base.products.length).toBe(1);
+    expect(base.products[0]?.active).toBe(true);
+    // New draft reflects all 5 changes
+    expect(res.applied.length).toBe(5);
+    expect(res.nextDraft.accent).toBe("#1d4ed8");
+    expect(res.nextDraft.buttonSize).toBe("lg");
+    expect(res.nextDraft.promoBanner).toBe("15% este fin de semana");
+    expect(res.nextDraft.products.length).toBe(2);
+    expect(res.nextDraft.products[0]?.active).toBe(false);
+    expect(res.nextDraft.products[1]?.name).toBe("Café americano");
+    expect(res.nextDraft.products[1]?.price_cents).toBe(4500);
+    expect(res.docTokens["btn-font-size"]).toBe("1.08rem");
+  });
+
+  test("QR encoder generates a valid matrix with finder patterns and crisp SVG", () => {
+    const grid = encodeQrMatrix("https://isymarket.example/s/cafe-selva/");
+    const n = grid.length;
+    expect(n).toBeGreaterThanOrEqual(21);
+    // Top-left finder pattern outer border & center 3x3
+    expect(grid[0]?.[0]).toBe(1);
+    expect(grid[0]?.[6]).toBe(1);
+    expect(grid[6]?.[0]).toBe(1);
+    expect(grid[3]?.[3]).toBe(1);
+    expect(grid[1]?.[1]).toBe(0);
+    // Top-right & bottom-left finder centers
+    expect(grid[3]?.[n - 4]).toBe(1);
+    expect(grid[n - 4]?.[3]).toBe(1);
+
+    const svg = renderQrSvg("https://isymarket.example/s/cafe-selva/");
+    expect(svg.startsWith("<svg ")).toBe(true);
+    expect(svg).toContain('role="img"');
+    expect(svg).toContain("<path d=");
+  });
+});
+

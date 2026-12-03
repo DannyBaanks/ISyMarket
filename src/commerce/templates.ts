@@ -18,7 +18,8 @@ import {
   type DocNode,
   type DocumentIR,
 } from "./document";
-import { orderPathFor, SITE_CSP } from "./sites";
+import { buildSiteCsp, sanitizeSafeCss } from "../core/sanitize";
+import { orderPathFor } from "./sites";
 import { siteText, type ProductRow, type SiteSpec } from "./sitegen";
 
 /*
@@ -65,6 +66,7 @@ export interface TemplateManifest {
   compatibility: { document_schema: typeof DOCUMENT_SCHEMA; min_engine: string };
   preview_refs: { desktop: string; mobile: string };
   fallbacks: { missing_product_image: string; missing_logo: string };
+  template_css?: string;
   document?: DocumentIR;
   sha256: string;
   source_relpath: string;
@@ -143,9 +145,17 @@ export function validateTemplateManifest(raw: unknown, sourceRelpath: string): T
   const prevIn = (t.preview_refs ?? {}) as Record<string, unknown>;
   const fbIn = (t.fallbacks ?? {}) as Record<string, unknown>;
 
+  const templateCss =
+    typeof t.template_css === "string" && t.template_css.trim()
+      ? sanitizeSafeCss(t.template_css, "template.template_css", 16000)
+      : undefined;
+
   let document: DocumentIR | undefined;
   if (status !== "RESERVED") {
-    document = validateDocument(t.document);
+    const rawDoc = t.document && typeof t.document === "object" && !Array.isArray(t.document) && templateCss && !(t.document as Record<string, unknown>).template_css
+      ? { ...(t.document as Record<string, unknown>), template_css: templateCss }
+      : t.document;
+    document = validateDocument(rawDoc);
   }
   const breakpoints = document?.breakpoints ?? {
     desktop: { container_max: "1200px", columns: 3, padding: "24px" },
@@ -184,6 +194,7 @@ export function validateTemplateManifest(raw: unknown, sourceRelpath: string): T
       missing_product_image: siteText(fbIn.missing_product_image ?? "named_placeholder", "template.fallbacks.missing_product_image", 40),
       missing_logo: siteText(fbIn.missing_logo ?? "brand_monogram", "template.fallbacks.missing_logo", 40),
     },
+    ...(templateCss ? { template_css: templateCss } : {}),
     ...(document ? { document } : {}),
     source_relpath: safeRelPath(sourceRelpath, "source_relpath"),
   };
@@ -199,8 +210,8 @@ interface SlotDef {
   status: string;
 }
 
-/** Load all templates dynamically from disk (contributions, fixtures, and reserved slots). */
-export function loadTemplateRegistry(rootDir = TEMPLATES_ROOT): {
+/** Load all templates dynamically from disk (contributions, fixtures, reserved slots, and external template dirs). */
+export function loadTemplateRegistry(rootDir = TEMPLATES_ROOT, extraDirs: string[] = []): {
   templates: TemplateManifest[];
   byId: Map<string, TemplateManifest>;
   counts: { total: number; published: number; reserved: number; technical_fixtures: number };
@@ -258,6 +269,30 @@ export function loadTemplateRegistry(rootDir = TEMPLATES_ROOT): {
       if (!existsSync(fp)) continue;
       const raw = JSON.parse(readFileSync(fp, "utf8"));
       const manifest = validateTemplateManifest(raw, `templates/fixtures/${entry.name}/template.json`);
+      byId.set(manifest.id, manifest);
+    }
+  }
+
+  // 4. Load external third-party template directories (via extraDirs or ISYMARKET_TEMPLATES_DIR)
+  const envDirs = (process.env.ISYMARKET_TEMPLATES_DIR ?? "")
+    .split(":")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const dir of [...envDirs, ...extraDirs]) {
+    if (!existsSync(dir)) continue;
+    const directFp = join(dir, "template.json");
+    if (existsSync(directFp)) {
+      const raw = JSON.parse(readFileSync(directFp, "utf8"));
+      const manifest = validateTemplateManifest(raw, `external/${raw?.id ?? "template"}/template.json`);
+      byId.set(manifest.id, manifest);
+      continue;
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!entry.isDirectory()) continue;
+      const fp = join(dir, entry.name, "template.json");
+      if (!existsSync(fp)) continue;
+      const raw = JSON.parse(readFileSync(fp, "utf8"));
+      const manifest = validateTemplateManifest(raw, `external/${entry.name}/template.json`);
       byId.set(manifest.id, manifest);
     }
   }
@@ -420,7 +455,7 @@ export function serveTemplatePreview(templateId: string): Response {
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "content-security-policy": SITE_CSP,
+      "content-security-policy": buildSiteCsp(html),
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       etag: `"${sha256.slice(0, 32)}"`,
@@ -573,6 +608,7 @@ export function applyTemplateToSite(
     const nextDoc = hydrateTemplateForSpec(tpl.document!, spec);
     nextDoc.template_id = tpl.id;
     nextDoc.template_revision = tpl.revision;
+    if (tpl.template_css && !nextDoc.template_css) nextDoc.template_css = tpl.template_css;
 
     const diff = {
       previous_template_id: cur.template_id,

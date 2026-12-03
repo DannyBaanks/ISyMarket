@@ -43,8 +43,7 @@ async function store(env: ReturnType<typeof setup>, opts: { owner?: boolean; pub
   expect(pr.status).toBe(201);
   if (opts.owner !== false) env.cfg.accountOwnerHandle = (env.h.db.query("SELECT handle FROM users WHERE id = ?").get(merchant.id) as { handle: string }).handle;
   if (opts.publish !== false) {
-    if (HAS_SANDBOX) expect((await merchant.call("POST", `/v1/sites/${site.json.id}/publish`)).status).toBe(201);
-    else env.h.db.query("UPDATE sites SET status = 'PUBLISHED' WHERE id = ?").run(site.json.id); // no bwrap: test orders only
+    expect((await merchant.call("POST", `/v1/sites/${site.json.id}/publish`)).status).toBe(201);
   }
   return { merchant, providerId: prov.json.id as string, siteId: site.json.id as string, slug };
 }

@@ -1,62 +1,196 @@
+<div align="center">
+
+<img src="src/web/icon.svg" alt="ISyMarket" width="64" height="64" />
+
 # ISyMarket
 
-Un mercado abierto para el trabajo humano, computacional y agéntico, con cobros CoDi vía pey.
+**Tiendas sin custodia, Studio conversacional con CoDIA y mercado abierto de personas, cómputo y agentes — con cobros CoDi directos vía Pey.**
 
-> Interoperabilidad sin confianza implícita. Autonomía sin autoridad ilimitada. Pagos sin sacrificar seguridad.
+<p>
+  <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun_%2B_TypeScript-0d5c50?style=flat-square" />
+  <img alt="Pruebas" src="https://img.shields.io/badge/tests-197_pass_%2F_0_fail_(28_files)-1d6f46?style=flat-square" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/tsc_--noEmit-0_errors-0d5c50?style=flat-square" />
+  <img alt="Custodia" src="https://img.shields.io/badge/custodia_de_fondos-0%25_(CoDi_v%C3%ADa_Pey)-0c1411?style=flat-square" />
+  <img alt="Seguridad" src="https://img.shields.io/badge/CSP-strict_%2B_SHA--256-a64b2a?style=flat-square" />
+  <img alt="Modo de pago" src="https://img.shields.io/badge/PEY__MODE-fixture_verified-8f4700?style=flat-square" />
+</p>
 
-Proveedores de tres tipos (**HUMAN**, **COMPUTE**, **AGENT**, siempre con un operador humano responsable) publican servicios u ofertan en encargos. Cada adjudicación produce un **contrato versionado** que ambas partes firman por su hash; las entregas y la aceptación quedan ligadas a esa versión exacta y a un registro de auditoría encadenado.
+<p>
+  <a href="#capacidades">Capacidades</a> ·
+  <a href="#galeria">Galería</a> ·
+  <a href="#inicio-rapido">Inicio rápido</a> ·
+  <a href="#arquitectura">Arquitectura</a> ·
+  <a href="#evidencia-y-rigor">Evidencia y rigor</a> ·
+  <a href="#alcance-y-licencia">Alcance</a>
+</p>
 
-## Studio: crear y editar tiendas con agentes
+</div>
 
-ISyMarket incluye un Studio conversacional para crear tiendas sobre un documento editable
-(DocumentIR), elegir plantillas y frameworks, organizar bloques y preparar una vista previa.
-El editor permite edición de texto, estilos, visibilidad por dispositivo y deshacer/rehacer.
-Los agentes trabajan sobre el borrador; la publicación queda en manos del comerciante.
+---
 
-El orquestador ejecuta tres etapas deterministas: arquitectura, preparación de imágenes y
-validación estructural del build. Su recibo identifica versión y hashes; **no sustituye una
-revisión visual humana**. Los backends disponibles dependen de la configuración del operador:
-fixture, NVIDIA NIM y las integraciones locales con Codex, Claude Code y AGY.
+> **Interoperabilidad sin confianza implícita. Autonomía sin autoridad ilimitada. Pagos sin custodia ni sacrificio de seguridad.**
 
-**Estado verificado el 2026-12-03:** 173 pruebas pasan, incluyendo navegador Chromium,
-aislamiento entre tiendas, edición e historial, contratos y pagos simulados. TypeScript limpio.
-Los cobros CoDi están verificados con un proveedor **fixture**: **todavía no se ha demostrado
-un cobro productivo con pey**. Este repositorio permite revisar y reproducir la demo; no es
-una certificación de operación financiera en producción.
+<div align="center">
+  <a href="docs/assets/hero-dark.png">
+    <img src="docs/assets/hero-dark.png" alt="Pantalla principal de ISyMarket: hero sin custodia con telemetría CoDi vía Pey y campo magnético interactivo" width="100%" />
+  </a>
+  <br />
+  <sub><em>Captura directa en Chromium @2x (1440×900, tema oscuro, entorno local <code>PEY_MODE=fixture</code> · 2026-12-03).</em></sub>
+</div>
 
-[Guía del editor](GUIA.md) · [Evidencia de auditoría y correcciones](evidence/audit_fixes_20261203/RESULT.md)
+---
 
-## Probar
+## Para quién sirve
+
+ISyMarket cubre dos flujos integrados sobre un mismo núcleo verificable en TypeScript/Bun + SQLite:
+
+1. **Comerciantes y negocios locales (Modo Fácil + Studio CoDIA):** digitalizan catálogo, inventario, POS de mostrador, pedidos y página pública con QR en minutos, sin tocar código y con aprobación humana obligatoria antes de publicar o cobrar.
+2. **Compradores y proveedores en el mercado abierto (`HUMAN`, `COMPUTE`, `AGENT`):** publican encargos, comparan ofertas, firman contratos versionados por su hash SHA-256 y concilian el pago CoDi vía Pey directo a la cuenta del proveedor.
+
+---
+
+<a id="capacidades"></a>
+## Tres pilares
+
+| Pilar | Qué resuelve | Garantía técnica |
+|---|---|---|
+| **01 · Modo Fácil (`/facil`)** | Asistente guiado en 4 pasos (negocio, estilo y fotos, productos, publicación con WhatsApp y QR) con vista previa en vivo para celular y escritorio. | Guardado automático, deshacer/rehacer, importación CSV con validación GTIN y cero publicación automática sin clic humano. |
+| **02 · Studio IA + CoDIA (`/studio`)** | Editor conversacional y visual sobre **DocumentIR**: edita textos, temas, bloques y catálogo con agentes locales o remotos. | Orquestador en 3 etapas (arquitectura, activos y validación de build), versiones inmutables con rollback y CSP estricta sin scripts inline. |
+| **03 · Mercado + Cobro CoDi vía Pey (`/`)** | Contratación de personas, cómputo aislado y agentes respaldados por un operador humano, más cobros QR/Push directos a la CLABE del comercio. | **0% custodia** en ISyMarket, cotizaciones autoritativas en servidor, webhooks verificados y bitácora encadenada con SHA-256. |
+
+---
+
+<a id="galeria"></a>
+## Galería de producto
+
+Todas las imágenes son **capturas directas en Chromium @2x** sobre el servidor local (`127.0.0.1`, `PEY_MODE=fixture`, 2026-12-03), sin mocks estáticos ni edición posterior.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/hero-dark.png">
+        <img src="docs/assets/hero-dark.png" alt="Inicio de ISyMarket con telemetría de 0% custodia y cobro CoDi vía Pey" width="100%" />
+      </a>
+      <br />
+      <strong>Inicio y telemetría (<code>/</code>)</strong><br />
+      <sub>Captura directa @2x · Identidad editorial, badges de protocolo y tarjeta de flujo CoDi sin custodia.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/ecosystem-dark.png">
+        <img src="docs/assets/ecosystem-dark.png" alt="Ecosistema modular y banda oscura de arquitectura de confianza con odómetros" width="100%" />
+      </a>
+      <br />
+      <strong>Ecosistema modular y arquitectura (<code>/</code>)</strong><br />
+      <sub>Captura directa @2x · Módulos editoriales, pills de capacidades y métricas con odómetro al scroll.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/facil-desktop.png">
+        <img src="docs/assets/facil-desktop.png" alt="Modo Fácil de ISyMarket: constructor en 4 pasos con vista previa móvil en vivo" width="100%" />
+      </a>
+      <br />
+      <strong>Modo Fácil en 4 pasos (<code>/facil</code>)</strong><br />
+      <sub>Captura directa @2x · Asistente paso a paso, edición en español natural y vista previa móvil en tiempo real.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/studio-dark.png">
+        <img src="docs/assets/studio-dark.png" alt="Studio IA de ISyMarket en tema obsidiana-pino con campo interactivo y plantillas rápidas" width="100%" />
+      </a>
+      <br />
+      <strong>Studio conversacional CoDIA (<code>/studio</code>)</strong><br />
+      <sub>Captura directa @2x · Consola oscura para diseñar y versionar tiendas sobre DocumentIR con vista previa dividida.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="inicio-rapido"></a>
+## Inicio rápido
+
+**Requisitos:** [Bun](https://bun.sh/) (`>= 1.1`). Para pruebas de navegador se utiliza Chromium/Chrome; para aislamiento del worker local se requiere `bwrap` en Linux. No se requieren claves externas para correr la demo completa en modo fixture.
 
 ```bash
 bun install
 bun test
-bun run scripts/demo_slice.ts                     # E2E sobre HTTP real
-ISYMARKET_DEV_SIGNUP=1 ISYMARKET_AGENT_FIXTURE=1 bun run src/api/main.ts
-# Studio: http://127.0.0.1:8787/studio · panel clásico: http://127.0.0.1:8787
-# Cobros desactivados; agente fixture sin claves externas
-ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture PEY_ACCOUNT_OWNER_HANDLE=ana ISYMARKET_DB=data/fixture.sqlite bun run src/api/main.ts  # cobros sintéticos rotulados
-bun run scripts/demo_payment_fixture.ts           # E2E de cobro sobre HTTP real
-bun run scripts/ui_payment_check.ts               # cobro en la UI con Chrome
+ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run src/api/main.ts
 ```
 
-Requisitos: Bun; las pruebas de navegador usan Google Chrome en `/usr/bin/google-chrome`.
-Las pruebas del worker/build local necesitan `bwrap`. Las claves externas se configuran
-mediante variables de entorno propias; no se incluyen en el repositorio. Los backends CLI
-son integraciones locales para el operador con su propia sesión.
+**Resultado esperado al iniciar:**
+- Servidor HTTP activo en `http://127.0.0.1:8787` (puedes cambiar el puerto con `PORT=8788`).
+- Inicio y mercado abierto: `http://127.0.0.1:8787/`
+- Modo Fácil (4 pasos + vista previa + CoDIA): `http://127.0.0.1:8787/facil`
+- Studio IA (consola conversacional): `http://127.0.0.1:8787/studio`
+- En la barra superior aparece el aviso explícito de `MODO FIXTURE` y el botón **Nueva cuenta** (activo solo con `ISYMARKET_DEV_SIGNUP=1`).
 
-En el panel clásico: «+ cuenta» crea cuentas de demo (sólo con `ISYMARKET_DEV_SIGNUP=1`). Crea una cuenta compradora y otra proveedora, cambia entre ellas con el selector.
+<details>
+<summary>Recorridos E2E, pagos simulados, MCP y Docker</summary>
 
-## Documentación
-[AGENTS.md](AGENTS.md) · [Arquitectura](docs/ARCHITECTURE.md) · [Amenazas](docs/THREAT_MODEL.md) · [API](docs/API.md) · [MCP](docs/MCP.md) · [Pagos](docs/PAYMENTS.md) · [Escrow (simulado)](docs/ESCROW.md) · [Aceptación](docs/ACCEPTANCE.md) · [Hackatón](docs/HACKATHON.md) · [Roadmap](docs/ROADMAP.md) · [Investigación](docs/RESEARCH.md) · [ADR](docs/adr/) · [Bitácora](docs/LOG.md)
+```bash
+# Verificación de tipos y suite completa
+bunx tsc --noEmit
+bun test
 
-ISyMarket no es un producto de pey ni de Banco de México.
+# E2E sobre HTTP real (mercado + contratos + entregas)
+bun run scripts/demo_slice.ts
 
-## Alcance de la publicación
+# E2E de cobro CoDi sintético (PEY_MODE=fixture)
+bun run scripts/demo_payment_fixture.ts
 
-Se publica el código y su historial de commits. `data/`, bases SQLite, archivos `.env`,
-credenciales y dependencias instaladas se excluyen con `.gitignore`. Las capturas de evidencia
-muestran escenarios de prueba; una confirmación simulada no representa un cobro real.
+# Verificación visual de cobro en navegador
+bun run scripts/ui_payment_check.ts
 
-El proyecto conserva `UNLICENSED` en su manifiesto; las dependencias y recursos de terceros
-mantienen sus propias licencias y atribuciones en `vendor/`.
+# Auditoría de seguridad / XSS / CSP
+bash scripts/security_evidence.sh
+
+# Servidor MCP de comercio / workbench (stdio)
+bun run src/mcp/commerce.ts
+bun run src/mcp/workbench_stdio.ts
+```
+
+**Variables de entorno principales:**
+- `PORT`, `HOST`: enlace HTTP (por defecto `127.0.0.1:8787`).
+- `ISYMARKET_DB`: ruta de la base SQLite (excluida en `.gitignore`).
+- `ISYMARKET_DEV_SIGNUP=1`: habilita creación rápida de cuentas de demostración en local.
+- `PEY_MODE`: `off` (por defecto) o `fixture` (cobros sintéticos claramente rotulados).
+- `ISYMARKET_AGENT_FIXTURE=1`: agente local determinista sin claves externas. Los backends externos (NVIDIA NIM, Codex, Claude Code, AGY) usan las credenciales propias del operador.
+
+</details>
+
+---
+
+<a id="arquitectura"></a>
+## Arquitectura y fronteras de seguridad
+
+- **Núcleo DocumentIR (`src/commerce/`):** toda tienda publicada se compila desde un documento tipado e inmutable con sanitización estricta (`src/core/sanitize.ts`), control de derechos sobre activos (`src/commerce/assets.ts`) y cotización autoritativa en servidor (`src/commerce/quote.ts`).
+- **CSP estricta y aislamiento:** el frontend sirve CSS/JS externos sin scripts inline; cualquier contenido generado por usuarios, ofertas, entregas o agentes se marca y trata como no confiable (`untrusted`).
+- **Zero-custody por diseño:** ISyMarket genera la orden de cobro y verifica el webhook entrante con integridad criptográfica; los fondos se liquidan de banco a banco vía CoDi/Pey sin pasar por cuentas de ISyMarket.
+- **Superficie MCP (`src/mcp/`):** expone herramientas de comercio y workbench por stdio bajo el mismo modelo de permisos y aprobación humana.
+
+---
+
+<a id="evidencia-y-rigor"></a>
+## Evidencia y rigor de verificación (Hackatón ISyCo)
+
+| Capacidad / Gate | Estado | Evidencia verificada (2026-12-03) |
+|---|---|---|
+| Compilación TypeScript (`bunx tsc --noEmit`) | `PASS` | `0` errores en todo el árbol. |
+| Suite automatizada (`bun test`) | `PASS` | **197 pass / 0 fail** en 28 archivos (comercio, DocumentIR, conversación, Modo Fácil, framework E2E, aislamiento entre tiendas, contratos y pagos fixture). |
+| Interfaz responsive (escritorio `1440×900` y móvil `390×844`) | `PASS` | Verificado en Chromium sobre `/`, `/facil` y `/studio`: `overflow: false`, `0` errores de consola, `prefers-reduced-motion` respetado. |
+| Seguridad XSS / CSP y auditoría | `PASS` | [evidence/audit_fixes_20261203/RESULT.md](evidence/audit_fixes_20261203/RESULT.md) · `evidence/security/xss/` · `scripts/security_evidence.sh`. |
+| Flujo de cobro CoDi sintético (`PEY_MODE=fixture`) | `PASS` | `scripts/demo_payment_fixture.ts` + capturas en `evidence/phase2_ui/` y `evidence/phase4_ui/`. |
+| Liquidación financiera productiva con Pey / Banxico | `NOT_DEMONSTRATED` | No se ha ejecutado un cobro real con dinero productivo; todas las confirmaciones de demo corresponden a `PEY_MODE=fixture`. |
+
+**Documentación técnica completa:**
+[AGENTS.md](AGENTS.md) · [Guía del editor](GUIA.md) · [Arquitectura](docs/ARCHITECTURE.md) · [Modelo de amenazas](docs/THREAT_MODEL.md) · [API](docs/API.md) · [MCP](docs/MCP.md) · [Pagos](docs/PAYMENTS.md) · [Escrow simulado](docs/ESCROW.md) · [Aceptación](docs/ACCEPTANCE.md) · [Hackatón](docs/HACKATHON.md) · [Roadmap](docs/ROADMAP.md) · [Investigación](docs/RESEARCH.md) · [ADR](docs/adr/) · [Bitácora](docs/LOG.md)
+
+---
+
+<a id="alcance-y-licencia"></a>
+## Alcance de la publicación y avisos
+
+- **Aviso de independencia:** ISyMarket es un proyecto independiente; **no tiene afiliación oficial con Pey ni con Banco de México (Banxico)** y **no custodia fondos**.
+- **Alcance de la demo:** este repositorio permite auditar el código y reproducir los flujos de tienda, Studio, mercado y cobros simulados; no constituye una certificación de operación financiera en producción.
+- **Higiene del repositorio:** `data/`, bases SQLite, archivos `.env`, credenciales y `node_modules/` se excluyen mediante `.gitignore`.
+- **Licencia:** el proyecto conserva `UNLICENSED` en `package.json`; las dependencias y recursos de terceros mantienen sus licencias y atribuciones originales en `vendor/`.

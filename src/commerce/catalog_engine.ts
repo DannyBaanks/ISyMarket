@@ -108,15 +108,15 @@ export function getGlobalProduct(db: DB, id: string) {
   return { ...row, aliases: JSON.parse(row.aliases || "[]") as string[] };
 }
 
-/** Sync available merchant_offers into site_products (draft) so WebBench & Vitrina stay consistent without touching live published versions. */
+/** Sync available merchant_offers into site_products (draft) while preserving existing variants and shippable flags. */
 function syncSiteProductsFromOffers(db: DB, siteId: string, now: string) {
   const offers = db
     .query("SELECT sku, name, description, category, price_cents, image_url, available FROM merchant_offers WHERE site_id = ? ORDER BY created_at, sku")
     .all(siteId) as Array<{ sku: string; name: string; description: string; category: string; price_cents: number; image_url: string; available: number }>;
   for (const [pos, o] of offers.entries()) {
     db.query(
-      `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, active, position, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, active, position, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,'[]',1,?,?,?,?)
        ON CONFLICT (site_id, sku) DO UPDATE SET name = excluded.name, description = excluded.description, category = excluded.category,
          price_cents = excluded.price_cents, image_url = excluded.image_url, active = excluded.active, position = excluded.position, updated_at = excluded.updated_at`,
     ).run(newId("prd"), siteId, o.sku, o.name, o.description, o.category, o.price_cents, o.image_url, o.available, pos, now, now);

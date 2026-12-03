@@ -1,0 +1,96 @@
+export interface StyleOption {
+  id: string;
+  label: string;
+  desc: string;
+  bg: string;
+  surface: string;
+  text: string;
+}
+
+export interface ColorPalette {
+  id: string;
+  label: string;
+  hex: string;
+}
+
+export interface ButtonSizeSpec {
+  label: string;
+  pad: string;
+  fontSize: string;
+  radius: string;
+  smPad: string;
+  smFontSize: string;
+}
+
+export interface SampleProduct {
+  name: string;
+  price_cents: number;
+  category: string;
+  description: string;
+  variants: Array<{ label: string; options: string[] }>;
+  shippable: boolean;
+}
+
+export interface BusinessPreset {
+  id: string;
+  title: string;
+  examples: string;
+  defaultTheme: string;
+  defaultAccent: string;
+  tagline: string;
+  about: string;
+  faq: Array<{ q: string; a: string }>;
+  sampleProducts: SampleProduct[];
+}
+
+export interface OnboardingTask {
+  id: string;
+  step: number;
+  target: string;
+  title: string;
+  tip: string;
+  done: boolean;
+}
+
+export declare const RESERVED_SLUGS: Set<string>;
+export declare const STYLE_OPTIONS: StyleOption[];
+export declare const COLOR_PALETTES: ColorPalette[];
+export declare const BUTTON_SIZE_OPTIONS: Record<"sm" | "md" | "lg", ButtonSizeSpec>;
+export declare const BUSINESS_PRESETS: BusinessPreset[];
+
+export declare function getPresetById(id: string): BusinessPreset;
+export declare function slugifyStoreName(name: string, fallbackSuffix?: string): string;
+export declare function parsePriceToCents(raw: unknown): { ok: boolean; cents: number; error: string | null };
+export declare function formatMxn(cents: number): string;
+export declare function generateSku(name: string, index?: number, existingSkus?: string[]): string;
+export declare function parseVariantsLine(text: string, label?: string): Array<{ label: string; options: string[] }>;
+export declare function cleanWhatsAppDigits(raw: unknown): string;
+export declare function buildWhatsAppShareUrl(storeName: string, storeUrl: string): string;
+export declare function computePublishChecklist(draft: Record<string, unknown>): {
+  items: Array<{ id: string; label: string; done: boolean; required: boolean; step: number }>;
+  requiredDone: number;
+  totalRequired: number;
+  canPublish: boolean;
+};
+export declare function computeOnboardingTasks(
+  draft: Record<string, unknown>,
+  meta?: { presetTouched?: boolean; styleTouched?: boolean; published?: boolean },
+): {
+  tasks: OnboardingTask[];
+  completedCount: number;
+  totalCount: number;
+  percent: number;
+  allDone: boolean;
+  nextTask: OnboardingTask | null;
+};
+export declare function applyProposedActionsToDraft(
+  draft: Record<string, unknown>,
+  actions?: Array<Record<string, unknown>>,
+): {
+  nextDraft: Record<string, any>;
+  applied: string[];
+  docTokens: Record<string, string>;
+};
+export declare function renderLocalPreviewHtml(draft: Record<string, unknown>): string;
+export declare function encodeQrMatrix(text: string): Uint8Array[];
+export declare function renderQrSvg(text: string, opts?: { size?: number; fg?: string; bg?: string; quiet?: number }): string;

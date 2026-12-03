@@ -1,6 +1,6 @@
 {
   "run": "phase4_store_ui_fixture",
-  "at": "2026-12-02T19:57:51.858Z",
+  "at": "2026-12-02T23:33:43.302Z",
   "result": "PASS",
   "checks": {
     "publish": {

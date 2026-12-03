@@ -1,9 +1,10 @@
 import { invalid } from "../core/util";
+import { sanitizeSafeCss } from "../core/sanitize";
 
 /*
- ISyMarket Design Engine — Safe creative design layer for DocumentIR.
- Supports 3D CSS/GPU backdrops, entrance animations, and strictly sanitized custom CSS.
- Zero external URLs, zero scripts, 100% compatible with SITE_CSP and prefers-reduced-motion.
+ ISyMarket Design Engine — Safe creative design layer & Capability Profile Registry for DocumentIR.
+ Supports 3D CSS/GPU backdrops, entrance animations, and escape-proof sanitized custom CSS.
+ Zero external URLs, hash-verified scripts (no unsafe-inline), 100% compatible with SITE_CSP and prefers-reduced-motion.
 */
 
 export const BUILD_MODES = ["editorial", "storefront", "spa", "showcase_3d"] as const;
@@ -16,6 +17,20 @@ export interface FrameworkSpec {
   summary: string;
   defaultBackdrop: BackdropPreset;
   defaultIntro: IntroAnimation;
+  allowed_capabilities: readonly string[];
+  visual_editing_level: "full" | "props_and_layout" | "slots_only";
+  security_envelope: {
+    csp_script_policy: "none" | "strict-hash";
+    max_custom_css_bytes: number;
+    opaque_sandbox: true;
+  };
+  compute_cost: {
+    client_js_kb_budget: number;
+    gpu_recommended: boolean;
+  };
+  limitations: readonly string[];
+  compatible_upgrade_to: readonly BuildMode[];
+  compatible_downgrade_to: readonly BuildMode[];
 }
 
 export const FRAMEWORK_REGISTRY: readonly FrameworkSpec[] = [
@@ -23,33 +38,61 @@ export const FRAMEWORK_REGISTRY: readonly FrameworkSpec[] = [
     id: "editorial",
     label: "Editorial IR",
     badge: "Clásico",
-    summary: "Diseño editorial limpio, ligero y 100% determinista.",
+    summary: "Diseño editorial limpio, ligero, 0 KB de JS cliente y 100% determinista.",
     defaultBackdrop: "none",
     defaultIntro: "none",
+    allowed_capabilities: ["ir.layout", "css.tokens", "commerce.bindings"],
+    visual_editing_level: "full",
+    security_envelope: { csp_script_policy: "none", max_custom_css_bytes: 12000, opaque_sandbox: true },
+    compute_cost: { client_js_kb_budget: 0, gpu_recommended: false },
+    limitations: ["Sin filtros cliente ni interactividad JS en página"],
+    compatible_upgrade_to: ["storefront", "spa", "showcase_3d"],
+    compatible_downgrade_to: [],
   },
   {
     id: "storefront",
     label: "Storefront Moderno",
     badge: "Conversión",
-    summary: "Hero de alto impacto, tarjetas con zoom suave, badges y micro-interacciones CSS.",
+    summary: "Hero de alto impacto, tarjetas con zoom suave, header sticky y micro-interacciones CSS (0 KB JS).",
     defaultBackdrop: "aurora_mesh",
     defaultIntro: "hero_rise",
+    allowed_capabilities: ["ir.layout", "css.tokens", "css.motion", "commerce.bindings"],
+    visual_editing_level: "full",
+    security_envelope: { csp_script_policy: "none", max_custom_css_bytes: 12000, opaque_sandbox: true },
+    compute_cost: { client_js_kb_budget: 0, gpu_recommended: false },
+    limitations: ["Interactividad limitada a CSS y navegación hacia /tienda/<slug>"],
+    compatible_upgrade_to: ["spa", "showcase_3d"],
+    compatible_downgrade_to: ["editorial"],
   },
   {
     id: "spa",
     label: "SPA Interactiva",
     badge: "Filtros en vivo",
-    summary: "Catálogo interactivo con buscador instantáneo y filtros por categoría sin CDN externo.",
+    summary: "Catálogo interactivo con buscador instantáneo y filtros por categoría sin CDN externo (script verificado por hash CSP).",
     defaultBackdrop: "radial_pulse",
     defaultIntro: "curtain_reveal",
+    allowed_capabilities: ["ir.layout", "css.tokens", "css.motion", "js.trusted_islands", "commerce.bindings"],
+    visual_editing_level: "full",
+    security_envelope: { csp_script_policy: "strict-hash", max_custom_css_bytes: 12000, opaque_sandbox: true },
+    compute_cost: { client_js_kb_budget: 2, gpu_recommended: false },
+    limitations: ["Estado cliente acotado a filtros/búsqueda del catálogo; el checkout corre en servidor"],
+    compatible_upgrade_to: ["showcase_3d"],
+    compatible_downgrade_to: ["storefront", "editorial"],
   },
   {
     id: "showcase_3d",
     label: "Showcase 3D",
     badge: "3D / Glass",
-    summary: "Escena 3D GPU, tarjetas con profundidad y glassmorphism con fallback reduced-motion.",
+    summary: "Escena CSS 3D perspectiva, tarjetas con profundidad y glassmorphism con degradación automática prefers-reduced-motion.",
     defaultBackdrop: "grid_3d",
     defaultIntro: "zoom_3d",
+    allowed_capabilities: ["ir.layout", "css.tokens", "css.motion", "css.perspective_3d", "commerce.bindings"],
+    visual_editing_level: "full",
+    security_envelope: { csp_script_policy: "none", max_custom_css_bytes: 12000, opaque_sandbox: true },
+    compute_cost: { client_js_kb_budget: 0, gpu_recommended: true },
+    limitations: ["Efectos 3D basados en perspectiva CSS (sin shaders WebGL arbitrarios en el documento)"],
+    compatible_upgrade_to: [],
+    compatible_downgrade_to: ["spa", "storefront", "editorial"],
   },
 ] as const;
 
@@ -100,10 +143,10 @@ export function compileFrameworkLayer(mode: BuildMode, opts: { isEditor?: boolea
 .ism-card[data-spa-hidden="1"]{display:none!important}
 .ism-spa-empty{grid-column:1/-1;text-align:center;padding:24px;color:var(--color-muted,#6b7280);font-size:.92rem}
 `;
-    // Trusted local SPA filter/search controller: zero eval, zero external calls, never emitted in editor mode
+    // Trusted local SPA filter/search controller: zero eval, zero external calls, hash-verified by CSP, never emitted in editor mode
     const script = opts.isEditor
       ? ""
-      : `<script>(function(){var grids=document.querySelectorAll('.ism-grid');grids.forEach(function(grid){var cards=[].slice.call(grid.querySelectorAll('.ism-card'));if(cards.length<2)return;var cats=['Todos'];cards.forEach(function(c){var el=c.querySelector('.ism-card-cat');var t=el?el.textContent.trim():'';if(t&&cats.indexOf(t)<0)cats.push(t);});var bar=document.createElement('div');bar.className='ism-spa-bar';var inp=document.createElement('input');inp.type='search';inp.className='ism-spa-search';inp.placeholder='Buscar productos...';inp.setAttribute('aria-label','Buscar productos');var pills=document.createElement('div');pills.className='ism-spa-pills';var activeCat='Todos';var empty=document.createElement('div');empty.className='ism-spa-empty';empty.textContent='No hay productos que coincidan con tu filtro.';empty.style.display='none';grid.appendChild(empty);function apply(){var q=inp.value.trim().toLowerCase();var shown=0;cards.forEach(function(c){var catEl=c.querySelector('.ism-card-cat');var cat=catEl?catEl.textContent.trim():'';var txt=(c.textContent||'').toLowerCase();var ok=(activeCat==='Todos'||cat===activeCat)&&(!q||txt.indexOf(q)>=0);c.setAttribute('data-spa-hidden',ok?'0':'1');if(ok)shown++;});empty.style.display=shown?'none':'block';}cats.forEach(function(cat){var b=document.createElement('button');b.type='button';b.className='ism-spa-pill'+(cat==='Todos'?' active':'');b.textContent=cat;b.addEventListener('click',function(){activeCat=cat;pills.querySelectorAll('.ism-spa-pill').forEach(function(x){x.classList.toggle('active',x===b);});apply();});pills.appendChild(b);});inp.addEventListener('input',apply);bar.appendChild(inp);if(cats.length>1)bar.appendChild(pills);grid.parentNode.insertBefore(bar,grid);});})();</script>`;
+      : `<script data-isymarket-trusted="1">(function(){var grids=document.querySelectorAll('.ism-grid');grids.forEach(function(grid){var cards=[].slice.call(grid.querySelectorAll('.ism-card'));if(cards.length<2)return;var cats=['Todos'];cards.forEach(function(c){var el=c.querySelector('.ism-card-cat');var t=el?el.textContent.trim():'';if(t&&cats.indexOf(t)<0)cats.push(t);});var bar=document.createElement('div');bar.className='ism-spa-bar';var inp=document.createElement('input');inp.type='search';inp.className='ism-spa-search';inp.placeholder='Buscar productos...';inp.setAttribute('aria-label','Buscar productos');var pills=document.createElement('div');pills.className='ism-spa-pills';var activeCat='Todos';var empty=document.createElement('div');empty.className='ism-spa-empty';empty.textContent='No hay productos que coincidan con tu filtro.';empty.style.display='none';grid.appendChild(empty);function apply(){var q=inp.value.trim().toLowerCase();var shown=0;cards.forEach(function(c){var catEl=c.querySelector('.ism-card-cat');var cat=catEl?catEl.textContent.trim():'';var txt=(c.textContent||'').toLowerCase();var ok=(activeCat==='Todos'||cat===activeCat)&&(!q||txt.indexOf(q)>=0);c.setAttribute('data-spa-hidden',ok?'0':'1');if(ok)shown++;});empty.style.display=shown?'none':'block';}cats.forEach(function(cat){var b=document.createElement('button');b.type='button';b.className='ism-spa-pill'+(cat==='Todos'?' active':'');b.textContent=cat;b.addEventListener('click',function(){activeCat=cat;pills.querySelectorAll('.ism-spa-pill').forEach(function(x){x.classList.toggle('active',x===b);});apply();});pills.appendChild(b);});inp.addEventListener('input',apply);bar.appendChild(inp);if(cats.length>1)bar.appendChild(pills);grid.parentNode.insertBefore(bar,grid);});})();</script>`;
     return { css, script };
   }
 
@@ -159,16 +202,9 @@ export interface DesignLayer {
 const HEX_RE = /^#[0-9a-f]{3,8}$/i;
 const MAX_CUSTOM_CSS = 12_000;
 
-/** Fail-closed CSS sanitizer: allows full creative CSS (3D transforms, keyframes, glassmorphism, gradients) while blocking XSS/SSRF vectors. */
+/** Fail-closed CSS sanitizer: blocks CSS hex escapes, comments obfuscation, <style>, @import, url(), expression(), javascript:. */
 export function sanitizeDesignCss(raw: unknown): string {
-  if (raw === undefined || raw === null || raw === "") return "";
-  if (typeof raw !== "string") throw invalid("custom_css must be a string");
-  if (raw.length > MAX_CUSTOM_CSS) throw invalid(`custom_css exceeds ${MAX_CUSTOM_CSS} chars`);
-  const cleaned = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-  if (/<\/?style|<script|@import|@charset|url\s*\(|expression\s*\(|javascript:|behavior\s*:|-moz-binding/i.test(cleaned)) {
-    throw invalid("custom_css contains forbidden construct (no <style>, @import, url(), expression(), or javascript:)");
-  }
-  return cleaned.trim();
+  return sanitizeSafeCss(raw, "custom_css", MAX_CUSTOM_CSS);
 }
 
 export function validateDesignLayer(raw: unknown): DesignLayer | undefined {

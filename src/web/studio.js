@@ -42,12 +42,13 @@ const TOOL_LABELS = {
   site_preview_template: "Generando vista previa de plantilla",
   site_apply_template: "Aplicando plantilla al borrador",
   isymarket_design: "Diseñando experiencia visual (ISyMarket Design)",
-  isymarket_design: "Aplicando diseño 3D / framework",
   studio_orchestrate: "Orquestando Arquitecto + Arte + Auditor",
   "document.get": "Leyendo documento visual",
   "document.patch": "Editando documento visual",
   "document.undo": "Deshaciendo cambio visual",
   "document.redo": "Rehaciendo cambio visual",
+  "framework.list_profiles": "Consultando perfiles del framework",
+  "framework.list_components": "Consultando componentes registrados",
   site_build_preview: "Compilando vista previa",
   site_build_version: "Compilando vista previa",
   "catalog.list": "Revisando catálogo",
@@ -121,6 +122,10 @@ const state = {
   editorSiteId: null,
   editorSelectedId: null,
   editorSelectedRect: null,
+  editorPendingDeleteId: null,
+  frameworkProfiles: [],
+  frameworkComponents: [],
+  activeMedia: [],
   previewUrl: null,
   artifactTab: "preview", // preview | shop | details
   viewport: "desktop",
@@ -196,14 +201,14 @@ function nameFromPrompt(text) {
 async function ensureClientAccount() {
   if (state.account?.token && state.account?.providerId) return state.account;
   let u;
+  const suffix = Math.random().toString(36).slice(2, 7);
   try {
-    u = await api("POST", "/v1/users", { handle: "danny", name: "Danny" }, null);
+    u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, name: "Comerciante Nuevo" }, null);
   } catch (err) {
     if (err.code === "SIGNUP_DISABLED") {
       throw new Error("El registro automático está desactivado en este servidor (ISYMARKET_DEV_SIGNUP=1).");
     }
-    const suffix = Math.random().toString(36).slice(2, 7);
-    u = await api("POST", "/v1/users", { handle: `cliente_${suffix}`, name: "Cliente Nuevo" }, null);
+    throw err;
   }
   const prov = await api("POST", "/v1/providers", { display_name: "Mi Negocio", kind: "HUMAN" }, u.token);
   state.account = { handle: u.user.handle, name: u.user.name, token: u.token, providerId: prov.id };
@@ -218,7 +223,7 @@ function backendOptions() {
   for (const b of state.backends) {
     if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
       for (const spec of b.models) {
-        const [slot, model] = spec.includes(":") ? spec.split(":", 2) : ["danny", spec];
+        const [slot, model] = spec.includes(":") ? spec.split(":", 2) : ["primary", spec];
         const pretty = AGY_MODEL_SHORT[model] || model;
         opts.push({ value: `agy::${spec}`, label: `AGY · ${slot} (${pretty})` });
       }
@@ -318,10 +323,12 @@ async function loadActiveSite(siteId, openArtifact = false) {
     return;
   }
   try {
-    const [site, versions, orders] = await Promise.all([
+    const [site, versions, orders, mediaRes, sessions] = await Promise.all([
       api("GET", `/v1/sites/${siteId}`),
       api("GET", `/v1/sites/${siteId}/versions`).catch(() => []),
       api("GET", `/v1/sites/${siteId}/orders`).catch(() => []),
+      api("GET", `/v1/sites/${siteId}/media`).catch(() => ({ media: [] })),
+      api("GET", `/v1/sites/${siteId}/agent-sessions`).catch(() => []),
     ]);
     let previewUrl = null;
     const activeVersions = Array.isArray(versions) ? versions : [];
@@ -335,7 +342,23 @@ async function loadActiveSite(siteId, openArtifact = false) {
     state.activeSite = site;
     state.activeVersions = activeVersions;
     state.activeOrders = Array.isArray(orders) ? orders : [];
+    state.activeMedia = Array.isArray(mediaRes?.media) ? mediaRes.media : [];
     state.previewUrl = previewUrl;
+    if ((!state.threads[siteId] || !state.threads[siteId].length) && Array.isArray(sessions) && sessions.length) {
+      const restored = [];
+      for (const s of [...sessions].reverse()) {
+        restored.push({ role: "user", text: s.task || "" });
+        restored.push({
+          role: "assistant",
+          text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Sesión ${s.status}`),
+          backend: s.backend,
+          status: s.status === "RUNNING" ? "running" : "done",
+          steps: [],
+        });
+      }
+      state.threads[siteId] = restored;
+      save();
+    }
     if (openArtifact && (state.previewUrl || site.status === "PUBLISHED")) {
       setArtifactOpen(true);
     }
@@ -432,9 +455,17 @@ function renderMessages(forceScroll = false) {
   box.replaceChildren();
 
   if (!thread.length) {
+    const facilHref = state.activeSiteId ? `/facil?site=${encodeURIComponent(state.activeSiteId)}` : "/facil";
     box.append(h("div", { class: "welcome" },
       h("h1", {}, "¿Qué tienda vamos a construir hoy?"),
-      h("p", {}, "Cuéntame qué vendes en lenguaje normal. El agente arma tu diseño, catálogo y vista previa en vivo; tú revisas y publicas cuando te guste."),
+      h("p", {}, "Cuéntame qué vendes en lenguaje normal o usa el asistente guiado paso a paso sin código ni IA."),
+      h("div", { class: "inline-card", style: "margin:0 auto 18px;text-align:left;" },
+        h("div", {},
+          h("strong", {}, "¿Primera vez creando una página?"),
+          h("span", {}, "Arma tu tienda en 4 pasos sencillos con fotos, productos, WhatsApp y código QR para imprimir."),
+        ),
+        h("a", { class: "primary-btn", href: facilHref, style: "text-decoration:none;white-space:nowrap;" }, "Abrir Modo Fácil"),
+      ),
       h("div", { class: "starters" }, ...STARTERS.map((st) =>
         h("button", {
           type: "button",
@@ -700,13 +731,18 @@ function renderDetails(site) {
   const snippet = `<script src="${apiBase}/peyhost.js"></script>\n<script>\n  PeyHost.checkout({\n    api: "${apiBase}",\n    slug: "${site.slug}",\n    items: [{ sku: "${prods[0]?.sku || "SKU-1"}", qty: 1 }],\n    method: "LINK",\n    redirect: true\n  });\n</script>`;
 
   const caps = state.capabilities;
+  const avail = (v) => (v === "available" ? "Disponible" : v === "demo" ? "Modo demo" : v === "live" ? "En vivo" : "No disponible aún");
   const capRows = caps
     ? [
         ["Pagos", `${caps.payments.provider} (${caps.payments.status})`],
-        ["Carrito y precios MXN", "Disponible al publicar"],
-        ["Selector de tallas/variantes", "No disponible aún (usa SKUs separados)"],
-        ["Adjuntar fotos en chat", "No disponible aún"],
-        ["Dominios propios", "No disponible aún"],
+        ["Carrito y cotizador MXN", caps.framework?.public_quote_endpoint ? "Disponible (/quote + /orders)" : "Disponible al publicar"],
+        ["Selector de tallas/variantes", avail(caps.storefront?.product_variants_selector)],
+        ["Envíos y recolección", avail(caps.storefront?.shipping_and_delivery)],
+        ["Adjuntar fotos en chat", avail(caps.catalog_and_assets?.chat_file_attachments)],
+        ["Perfiles de framework", (caps.framework?.profiles || ["editorial", "storefront", "spa", "showcase_3d"]).join(", ")],
+        ["Componentes SDK", `${caps.framework?.registered_components ?? state.frameworkComponents.length} registrados`],
+        ["MCP Commerce HTTP", caps.framework?.commerce_mcp_endpoint || "/mcp/commerce"],
+        ["Dominios propios", avail(caps.hosting?.custom_domains)],
       ].map(([k, v]) => h("div", { class: "detail-row" }, h("span", { class: "detail-muted" }, k), h("strong", {}, v)))
     : [];
 
@@ -1103,6 +1139,10 @@ function wireEvents() {
     b.addEventListener("click", () => {
       state.viewport = b.dataset.vp;
       renderArtifact();
+      if (state.artifactTab === "editor" && state.editorDoc) {
+        renderEditorInspector();
+        renderEditorFloatingBar();
+      }
     });
   }
   $("#publish-btn").addEventListener("click", () => publishVersion(null));
@@ -1738,35 +1778,59 @@ function insertQuickBlock(kind) {
   const root = state.editorDoc?.document?.root;
   if (!root) return;
   const suffix = Math.random().toString(36).slice(2, 6);
-  const templates = {
-    text: {
-      id: `sec_text_${suffix}`,
-      type: "text",
-      props: { heading: "Nueva sección", body: "Haz doble clic aquí para editar este texto directamente en el lienzo." },
+  let node = null;
+  if (kind.startsWith("comp:")) {
+    const compId = kind.slice(5);
+    const meta = state.frameworkComponents.find((c) => c.id === compId);
+    node = {
+      id: `comp_${suffix}`,
+      type: "component",
+      props: {
+        component_id: compId,
+        component_props: meta?.default_props ? JSON.parse(JSON.stringify(meta.default_props)) : {},
+      },
       layout: { width: "wide" },
-      style: { padding: "28px 24px", radius: "16px" },
-    },
-    cta: {
-      id: `sec_cta_${suffix}`,
-      type: "cta",
-      props: { heading: "¿Listo para hacer tu pedido?", body: "Compra en línea y paga directo al negocio con CoDi.", cta_label: "Pedir ahora" },
-      layout: { width: "wide" },
-      style: { padding: "28px 24px", radius: "18px", text_align: "center" },
-    },
-    faq: {
-      id: `sec_faq_${suffix}`,
-      type: "faq",
-      props: { heading: "Preguntas frecuentes", items: [{ q: "¿Cómo hago un pedido?", a: "Elige tus productos y confirma tu pago directo con CoDi." }] },
-      layout: { width: "wide" },
-      style: { padding: "24px", radius: "16px" },
-    },
-  };
-  const node = templates[kind];
+      style: { padding: "12px 0" },
+    };
+  } else {
+    const templates = {
+      text: {
+        id: `sec_text_${suffix}`,
+        type: "text",
+        props: { heading: "Nueva sección", body: "Haz doble clic aquí para editar este texto directamente en el lienzo." },
+        layout: { width: "wide" },
+        style: { padding: "28px 24px", radius: "16px" },
+      },
+      cta: {
+        id: `sec_cta_${suffix}`,
+        type: "cta",
+        props: { heading: "¿Listo para hacer tu pedido?", body: "Compra en línea y paga directo al negocio con CoDi.", cta_label: "Pedir ahora" },
+        layout: { width: "wide" },
+        style: { padding: "28px 24px", radius: "18px", text_align: "center" },
+      },
+      faq: {
+        id: `sec_faq_${suffix}`,
+        type: "faq",
+        props: { heading: "Preguntas frecuentes", items: [{ q: "¿Cómo hago un pedido?", a: "Elige tus productos y confirma tu pago directo con CoDi." }] },
+        layout: { width: "wide" },
+        style: { padding: "24px", radius: "16px" },
+      },
+      image: {
+        id: `sec_img_${suffix}`,
+        type: "image",
+        props: { image_url: state.activeMedia[0]?.url || "", alt: "Imagen de tienda", caption: "Imagen destacada", role: "lifestyle" },
+        layout: { width: "wide" },
+        style: { padding: "16px", radius: "16px" },
+      },
+    };
+    node = templates[kind] || null;
+  }
   if (!node) return;
   const kids = root.children || [];
   const footerIdx = kids.findIndex((c) => c.type === "footer");
   const idx = footerIdx >= 0 ? footerIdx : kids.length;
   state.editorSelectedId = node.id;
+  state.editorPendingDeleteId = null;
   applyEditorOp([{ op: "node.insert", parent_id: root.id, index: idx, node }]);
 }
 
@@ -1775,13 +1839,17 @@ function renderEditorToolbar() {
   const d = state.editorDoc;
   if (!tb || !d) return;
   const curMode = d.document?.build_mode || "editorial";
+  const profileSpec = state.frameworkProfiles.find((p) => p.id === curMode);
   const fwSel = h("select", {
     class: "ed-fw-select",
     "aria-label": "Framework de diseño",
-    title: "Framework / modo de compilación",
+    title: profileSpec ? `${profileSpec.title}: ${profileSpec.description}` : "Framework / modo de compilación",
     onchange: (e) => applyEditorOp([{ op: "framework.set", build_mode: e.target.value, apply_defaults: true }]),
   }, ...FRAMEWORKS_UI.map((fw) => h("option", { value: fw.id, selected: fw.id === curMode }, `Framework: ${fw.label}`)));
 
+  const compOpts = (state.frameworkComponents || []).map((c) =>
+    h("option", { value: `comp:${c.id}` }, `+ Componente: ${c.title}`),
+  );
   const addSel = h("select", {
     class: "ed-fw-select",
     "aria-label": "Añadir bloque al lienzo",
@@ -1791,19 +1859,26 @@ function renderEditorToolbar() {
       if (v) insertQuickBlock(v);
     },
   },
-    h("option", { value: "" }, "+ Bloque"),
+    h("option", { value: "" }, "+ Bloque / Componente"),
     h("option", { value: "text" }, "+ Texto / Historia"),
     h("option", { value: "cta" }, "+ Banner CTA"),
     h("option", { value: "faq" }, "+ Preguntas FAQ"),
+    h("option", { value: "image" }, "+ Bloque de Imagen"),
+    ...compOpts,
   );
+
+  const jsBudget = profileSpec?.compute_cost?.client_js_kb_budget ?? 0;
+  const profileNote = profileSpec
+    ? `${jsBudget} KB JS · ${profileSpec.visual_editing_level || "full"}`
+    : "";
 
   tb.replaceChildren(
     h("div", { class: "ed-row" },
       fwSel,
       addSel,
-      h("span", { class: "detail-muted" }, `rev ${d.revision}`),
     ),
     h("div", { class: "ed-row" },
+      h("span", { class: "detail-muted", id: "editor-profile-meta", title: profileSpec?.security_envelope?.csp_script_policy || "" }, profileNote ? `rev ${d.revision} · ${profileNote}` : `rev ${d.revision}`),
       h("button", { class: "subtle-btn", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, "↶"),
       h("button", { class: "subtle-btn", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, "↷"),
       h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Compilar borrador"),
@@ -1823,18 +1898,24 @@ function renderEditorFloatingBar() {
   if (!bar) return;
   const found = d && state.editorSelectedId ? findNodeInTree(d.document.root, state.editorSelectedId) : null;
   if (!found || found.node.id === d.document.root.id) {
+    state.editorPendingDeleteId = null;
     bar.hidden = true;
     bar.replaceChildren();
     return;
   }
   const { node, parent, index } = found;
+  if (state.editorPendingDeleteId && state.editorPendingDeleteId !== node.id) {
+    state.editorPendingDeleteId = null;
+  }
   const isProtected = node.type === "header" || node.type === "footer";
   const curWidth = node.layout?.width || "full";
   const curRadius = node.style?.radius || "14px";
   const curShadow = node.style?.shadow || "none";
   const curAlign = node.style?.text_align || "left";
-  const isHidden = Boolean(node.responsive?.desktop?.hidden);
+  const bp = state.viewport === "mobile" ? "mobile" : "desktop";
+  const isHidden = Boolean(node.responsive?.[bp]?.hidden);
   const nextShadow = { none: "sm", sm: "md", md: "lg", lg: "none" }[curShadow] || "md";
+  const confirmingDelete = state.editorPendingDeleteId === node.id;
 
   const bgPicker = h("input", {
     type: "color",
@@ -1845,7 +1926,7 @@ function renderEditorFloatingBar() {
   });
 
   bar.replaceChildren(
-    h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type}`),
+    h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type} · ${bp}`),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group" },
       h("button", { class: "efb-btn", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "↑"),
@@ -1887,18 +1968,42 @@ function renderEditorFloatingBar() {
     bgPicker,
     h("span", { class: "efb-sep" }),
     h("button", { class: "efb-btn", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, "⧉"),
-    h("button", { class: "efb-btn" + (isHidden ? " active" : ""), title: isHidden ? "Mostrar bloque" : "Ocultar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHidden }]) }, isHidden ? "👁‍🗨" : "👁"),
     h("button", {
-      class: "efb-btn danger",
-      title: "Eliminar bloque",
+      class: "efb-btn" + (isHidden ? " active" : ""),
+      title: isHidden ? `Mostrar en ${bp}` : `Ocultar en ${bp}`,
       disabled: isProtected,
-      onclick: () => {
-        if (!confirm(`¿Eliminar el bloque "${node.id}"? (Puedes deshacerlo con Ctrl+Z)`)) return;
-        state.editorSelectedId = null;
-        state.editorSelectedRect = null;
-        applyEditorOp([{ op: "node.remove", node_id: node.id }]);
-      },
-    }, "🗑"),
+      onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHidden, breakpoint: bp }]),
+    }, isHidden ? "👁‍🗨" : "👁"),
+    confirmingDelete
+      ? h("span", { class: "efb-group" },
+          h("button", {
+            class: "efb-btn danger active",
+            title: "Confirmar eliminación (reversible con Deshacer)",
+            onclick: () => {
+              state.editorPendingDeleteId = null;
+              state.editorSelectedId = null;
+              state.editorSelectedRect = null;
+              applyEditorOp([{ op: "node.remove", node_id: node.id }]);
+            },
+          }, "Eliminar"),
+          h("button", {
+            class: "efb-btn",
+            title: "Cancelar",
+            onclick: () => {
+              state.editorPendingDeleteId = null;
+              renderEditorFloatingBar();
+            },
+          }, "×"),
+        )
+      : h("button", {
+          class: "efb-btn danger",
+          title: "Eliminar bloque",
+          disabled: isProtected,
+          onclick: () => {
+            state.editorPendingDeleteId = node.id;
+            renderEditorFloatingBar();
+          },
+        }, "🗑"),
   );
   bar.hidden = false;
   positionEditorFloatingBar();
@@ -1927,20 +2032,66 @@ function renderEditorInspector() {
   };
   walk(d.document.root, 0);
 
+  const FRIENDLY_NODE_LABELS = {
+    page: "Página completa",
+    header: "Encabezado",
+    hero: "Portada principal",
+    product_grid: "Tus productos",
+    product_feature: "Producto destacado",
+    text: "Historia / Texto",
+    faq: "Preguntas frecuentes",
+    contact: "Contacto",
+    cta: "Botón de acción",
+    image: "Imagen",
+    footer: "Pie de página",
+    component: "Bloque especial",
+  };
   const treeBox = h("div", {},
-    h("strong", {}, "Estructura"),
-    ...flat.map(({ n, depth }) =>
-      h("button", {
+    h("strong", {}, "Secciones de tu página"),
+    ...flat.map(({ n, depth }) => {
+      const label = n.type === "component"
+        ? (state.frameworkComponents.find((c) => c.id === n.props?.component_id)?.title || n.props?.component_id || "Bloque")
+        : (FRIENDLY_NODE_LABELS[n.type] || n.id);
+      return h("button", {
         type: "button",
         class: "ed-tree-item" + (state.editorSelectedId === n.id ? " sel" : ""),
         style: `padding-left:${8 + depth * 10}px`,
         onclick: () => {
           state.editorSelectedId = n.id;
+          state.editorPendingDeleteId = null;
           $("#editor-frame")?.contentWindow?.postMessage({ type: "isymarket.editor.highlight", nonce: state.editorNonce, nodeId: n.id }, "*");
           renderEditorInspector();
+          renderEditorFloatingBar();
         },
-      }, h("span", {}, n.id), h("span", { class: "detail-muted" }, n.type)),
-    ),
+      }, h("span", {}, label), h("span", { class: "detail-muted" }, n.type === "page" ? "" : FRIENDLY_NODE_LABELS[n.type] ? "" : n.type));
+    }),
+  );
+
+  // Global Design Tokens box
+  const tokens = d.document.tokens || {};
+  const tokenFields = [
+    ["color-bg", "Fondo global", "#faf8f4"],
+    ["color-surface", "Superficie / Tarjetas", "#ffffff"],
+    ["color-primary", "Color principal", "#14532d"],
+    ["color-accent", "Color acento", "#c2410c"],
+    ["color-text", "Color de texto", "#171412"],
+  ];
+  const tokensBox = h("div", { class: "detail-box" },
+    h("h3", {}, "Tokens de marca"),
+    ...tokenFields.map(([key, label, defHex]) => {
+      const curVal = /^#[0-9a-fA-F]{6}$/.test(tokens[key] || "") ? tokens[key] : defHex;
+      const picker = h("input", {
+        type: "color",
+        value: curVal,
+        "data-token": key,
+        "aria-label": label,
+        onchange: (e) => applyEditorOp([{ op: "tokens.set", tokens: { [key]: e.target.value } }]),
+      });
+      return h("div", { class: "detail-row" },
+        h("span", { class: "detail-muted" }, label),
+        h("div", { class: "ed-row" }, h("span", { class: "detail-muted" }, curVal), picker),
+      );
+    }),
   );
 
   const propsBox = h("div", { class: "detail-box" });
@@ -1962,8 +2113,75 @@ function renderEditorInspector() {
       ));
     }
 
-    // Reorder & responsive width
+    // Component SDK props editor
+    if (node.type === "component") {
+      const compId = String(node.props?.component_id || "");
+      const meta = state.frameworkComponents.find((c) => c.id === compId);
+      const curProps = (node.props?.component_props && typeof node.props.component_props === "object") ? { ...node.props.component_props } : {};
+      if (meta?.props_schema) {
+        const inputs = [];
+        const commitCompProps = () => {
+          if (!parent) return;
+          const nextProps = { ...curProps };
+          for (const { pkey, pspec, inp } of inputs) {
+            nextProps[pkey] = pspec.type === "number" ? Number(inp.value) : inp.value;
+          }
+          const nextNode = { ...node, props: { ...node.props, component_props: nextProps } };
+          applyEditorOp([
+            { op: "node.remove", node_id: node.id },
+            { op: "node.insert", parent_id: parent.id, index, node: nextNode },
+          ]);
+        };
+        for (const [pkey, pspec] of Object.entries(meta.props_schema)) {
+          if (pspec.type === "string" || pspec.type === "number") {
+            const inp = h("input", {
+              value: curProps[pkey] ?? pspec.default ?? "",
+              onchange: commitCompProps,
+            });
+            inputs.push({ pkey, pspec, inp });
+            propsBox.append(h("div", { class: "ed-field" },
+              h("label", {}, pspec.label || pkey),
+              inp,
+            ));
+          }
+        }
+        if (inputs.length) {
+          propsBox.append(h("button", { class: "subtle-btn", onclick: commitCompProps }, "Aplicar propiedades"));
+        }
+      }
+    }
+
+    // Asset URL & uploaded media picker for image/hero/header nodes
+    if (node.type === "hero" || node.type === "image" || node.type === "header") {
+      const curUrl = node.type === "header" ? (node.props?.logo_url || "") : (node.props?.image_url || node.props?.url || "");
+      const urlInp = h("input", { placeholder: "/media/... o https://...", value: curUrl });
+      const mediaQuick = state.activeMedia.length
+        ? h("select", {
+            onchange: (e) => {
+              if (!e.target.value) return;
+              urlInp.value = e.target.value;
+              applyEditorOp([{ op: "node.set_asset", node_id: node.id, url: e.target.value, role: node.type === "header" ? "logo" : node.type === "hero" ? "hero" : "lifestyle" }]);
+            },
+          },
+            h("option", { value: "" }, "Elegir foto subida…"),
+            ...state.activeMedia.map((m) => h("option", { value: m.url, selected: m.url === curUrl }, m.filename || m.id)),
+          )
+        : null;
+      propsBox.append(h("div", { class: "ed-field" },
+        h("label", {}, node.type === "header" ? "Logo (URL o foto subida)" : "Imagen del bloque"),
+        urlInp,
+        mediaQuick,
+        h("button", {
+          class: "subtle-btn",
+          onclick: () => applyEditorOp([{ op: "node.set_asset", node_id: node.id, url: urlInp.value.trim(), role: node.type === "header" ? "logo" : node.type === "hero" ? "hero" : "lifestyle" }]),
+        }, "Aplicar imagen"),
+      ));
+    }
+
+    // Reorder & responsive width + breakpoint visibility
     if (parent && node.id !== d.document.root.id) {
+      const bp = state.viewport === "mobile" ? "mobile" : "desktop";
+      const isHiddenBp = Boolean(node.responsive?.[bp]?.hidden);
       const widthSel = h("select", {}, ...["full", "wide", "medium", "narrow"].map((w) => h("option", { value: w, selected: (node.layout?.width || "full") === w }, w)));
       widthSel.addEventListener("change", () => applyEditorOp([{ op: "node.resize", node_id: node.id, width: widthSel.value }]));
       propsBox.append(
@@ -1971,6 +2189,10 @@ function renderEditorInspector() {
         h("div", { class: "ed-row" },
           h("button", { class: "subtle-btn", disabled: index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "Subir"),
           h("button", { class: "subtle-btn", disabled: index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "Bajar"),
+          h("button", {
+            class: "subtle-btn",
+            onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHiddenBp, breakpoint: bp }]),
+          }, isHiddenBp ? `Mostrar (${bp})` : `Ocultar (${bp})`),
         ),
       );
     }
@@ -2007,7 +2229,7 @@ function renderEditorInspector() {
     );
   }
 
-  insp.replaceChildren(treeBox, propsBox);
+  insp.replaceChildren(treeBox, propsBox, tokensBox);
 }
 
 // Capture the target and account at enqueue time. Each write obtains a fresh revision,
@@ -2062,12 +2284,16 @@ async function boot() {
   loadSaved();
   wireEvents();
   try {
-    const [cfg, caps] = await Promise.all([
+    const [cfg, caps, profs, comps] = await Promise.all([
       api("GET", "/v1/config", undefined, null),
       api("GET", "/v1/capabilities", undefined, null).catch(() => null),
+      api("GET", "/v1/framework/profiles", undefined, null).catch(() => ({ profiles: [] })),
+      api("GET", "/v1/framework/components", undefined, null).catch(() => ({ components: [] })),
     ]);
     state.config = cfg;
     state.capabilities = caps;
+    state.frameworkProfiles = profs?.profiles || [];
+    state.frameworkComponents = comps?.components || [];
   } catch {}
   if (state.account?.token) {
     await Promise.all([refreshBackends(), refreshSites()]);
@@ -2083,4 +2309,110 @@ async function boot() {
   }
 }
 
+function mountStudioMagneticField() {
+  const canvas = document.getElementById("studio-field");
+  const pane = canvas?.parentElement;
+  if (!canvas || !pane) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  const palette = ["#47e59a", "#2fd68a", "#52f2a8", "#3a8ef5", "#a78bfa", "#f5b841"];
+  let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
+  let targetX = 0.5, targetY = 0.44, curX = 0.5, curY = 0.44, vx = 0, vy = 0, active = false;
+
+  const rebuild = () => {
+    const r = canvas.getBoundingClientRect();
+    w = Math.max(1, Math.round(r.width));
+    hgt = Math.max(1, Math.round(r.height));
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(hgt * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pts = [];
+    const step = w < 640 ? 38 : 34;
+    for (let y = step * 0.5; y < hgt; y += step) {
+      for (let x = step * 0.5; x < w; x += step) {
+        const jx = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+        const jy = (Math.sin(x * 39.346 + y * 11.135) * 24634.6345) % 1;
+        pts.push({
+          x: x + (jx - 0.5) * 14,
+          y: y + (jy - 0.5) * 14,
+          color: palette[Math.abs(Math.floor(x * 7 + y * 13)) % palette.length],
+        });
+      }
+    }
+  };
+
+  const draw = (t) => {
+    ctx.clearRect(0, 0, w, hgt);
+    const time = t * 0.001;
+    if (!active) {
+      targetX = 0.5 + Math.cos(time * 0.35) * 0.16;
+      targetY = 0.45 + Math.sin(time * 0.28) * 0.12;
+    }
+    vx = (vx + (targetX - curX) * 0.12) * 0.76;
+    vy = (vy + (targetY - curY) * 0.12) * 0.76;
+    curX += vx;
+    curY += vy;
+    const mx = curX * w;
+    const my = curY * hgt;
+    const maxR = Math.min(w, hgt) * 0.52;
+    const ringR = maxR * 0.54;
+
+    for (let i = 0; i < pts.length; i += 1) {
+      const p = pts[i];
+      const dx = p.x - mx;
+      const dy = p.y - my;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR * 1.15) {
+        ctx.fillStyle = "rgba(71, 229, 154, 0.07)";
+        ctx.fillRect(p.x - 0.7, p.y - 0.7, 1.4, 1.4);
+        continue;
+      }
+      const ringBell = Math.exp(-Math.pow((dist - ringR) / (maxR * 0.34), 2));
+      const coreFade = Math.min(1, dist / 52);
+      const strength = ringBell * coreFade;
+      if (strength < 0.03) continue;
+
+      const angle = Math.atan2(dy, dx);
+      const len = 2.4 + strength * 8.5;
+      const thick = 1.4 + strength * 1.4;
+      const push = strength * 8;
+      ctx.save();
+      ctx.translate(p.x + Math.cos(angle) * push, p.y + Math.sin(angle) * push);
+      ctx.rotate(angle);
+      ctx.globalAlpha = 0.12 + strength * 0.56;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.roundRect(-len * 0.5, -thick * 0.5, len, thick, thick * 0.5);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  const loop = (t) => {
+    if (document.hidden) { raf = 0; return; }
+    draw(t);
+    raf = requestAnimationFrame(loop);
+  };
+
+  pane.addEventListener("pointermove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    targetX = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    targetY = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    active = true;
+  }, { passive: true });
+  pane.addEventListener("pointerleave", () => { active = false; }, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !reduced && !raf) raf = requestAnimationFrame(loop);
+  });
+  new ResizeObserver(() => { rebuild(); if (reduced) draw(0); }).observe(canvas);
+  rebuild();
+  if (reduced) draw(0);
+  else raf = requestAnimationFrame(loop);
+}
+
+mountStudioMagneticField();
 boot();

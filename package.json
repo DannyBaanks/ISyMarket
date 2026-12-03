@@ -1,15 +1,27 @@
 {
   "name": "isymarket",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "ISyMarket: marketplace for human, compute and agent work, paid with CoDi via Pey",
+  "description": "ISyMarket: Agentic Commerce Framework & non-custodial CoDi/Pey storefront platform",
   "license": "UNLICENSED",
-  "packageManager": "bun@1.4.2",
+  "bin": {
+    "isymarket": "./src/cli/index.ts"
+  },
+  "exports": {
+    ".": "./src/framework/index.ts",
+    "./framework": "./src/framework/index.ts",
+    "./document": "./src/commerce/document.ts",
+    "./quote": "./src/commerce/quote.ts",
+    "./sanitize": "./src/core/sanitize.ts"
+  },
   "scripts": {
     "start": "bun run src/api/main.ts",
+    "build": "bunx tsc --noEmit",
+    "lint": "bunx tsc --noEmit",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "cli": "bun run src/cli/index.ts",
     "demo:slice": "bun run scripts/demo_slice.ts"
   },
   "devDependencies": {
@@ -23,8 +35,10 @@
     "@anthropic-ai/sdk": "^1.16.0",
     "@fontsource-variable/fraunces": "5.3.0",
     "@fontsource-variable/inter": "5.3.0",
+    "@google/genai": "^3.7.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "three": "0.187.0",
     "zod": "4.6.7"
-  }
+  },
+  "packageManager": "bun@1.4.2"
 }

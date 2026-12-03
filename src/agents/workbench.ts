@@ -13,7 +13,9 @@ import { getMerchantOffer, listMerchantOffers, previewCsvImport, validateOfferIn
 import { accountingSummary, listLedgerEntries, reconcileSiteLedger } from "../commerce/accounting";
 import { FixtureAssetProvider, getAsset, OpenverseAssetProvider, searchAssetCandidates, WikimediaCommonsAssetProvider } from "../commerce/assets";
 import { getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
+import { FRAMEWORK_REGISTRY } from "../commerce/design_engine";
 import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, recommendTemplates } from "../commerce/templates";
+import { ComponentRegistry } from "../framework/components";
 import { runStudioOrchestrator } from "./orchestrator";
 import type { DeploymentCapabilities } from "../core/capabilities";
 
@@ -573,7 +575,7 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
           : "design_showcase";
         const exists = JSON.stringify(current.document.root).includes(`"id":"${blockId}"`);
         if (exists) {
-          ops.push({ op: "node.set_text", node_id: blockId, field: "html", value: args.custom_block_html });
+          ops.push({ op: "node.set_custom_html", node_id: blockId, html: args.custom_block_html });
         } else {
           ops.push({
             op: "node.insert",
@@ -653,6 +655,29 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
     description: "Redo a previously undone document edit on the site draft.",
     parameters: obj({ expected_revision: { type: "integer" } }),
     run: (db, p, siteId, args) => undoRedoSiteDocument(db, p, siteId, "redo", args.expected_revision as number | undefined),
+  },
+  {
+    name: "framework.list_profiles",
+    description:
+      "Discover available ISyMarket capability profiles (editorial, storefront, spa, showcase_3d), their security envelope, JS budget, visual editing level, compute cost, and compatibility paths (read-only).",
+    parameters: obj({}),
+    run: () => ({
+      schema: "isymarket.framework-profiles/v1",
+      profiles: Object.values(FRAMEWORK_REGISTRY),
+    }),
+  },
+  {
+    name: "framework.list_components",
+    description:
+      "Discover registered reusable commercial components (isymarket.component/v1) that can be inserted into DocumentIR as type 'component' with component_id and component_props (read-only).",
+    parameters: obj({ category: { type: "string" }, profile: { type: "string" } }),
+    run: (_db, _p, _siteId, args) => ({
+      schema: "isymarket.component-catalog/v1",
+      components: ComponentRegistry.list({
+        category: typeof args.category === "string" ? (args.category as any) : undefined,
+        profile: typeof args.profile === "string" ? (args.profile as any) : undefined,
+      }),
+    }),
   },
 ];
 
@@ -1049,7 +1074,9 @@ export const AGY_ALLOWED_MODELS = [
   "gemini-4-hydrogen-low",
 ] as const;
 
-export function parseAgySpec(spec: string, fallbackAccount = "danny", fallbackModel = "gemini-4-neon-medium"): { account: string; model: string } {
+const defaultAgyAccount = () => process.env.ISYMARKET_AGY_DEFAULT_ACCOUNT?.trim() || "primary";
+
+export function parseAgySpec(spec: string, fallbackAccount = defaultAgyAccount(), fallbackModel = "gemini-4-neon-medium"): { account: string; model: string } {
   const trimmed = spec.trim();
   if (!trimmed) return { account: fallbackAccount, model: fallbackModel };
   const idx = trimmed.indexOf(":");
@@ -1078,12 +1105,15 @@ export function listAgyAccountModels(realHome = process.env.HOME || homedir(), d
     if (existsSync(regPath)) {
       const reg = JSON.parse(readFileSync(regPath, "utf8")) as { accounts?: Record<string, { mode?: string; quota?: { families?: Record<string, number> } }> };
       const entries = Object.entries(reg.accounts ?? {});
-      // Prefer isolated Pro accounts with Neon quota first (danny, herit), then primary, then hydrogen-only slots
-      const order = ["danny", "herit", "primary", "maydoni", "otra"];
+      const configuredOrder = (process.env.ISYMARKET_AGY_ACCOUNT_ORDER ?? "primary")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       entries.sort(([a], [b]) => {
-        const ia = order.indexOf(a);
-        const ib = order.indexOf(b);
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        const ia = configuredOrder.indexOf(a);
+        const ib = configuredOrder.indexOf(b);
+        if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        return a.localeCompare(b);
       });
       for (const [slot, info] of entries) {
         if (!/^[a-zA-Z0-9_-]{1,32}$/.test(slot)) continue;
@@ -1093,26 +1123,26 @@ export function listAgyAccountModels(realHome = process.env.HOME || homedir(), d
           if (!existsSync(tokPath)) continue;
         }
         const hasClaudeGpt = info?.quota?.families && "claude_gpt" in info.quota.families;
-        const preferredModel = hasClaudeGpt || slot === "primary" || slot === "danny" || slot === "herit" ? defaultModel : "gemini-4-hydrogen-medium";
+        const preferredModel = hasClaudeGpt || slot === "primary" ? defaultModel : "gemini-4-hydrogen-medium";
         add(slot, preferredModel);
       }
     }
   } catch {
     // Fall back to default slot below
   }
-  if (!presets.length) add("primary", defaultModel);
+  if (!presets.length) add(defaultAgyAccount(), defaultModel);
   return presets;
 }
 
 /**
- * Antigravity CLI (`agy`) using an isolated agy-dash account slot (e.g. danny, herit, primary) and
- * an ephemeral HOME containing ONLY the isymarket workbench MCP server. Operator-only, loopback-only.
+ * Antigravity CLI (`agy`) using an isolated account slot and an ephemeral HOME containing ONLY the
+ * isymarket workbench MCP server. Operator-only, loopback-only.
  */
 export class AgyBackend implements AgentBackend {
   readonly id = "agy" as const;
   readonly operatorOnly = true;
   constructor(
-    readonly model = "danny:gemini-4-neon-medium",
+    readonly model = `${defaultAgyAccount()}:gemini-4-neon-medium`,
     private readonly bin = "agy",
     private readonly timeoutMs = 300_000,
     private readonly realHome = process.env.HOME || homedir(),
@@ -1166,7 +1196,7 @@ export class AgyBackend implements AgentBackend {
     return out;
   }
   run(ctx: RunCtx) {
-    const def = parseAgySpec(this.model, "danny", "gemini-4-neon-medium");
+    const def = parseAgySpec(this.model, defaultAgyAccount(), "gemini-4-neon-medium");
     const chosen = ctx.modelOverride ? parseAgySpec(ctx.modelOverride, def.account, def.model) : def;
     const prompt = `${buildSystemPrompt(ctx.capabilities)}\nTus herramientas vienen ÚNICAMENTE del servidor MCP "isymarket" (llama a call_mcp_tool con ServerName="isymarket"). No ejecutes comandos de shell ni modifiques archivos locales.\n\n<instruccion_del_comerciante>\n${ctx.task}\n</instruccion_del_comerciante>`;
     return runCli(
@@ -1229,7 +1259,7 @@ export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ??
   if ((cli.codex || cli.claude || cli.agy) && dbPath === ":memory:") throw new Error("CLI agent backends need an on-disk ISYMARKET_DB");
   if (cli.codex) backends.push(new CodexBackend(env.ISYMARKET_CODEX_MODEL || "default", env.ISYMARKET_CODEX_BIN || "codex"));
   if (cli.claude) backends.push(new ClaudeCodeBackend(env.ISYMARKET_CLAUDE_CODE_MODEL || "default", env.ISYMARKET_CLAUDE_CODE_BIN || "claude"));
-  if (cli.agy) backends.push(new AgyBackend(env.ISYMARKET_AGY_MODEL || "danny:gemini-4-neon-medium", env.ISYMARKET_AGY_BIN || "agy"));
+  if (cli.agy) backends.push(new AgyBackend(env.ISYMARKET_AGY_MODEL || `${defaultAgyAccount()}:gemini-4-neon-medium`, env.ISYMARKET_AGY_BIN || "agy"));
   // Absolute: CLI backends start the MCP server in an empty scratch directory.
   return { backends, operatorHandles, dbPath: dbPath === ":memory:" ? dbPath : resolve(dbPath) };
 }

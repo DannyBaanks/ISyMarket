@@ -3,11 +3,21 @@ import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { actsForProvider } from "../market/catalog";
-import { BuildError, materializeSite } from "./build";
+import { BuildError, builderSocket, materializeSite } from "./build";
 import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
 import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type ProductVariantGroup, type SiteSpec } from "./sitegen";
 import { assertVersionAssetsAllowed, validateImageBinary } from "./assets";
-import { DOCUMENT_COMPILER_VERSION, ASSET_ROLES, compileDocumentToHtml, getSiteDocument, type AssetRole, type DocumentIR } from "./document";
+import {
+  DOCUMENT_COMPILER_VERSION,
+  ASSET_ROLES,
+  compileDocumentToHtml,
+  extractDocumentAssetUrls,
+  getSiteDocument,
+  migrateSpecToDocument,
+  type AssetRole,
+  type DocumentIR,
+} from "./document";
+import { buildSiteCsp } from "../core/sanitize";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -154,6 +164,18 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
            price_cents = excluded.price_cents, image_url = excluded.image_url, variants = excluded.variants, shippable = excluded.shippable,
            active = 1, position = excluded.position, updated_at = excluded.updated_at`,
       ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, pos, now, now);
+      // Keep existing merchant_offers synchronized bidirectionally without wiping inventory or COGS history.
+      db.query(
+        `UPDATE merchant_offers SET name = ?, description = ?, category = ?, price_cents = ?, image_url = ?, available = 1, revision = revision + 1, updated_at = ?
+         WHERE site_id = ? AND sku = ?`,
+      ).run(r.name, r.description, r.category, r.price_cents, r.image_url, now, id, r.sku);
+    }
+    const activeSkus = new Set(rows.map((r) => r.sku));
+    const existingOffers = db.query("SELECT id, sku FROM merchant_offers WHERE site_id = ? AND available = 1").all(id) as Array<{ id: string; sku: string }>;
+    for (const o of existingOffers) {
+      if (!activeSkus.has(o.sku)) {
+        db.query("UPDATE merchant_offers SET available = 0, revision = revision + 1, updated_at = ? WHERE id = ?").run(now, o.id);
+      }
     }
     appendEvent(db, { actor: p.userId, type: "site.products_set", entity: "site", entityId: id, data: { count: rows.length } });
     // Detect unintended reuse of a single photo (e.g. store interior/hero) across multiple SKUs
@@ -283,7 +305,17 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   const spec = JSON.parse(s.spec) as SiteSpec;
   const prods = products(db, id);
   const docRow = db.query("SELECT doc_json, revision FROM site_documents WHERE site_id = ?").get(id) as { doc_json: string; revision: number } | null;
-  const specFingerprint = docRow ? canonical({ ...spec, _document_compiler: DOCUMENT_COMPILER_VERSION, _doc_sha256: sha256Hex(docRow.doc_json) }) : s.spec;
+  const useLegacyWebbench = !docRow && (process.env.ISYMARKET_LEGACY_WEBBENCH === "1" || Boolean(builderSocket()));
+  const compiledDoc: DocumentIR | null = docRow ? (JSON.parse(docRow.doc_json) as DocumentIR) : useLegacyWebbench ? null : migrateSpecToDocument(spec);
+  const docAssetUrls = compiledDoc ? extractDocumentAssetUrls(compiledDoc) : [];
+  const specFingerprint = compiledDoc
+    ? canonical({
+        ...spec,
+        _document_compiler: DOCUMENT_COMPILER_VERSION,
+        _doc_sha256: docRow ? sha256Hex(docRow.doc_json) : sha256Hex(canonical(compiledDoc)),
+        ...(docAssetUrls.length ? { _doc_asset_urls: docAssetUrls } : {}),
+      })
+    : s.spec;
   // Nothing changed since the newest version: hand out a fresh preview link for it instead of
   // minting an identical vN+1 (the UI showed v5, v6, v7 with the same build hash).
   const latest = db.query("SELECT id, spec, products FROM site_versions WHERE site_id = ? ORDER BY n DESC LIMIT 1").get(id) as { id: string; spec: string; products: string } | null;
@@ -293,10 +325,9 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
     return { id: v.id, n: v.n, build_sha256: v.build_sha256, reused: true, preview_url: link.preview_url, preview_expires_at: link.preview_expires_at };
   }
   let built: { files: Array<{ path: string; mime: string; content: Uint8Array; sha256: string }>; buildSha256: string; durationMs: number };
-  if (docRow) {
+  if (compiledDoc) {
     const t0 = performance.now();
-    const doc = JSON.parse(docRow.doc_json) as DocumentIR;
-    const html = compileDocumentToHtml(doc, spec, prods, orderPathFor(s.slug, publicUrl), { animations: spec.animations });
+    const html = compileDocumentToHtml(compiledDoc, spec, prods, orderPathFor(s.slug, publicUrl), { animations: spec.animations });
     const bytes = new TextEncoder().encode(html);
     const hash = sha256Hex(bytes);
     built = {
@@ -416,8 +447,18 @@ export async function rollbackSite(db: DB, p: Principal, id: string, body: Recor
 
 async function activate(db: DB, p: Principal, s: Record<string, any>, versionId: string, action: "PUBLISH" | "ROLLBACK", hosting: HostingProvider) {
   return withSiteLock(s.id, async () => {
-    const vCheck = db.query("SELECT products FROM site_versions WHERE id = ?").get(versionId) as { products: string } | null;
-    if (vCheck) assertVersionAssetsAllowed(db, s.id, vCheck.products);
+    const vCheck = db.query("SELECT spec, products FROM site_versions WHERE id = ?").get(versionId) as { spec: string; products: string } | null;
+    if (vCheck) {
+      const extraUrls: string[] = [];
+      try {
+        const parsedSpec = JSON.parse(vCheck.spec) as Record<string, unknown>;
+        if (typeof parsedSpec.logo_url === "string" && parsedSpec.logo_url) extraUrls.push(parsedSpec.logo_url);
+        if (Array.isArray(parsedSpec._doc_asset_urls)) {
+          for (const u of parsedSpec._doc_asset_urls) if (typeof u === "string" && u) extraUrls.push(u);
+        }
+      } catch {}
+      assertVersionAssetsAllowed(db, s.id, vCheck.products, extraUrls);
+    }
     const files = db.query("SELECT path, sha256, content FROM site_version_files WHERE version_id = ? ORDER BY path").all(versionId) as Array<{ path: string; sha256: string; content: Uint8Array }>;
     let dep;
     try {
@@ -445,20 +486,18 @@ function appendEventTx(db: DB, p: Principal, siteId: string, type: string, data:
 }
 
 /**
- * Response headers for every materialized site file. `sandbox` without allow-same-origin gives the
- * page an opaque origin: its scripts cannot read ISyMarket's storage, cookies or API responses,
- * even though it is served from the same host. Links still navigate (to the order page).
+ * Strict default Content-Security-Policy for materialized sites (zero script-src 'unsafe-inline').
+ * Trusted framework scripts (like SPA filters) receive explicit SHA-256 hashes in fileResponse().
  */
-export const SITE_CSP =
-  "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation; " +
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http: data:; font-src data:; " +
-  "connect-src 'none'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'";
+export const SITE_CSP = buildSiteCsp("");
 
 function fileResponse(f: { mime: string; content: Uint8Array; sha256: string }, extra: Record<string, string> = {}) {
+  const isHtml = f.mime.toLowerCase().includes("text/html");
+  const csp = extra["content-security-policy"] ?? (isHtml ? buildSiteCsp(new TextDecoder().decode(f.content)) : SITE_CSP);
   return new Response(Buffer.from(f.content), {
     headers: {
       "content-type": f.mime,
-      "content-security-policy": SITE_CSP,
+      "content-security-policy": csp,
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "cross-origin-opener-policy": "same-origin",
@@ -511,7 +550,14 @@ export function renderDraftDocumentPreview(
     animations: spec.animations,
   });
   const bytes = new TextEncoder().encode(html);
-  return fileResponse({ mime: "text/html; charset=utf-8", content: bytes, sha256: sha256Hex(bytes) }, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store", ...(nonce ? { "content-security-policy": SITE_CSP.replace("script-src 'unsafe-inline'", "script-src 'self'") } : {}) });
+  return fileResponse(
+    { mime: "text/html; charset=utf-8", content: bytes, sha256: sha256Hex(bytes) },
+    {
+      "x-robots-tag": "noindex, nofollow",
+      "cache-control": "no-store",
+      ...(nonce ? { "content-security-policy": buildSiteCsp(html, { editorMode: true }) } : {}),
+    },
+  );
 }
 
 /** Immutable published snapshot (spec + products) for a live site. Never reads the mutable draft. */

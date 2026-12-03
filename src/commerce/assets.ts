@@ -3,6 +3,7 @@ import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { canonical, conflict, forbidden, invalid, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { actsForProvider } from "../market/catalog";
+import { commitDocumentInTx, scrubAssetUrlFromDocument, type DocumentIR } from "./document";
 import { validateGtin } from "./catalog_engine";
 
 /*
@@ -477,10 +478,14 @@ export function registerAsset(db: DB, p: Principal, siteId: string, body: Regist
   if (body.height !== undefined && (!Number.isInteger(body.height) || body.height < 1 || body.height > MAX_IMAGE_DIMENSION)) {
     throw invalid("invalid height");
   }
+  const matchKind = (body.match_kind ?? "ILLUSTRATIVE") as MatchKind;
+  if (!["EXACT_PRODUCT", "ILLUSTRATIVE", "HERO_AMBIENT"].includes(matchKind)) {
+    throw invalid("match_kind must be EXACT_PRODUCT, ILLUSTRATIVE, or HERO_AMBIENT");
+  }
   const gtin = validateGtin(body.gtin, "gtin");
   const rights = evaluateRights({
     source_kind: body.source_kind,
-    intended_use: body.match_kind,
+    intended_use: matchKind,
     license_code: body.license_code,
     license_url: body.license_url,
     author: body.author,
@@ -524,7 +529,7 @@ export function registerAsset(db: DB, p: Principal, siteId: string, body: Regist
       body.third_party_brand_risk ? 1 : 0,
       rights.decision,
       JSON.stringify(rights.reasons),
-      body.match_kind,
+      matchKind,
       gtin,
       sanitizeUntrustedText(body.alt_text ?? "", 180),
       sanitizeUntrustedText(body.mime ?? "image/jpeg", 40),
@@ -633,6 +638,31 @@ export function revokeAsset(db: DB, p: Principal, siteId: string, assetId: strin
       db.query("UPDATE merchant_offers SET asset_id = NULL, image_url = '', revision = revision + 1, updated_at = ? WHERE site_id = ? AND sku = ?").run(now, siteId, a.sku);
       db.query("UPDATE site_products SET image_url = '', updated_at = ? WHERE site_id = ? AND sku = ?").run(now, siteId, a.sku);
     }
+    const revokedUrl = typeof row.source_url === "string" ? row.source_url : "";
+    if (revokedUrl) {
+      // Also scrub any draft DocumentIR nodes (hero, image, header logo) and spec.logo_url referencing this revoked asset.
+      const docRow = db.query("SELECT doc_json FROM site_documents WHERE site_id = ?").get(siteId) as { doc_json: string } | null;
+      if (docRow) {
+        const parsedDoc = JSON.parse(docRow.doc_json) as DocumentIR;
+        const scrubbed = scrubAssetUrlFromDocument(parsedDoc, revokedUrl);
+        if (scrubbed.changed) {
+          commitDocumentInTx(db, p, siteId, scrubbed.next, {
+            opSummary: `asset.revoked_scrub(${assetId})`,
+            diff: [{ op: "asset.revoked_scrub", asset_id: assetId, url: revokedUrl }],
+          });
+        }
+      }
+      const siteRow = db.query("SELECT spec FROM sites WHERE id = ?").get(siteId) as { spec: string } | null;
+      if (siteRow) {
+        try {
+          const spec = JSON.parse(siteRow.spec) as Record<string, unknown>;
+          if (spec.logo_url === revokedUrl) {
+            spec.logo_url = "";
+            db.query("UPDATE sites SET spec = ?, updated_at = ? WHERE id = ?").run(canonical(spec), now, siteId);
+          }
+        } catch {}
+      }
+    }
     appendEvent(db, { actor: p.userId, type: "asset.revoked", entity: "licensed_asset", entityId: assetId, data: { site_id: siteId, reason, affected_skus: affected.map((a) => a.sku) } });
     return formatAsset(db.query("SELECT * FROM licensed_assets WHERE id = ?").get(assetId) as Record<string, any>);
   }).immediate();
@@ -640,25 +670,32 @@ export function revokeAsset(db: DB, p: Principal, siteId: string, assetId: strin
 
 /**
  * Called by publishSite / rollbackSite before activating a version.
- * Ensures a rollback NEVER resurrects a version referencing a revoked/expired/blocked asset URL.
+ * Ensures a rollback or publish NEVER activates a version referencing a revoked/expired/blocked asset URL
+ * across products, DocumentIR nodes (hero/image/logo), or site spec logo_url.
  */
-export function assertVersionAssetsAllowed(db: DB, siteId: string, productsJson: string) {
+export function assertVersionAssetsAllowed(db: DB, siteId: string, productsJson: string, extraUrls: string[] = []) {
   let prods: Array<{ sku?: string; image_url?: string }> = [];
   try {
     const parsed = JSON.parse(productsJson);
     if (Array.isArray(parsed)) prods = parsed;
   } catch {
-    return;
+    // keep empty prods; still validate extraUrls
   }
-  const urls = prods.map((p) => p.image_url).filter((u): u is string => typeof u === "string" && u.length > 0);
-  if (!urls.length) return;
+  const urlSet = new Set<string>();
+  for (const p of prods) {
+    if (typeof p.image_url === "string" && p.image_url.length > 0) urlSet.add(p.image_url);
+  }
+  for (const u of extraUrls) {
+    if (typeof u === "string" && u.length > 0) urlSet.add(u);
+  }
+  if (!urlSet.size) return;
   const blocked = db
     .query("SELECT id, source_url, rights_decision, revoked_at, expires_at FROM licensed_assets WHERE site_id = ? AND source_url != ''")
     .all(siteId) as Array<{ id: string; source_url: string; rights_decision: string; revoked_at: string | null; expires_at: string | null }>;
   const now = Date.now();
   for (const a of blocked) {
     const forbiddenAsset = a.rights_decision !== "ALLOWED" || Boolean(a.revoked_at) || (Boolean(a.expires_at) && Date.parse(a.expires_at!) <= now);
-    if (forbiddenAsset && urls.includes(a.source_url)) {
+    if (forbiddenAsset && urlSet.has(a.source_url)) {
       throw conflict(`cannot activate version: asset ${a.id} is blocked, revoked or expired`, "ASSET_BLOCKED");
     }
   }

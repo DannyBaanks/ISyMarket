@@ -1,6 +1,6 @@
 {
   "run": "phase4_onboarding_ui_fixture",
-  "at": "2026-12-02T21:20:25.379Z",
+  "at": "2026-12-02T23:34:58.721Z",
   "result": "PASS",
   "checks": {
     "proposed_name": "Panadería La Espiga",
@@ -10,7 +10,7 @@
     "sites_after_proposal": 0,
     "status_after_create": "DRAFT",
     "products_saved": 2,
-    "preview_v1_url": "/preview/ver_01m8wa2jwkagm7f61ww3zbb15b/spv_…/",
+    "preview_v1_url": "/preview/ver_01m8whrqpzhst50y41smd479ap/spv_…/",
     "preview_v1_has_name": true,
     "preview_opaque_origin_storage_blocked": true,
     "public_before_publish": 404,

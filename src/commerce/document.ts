@@ -4,6 +4,7 @@ import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { canonical, conflict, invalid, notFound, nowIso, sha256Hex } from "../core/util";
+import { sanitizeAllowlistHtml, sanitizeSafeCss } from "../core/sanitize";
 import { actsForProvider } from "../market/catalog";
 import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitegen";
 
@@ -20,7 +21,7 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
 */
 
 // Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
-export const DOCUMENT_COMPILER_VERSION = "2026-12-03.1";
+export const DOCUMENT_COMPILER_VERSION = "2026-12-03.2";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -40,6 +41,7 @@ export const NODE_TYPES = [
   "contact",
   "footer",
   "custom_block",
+  "component",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
@@ -96,6 +98,7 @@ export interface DocumentIR {
   build_mode?: BuildMode;
   template_id: string | null;
   template_revision: string | null;
+  template_css?: string;
   tokens: Record<string, string>;
   breakpoints: {
     desktop: { container_max: string; columns: number; padding: string };
@@ -113,6 +116,7 @@ export type DocumentOp =
   | { op: "node.move"; node_id: string; target_parent_id: string; index?: number }
   | { op: "node.resize"; node_id: string; width?: WidthConstraint; max_width?: string; min_height?: string; columns?: number; breakpoint?: "desktop" | "mobile" }
   | { op: "node.set_text"; node_id: string; field: string; value: string }
+  | { op: "node.set_custom_html"; node_id: string; html: string }
   | { op: "node.set_style"; node_id: string; style: NodeStyle; breakpoint?: "desktop" | "mobile" }
   | { op: "node.set_asset"; node_id: string; url: string; role: AssetRole; alt?: string; field?: string }
   | { op: "layout.set_breakpoint"; breakpoint: "desktop" | "mobile"; container_max?: string; columns?: number; padding?: string }
@@ -146,23 +150,12 @@ export function safeHref(v: unknown, field: string): string {
 }
 
 /**
- * Strict sanitizer for controlled custom_block HTML:
- * Strips <script>, <iframe>, <style>, <form>, <input>, <object>, <embed>, event handlers (on*),
- * and javascript:/data: URLs. Allows only structural semantic tags for creative composition.
+ * Strict parser-based allowlist sanitizer for controlled custom_block HTML.
+ * Rejects forbidden active/form/SVG/MathML tags, any on* event handler regardless of separator,
+ * and entity-encoded javascript:/data: URIs.
  */
 export function sanitizeCustomHtml(raw: unknown, field = "custom_block.html"): string {
-  const s = siteText(raw, field, 4000);
-  if (!s) return "";
-  if (/<(script|iframe|object|embed|form|input|textarea|select|button|meta|link|base|style)\b/i.test(s)) {
-    throw invalid(`${field} contains forbidden active or form HTML tags`);
-  }
-  if (/\son[a-z]+\s*=/i.test(s)) {
-    throw invalid(`${field} must not contain inline event handlers`);
-  }
-  if (/(javascript|vbscript|data)\s*:/i.test(s)) {
-    throw invalid(`${field} must not contain javascript/data URIs`);
-  }
-  return s;
+  return sanitizeAllowlistHtml(raw, field, 4000);
 }
 
 export function validateTokens(raw: unknown): Record<string, string> {
@@ -295,6 +288,14 @@ export function validateNode(raw: unknown, seenIds: Set<string>, depth = 0): Doc
       props[k] = siteText(v, `${id}.props.${k}`, 1200);
     } else if (typeof v === "number" || typeof v === "boolean" || v === null) {
       props[k] = v;
+    } else if (k === "component_props" && type === "component" && v && typeof v === "object" && !Array.isArray(v)) {
+      const cleanCompProps: Record<string, unknown> = {};
+      for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+        if (!/^[a-zA-Z0-9_]{1,40}$/.test(ck)) throw invalid(`${id}.props.component_props.${ck}: invalid key`);
+        if (typeof cv === "string") cleanCompProps[ck] = siteText(cv, `${id}.props.component_props.${ck}`, 1200);
+        else if (typeof cv === "number" || typeof cv === "boolean" || cv === null) cleanCompProps[ck] = cv;
+      }
+      props[k] = cleanCompProps;
     } else if (Array.isArray(v)) {
       // Allow simple arrays of strings or {q,a} / {label,href} objects
       if (v.length > 20) throw invalid(`${id}.props.${k} exceeds 20 items`);
@@ -367,11 +368,13 @@ export function validateDocument(raw: unknown): DocumentIR {
   if (root.type !== "page") throw invalid("document.root.type must be 'page'");
   const design = validateDesignLayer(d.design);
   const buildMode = d.build_mode !== undefined ? validateBuildMode(d.build_mode) : undefined;
+  const templateCss = d.template_css !== undefined ? sanitizeSafeCss(d.template_css, "template_css", 16000) : "";
   return {
     schema: DOCUMENT_SCHEMA,
     ...(buildMode ? { build_mode: buildMode } : {}),
     template_id: typeof d.template_id === "string" && d.template_id ? d.template_id : null,
     template_revision: typeof d.template_revision === "string" && d.template_revision ? d.template_revision : null,
+    ...(templateCss ? { template_css: templateCss } : {}),
     tokens,
     breakpoints,
     ...(design ? { design } : {}),
@@ -649,6 +652,13 @@ export function applyOps(doc: DocumentIR, ops: unknown[]): { next: DocumentIR; d
         found.node.props[field] = siteText(o.value, `ops[${idx}].value`, 1200);
       }
       diff.push({ op: opName, target: `${nodeId}.${field}` });
+    } else if (opName === "node.set_custom_html") {
+      const nodeId = String(o.node_id ?? "");
+      const found = findNodeAndParent(next.root, nodeId);
+      if (!found) throw notFound(`node ${nodeId} not found`);
+      if (found.node.type !== "custom_block") throw invalid(`ops[${idx}]: node.set_custom_html only applies to custom_block nodes`);
+      found.node.props.html = sanitizeCustomHtml(o.html, `ops[${idx}].html`);
+      diff.push({ op: opName, target: `${nodeId}.html` });
     } else if (opName === "node.set_style") {
       const nodeId = String(o.node_id ?? "");
       const found = findNodeAndParent(next.root, nodeId);
@@ -999,9 +1009,15 @@ function renderNodeHtml(
   if (hiddenDesktop && node.responsive?.mobile?.hidden && !isEditor) return "";
   const desktopCss = nodeInlineCss(node.responsive?.desktop?.layout, node.responsive?.desktop?.style);
   if (desktopCss || (hiddenDesktop && !isEditor)) desktopRules.push(`[data-node-id="${node.id}"]{${desktopCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hiddenDesktop && !isEditor ? "display:none!important" : ""}}`);
-  const inline = nodeInlineCss(node.layout, node.style);
+  const effectiveLayout = node.type === "product_grid" && node.layout
+    ? { ...node.layout, display: undefined, columns: undefined }
+    : node.layout;
+  const inline = nodeInlineCss(effectiveLayout, node.style);
   if (node.responsive?.mobile) {
-    const mobCss = nodeInlineCss(node.responsive.mobile.layout, node.responsive.mobile.style);
+    const mobLayout = node.type === "product_grid" && node.responsive.mobile.layout
+      ? { ...node.responsive.mobile.layout, display: undefined, columns: undefined }
+      : node.responsive.mobile.layout;
+    const mobCss = nodeInlineCss(mobLayout, node.responsive.mobile.style);
     const hideCss = node.responsive.mobile.hidden && !isEditor ? "display:none!important;" : "";
     if (mobCss || hideCss) mobileRules.push(`[data-node-id="${node.id}"]{${mobCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hideCss}}`);
   }
@@ -1052,8 +1068,14 @@ function renderNodeHtml(
           return `<article class="ism-card" data-sku="${esc(prod.sku)}"><div class="ism-card-media">${media}</div><div class="ism-card-body"><div class="ism-card-cat">${esc(prod.category || "General")}</div><h3>${esc(prod.name)}</h3>${prod.description ? `<p>${esc(prod.description)}</p>` : ""}${varBadges}${shipBadge}<div class="ism-card-foot"><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn-sm" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir</a></div></div></article>`;
         })
         .join("\n");
-      const empty = `<p class="ism-muted">Aún no hay productos activos en el catálogo.</p>`;
-      return `<section id="productos" class="ism-catalog" ${attrs}><div class="ism-sec-head"><h2 data-edit-field="heading">${esc(p.heading || "Productos")}</h2>${p.subheading ? `<p class="ism-muted" data-edit-field="subheading">${esc(p.subheading)}</p>` : ""}</div><div class="ism-grid">${products.length ? cards : empty}</div></section>`;
+      const gridCols = node.layout?.columns;
+      const gridGap = node.layout?.gap;
+      const gridStyleParts: string[] = [];
+      if (gridCols) gridStyleParts.push(`--ism-grid-cols:${gridCols}`);
+      if (gridGap) gridStyleParts.push(`gap:${gridGap}`);
+      const gridStyleAttr = gridStyleParts.length ? ` style="${esc(gridStyleParts.join(";"))}"` : "";
+      const empty = `<div class="ism-text-block"><p class="ism-muted">Aún no hay productos activos en el catálogo.</p></div>`;
+      return `<section id="productos" class="ism-catalog" ${attrs}><div class="ism-sec-head"><h2 data-edit-field="heading">${esc(p.heading || "Productos")}</h2>${p.subheading ? `<p class="ism-muted" data-edit-field="subheading">${esc(p.subheading)}</p>` : ""}</div>${products.length ? `<div class="ism-grid"${gridStyleAttr}>${cards}</div>` : empty}</section>`;
     }
     case "product_feature": {
       const sku = String(p.sku ?? "");
@@ -1087,7 +1109,62 @@ function renderNodeHtml(
       return `<footer class="ism-footer" ${attrs}><p data-edit-field="line"><strong>${esc(p.line || `${spec.name} — ISyMarket`)}</strong></p><p class="ism-muted" data-edit-field="note">${esc(p.note || "Los pagos van directo a la cuenta del negocio. ISyMarket no guarda tu dinero.")}</p></footer>`;
     case "custom_block":
       return `<section class="ism-custom" ${attrs}>${sanitizeCustomHtml(p.html ?? "")}${kidsHtml}</section>`;
+    case "component": {
+      const compId = String(p.component_id ?? "");
+      const compProps = (p.component_props && typeof p.component_props === "object" ? p.component_props : p) as Record<string, unknown>;
+      const rendered = customComponentRenderer
+        ? customComponentRenderer(compId, compProps, { spec, products, orderPath, childrenHtml: kidsHtml })
+        : null;
+      if (rendered !== null) {
+        return `<section class="ism-component" data-component-id="${esc(compId)}" ${attrs}>${sanitizeCustomHtml(rendered, `component(${compId})`)}</section>`;
+      }
+      return `<section class="ism-component ism-text-block" data-component-id="${esc(compId)}" ${attrs}><p class="ism-muted">Componente ${esc(compId || "desconocido")} sin renderizador registrado.</p>${kidsHtml}</section>`;
+    }
   }
+}
+
+export type DocumentComponentRenderer = (
+  componentId: string,
+  props: Record<string, unknown>,
+  ctx: { spec: SiteSpec; products: ProductRow[]; orderPath: string; childrenHtml: string },
+) => string | null;
+
+let customComponentRenderer: DocumentComponentRenderer | null = null;
+
+/** Register a safe renderer callback (used by ComponentRegistry in @isymarket/framework). Output is always allowlist-sanitized. */
+export function setDocumentComponentRenderer(fn: DocumentComponentRenderer | null) {
+  customComponentRenderer = fn;
+}
+
+/** Extract all asset URLs referenced anywhere inside a DocumentIR (hero, image, header logo, etc.). */
+export function extractDocumentAssetUrls(doc: DocumentIR): string[] {
+  const urls = new Set<string>();
+  const walk = (node: DocNode) => {
+    for (const k of ["image_url", "logo_url", "url"]) {
+      const v = node.props?.[k];
+      if (typeof v === "string" && v.trim()) urls.add(v.trim());
+    }
+    for (const c of node.children ?? []) walk(c);
+  };
+  walk(doc.root);
+  return [...urls];
+}
+
+/** Remove a revoked asset URL from all nodes in a DocumentIR (immutably). */
+export function scrubAssetUrlFromDocument(doc: DocumentIR, targetUrl: string): { next: DocumentIR; changed: boolean } {
+  let changed = false;
+  const clone = JSON.parse(JSON.stringify(doc)) as DocumentIR;
+  const walk = (node: DocNode) => {
+    for (const k of ["image_url", "logo_url", "url"]) {
+      if (node.props?.[k] === targetUrl) {
+        node.props[k] = "";
+        changed = true;
+      }
+    }
+    for (const c of node.children ?? []) walk(c);
+  };
+  walk(clone.root);
+  return { next: clone, changed };
 }
 
 export function compileDocumentToHtml(
@@ -1151,19 +1228,19 @@ img{max-width:100%;display:block}
 .ism-hero-media{margin:0;border-radius:var(--radius-card,14px);overflow:hidden}
 .ism-hero-media img{width:100%;aspect-ratio:4/3;object-fit:cover}
 .ism-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.ism-btn,.ism-btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;border-radius:10px;background:var(--color-accent,#2563eb);color:#fff;text-decoration:none;font-weight:600;font-size:.94rem;border:0}
-.ism-btn-sm{padding:7px 13px;font-size:.86rem}
-.ism-btn-ghost{display:inline-flex;align-items:center;justify-content:center;padding:10px 16px;border-radius:10px;border:1px solid var(--color-border,#e5e7eb);color:var(--color-text,#1f2937);text-decoration:none;font-weight:500;font-size:.92rem;background:transparent}
-.ism-grid{display:grid;grid-template-columns:repeat(${doc.breakpoints.desktop.columns},minmax(0,1fr));gap:18px;margin-top:14px}
+.ism-nav a.ism-btn,.ism-btn,.ism-btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 18px);border-radius:var(--btn-radius,10px);background:var(--color-accent,#2563eb);color:#fff;text-decoration:none;font-weight:600;font-size:var(--btn-font-size,.94rem);border:0}
+.ism-btn-sm{padding:var(--btn-sm-pad,7px 13px);font-size:var(--btn-sm-font-size,.86rem)}
+.ism-btn-ghost{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 16px);border-radius:var(--btn-radius,10px);border:1px solid var(--color-border,#e5e7eb);color:var(--color-text,#1f2937);text-decoration:none;font-weight:500;font-size:var(--btn-font-size,.92rem);background:transparent}
+.ism-grid{display:grid;grid-template-columns:repeat(var(--ism-grid-cols,${doc.breakpoints.desktop.columns}),minmax(0,1fr));gap:18px;margin-top:14px}
 .ism-card{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);border-radius:var(--radius-card,14px);overflow:hidden;display:flex;flex-direction:column}
 .ism-card-media{aspect-ratio:4/3;background:var(--color-bg,#fff);overflow:hidden}
 .ism-prod-img{width:100%;height:100%;object-fit:cover}
 .ism-prod-ph,.ism-ph{width:100%;height:100%;min-height:150px;display:grid;place-items:center;padding:16px;text-align:center;color:var(--color-muted,#6b7280);background:var(--color-bg,#fff);font-weight:600}
 .ism-card-body{padding:14px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
 .ism-card-cat{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--color-muted,#6b7280)}
-.ism-card-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ism-card-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ism-var-list{display:flex;flex-wrap:wrap;gap:6px}
-.ism-chip{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid var(--color-border,#e5e7eb);color:var(--color-muted,#6b7280)}
+.ism-chip{display:inline-block;font-size:.74rem;padding:3px 8px;border-radius:8px;border:1px solid var(--color-border,#e5e7eb);color:var(--color-muted,#6b7280);line-height:1.35}
 .ism-chip-pickup{border-style:dashed}
 .ism-text-block,.ism-contact,.ism-faq{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);border-radius:var(--radius-card,14px);padding:26px}
 .ism-faq-item{border-top:1px solid var(--color-border,#e5e7eb);padding:10px 0}
@@ -1174,20 +1251,31 @@ img{max-width:100%;display:block}
 .ism-figure{margin:0}
 .ism-figure img{border-radius:var(--radius-card,14px)}
 .ism-figure figcaption{font-size:.82rem;color:var(--color-muted,#6b7280);margin-top:6px}
+.ism-promo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:22px 26px;border-radius:var(--radius-card,16px);background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb)}
+.ism-promo-copy{flex:1 1 280px}
+.ism-promo-badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;letter-spacing:.08em;background:var(--color-accent,#2563eb);color:#fff;margin-bottom:8px}
+.ism-comp-stack{display:grid;gap:14px}
+.ism-trust-grid,.ism-quotes-grid,.ism-spotlight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.ism-trust-card,.ism-quote-card,.ism-spotlight-card{margin:0;padding:18px;border-radius:var(--radius-card,14px);background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb)}
+.ism-trust-kicker{display:block;font-size:.76rem;letter-spacing:.08em;color:var(--color-accent,#2563eb);margin-bottom:6px}
+.ism-quote-card{font-style:italic;line-height:1.55}
+.ism-spotlight-card{display:grid;gap:8px}
+.ism-spotlight-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ism-price{font-weight:700;color:var(--color-primary,#111827)}
 @media (max-width:720px){
   .ism-page{max-width:${doc.breakpoints.mobile.container_max};padding:${doc.breakpoints.mobile.padding}}
   .ism-grid{grid-template-columns:repeat(${doc.breakpoints.mobile.columns},minmax(0,1fr))}
 }
 ${templateArtCss(doc)}
+${doc.template_css ? sanitizeSafeCss(doc.template_css, "template_css", 16000) : ""}
 ${frameworkCompiled.css}
 ${designCompiled.css}
 @media (min-width:721px){${desktopRules.join("\n")}}
 @media (max-width:720px){
   ${mobileRules.join("\n  ")}
 }
-${animCss}
 ${editorCss}
-</style>
+</style>${animCss ? `\n<style data-isymarket-anim>${animCss}</style>` : ""}
 </head>
 <body>
 ${designCompiled.html}

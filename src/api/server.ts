@@ -3,6 +3,7 @@ import { authenticate, hashToken, listTokens, revokeToken, type Principal } from
 import { withIdempotency } from "../core/idempotency";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "../mcp/tools";
+import { buildCommerceMcpServer } from "../mcp/commerce";
 import { cancelRun, createGrant, getRun, revokeGrant, startRun } from "../worker/runs";
 import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
@@ -17,16 +18,19 @@ import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, updateSite, uploadSiteMedia } from "../commerce/sites";
 import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
+import { FRAMEWORK_REGISTRY } from "../commerce/design_engine";
 import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, serveTemplatePreview, serveTemplateThumbnail } from "../commerce/templates";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
 import { proposeSite, type SiteDraftModel } from "../commerce/assistant";
 import { availableBackends, cancelSession, getSession, listSessions, startSession, type WorkbenchConfig } from "../agents/workbench";
-import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
+import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, quoteOnlineOrder, refreshOrder } from "../commerce/orders";
 import { adjustInventory, commitCsvImport, getMerchantOffer, listMerchantOffers, previewCsvImport, upsertGlobalProduct, upsertMerchantOffer } from "../commerce/catalog_engine";
 import { accountingSummary, exportLedgerCsv, listLedgerEntries, reconcileSiteLedger, recordExpense, recordRefund, reverseEntry } from "../commerce/accounting";
 import { approveAsset, assignAssetToOffer, getAsset, listAssets, registerAsset, revokeAsset, searchAssetCandidates } from "../commerce/assets";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 import { buildDeploymentCapabilities } from "../core/capabilities";
+import { ComponentRegistry } from "../framework/components";
+import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
@@ -49,6 +53,10 @@ export interface AppOptions {
   hosting?: HostingProvider;
   /** Site assistant (D2): proposes a site spec from a description. null/undefined = disabled. */
   siteModel?: SiteDraftModel | null;
+  /** Conversational edit & CoDIA commercial assistant adapter (Gemini or deterministic fallback). */
+  converseAdapter?: AIProviderAdapter | null;
+  /** Explicit allowlist of CSP frame-ancestors (defaults strictly to ["'self'"]). */
+  frameAncestors?: string[];
   /** Agent workbench backends (fixture, NIM, operator-only CLIs). Undefined = disabled. */
   workbench?: WorkbenchConfig;
 }
@@ -57,9 +65,9 @@ const LOCAL_HOSTING = new LocalHosting();
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
 const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions)$|agent-sessions\/[^/]+\/cancel$)/;
 /** Anonymous store routes: limited per client IP. */
-const SHOP = /^\/v1\/(public\/stores\/[^/]+\/orders|orders\/[^/]+\/(pay|refresh))$/;
+const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
-const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/orders)?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
+const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|framework\/(profiles|components)|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/(orders|quote))?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
 
 export function matchCorsOrigin(origin: string | null, allowlist?: string[]): string | null {
   if (!origin || !allowlist?.length) return null;
@@ -144,7 +152,11 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock } }), false);
+r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock } }), false);
+r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
+  const p = req.headers.has("authorization") ? principal() : null;
+  return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
+}, false);
 
 // FIXTURE ONLY: make the in-memory pey "pay" a request, then deliver the signed webhook to our own
 // handler exactly as pey would. Absent unless the server runs with PEY_MODE=fixture.
@@ -250,6 +262,19 @@ r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => pu
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
 r("GET", "/v1/agent/backends", ({ db, principal, opts }) => ({ backends: availableBackends(db, principal(), opts.workbench) }));
 r("GET", "/v1/capabilities", ({ pay, opts }) => buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }), false);
+r("GET", "/v1/framework/profiles", () => ({ schema: "isymarket.framework-profiles/v1", profiles: Object.values(FRAMEWORK_REGISTRY) }), false);
+r(
+  "GET",
+  "/v1/framework/components",
+  ({ url }) => ({
+    schema: "isymarket.component-catalog/v1",
+    components: ComponentRegistry.list({
+      category: (url.searchParams.get("category") as any) || undefined,
+      profile: (url.searchParams.get("profile") as any) || undefined,
+    }),
+  }),
+  false,
+);
 r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay }) => startSession(db, principal(), opts.workbench, params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl })));
 r("GET", "/v1/sites/:id/agent-sessions", ({ db, principal, params }) => listSessions(db, principal(), params[0]!));
 r("GET", "/v1/agent-sessions/:id", ({ db, principal, params, url }) => getSession(db, principal(), params[0]!, Number(url.searchParams.get("after") ?? 0)));
@@ -257,6 +282,7 @@ r("POST", "/v1/agent-sessions/:id/cancel", ({ db, principal, params }) => cancel
 r("GET", "/v1/sites/:id/orders", ({ db, principal, params }) => listSiteOrders(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/pos-orders", ({ db, principal, params, body }) => createPosOrder(db, principal(), params[0]!, body), true, true);
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
+routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/quote$`), handler: ({ db, params, body }) => quoteOnlineOrder(db, params[0]!, body), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/orders$`), handler: ({ db, params, body }) => createOnlineOrder(db, params[0]!, body), auth: false });
 r("GET", "/v1/orders/:id", ({ db, req, principal, params }) => getOrder(db, params[0]!, buyer(req, principal)), false);
 r("POST", "/v1/orders/:id/pay", ({ db, pay, opts, req, principal, params, body }) => payOrder(db, pay, { publicBaseUrl: opts.publicUrl ?? null }, params[0]!, buyer(req, principal), body), false);
@@ -334,13 +360,41 @@ r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, pa
 
 r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
 
-/** The market's own pages. Product images on the store page may come from any https host. */
-const WEB_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; frame-ancestors 'self'";
+const SAFE_FRAME_ANCESTOR_RE = /^https:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{2,5})?$/i;
+
+/**
+ * Parses and validates an explicit CSP frame-ancestors allowlist.
+ * Always includes 'self'; strictly rejects wildcards (*), http:, data:, or malformed hosts.
+ */
+export function parseFrameAncestors(raw?: string | null, opts: { allowAiStudioPreview?: boolean } = {}): string[] {
+  const list = new Set<string>(["'self'"]);
+  if (opts.allowAiStudioPreview) {
+    list.add("https://aistudio.google.com");
+    list.add("https://*.usercontent.goog");
+  }
+  for (const part of String(raw ?? "").split(/[\s,]+/)) {
+    const t = part.trim();
+    if (!t || t === "'self'") continue;
+    if (SAFE_FRAME_ANCESTOR_RE.test(t)) list.add(t);
+  }
+  return [...list];
+}
+
+/** Builds strict CSP for ISyMarket's own pages without weakening script/object/frame isolation. */
+export function buildWebCsp(frameAncestors?: string[]): string {
+  const valid = new Set<string>(["'self'"]);
+  for (const a of frameAncestors ?? []) {
+    const t = String(a ?? "").trim();
+    if (t === "'self'" || SAFE_FRAME_ANCESTOR_RE.test(t)) valid.add(t);
+  }
+  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
+}
 
 const json = (status: number, data: unknown) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 export function createApp(db: DB, opts: AppOptions) {
+  const webCsp = buildWebCsp(opts.frameAncestors);
   const pay = opts.payments ?? PAYMENTS_OFF;
   const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) });
   const tooMany = (retry: number) =>
@@ -415,7 +469,8 @@ export function createApp(db: DB, opts: AppOptions) {
         const res = await handlePeyWebhook(db, pay, raw, req.headers);
         return json(res.status, res.body);
       }
-      if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, tooMany);
+      if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "market");
+      if (url.pathname === "/mcp/commerce") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "commerce");
       if (req.method === "GET" && url.pathname.startsWith("/media/")) {
         const m = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
         const res = m ? serveSiteMedia(db, m[1]!, m[2]!) : null;
@@ -465,31 +520,56 @@ export function createApp(db: DB, opts: AppOptions) {
         }
         return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime, role }));
       }
-      if (req.method === "GET" && url.pathname.startsWith("/s/")) {
+      const isGetOrHead = req.method === "GET" || req.method === "HEAD";
+      const maybeHead = (resp: Response) => (req.method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp);
+      if (req.method === "HEAD" && url.pathname === "/v1/health") {
+        return new Response(null, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (isGetOrHead && url.pathname.startsWith("/s/")) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
         if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });
         const res = m && !(m[3] ?? "").includes("..") ? servePublicFile(db, m[1]!, m[3] ?? "") : null;
-        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        return maybeHead(res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } }));
       }
       if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
         const m = /^\/preview\/(ver_[0-9a-z]{26})\/(spv_[A-Za-z0-9_-]{32})\/([A-Za-z0-9_/-]*\.?[a-z0-9]*)$/.exec(url.pathname);
         const res = m && !m[3]!.includes("..") ? servePreviewFile(db, m[1]!, m[2]!, m[3]!) : null;
         return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
-      if (req.method === "GET" && url.pathname === "/editor_bridge_runtime.js") {
-        return new Response(`(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`, { headers: { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-cache" } });
+      if (isGetOrHead && url.pathname === "/editor_bridge_runtime.js") {
+        return maybeHead(new Response(`(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`, { headers: { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-cache" } }));
       }
-      if (req.method === "GET" && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
-        return new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      if (isGetOrHead && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
+        return maybeHead(new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
       }
-      if (req.method === "GET" && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
-        return new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      if (isGetOrHead && opts.webDir && /^\/facil\/?$/.test(url.pathname)) {
+        return maybeHead(new Response(Bun.file(`${opts.webDir}/facil.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
       }
-      if (req.method === "GET" && opts.webDir && !url.pathname.startsWith("/v1/")) {
+      if (isGetOrHead && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
+        return maybeHead(new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
+      }
+      if (isGetOrHead && opts.webDir && !url.pathname.startsWith("/v1/")) {
         const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         if (/^[a-z0-9_.-]+$/i.test(name)) {
           const f = Bun.file(`${opts.webDir}/${name}`);
-          if (await f.exists()) return new Response(f, { headers: { "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+          if (await f.exists()) {
+            const acceptEnc = req.headers.get("accept-encoding") ?? "";
+            const compressible = req.method === "GET" && /\.(html|css|js|mjs|json|svg)$/i.test(name) && f.size > 1024;
+            if (compressible && acceptEnc.includes("gzip")) {
+              const gz = Bun.gzipSync(new Uint8Array(await f.arrayBuffer()));
+              return new Response(gz, {
+                headers: {
+                  "content-type": f.type || "application/octet-stream",
+                  "content-encoding": "gzip",
+                  vary: "Accept-Encoding",
+                  "content-security-policy": webCsp,
+                  "x-content-type-options": "nosniff",
+                  "referrer-policy": "no-referrer",
+                },
+              });
+            }
+            return maybeHead(new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
+          }
         }
       }
       for (const rt of routes) {
@@ -596,7 +676,16 @@ function eventStream(db: DB, p: Principal, req: Request, url: URL): Response {
  * MCP Streamable HTTP, stateless: one server+transport per request, JSON responses. The Bearer token
  * is authenticated here AND again inside every tool call, so revocation applies mid-session.
  */
-async function handleMcp(db: DB, req: Request, ip: string, limiter: RateLimiter, opts: AppOptions, tooMany: (s: number) => Response): Promise<Response> {
+async function handleMcp(
+  db: DB,
+  req: Request,
+  ip: string,
+  limiter: RateLimiter,
+  opts: AppOptions,
+  pay: PaymentsConfig,
+  tooMany: (s: number) => Response,
+  mode: "market" | "commerce" = "market",
+): Promise<Response> {
   const err = (status: number, code: string, message: string, extra: Record<string, string> = {}) =>
     new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: `${code}: ${message}` }, id: null }), {
       status,
@@ -627,7 +716,15 @@ async function handleMcp(db: DB, req: Request, ip: string, limiter: RateLimiter,
   } catch {
     return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }), { status: 400, headers: { "content-type": "application/json" } });
   }
-  const server = buildMcpServer(db, () => authenticate(db, authz));
+  const server =
+    mode === "commerce"
+      ? buildCommerceMcpServer(
+          db,
+          authz!,
+          () => authenticate(db, authz),
+          buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }),
+        )
+      : buildMcpServer(db, () => authenticate(db, authz));
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {

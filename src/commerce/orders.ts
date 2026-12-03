@@ -203,6 +203,47 @@ function priceItems(db: DB, siteId: string, raw: unknown) {
 
 const cleanNote = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 280) : "");
 
+function offerTaxRatesBySku(db: DB, siteId: string): Map<string, number> {
+  const rows = db.query("SELECT sku, tax_rate_bps FROM merchant_offers WHERE site_id = ?").all(siteId) as Array<{ sku: string; tax_rate_bps: number }>;
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    if (Number.isInteger(r.tax_rate_bps) && r.tax_rate_bps > 0) map.set(r.sku, r.tax_rate_bps);
+  }
+  return map;
+}
+
+function computeInclusiveTaxCents(items: Array<{ sku: string; line_cents: number }>, taxBySku: Map<string, number>): number {
+  let tax = 0;
+  for (const it of items) {
+    const bps = taxBySku.get(it.sku) ?? 0;
+    if (bps > 0) tax += Math.round((it.line_cents * bps) / (10_000 + bps));
+  }
+  return tax;
+}
+
+/** Public server-authoritative pre-checkout quote against the immutable published snapshot. */
+export function quoteOnlineOrder(db: DB, slug: string, body: Record<string, unknown>) {
+  const s = siteForOrders(db, slug);
+  const snap = publishedSnapshot(db, s.id, s.published_version_id);
+  const { items, total: subtotal, bySku } = priceFromCatalog(snap.products, body.items);
+  const { shipping_cents, delivery } = computeDelivery(snap.spec.shipping, body.delivery, items, bySku, subtotal);
+  const tax_cents = computeInclusiveTaxCents(items, offerTaxRatesBySku(db, s.id));
+  const total_cents = subtotal + shipping_cents;
+  return {
+    slug: s.slug,
+    site_version_id: snap.versionId,
+    published_version: snap.n,
+    currency: "MXN",
+    items,
+    subtotal_cents: subtotal,
+    discount_cents: 0,
+    tax_cents,
+    shipping_cents,
+    delivery,
+    total_cents,
+  };
+}
+
 /** Anonymous online order from the store page. Always prices against the live published snapshot. Returns the order token ONCE. */
 export function createOnlineOrder(db: DB, slug: string, body: Record<string, unknown>) {
   const token = newOrderToken();
@@ -217,6 +258,7 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
     }
     const { items, total: subtotal, bySku } = priceFromCatalog(snap.products, body.items);
     const { shipping_cents, delivery } = computeDelivery(snap.spec.shipping, body.delivery, items, bySku, subtotal);
+    const taxCents = computeInclusiveTaxCents(items, offerTaxRatesBySku(db, s.id));
     const total = subtotal + shipping_cents;
     if (total > MAX_ORDER_CENTS) throw invalid("order total exceeds the per-order ceiling");
     const open = (db.query("SELECT COUNT(*) AS n FROM orders WHERE site_id = ? AND status = 'OPEN' AND created_at > ?").get(s.id, new Date(Date.now() - 3600_000).toISOString()) as { n: number }).n;
@@ -226,11 +268,11 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
     const costInfo = reserveOrderInventoryInTx(db, s.id, id, items, "public");
     db.query(
       `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, shipping_cents, delivery, total_cents, concept, note, access_hash, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,'ONLINE','MXN',?,?,0,0,?,?,?,?,?,?,'OPEN',NULL,?,?)`,
-    ).run(id, s.id, snap.versionId, JSON.stringify(items), subtotal, shipping_cents, JSON.stringify(delivery), total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
-    recordOrderBookedInTx(db, s.id, s.provider_id, id, total, 0, "public");
+       VALUES (?,?,?,'ONLINE','MXN',?,?,0,?,?,?,?,?,?,?,'OPEN',NULL,?,?)`,
+    ).run(id, s.id, snap.versionId, JSON.stringify(items), subtotal, taxCents, shipping_cents, JSON.stringify(delivery), total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), now, now);
+    recordOrderBookedInTx(db, s.id, s.provider_id, id, total, taxCents, "public");
     recordOrderCogsInTx(db, s.id, s.provider_id, id, costInfo, "public");
-    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", subtotal_cents: subtotal, shipping_cents, total_cents: total } });
+    appendEvent(db, { actor: "public", type: "order.created", entity: "order", entityId: id, data: { site_id: s.id, site_version_id: snap.versionId, channel: "ONLINE", subtotal_cents: subtotal, tax_cents: taxCents, shipping_cents, total_cents: total } });
     return { order: publicView(db, loadOrder(db, id)), order_token: token };
   }).immediate();
 }

@@ -38,10 +38,17 @@
     catalog(api, slug) {
       return req(api, "GET", `/v1/public/stores/${encodeURIComponent(slug)}`);
     },
+    quote(api, slug, items, opts = {}) {
+      const payload = { items };
+      if (opts.delivery) payload.delivery = opts.delivery;
+      return req(api, "POST", `/v1/public/stores/${encodeURIComponent(slug)}/quote`, payload);
+    },
     async createOrder(api, slug, items, opts = {}) {
       const payload = { items };
       if (opts.expectedVersionId) payload.expected_version_id = opts.expectedVersionId;
       if (opts.buyerName) payload.buyer_name = opts.buyerName;
+      if (opts.delivery) payload.delivery = opts.delivery;
+      if (opts.note) payload.note = opts.note;
       const r = await req(api, "POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
       if (r?.order?.id && r?.order_token) setToken(r.order.id, r.order_token);
       return r;
@@ -60,12 +67,14 @@
     receipt(api, orderId) {
       return req(api, "GET", `/v1/orders/${encodeURIComponent(orderId)}/receipt`, undefined, orderId);
     },
-    /** End-to-end static checkout: fetch version -> create order -> request Pey payment. */
-    async checkout({ api, slug, items, method = "LINK", phoneNumber, buyerName, redirect = false }) {
+    /** End-to-end static checkout: fetch version -> create order (with variants/delivery) -> request Pey payment. */
+    async checkout({ api, slug, items, method = "LINK", phoneNumber, buyerName, delivery, note, redirect = false }) {
       const cat = await PeyHost.catalog(api, slug);
       const created = await PeyHost.createOrder(api, slug, items, {
         expectedVersionId: cat.site_version_id,
         buyerName,
+        delivery,
+        note,
       });
       const paid = await PeyHost.payOrder(api, created.order.id, { method, phoneNumber });
       if (redirect && paid?.payment?.link_url && /^https:\/\//.test(paid.payment.link_url)) {

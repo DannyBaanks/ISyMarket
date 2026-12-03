@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111413" media="(prefers-color-scheme: dark)">
-<title>ISyMarket</title>
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b120f" media="(prefers-color-scheme: dark)">
+<title>ISyMarket — Tiendas, Mercado y Cobros CoDi vía Pey</title>
 <link rel="preload" href="/font-inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/font-fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
@@ -15,17 +15,24 @@
 <header class="app-header">
   <div class="bar">
     <a class="brand" href="/" aria-label="ISyMarket, inicio">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="var(--acc)"/><path d="M9 21.5V12l7 5 7-5v9.5" fill="none" stroke="var(--acc-fg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="9" r="1.9" fill="var(--acc-fg)"/></svg>
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="9" fill="#0d5c50"/>
+        <circle cx="16" cy="16" r="11" fill="none" stroke="#47e59a" stroke-opacity=".28" stroke-width="1"/>
+        <path d="M9.5 22V11.8L16 17.2l6.5-5.4V22" fill="none" stroke="#fbfaf6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="16" cy="8.8" r="2.1" fill="#52f2a8"/>
+      </svg>
       <span>ISy<b>Market</b></span>
     </a>
     <nav class="main" aria-label="Secciones">
-      <button data-view="market" class="on">Mercado</button>
+      <button data-view="market" class="on">Inicio</button>
       <button data-view="publish">Publicar encargo</button>
       <button data-view="contracts">Mis contratos</button>
       <button data-view="provider">Ser proveedor</button>
       <button data-view="business">Mi negocio</button>
     </nav>
     <div class="who">
+      <a href="/studio" class="nav-link-studio">Studio IA</a>
+      <a href="/facil" class="nav-cta-facil">Crear mi tienda</a>
       <select id="account" aria-label="Cuenta activa"></select>
       <button id="signup" class="ghost" title="Crear una cuenta de demostración">Nueva cuenta</button>
     </div>
