@@ -1,0 +1,49 @@
+{
+  "base_ephemeral": "http://127.0.0.1:41183",
+  "captured_at": "2026-12-03T04:03:01.719Z",
+  "templates": [
+    {
+      "id": "fx_dark_streetwear",
+      "status": "TECHNICAL_FIXTURE",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/fixtures/fx_dark_streetwear/preview_desktop.png",
+        "sha256": "ca96ba96c4bc56d11c3f3ef69b14d138ee2a7703842a781c9c6e5a5a90de4be3"
+      },
+      "mobile": {
+        "path": "templates/fixtures/fx_dark_streetwear/preview_mobile.png",
+        "sha256": "3399745b2ff2ca8902c61b2b31f5ba51a9a35d218d573b5c0ee371bbb9b5d1ed"
+      }
+    },
+    {
+      "id": "fx_editorial_cafe",
+      "status": "TECHNICAL_FIXTURE",
+      "revision": "1.0.0",
+      "desktop": {
+        "path": "templates/fixtures/fx_editorial_cafe/preview_desktop.png",
+        "sha256": "e2ca8827c546042d5b01bab41073b95a0d8bd55493f890b66ff1b14b975e11c5"
+      },
+      "mobile": {
+        "path": "templates/fixtures/fx_editorial_cafe/preview_mobile.png",
+        "sha256": "dd4c416a521677d65ab754382ee5dd92f503cd491e578fa8595e2b00ff0117f6"
+      }
+    }
+  ],
+  "studio_t08": {
+    "artifact_body_h": 693,
+    "frame_stage_h": 693,
+    "iframe_h": 693,
+    "wasted_bottom_px": 0,
+    "prompt_focused": true,
+    "reduced_motion_matches": true,
+    "tabs_present": [
+      "preview",
+      "templates",
+      "editor",
+      "shop",
+      "details"
+    ],
+    "screenshot": "evidence/template_engine/studio_t08_desktop.png",
+    "sha256": "351162f0ce87bc8adbd5ac8d4054b7c14a2de4784a1d85d8956a27f6d2809b9b"
+  }
+}
