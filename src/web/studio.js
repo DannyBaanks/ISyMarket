@@ -198,6 +198,20 @@ async function ensureClientAccount() {
   return state.account;
 }
 
+function backendOptions() {
+  const opts = [];
+  for (const b of state.backends) {
+    if (b.id === "nim" && Array.isArray(b.models) && b.models.length) {
+      for (const m of b.models) {
+        opts.push({ value: `nim::${m}`, label: m });
+      }
+    } else {
+      opts.push({ value: b.id, label: BACKEND_LABELS[b.id] || b.id });
+    }
+  }
+  return opts;
+}
+
 async function refreshBackends() {
   if (!state.account?.token) {
     state.backends = [];
@@ -207,12 +221,15 @@ async function refreshBackends() {
   try {
     const r = await api("GET", "/v1/agent/backends");
     state.backends = r.backends || [];
-    if (!state.backends.some((b) => b.id === state.selectedBackend)) {
-      const pref = state.backends.find((b) => b.id === "nim")
-        || state.backends.find((b) => b.id === "claude-code")
-        || state.backends.find((b) => b.id === "codex")
-        || state.backends[0];
-      state.selectedBackend = pref ? pref.id : "";
+    const opts = backendOptions();
+    if (!opts.some((o) => o.value === state.selectedBackend)) {
+      const nimDef = state.backends.find((b) => b.id === "nim");
+      const pref = (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
+        || opts.find((o) => o.value === "claude-code")?.value
+        || opts.find((o) => o.value === "codex")?.value
+        || opts[0]?.value
+        || "";
+      state.selectedBackend = pref;
       save();
     }
   } catch {
@@ -230,14 +247,14 @@ function renderBackends() {
     dot.style.background = "var(--ok)";
     return;
   }
-  if (!state.backends.length) {
+  const opts = backendOptions();
+  if (!opts.length) {
     sel.append(h("option", { value: "" }, "Sin agente configurado"));
     dot.style.background = "var(--warn)";
     return;
   }
-  for (const b of state.backends) {
-    const label = BACKEND_LABELS[b.id] || b.id;
-    sel.append(h("option", { value: b.id, selected: b.id === state.selectedBackend }, label));
+  for (const o of opts) {
+    sel.append(h("option", { value: o.value, selected: o.value === state.selectedBackend }, o.label));
   }
   sel.value = state.selectedBackend;
   dot.style.background = "var(--ok)";
@@ -403,7 +420,7 @@ function renderMessages(forceScroll = false) {
     const parts = [
       h("div", { class: "agent-head" },
         h("span", { class: "agent-avatar" }, "IA"),
-        h("span", {}, BACKEND_LABELS[turn.backend] || turn.backend || "Agente ISyMarket"),
+        h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || turn.backend || "Agente ISyMarket")),
       ),
     ];
 
@@ -788,8 +805,10 @@ async function sendPrompt(rawText) {
     renderAll();
     renderMessages(true);
 
+    const isNimModel = state.selectedBackend.startsWith("nim::");
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
-      backend: state.selectedBackend,
+      backend: isNimModel ? "nim" : state.selectedBackend,
+      ...(isNimModel ? { model: state.selectedBackend.slice(5) } : {}),
       task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;

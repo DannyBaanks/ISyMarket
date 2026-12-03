@@ -595,6 +595,7 @@ export interface RunCtx {
   token: string;
   dbPath: string;
   capabilities?: DeploymentCapabilities;
+  modelOverride?: string;
   signal: AbortSignal;
   emit(kind: "text" | "tool_call" | "tool_result" | "error", data: Record<string, unknown>): void;
   /** Counts a tool call; throws once MAX_TOOL_CALLS is exceeded. */
@@ -715,7 +716,7 @@ export class NimBackend implements AgentBackend {
         res = await this.fetchImpl(this.baseURL.replace(/\/$/, "") + "/chat/completions", {
           method: "POST",
           headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ model: this.model, messages, tools, tool_choice: "auto", temperature: 0.2, max_tokens: 4096, stream: false }),
+          body: JSON.stringify({ model: ctx.modelOverride || this.model, messages, tools, tool_choice: "auto", temperature: 0.2, max_tokens: 4096, stream: false }),
           signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(90_000)]),
         });
       } catch (e) {
@@ -928,11 +929,26 @@ function handleOf(db: DB, userId: string) {
   return (db.query("SELECT handle FROM users WHERE id = ?").get(userId) as { handle: string } | null)?.handle ?? "";
 }
 
+export const NIM_ALLOWED_MODELS = [
+  "mistralai/mistral-large-4-1t-a52b",
+  "minimaxai/minimax-m3.1-flash",
+  "stepfun-ai/step-5-preview",
+  "nvidia/nemotron-3-ultra-550b-a55b",
+  "nvidia/nemotron-3.5-super-vl-120b-a12b",
+] as const;
+
 /** Backends this person may use (operator-only ones only for operator handles, and never to agents). */
 export function availableBackends(db: DB, p: Principal, cfg: WorkbenchConfig | undefined) {
   if (!cfg) return [];
   const operator = p.kind === "human" && !p.agentProviderId && cfg.operatorHandles.includes(handleOf(db, p.userId));
-  return cfg.backends.filter((b) => !b.operatorOnly || operator).map((b) => ({ id: b.id, model: b.model, operator_only: b.operatorOnly }));
+  return cfg.backends
+    .filter((b) => !b.operatorOnly || operator)
+    .map((b) => ({
+      id: b.id,
+      model: b.model,
+      operator_only: b.operatorOnly,
+      ...(b.id === "nim" ? { models: [...NIM_ALLOWED_MODELS] } : {}),
+    }));
 }
 
 function addEvent(db: DB, sessionId: string, kind: string, data: Record<string, unknown>) {
@@ -955,6 +971,14 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
   if (!cfg || !allowed.length) throw new MarketError(503, "WORKBENCH_DISABLED", "no agent backend is configured");
   const backend = cfg.backends.find((b) => b.id === body.backend && allowed.some((a) => a.id === b.id));
   if (!backend) throw invalid(`backend must be one of ${allowed.map((a) => a.id).join(", ")}`);
+  const reqModel = typeof body.model === "string" ? body.model.trim() : "";
+  let chosenModel = backend.model;
+  if (reqModel && backend.id === "nim") {
+    if (!(NIM_ALLOWED_MODELS as readonly string[]).includes(reqModel) && reqModel !== backend.model) {
+      throw invalid(`model must be one of ${NIM_ALLOWED_MODELS.join(", ")}`);
+    }
+    chosenModel = reqModel;
+  }
   const task = typeof body.task === "string" ? body.task.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "";
   if (task.length < 5 || task.length > MAX_TASK) throw invalid(`task must be 5-${MAX_TASK} characters`);
 
@@ -962,11 +986,11 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
   const tok = db.transaction(() => {
     if (db.query("SELECT 1 FROM agent_sessions WHERE user_id = ? AND status = 'RUNNING'").get(p.userId)) throw conflict("you already have an agent session running", "SESSION_RUNNING");
     const t = mintToken(db, p.userId, ["site:write"], site.provider_id, "workbench", { kind: "agent", ttlS: TOKEN_TTL_S });
-    db.query("INSERT INTO agent_sessions (id, site_id, user_id, backend, model, task, status, token_id, created_at) VALUES (?,?,?,?,?,?,'RUNNING',?,?)").run(id, siteId, p.userId, backend.id, backend.model, task, t.id, nowIso());
-    appendEvent(db, { actor: p.userId, type: "agent.session_started", entity: "site", entityId: siteId, data: { session_id: id, backend: backend.id, model: backend.model, token_id: t.id } });
+    db.query("INSERT INTO agent_sessions (id, site_id, user_id, backend, model, task, status, token_id, created_at) VALUES (?,?,?,?,?,?,'RUNNING',?,?)").run(id, siteId, p.userId, backend.id, chosenModel, task, t.id, nowIso());
+    appendEvent(db, { actor: p.userId, type: "agent.session_started", entity: "site", entityId: siteId, data: { session_id: id, backend: backend.id, model: chosenModel, token_id: t.id } });
     return t;
   }).immediate();
-  addEvent(db, id, "status", { status: "RUNNING", backend: backend.id, model: backend.model });
+  addEvent(db, id, "status", { status: "RUNNING", backend: backend.id, model: chosenModel });
 
   const ac = new AbortController();
   running.set(id, ac);
@@ -980,6 +1004,7 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
     token: tok.token,
     dbPath: cfg.dbPath,
     capabilities,
+    modelOverride: chosenModel !== backend.model ? chosenModel : undefined,
     signal: ac.signal,
     emit: (kind, data) => addEvent(db, id, kind, data),
     countCall: () => {
