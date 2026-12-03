@@ -4,7 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClaudeCodeBackend, CodexBackend, FixtureBackend, MAX_TOOL_CALLS, NimBackend, sessionDone, workbenchFromEnv, type AgentBackend, type WorkbenchConfig } from "../src/agents/workbench";
+import { AgyBackend, ClaudeCodeBackend, CodexBackend, FixtureBackend, MAX_TOOL_CALLS, NimBackend, parseAgySpec, sessionDone, workbenchFromEnv, type AgentBackend, type WorkbenchConfig } from "../src/agents/workbench";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { harness, type Client } from "./helpers";
@@ -24,11 +24,33 @@ async function finish(id: string) {
 }
 
 test("workbenchFromEnv: CLI backends need operators and get an absolute database path", () => {
-  const c = workbenchFromEnv({ ISYMARKET_AGENT_CODEX: "1", ISYMARKET_OPERATOR_HANDLES: "danny" } as any, "data/x.sqlite");
+  const c = workbenchFromEnv({ ISYMARKET_AGENT_CODEX: "1", ISYMARKET_AGENT_AGY: "1", ISYMARKET_OPERATOR_HANDLES: "danny" } as any, "data/x.sqlite");
   expect(c.dbPath).toBe(join(process.cwd(), "data/x.sqlite"));
-  expect(c.backends.map((b) => [b.id, b.operatorOnly])).toEqual([["codex", true]]);
+  expect(c.backends.map((b) => [b.id, b.operatorOnly])).toEqual([["codex", true], ["agy", true]]);
   expect(() => workbenchFromEnv({ ISYMARKET_AGENT_CLAUDE_CODE: "1" } as any, "data/x.sqlite")).toThrow(/OPERATOR_HANDLES/);
+  expect(() => workbenchFromEnv({ ISYMARKET_AGENT_AGY: "1" } as any, "data/x.sqlite")).toThrow(/OPERATOR_HANDLES/);
   expect(workbenchFromEnv({} as any).backends).toEqual([]);
+});
+
+test("AgyBackend: parses account:model spec and stream-json MCP events", () => {
+  expect(parseAgySpec("danny:gemini-4-neon-medium")).toEqual({ account: "danny", model: "gemini-4-neon-medium" });
+  expect(parseAgySpec("gemini-4-neon-low", "herit")).toEqual({ account: "herit", model: "gemini-4-neon-low" });
+  expect(AgyBackend.parse({
+    event: "step_update",
+    step_update: { state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "isymarket", ToolName: "site_get", Arguments: {} } } },
+  })).toEqual([{ kind: "tool_call", data: { name: "site_get", arguments: {} } }]);
+  expect(AgyBackend.parse({
+    event: "step_update",
+    step_update: { state: "DONE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "isymarket", ToolName: "site_get", Arguments: {} }, output: "{\"site\":{\"name\":\"Cafe\"}}" } },
+  })).toEqual([{ kind: "tool_result", data: { name: "site_get", result: { site: { name: "Cafe" } }, ok: true } }]);
+  expect(AgyBackend.parse({
+    event: "step_update",
+    step_update: { state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: {} },
+  })[0]?.kind).toBe("error");
+  expect(AgyBackend.parse({
+    event: "result",
+    result: { status: "SUCCESS", response: "Listo, tienda actualizada.\n" },
+  })).toEqual([{ kind: "text", data: { text: "Listo, tienda actualizada.", final: true }, final: "Listo, tienda actualizada." }]);
 });
 
 test("disabled by default: no backends, 503", async () => {

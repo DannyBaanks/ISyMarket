@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { authenticate, mintToken, requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
@@ -669,7 +669,7 @@ export interface RunCtx {
 }
 
 export interface AgentBackend {
-  readonly id: "fixture" | "nim" | "codex" | "claude-code";
+  readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy";
   readonly model: string;
   readonly operatorOnly: boolean;
   /** Returns the agent's final answer. */
@@ -818,6 +818,7 @@ async function runCli(
   stdinText: string,
   parse: (ev: any) => CliEvent[],
   timeoutMs: number,
+  prepareEnv?: (work: string, mcpServer: { command: string; args: string[]; env: Record<string, string> }, baseEnv: Record<string, string>) => Record<string, string>,
 ): Promise<string> {
   const work = mkdtempSync(join(tmpdir(), "isym-agent-"));
   const tokenFile = join(work, ".token");
@@ -827,8 +828,9 @@ async function runCli(
     args: ["run", join(import.meta.dir, "../mcp/workbench_stdio.ts")],
     env: { ISYMARKET_DB: ctx.dbPath, ISYMARKET_TOKEN_FILE: tokenFile, ISYMARKET_SITE_ID: ctx.siteId },
   };
-  const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" };
+  let env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" };
   for (const k of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"]) if (process.env[k]) env[k] = process.env[k]!;
+  if (prepareEnv) env = prepareEnv(work, mcpServer, env);
   const child = spawn(bin, argvFor(work, mcpServer), { cwd: work, env, stdio: ["pipe", "pipe", "pipe"] });
   const kill = () => child.kill("SIGTERM");
   ctx.signal.addEventListener("abort", kill, { once: true });
@@ -965,6 +967,175 @@ export class ClaudeCodeBackend implements AgentBackend {
   }
 }
 
+export const AGY_ALLOWED_MODELS = [
+  "gemini-4-neon-medium",
+  "gemini-4-neon-low",
+  "gemini-4-neon-high",
+  "gemini-4-hydrogen-medium",
+  "gemini-4-hydrogen-low",
+] as const;
+
+export function parseAgySpec(spec: string, fallbackAccount = "danny", fallbackModel = "gemini-4-neon-medium"): { account: string; model: string } {
+  const trimmed = spec.trim();
+  if (!trimmed) return { account: fallbackAccount, model: fallbackModel };
+  const idx = trimmed.indexOf(":");
+  if (idx > 0) {
+    const account = trimmed.slice(0, idx).trim();
+    const model = trimmed.slice(idx + 1).trim() || fallbackModel;
+    if (/^[a-zA-Z0-9_-]{1,32}$/.test(account)) return { account, model };
+  }
+  return { account: fallbackAccount, model: trimmed };
+}
+
+/** Discovers agy-dash account slots on disk and builds selectable "<slot>:<model>" presets. */
+export function listAgyAccountModels(realHome = process.env.HOME || homedir(), defaultModel = "gemini-4-neon-medium"): string[] {
+  const accountsDir = join(realHome, ".gemini", "antigravity-cli", "accounts");
+  const regPath = join(accountsDir, "registry.json");
+  const presets: string[] = [];
+  const seen = new Set<string>();
+  const add = (slot: string, model: string) => {
+    const key = `${slot}:${model}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      presets.push(key);
+    }
+  };
+  try {
+    if (existsSync(regPath)) {
+      const reg = JSON.parse(readFileSync(regPath, "utf8")) as { accounts?: Record<string, { mode?: string; quota?: { families?: Record<string, number> } }> };
+      const entries = Object.entries(reg.accounts ?? {});
+      // Prefer isolated Pro accounts with Neon quota first (danny, herit), then primary, then hydrogen-only slots
+      const order = ["danny", "herit", "primary", "maydoni", "otra"];
+      entries.sort(([a], [b]) => {
+        const ia = order.indexOf(a);
+        const ib = order.indexOf(b);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+      for (const [slot, info] of entries) {
+        if (!/^[a-zA-Z0-9_-]{1,32}$/.test(slot)) continue;
+        const mode = info?.mode ?? (slot === "primary" ? "system" : "isolated");
+        if (mode === "isolated") {
+          const tokPath = join(accountsDir, slot, "home", ".gemini", "antigravity-cli", "antigravity-oauth-token");
+          if (!existsSync(tokPath)) continue;
+        }
+        const hasClaudeGpt = info?.quota?.families && "claude_gpt" in info.quota.families;
+        const preferredModel = hasClaudeGpt || slot === "primary" || slot === "danny" || slot === "herit" ? defaultModel : "gemini-4-hydrogen-medium";
+        add(slot, preferredModel);
+      }
+    }
+  } catch {
+    // Fall back to default slot below
+  }
+  if (!presets.length) add("primary", defaultModel);
+  return presets;
+}
+
+/**
+ * Antigravity CLI (`agy`) using an isolated agy-dash account slot (e.g. danny, herit, primary) and
+ * an ephemeral HOME containing ONLY the isymarket workbench MCP server. Operator-only, loopback-only.
+ */
+export class AgyBackend implements AgentBackend {
+  readonly id = "agy" as const;
+  readonly operatorOnly = true;
+  constructor(
+    readonly model = "danny:gemini-4-neon-medium",
+    private readonly bin = "agy",
+    private readonly timeoutMs = 300_000,
+    private readonly realHome = process.env.HOME || homedir(),
+  ) {}
+  argv(modelName: string, prompt: string) {
+    return [
+      "--output-format", "stream-json",
+      "--model", modelName,
+      "--dangerously-skip-permissions",
+      "--disable-slash-commands",
+      "--sandbox",
+      "-p", prompt,
+    ];
+  }
+  static parse(ev: any): CliEvent[] {
+    const out: CliEvent[] = [];
+    if (ev?.event === "step_update" && ev.step_update) {
+      const su = ev.step_update;
+      if (su.step_type === "tool") {
+        const info = su.tool_info ?? {};
+        const params = info.parameters ?? {};
+        if (su.tool_name === "call_mcp_tool" && params.ServerName === "isymarket") {
+          const toolName = String(params.ToolName ?? "");
+          if (su.state === "ACTIVE") {
+            out.push({ kind: "tool_call", data: { name: toolName, arguments: params.Arguments ?? {} } });
+          } else if (su.state === "DONE") {
+            let parsed: unknown = info.output ?? null;
+            if (typeof parsed === "string") {
+              try {
+                parsed = JSON.parse(parsed);
+              } catch {
+                // keep raw string
+              }
+            }
+            const isError = !!(parsed && typeof parsed === "object" && "error" in (parsed as object));
+            out.push({ kind: "tool_result", data: { name: toolName, result: parsed, ok: !isError } });
+          }
+        } else if (su.tool_name === "run_command" && su.state === "ACTIVE") {
+          out.push({ kind: "error", data: { message: "agy attempted a shell command although only isymarket MCP tools are allowed" } });
+        }
+      }
+    } else if (ev?.event === "result" && ev.result) {
+      const r = ev.result;
+      if (r.status === "ERROR" || r.error) {
+        out.push({ kind: "error", data: { message: String(r.error ?? "agy error").slice(0, 500) } });
+      } else {
+        const text = String(r.response ?? "").trim();
+        out.push({ kind: "text", data: { text, final: true }, final: text });
+      }
+    }
+    return out;
+  }
+  run(ctx: RunCtx) {
+    const def = parseAgySpec(this.model, "danny", "gemini-4-neon-medium");
+    const chosen = ctx.modelOverride ? parseAgySpec(ctx.modelOverride, def.account, def.model) : def;
+    const prompt = `${buildSystemPrompt(ctx.capabilities)}\nTus herramientas vienen ÚNICAMENTE del servidor MCP "isymarket" (llama a call_mcp_tool con ServerName="isymarket"). No ejecutes comandos de shell ni modifiques archivos locales.\n\n<instruccion_del_comerciante>\n${ctx.task}\n</instruccion_del_comerciante>`;
+    return runCli(
+      ctx,
+      this.bin,
+      () => this.argv(chosen.model, prompt),
+      "",
+      AgyBackend.parse,
+      this.timeoutMs,
+      (work, mcpServer, baseEnv) => {
+        const fakeHome = join(work, "home");
+        const cliDir = join(fakeHome, ".gemini", "antigravity-cli");
+        const cfgDir = join(fakeHome, ".gemini", "config");
+        mkdirSync(cliDir, { recursive: true });
+        mkdirSync(cfgDir, { recursive: true });
+        writeFileSync(join(cfgDir, "mcp_config.json"), JSON.stringify({ mcpServers: { isymarket: mcpServer } }), { mode: 0o600 });
+        writeFileSync(join(cliDir, "settings.json"), "{}", { mode: 0o600 });
+
+        const realInstallId = join(this.realHome, ".gemini", "antigravity-cli", "installation_id");
+        if (existsSync(realInstallId)) symlinkSync(realInstallId, join(cliDir, "installation_id"));
+
+        const env: Record<string, string> = {
+          PATH: baseEnv.PATH ?? "/usr/bin:/bin",
+          HOME: fakeHome,
+          XDG_CONFIG_HOME: join(fakeHome, ".config"),
+          AGY_NO_BROWSER: "1",
+          BROWSER: "/bin/true",
+        };
+        if (chosen.account !== "primary") {
+          const slotTok = join(this.realHome, ".gemini", "antigravity-cli", "accounts", chosen.account, "home", ".gemini", "antigravity-cli", "antigravity-oauth-token");
+          if (existsSync(slotTok)) symlinkSync(slotTok, join(cliDir, "antigravity-oauth-token"));
+          env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
+        } else {
+          const primaryTok = join(this.realHome, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+          if (existsSync(primaryTok)) symlinkSync(primaryTok, join(cliDir, "antigravity-oauth-token"));
+          if (process.env.DBUS_SESSION_BUS_ADDRESS) env.DBUS_SESSION_BUS_ADDRESS = process.env.DBUS_SESSION_BUS_ADDRESS;
+        }
+        return env;
+      },
+    );
+  }
+}
+
 export interface WorkbenchConfig {
   backends: AgentBackend[];
   /** Handles allowed to use operator-only backends (codex). */
@@ -979,11 +1150,12 @@ export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ??
   const nimKey = env.ISYMARKET_NIM_API_KEY || env.NVIDIA_API_KEY;
   if (nimKey) backends.push(new NimBackend(nimKey, env.ISYMARKET_NIM_MODEL || "nvidia/nemotron-3-ultra-550b-a55b", env.ISYMARKET_NIM_BASE_URL || undefined));
   const operatorHandles = (env.ISYMARKET_OPERATOR_HANDLES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const cli = { codex: env.ISYMARKET_AGENT_CODEX === "1", claude: env.ISYMARKET_AGENT_CLAUDE_CODE === "1" };
-  if ((cli.codex || cli.claude) && !operatorHandles.length) throw new Error("ISYMARKET_AGENT_CODEX / ISYMARKET_AGENT_CLAUDE_CODE need ISYMARKET_OPERATOR_HANDLES");
-  if ((cli.codex || cli.claude) && dbPath === ":memory:") throw new Error("CLI agent backends need an on-disk ISYMARKET_DB");
+  const cli = { codex: env.ISYMARKET_AGENT_CODEX === "1", claude: env.ISYMARKET_AGENT_CLAUDE_CODE === "1", agy: env.ISYMARKET_AGENT_AGY === "1" };
+  if ((cli.codex || cli.claude || cli.agy) && !operatorHandles.length) throw new Error("ISYMARKET_AGENT_CODEX / ISYMARKET_AGENT_CLAUDE_CODE / ISYMARKET_AGENT_AGY need ISYMARKET_OPERATOR_HANDLES");
+  if ((cli.codex || cli.claude || cli.agy) && dbPath === ":memory:") throw new Error("CLI agent backends need an on-disk ISYMARKET_DB");
   if (cli.codex) backends.push(new CodexBackend(env.ISYMARKET_CODEX_MODEL || "default", env.ISYMARKET_CODEX_BIN || "codex"));
   if (cli.claude) backends.push(new ClaudeCodeBackend(env.ISYMARKET_CLAUDE_CODE_MODEL || "default", env.ISYMARKET_CLAUDE_CODE_BIN || "claude"));
+  if (cli.agy) backends.push(new AgyBackend(env.ISYMARKET_AGY_MODEL || "danny:gemini-4-neon-medium", env.ISYMARKET_AGY_BIN || "agy"));
   // Absolute: CLI backends start the MCP server in an empty scratch directory.
   return { backends, operatorHandles, dbPath: dbPath === ":memory:" ? dbPath : resolve(dbPath) };
 }
@@ -1015,6 +1187,7 @@ export function availableBackends(db: DB, p: Principal, cfg: WorkbenchConfig | u
       model: b.model,
       operator_only: b.operatorOnly,
       ...(b.id === "nim" ? { models: [...NIM_ALLOWED_MODELS] } : {}),
+      ...(b.id === "agy" ? { models: listAgyAccountModels(undefined, parseAgySpec(b.model).model) } : {}),
     }));
 }
 
@@ -1045,6 +1218,12 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
       throw invalid(`model must be one of ${NIM_ALLOWED_MODELS.join(", ")}`);
     }
     chosenModel = reqModel;
+  } else if (reqModel && backend.id === "agy") {
+    const parsed = parseAgySpec(reqModel);
+    if (!(AGY_ALLOWED_MODELS as readonly string[]).includes(parsed.model) && reqModel !== backend.model) {
+      throw invalid(`agy model must be one of ${AGY_ALLOWED_MODELS.join(", ")}`);
+    }
+    chosenModel = `${parsed.account}:${parsed.model}`;
   }
   const task = typeof body.task === "string" ? body.task.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "";
   if (task.length < 5 || task.length > MAX_TASK) throw invalid(`task must be 5-${MAX_TASK} characters`);

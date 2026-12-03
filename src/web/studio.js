@@ -64,10 +64,19 @@ const TOOL_LABELS = {
 };
 
 const BACKEND_LABELS = {
+  agy: "AGY (Antigravity)",
   nim: "NVIDIA NIM",
   "claude-code": "Claude Code",
   codex: "Codex",
   fixture: "Agente Demo",
+};
+
+const AGY_MODEL_SHORT = {
+  "gemini-4-neon-medium": "Neon Medium",
+  "gemini-4-neon-low": "Neon Low",
+  "gemini-4-neon-high": "Neon High",
+  "gemini-4-hydrogen-medium": "Hydrogen Medium",
+  "gemini-4-hydrogen-low": "Hydrogen Low",
 };
 
 const STARTERS = [
@@ -202,7 +211,13 @@ async function ensureClientAccount() {
 function backendOptions() {
   const opts = [];
   for (const b of state.backends) {
-    if (b.id === "nim" && Array.isArray(b.models) && b.models.length) {
+    if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
+      for (const spec of b.models) {
+        const [slot, model] = spec.includes(":") ? spec.split(":", 2) : ["danny", spec];
+        const pretty = AGY_MODEL_SHORT[model] || model;
+        opts.push({ value: `agy::${spec}`, label: `AGY · ${slot} (${pretty})` });
+      }
+    } else if (b.id === "nim" && Array.isArray(b.models) && b.models.length) {
       for (const m of b.models) {
         opts.push({ value: `nim::${m}`, label: m });
       }
@@ -224,8 +239,10 @@ async function refreshBackends() {
     state.backends = r.backends || [];
     const opts = backendOptions();
     if (!opts.some((o) => o.value === state.selectedBackend)) {
+      const agyDef = state.backends.find((b) => b.id === "agy");
       const nimDef = state.backends.find((b) => b.id === "nim");
-      const pref = (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
+      const pref = (agyDef?.models?.length ? `agy::${agyDef.model || agyDef.models[0]}` : null)
+        || (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
         || opts.find((o) => o.value === "claude-code")?.value
         || opts.find((o) => o.value === "codex")?.value
         || opts[0]?.value
@@ -807,9 +824,11 @@ async function sendPrompt(rawText) {
     renderMessages(true);
 
     const isNimModel = state.selectedBackend.startsWith("nim::");
+    const isAgyModel = state.selectedBackend.startsWith("agy::");
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
-      backend: isNimModel ? "nim" : state.selectedBackend,
+      backend: isNimModel ? "nim" : isAgyModel ? "agy" : state.selectedBackend,
       ...(isNimModel ? { model: state.selectedBackend.slice(5) } : {}),
+      ...(isAgyModel ? { model: state.selectedBackend.slice(5) } : {}),
       task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;

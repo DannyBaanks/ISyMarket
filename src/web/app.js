@@ -690,10 +690,11 @@ function versionsTab(ctx) {
 // ---- agent workshop ("Taller del agente")
 // A headless agent edits the DRAFT through four tools and builds previews; publishing stays a button
 // the merchant presses in Versiones. Agent text and tool data are shown as text.
-const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
+const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", agy: "AGY (tus cuentas agy-dash, solo operador)", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
 const BACKEND_BOX = {
   fixture: "Corre en el servidor, sin red y sin IA: siempre hace lo mismo.",
   nim: "El modelo corre en NVIDIA; las herramientas corren aquí, en el servidor.",
+  agy: "Antigravity CLI aislado por cuenta agy-dash con las herramientas MCP de ISyMarket únicamente.",
   codex: "CLI oficial con tu sesión, sandbox de solo lectura y sin shell. Sólo ve estas cuatro herramientas.",
   "claude-code": "CLI oficial con tu sesión, sin herramientas propias. Sólo ve estas cuatro herramientas.",
 };
