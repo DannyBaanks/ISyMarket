@@ -155,13 +155,13 @@ function nameFromPrompt(text) {
 
 async function ensureClientAccount() {
   if (state.account?.token && state.account?.providerId) return state.account;
-  if (!state.config.dev_signup) {
-    throw new Error("El registro automático está desactivado en este servidor (ISYMARKET_DEV_SIGNUP=1).");
-  }
   let u;
   try {
     u = await api("POST", "/v1/users", { handle: "danny", name: "Danny" }, null);
-  } catch {
+  } catch (err) {
+    if (err.code === "SIGNUP_DISABLED") {
+      throw new Error("El registro automático está desactivado en este servidor (ISYMARKET_DEV_SIGNUP=1).");
+    }
     const suffix = Math.random().toString(36).slice(2, 7);
     u = await api("POST", "/v1/users", { handle: `cliente_${suffix}`, name: "Cliente Nuevo" }, null);
   }
