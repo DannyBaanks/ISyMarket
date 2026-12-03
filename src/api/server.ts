@@ -21,6 +21,7 @@ import { availableBackends, cancelSession, getSession, listSessions, startSessio
 import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrders, orderReceipt, payOrder, refreshOrder } from "../commerce/orders";
 import { adjustInventory, commitCsvImport, getMerchantOffer, listMerchantOffers, previewCsvImport, upsertGlobalProduct, upsertMerchantOffer } from "../commerce/catalog_engine";
 import { accountingSummary, exportLedgerCsv, listLedgerEntries, reconcileSiteLedger, recordExpense, recordRefund, reverseEntry } from "../commerce/accounting";
+import { approveAsset, assignAssetToOffer, getAsset, listAssets, registerAsset, revokeAsset, searchAssetCandidates } from "../commerce/assets";
 import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
 
 export interface AppOptions {
@@ -214,6 +215,17 @@ routes.push({
 r("POST", "/v1/sites/:id/accounting/expenses", ({ db, principal, params, body }) => recordExpense(db, principal(), params[0]!, body as any));
 r("POST", "/v1/sites/:id/accounting/refunds", ({ db, principal, params, body }) => recordRefund(db, principal(), params[0]!, body as any));
 r("POST", "/v1/sites/:id/accounting/entries/:id/reverse", ({ db, principal, params, body }) => reverseEntry(db, principal(), params[0]!, params[1]!, body as any));
+// ---- M2: Semantic ImageResolver, RightsGate & AssetRegistry
+r("POST", "/v1/sites/:id/assets/search", ({ db, principal, params, body }) => {
+  getSite(db, principal(), params[0]!); // enforce tenant ownership
+  return searchAssetCandidates(body as any);
+});
+r("GET", "/v1/sites/:id/assets", ({ db, principal, params }) => listAssets(db, principal(), params[0]!));
+r("POST", "/v1/sites/:id/assets", ({ db, principal, params, body }) => registerAsset(db, principal(), params[0]!, body as any));
+r("GET", "/v1/sites/:id/assets/:id", ({ db, principal, params }) => getAsset(db, principal(), params[0]!, params[1]!));
+r("POST", "/v1/sites/:id/assets/:id/approve", ({ db, principal, params }) => approveAsset(db, principal(), params[0]!, params[1]!));
+r("POST", "/v1/sites/:id/assets/:id/revoke", ({ db, principal, params, body }) => revokeAsset(db, principal(), params[0]!, params[1]!, String(body.reason ?? "")));
+r("POST", "/v1/sites/:id/assets/assign", ({ db, principal, params, body }) => assignAssetToOffer(db, principal(), params[0]!, body as any));
 // FIXTURE ONLY: simulate the payer completing the open charge of an order (QR, push or card link).
 r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, params, body }) => {
   if (pay.mode !== "fixture" || !pay.client || pay.client.live) throw new MarketError(404, "NOT_FOUND", "no such route");

@@ -6,6 +6,7 @@ import { actsForProvider } from "../market/catalog";
 import { BuildError, materializeSite } from "./build";
 import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
 import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type SiteSpec } from "./sitegen";
+import { assertVersionAssetsAllowed } from "./assets";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -254,6 +255,8 @@ export async function rollbackSite(db: DB, p: Principal, id: string, body: Recor
 
 async function activate(db: DB, p: Principal, s: Record<string, any>, versionId: string, action: "PUBLISH" | "ROLLBACK", hosting: HostingProvider) {
   return withSiteLock(s.id, async () => {
+    const vCheck = db.query("SELECT products FROM site_versions WHERE id = ?").get(versionId) as { products: string } | null;
+    if (vCheck) assertVersionAssetsAllowed(db, s.id, vCheck.products);
     const files = db.query("SELECT path, sha256, content FROM site_version_files WHERE version_id = ? ORDER BY path").all(versionId) as Array<{ path: string; sha256: string; content: Uint8Array }>;
     let dep;
     try {

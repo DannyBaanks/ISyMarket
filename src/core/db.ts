@@ -593,6 +593,52 @@ CREATE TRIGGER IF NOT EXISTS ledger_lines_no_update BEFORE UPDATE ON ledger_line
   BEGIN SELECT RAISE(ABORT, 'ledger lines are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS ledger_lines_no_delete BEFORE DELETE ON ledger_lines
   BEGIN SELECT RAISE(ABORT, 'ledger lines are append-only'); END;
+
+-- ---- M2: Semantic ImageResolver, RightsGate & AssetRegistry
+CREATE TABLE IF NOT EXISTS licensed_assets (
+  id                     TEXT PRIMARY KEY,
+  site_id                TEXT NOT NULL REFERENCES sites(id),
+  provider_id            TEXT NOT NULL REFERENCES providers(id),
+  sha256                 TEXT NOT NULL,
+  source_kind            TEXT NOT NULL CHECK (source_kind IN ('MERCHANT_UPLOAD','MANUFACTURER_FEED','OPEN_FOOD_FACTS','OPENVERSE','WIKIMEDIA','STOCK_LICENSED')),
+  source_url             TEXT NOT NULL DEFAULT '',
+  license_code           TEXT NOT NULL,
+  license_url            TEXT NOT NULL DEFAULT '',
+  author                 TEXT NOT NULL DEFAULT '',
+  attribution_text       TEXT NOT NULL DEFAULT '',
+  commercial_use         INTEGER NOT NULL CHECK (commercial_use IN (0,1)),
+  modifications_allowed  INTEGER NOT NULL CHECK (modifications_allowed IN (0,1)),
+  cache_allowed          INTEGER NOT NULL CHECK (cache_allowed IN (0,1)),
+  third_party_brand_risk INTEGER NOT NULL DEFAULT 0 CHECK (third_party_brand_risk IN (0,1)),
+  rights_decision        TEXT NOT NULL CHECK (rights_decision IN ('ALLOWED','REVIEW','BLOCKED')),
+  rights_reasons         TEXT NOT NULL DEFAULT '[]',
+  match_kind             TEXT NOT NULL CHECK (match_kind IN ('EXACT_PRODUCT','ILLUSTRATIVE','HERO_AMBIENT')),
+  gtin                   TEXT,
+  alt_text               TEXT NOT NULL DEFAULT '',
+  mime                   TEXT NOT NULL DEFAULT '',
+  width                  INTEGER,
+  height                 INTEGER,
+  bytes                  INTEGER,
+  evidence_json          TEXT NOT NULL DEFAULT '{}',
+  expires_at             TEXT,
+  revoked_at             TEXT,
+  revocation_reason      TEXT,
+  approved_by            TEXT REFERENCES users(id),
+  approved_at            TEXT,
+  verified_at            TEXT NOT NULL,
+  created_at             TEXT NOT NULL,
+  updated_at             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS licensed_assets_site ON licensed_assets(site_id, rights_decision);
+CREATE INDEX IF NOT EXISTS licensed_assets_sha ON licensed_assets(site_id, sha256);
+CREATE TABLE IF NOT EXISTS offer_assets (
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  sku         TEXT NOT NULL,
+  asset_id    TEXT NOT NULL REFERENCES licensed_assets(id),
+  assigned_by TEXT NOT NULL REFERENCES users(id),
+  assigned_at TEXT NOT NULL,
+  PRIMARY KEY (site_id, sku)
+);
 `;
 
 export type DB = Database;
