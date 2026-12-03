@@ -32,6 +32,7 @@ const TOOL_LABELS = {
   site_get: "Leyendo tienda actual",
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
+  site_build_preview: "Compilando vista previa",
   site_build_version: "Compilando vista previa",
   catalog_list_offers: "Revisando inventario y ofertas",
   catalog_get_offer: "Consultando oferta",
@@ -624,7 +625,7 @@ async function sendPrompt(rawText) {
               last.done = true;
               last.ok = ev.data?.ok !== false;
             }
-            if (ev.data?.name === "site_build_version" && ev.data?.ok !== false) {
+            if ((ev.data?.name === "site_build_preview" || ev.data?.name === "site_build_version") && ev.data?.ok !== false) {
               agentTurn.builtVersion = ev.data?.result?.n || "nueva";
             }
           } else if (ev.kind === "assistant" && ev.data?.text) {
@@ -637,7 +638,7 @@ async function sendPrompt(rawText) {
           state.pollTimer = null;
           state.runningSessionId = null;
           agentTurn.status = s.status;
-          if (s.status === "SUCCEEDED") {
+          if (s.status === "DONE" || s.status === "SUCCEEDED") {
             if (!agentTurn.text) agentTurn.text = s.result || "Listo, actualicé tu tienda.";
           } else if (s.status === "CANCELLED") {
             agentTurn.text = agentTurn.text || "Sesión detenida.";
