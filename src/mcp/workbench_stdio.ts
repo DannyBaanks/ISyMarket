@@ -10,7 +10,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { authenticate } from "../core/auth";
 import { openDb } from "../core/db";
-import { ALL_WORKBENCH_TOOLS, callTool } from "../agents/workbench";
+import { ALL_WORKBENCH_TOOLS, callTool, wireToolName } from "../agents/workbench";
 import type { DeploymentCapabilities } from "../core/capabilities";
 import { MCP_VERSION } from "./tools";
 
@@ -54,7 +54,7 @@ const server = new Server(
   },
 );
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: ALL_WORKBENCH_TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters as any, annotations: { readOnlyHint: t.name === "site_get" || t.name === "studio_capabilities" || t.name === "document.get", destructiveHint: false, openWorldHint: t.name === "assets.search_candidates" || t.name === "assets.generate_image" } })),
+  tools: ALL_WORKBENCH_TOOLS.map((t) => ({ name: wireToolName(t.name), description: t.description, inputSchema: t.parameters as any, annotations: { readOnlyHint: t.name === "site_get" || t.name === "studio_capabilities" || t.name === "document.get", destructiveHint: false, openWorldHint: t.name === "assets.search_candidates" || t.name === "assets.generate_image" } })),
 }));
 // Agents (Claude Code in particular) may fire several tool calls in parallel. Run them one at a
 // time in arrival order, so a site_build_preview always sees every edit requested before it.

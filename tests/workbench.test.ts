@@ -157,7 +157,8 @@ test("NIM: request shape, hostile tool calls are refused as data, validation hol
   expect(req.auth).toBe("Bearer nvapi-test-key");
   expect(req.body.model).toBe("nvidia/test-model");
   const toolNames = req.body.tools.map((t: any) => t.function.name);
-  expect(toolNames).toEqual(expect.arrayContaining(["site_get", "site_update_spec", "site_set_products", "site_list_media", "site_build_preview", "site_recommend_templates", "isymarket_design", "assets.search_candidates", "document.undo", "accounting.summary"]));
+  expect(toolNames).toEqual(expect.arrayContaining(["site_get", "site_update_spec", "site_set_products", "site_list_media", "site_build_preview", "site_recommend_templates", "isymarket_design", "assets_search_candidates", "document_undo", "accounting_summary"]));
+  expect(toolNames.every((n: string) => /^[a-zA-Z0-9_-]+$/.test(n))).toBe(true);
   expect(toolNames).not.toContain("site_publish");
   expect(req.body.messages[1].content).toStartWith("<instruccion_del_comerciante>");
   expect(seen[1]!.body.messages.at(-1).role).toBe("tool");

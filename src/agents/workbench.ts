@@ -602,12 +602,22 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
 ];
 
 export const ALL_WORKBENCH_TOOLS: ToolDef[] = [...WORKBENCH_TOOLS, ...EXTENDED_WORKBENCH_TOOLS];
-const ALL_TOOL_BY_NAME = new Map(ALL_WORKBENCH_TOOLS.map((t) => [t.name, t]));
+/** Wire-safe tool name for MCP/OpenAI/AGY clients that reject dots in tool names (`^[a-zA-Z0-9_-]+$`). */
+export const wireToolName = (name: string) => name.replaceAll(".", "_");
+const ALL_TOOL_BY_NAME = new Map<string, ToolDef>();
+const WIRE_TO_CANONICAL = new Map<string, string>();
+for (const t of ALL_WORKBENCH_TOOLS) {
+  ALL_TOOL_BY_NAME.set(t.name, t);
+  const w = wireToolName(t.name);
+  ALL_TOOL_BY_NAME.set(w, t);
+  WIRE_TO_CANONICAL.set(w, t.name);
+}
+export const canonicalToolName = (name: string) => WIRE_TO_CANONICAL.get(name) ?? name;
 
 /** Run one tool call as the session's agent token. Errors come back as data, never as internals. Audit-logged. */
 export async function callTool(db: DB, authz: string, siteId: string, name: string, args: unknown, capabilities?: DeploymentCapabilities) {
   const tool = ALL_TOOL_BY_NAME.get(name);
-  if (!tool) return { error: { code: "UNKNOWN_TOOL", message: `no tool named ${name}; available: ${[...TOOL_BY_NAME.keys()].join(", ")}` } };
+  if (!tool) return { error: { code: "UNKNOWN_TOOL", message: `no tool named ${name}; available: ${ALL_WORKBENCH_TOOLS.map((t) => wireToolName(t.name)).join(", ")}` } };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { error: { code: "BAD_ARGUMENTS", message: "arguments must be a JSON object" } };
   let actor = "unauthenticated";
   try {
@@ -729,9 +739,10 @@ async function toolLoop(ctx: RunCtx, turn: (messages: ChatMessage[]) => Promise<
       } catch {
         args = null;
       }
-      ctx.emit("tool_call", { name: c.name, arguments: args ?? c.arguments.slice(0, 2000) });
+      const canonName = canonicalToolName(c.name);
+      ctx.emit("tool_call", { name: canonName, arguments: args ?? c.arguments.slice(0, 2000) });
       const result = args === null ? { error: { code: "BAD_ARGUMENTS", message: "arguments are not valid JSON" } } : await callTool(ctx.db, ctx.authz, ctx.siteId, c.name, args, ctx.capabilities);
-      ctx.emit("tool_result", { name: c.name, result });
+      ctx.emit("tool_result", { name: canonName, result });
       messages.push({ role: "tool", tool_call_id: c.id, content: clip(result) });
     }
   }
@@ -776,7 +787,7 @@ export class NimBackend implements AgentBackend {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
   run(ctx: RunCtx) {
-    const tools = ALL_WORKBENCH_TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    const tools = ALL_WORKBENCH_TOOLS.map((t) => ({ type: "function", function: { name: wireToolName(t.name), description: t.description, parameters: t.parameters } }));
     return toolLoop(ctx, async (messages) => {
       let res: Response;
       try {
@@ -1066,7 +1077,7 @@ export class AgyBackend implements AgentBackend {
         const info = su.tool_info ?? {};
         const params = info.parameters ?? {};
         if (su.tool_name === "call_mcp_tool" && params.ServerName === "isymarket") {
-          const toolName = String(params.ToolName ?? "");
+          const toolName = canonicalToolName(String(params.ToolName ?? ""));
           if (su.state === "ACTIVE") {
             out.push({ kind: "tool_call", data: { name: toolName, arguments: params.Arguments ?? {} } });
           } else if (su.state === "DONE") {
@@ -1278,7 +1289,7 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
       running.delete(id);
       db.transaction(() => {
         db.query("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(nowIso(), tok.id);
-        db.query("UPDATE agent_sessions SET status = ?, result = ?, finished_at = ? WHERE id = ?").run(status, result.slice(0, 4000), nowIso(), id);
+        db.query("UPDATE agent_sessions SET status = ?, result = ?, finished_at = ? WHERE id = ?").run(status, result.slice(0, 24_000), nowIso(), id);
         appendEvent(db, { actor: p.userId, type: "agent.session_finished", entity: "site", entityId: siteId, data: { session_id: id, status, tool_calls: calls } });
       }).immediate();
       addEvent(db, id, "status", { status });
