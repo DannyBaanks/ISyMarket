@@ -39,6 +39,8 @@ export const DEFAULT_ALLOWED_ASSET_HOSTS = new Set([
   "images.openfoodfacts.org",
   "static.openfoodfacts.org",
   "api.openverse.org",
+  "live.staticflickr.com",
+  "pd.w.org",
   "upload.wikimedia.org",
   "thumb.wikimedia.org",
   "cdn.merchant-feed.example",
@@ -884,6 +886,127 @@ function mapWikimediaLicense(rawShort: string, rawUrl: string): {
   return { license_code: "UNKNOWN", commercial_use: false, modifications_allowed: false };
 }
 
+const ES_TO_EN_PHOTO_HINTS: Array<[RegExp, string]> = [
+  [/\bcaf[eé]\b|\bcafeter[ií]a\b|\bespecialidad\b/gi, "specialty coffee espresso"],
+  [/\bpanader[ií]a\b|\bmasa madre\b|\bpan artesanal\b/gi, "artisan sourdough bread bakery"],
+  [/\btenis\b|\bcalzado\b|\bstreetwear\b/gi, "sneakers streetwear shoes"],
+  [/\bjoyer[ií]a\b|\banillos?\b|\bcollares?\b/gi, "minimalist jewelry ring necklace"],
+  [/\bflorer[ií]a\b|\bflores\b|\bramos?\b/gi, "fresh flower bouquet florist"],
+  [/\breposter[ií]a\b|\bpasteles?\b|\bgalletas?\b/gi, "artisan pastry cake bakery"],
+  [/\bcosm[eé]tica\b|\bskincare\b|\bcremas?\b/gi, "skincare cosmetic bottle minimal"],
+  [/\bmascotas?\b|\bperros?\b|\bgatos?\b/gi, "happy dog pet accessories"],
+  [/\bferreter[ií]a\b|\bherramientas?\b/gi, "workshop hand tools hardware"],
+  [/\bmuebles?\b|\binteriorismo\b/gi, "minimalist furniture interior design"],
+  [/\bartesan[ií]as?\b|\bcer[aá]mica\b|\bbarro\b/gi, "handmade ceramic pottery craft"],
+  [/\brestaurante\b|\btacos?\b|\bcomida\b/gi, "artisan food restaurant dish"],
+  [/\blibrer[ií]a\b|\blibros?\b/gi, "bookstore books aesthetic"],
+  [/\bpapeler[ií]a\b|\blibretas?\b/gi, "stationery notebook desk"],
+  [/\belectr[oó]nica\b|\baud[ií]fonos?\b/gi, "headphones tech gadget minimal"],
+  [/\bbienestar\b|\bvelas?\b|\bspa\b/gi, "wellness candle spa minimal"],
+  [/\bm[eé]xico\b|\bcdmx\b|\boaxaca\b|\bveracruz\b/gi, ""],
+];
+
+function enrichPhotoQuery(raw: string): string {
+  let q = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  for (const [re, rep] of ES_TO_EN_PHOTO_HINTS) {
+    if (re.test(q)) q = q.replace(re, rep);
+  }
+  const cleaned = q.replace(/\s+/g, " ").trim();
+  return cleaned || raw.trim();
+}
+
+const WIKIMEDIA_NOISE_RE = /\b(wikimedia|wikiped\w*|tacuba|tacvba|fic\b|concierto|concert|meetup|editat[oó]n|conference|festival|protesta|manifestaci[oó]n)\b/i;
+
+/** Live Openverse commercial photograph provider (aggregates Flickr, WordPress Photo Directory, etc. with verified CC licenses). */
+export class OpenverseAssetProvider implements AssetProvider {
+  readonly name = "openverse";
+  private readonly limit: number;
+  constructor(limit = 6) {
+    this.limit = Math.max(1, Math.min(12, limit));
+  }
+
+  async search(query: ProductIdentity): Promise<AssetCandidate[]> {
+    const rawQ = `${query.brand} ${query.name}`.trim();
+    if (!rawQ) return [];
+    const q = enrichPhotoQuery(rawQ);
+    const params = new URLSearchParams({
+      q,
+      license_type: "commercial,modification",
+      category: "photograph",
+      mature: "false",
+      page_size: String(this.limit),
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
+        signal: ctrl.signal,
+        headers: { "user-agent": "ISyMarket/1.0 (licensed-asset-search)" },
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { results?: Array<Record<string, any>> };
+      const out: AssetCandidate[] = [];
+      const seenTitles = new Set<string>();
+      for (const r of data.results ?? []) {
+        const thumb = typeof r.thumbnail === "string" && r.thumbnail.startsWith("https://") ? r.thumbnail : "";
+        const rawUrl = typeof r.url === "string" && r.url.startsWith("https://") ? r.url : "";
+        let sourceUrl = "";
+        try {
+          if (rawUrl && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(rawUrl).hostname.toLowerCase())) {
+            sourceUrl = rawUrl;
+          } else if (thumb && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(thumb).hostname.toLowerCase())) {
+            sourceUrl = thumb;
+          }
+        } catch {
+          continue;
+        }
+        if (!sourceUrl) continue;
+        const title = sanitizeUntrustedText(r.title ?? q, 140) || q;
+        const titleKey = title.toLowerCase();
+        if (seenTitles.has(titleKey)) continue;
+        seenTitles.add(titleKey);
+        const licRaw = String(r.license ?? "").toLowerCase();
+        const licCode =
+          licRaw === "cc0" ? "CC0"
+          : licRaw === "pdm" ? "PUBLIC_DOMAIN"
+          : licRaw === "by-sa" ? "CC_BY_SA"
+          : licRaw === "by" ? "CC_BY"
+          : "UNKNOWN";
+        if (licCode === "UNKNOWN") continue;
+        const author = sanitizeUntrustedText(r.creator ?? "Openverse contributor", 120) || "Openverse contributor";
+        const licUrl = sanitizeUntrustedText(r.license_url ?? "https://creativecommons.org/licenses/by/4.0/", 200);
+        const provUrl = sanitizeUntrustedText(r.foreign_landing_url ?? sourceUrl, 240);
+        out.push({
+          candidate_id: `ov_${String(r.id ?? sha256Hex(sourceUrl)).slice(0, 12)}`,
+          source_kind: "OPENVERSE",
+          source_url: sourceUrl,
+          title,
+          alt_text: title,
+          identity: normalizeProductIdentity({ name: title, region: query.region || "MX", is_artisanal: true }),
+          match_kind: "ILLUSTRATIVE",
+          license_code: licCode,
+          license_url: licUrl,
+          author,
+          attribution_text: `${author} · ${licCode.replace(/_/g, " ")} (${sanitizeUntrustedText(r.source ?? "Openverse", 40)})`,
+          commercial_use: true,
+          modifications_allowed: true,
+          cache_allowed: true,
+          third_party_brand_risk: false,
+          evidence: { provenance_url: provUrl, preview_url: thumb || sourceUrl, openverse_id: r.id ?? null, source: r.source ?? "openverse" },
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /** Live Wikimedia Commons licensed-photo provider (opt-in; fail-soft on network errors). */
 export class WikimediaCommonsAssetProvider implements AssetProvider {
   readonly name = "wikimedia_commons";
@@ -893,8 +1016,9 @@ export class WikimediaCommonsAssetProvider implements AssetProvider {
   }
 
   async search(query: ProductIdentity): Promise<AssetCandidate[]> {
-    const q = `${query.brand} ${query.name}`.trim();
-    if (!q) return [];
+    const rawQ = `${query.brand} ${query.name}`.trim();
+    if (!rawQ) return [];
+    const q = enrichPhotoQuery(rawQ);
     const params = new URLSearchParams({
       action: "query",
       format: "json",
@@ -930,6 +1054,7 @@ export class WikimediaCommonsAssetProvider implements AssetProvider {
         const licUrl = sanitizeUntrustedText(meta.LicenseUrl?.value ?? "", 200);
         const author = sanitizeUntrustedText(meta.Artist?.value ?? meta.Credit?.value ?? "Wikimedia Commons contributor", 120) || "Wikimedia Commons contributor";
         const desc = sanitizeUntrustedText(meta.ObjectName?.value ?? meta.ImageDescription?.value ?? String(pg.title ?? "").replace(/^File:/i, ""), 140);
+        if (WIKIMEDIA_NOISE_RE.test(`${pg.title ?? ""} ${desc} ${author}`)) continue;
         const provenanceUrl = sanitizeUntrustedText(info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(pg.title ?? ""))}`, 240);
         const mapped = mapWikimediaLicense(licShort, licUrl);
         const fallbackLicUrl =

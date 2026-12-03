@@ -1176,6 +1176,14 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
 
     if (targetValue === "__logo__") {
       await api("PATCH", `/v1/sites/${siteId}`, { logo_url: reg.source_url });
+    } else if (targetValue === "__hero__") {
+      const doc = await api("GET", `/v1/sites/${siteId}/document`);
+      const findHero = (n) => (n?.type === "hero" ? n.id : (n?.children || []).map(findHero).find(Boolean));
+      const heroId = findHero(doc?.document?.root) || "hero_main";
+      await api("POST", `/v1/sites/${siteId}/document/patch`, {
+        expected_revision: doc.revision,
+        ops: [{ op: "node.set_asset", id: heroId, field: "image_url", url: reg.source_url, alt: reg.alt_text || candidate.title || "Portada" }],
+      });
     } else if (targetValue) {
       let assignedViaOffer = false;
       try {
@@ -1194,7 +1202,7 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
     await api("POST", `/v1/sites/${siteId}/versions`, {});
     turn.photoPicker.assigned = { ...(turn.photoPicker.assigned || {}), [candidate.candidate_id]: targetValue };
     save();
-    toast(targetValue === "__logo__" ? "Foto asignada como logo y vista previa actualizada" : `Foto asignada a ${targetValue} y vista previa actualizada`);
+    toast(targetValue === "__logo__" ? "Foto asignada como logo y vista previa actualizada" : targetValue === "__hero__" ? "Foto asignada a la portada y vista previa actualizada" : `Foto asignada a ${targetValue} y vista previa actualizada`);
     await loadActiveSite(siteId, true);
     state.artifactTab = "preview";
     setArtifactOpen(true);
@@ -1210,7 +1218,7 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
 function renderChatPhotoPicker(turn) {
   const picker = turn.photoPicker;
   const products = state.activeSite?.products || [];
-  const defaultTarget = picker.targetSku || products[0]?.sku || "__logo__";
+  const defaultTarget = picker.targetSku || products[0]?.sku || "__hero__";
 
   return h("div", { class: "chat-picker" },
     h("div", { class: "chat-picker-head" },
@@ -1224,6 +1232,7 @@ function renderChatPhotoPicker(turn) {
       const assignedTo = picker.assigned?.[c.candidate_id] || null;
       const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para " + c.title },
         ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
+        h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
         h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
       );
       return h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") },
@@ -1246,7 +1255,7 @@ function renderChatPhotoPicker(turn) {
                 type: "button",
                 class: assignedTo ? "subtle-btn" : "primary-btn",
                 onclick: () => applyLicensedPhotoFromUI(c, sel.value, turn),
-              }, assignedTo ? `✓ En ${assignedTo === "__logo__" ? "logo" : assignedTo}` : "Usar foto"),
+              }, assignedTo ? `✓ En ${assignedTo === "__logo__" ? "logo" : assignedTo === "__hero__" ? "portada" : assignedTo}` : "Usar foto"),
             )
           : h("div", { class: "detail-muted" }, (c.rights?.reasons || ["No autorizada para uso comercial"]).slice(0, 1).join("")),
       );
