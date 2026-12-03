@@ -19,6 +19,8 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
    atomic transactions, diff output, and real revision-backed undo/redo.
 */
 
+// Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
+export const DOCUMENT_COMPILER_VERSION = "2026-12-03.1";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -634,10 +636,18 @@ export function applyOps(doc: DocumentIR, ops: unknown[]): { next: DocumentIR; d
     } else if (opName === "node.set_text") {
       const nodeId = String(o.node_id ?? "");
       const field = String(o.field ?? "");
-      if (!/^[a-zA-Z0-9_]{1,40}$/.test(field) || field === "html") throw invalid(`ops[${idx}].field invalid`);
+      if ((!/^[a-zA-Z0-9_]{1,40}$/.test(field) && !/^items\.\d{1,2}\.[qa]$/.test(field)) || field === "html") throw invalid(`ops[${idx}].field invalid`);
       const found = findNodeAndParent(next.root, nodeId);
       if (!found) throw notFound(`node ${nodeId} not found`);
-      found.node.props[field] = siteText(o.value, `ops[${idx}].value`, 1200);
+      const faqField = /^items\.(\d{1,2})\.([qa])$/.exec(field);
+      if (faqField) {
+        const items = found.node.props.items;
+        const item = Array.isArray(items) ? items[Number(faqField[1])] : null;
+        if (found.node.type !== "faq" || !item || typeof item !== "object") throw invalid("FAQ item not found");
+        item[faqField[2]!] = siteText(o.value, `ops[${idx}].value`, 600);
+      } else {
+        found.node.props[field] = siteText(o.value, `ops[${idx}].value`, 1200);
+      }
       diff.push({ op: opName, target: `${nodeId}.${field}` });
     } else if (opName === "node.set_style") {
       const nodeId = String(o.node_id ?? "");
@@ -982,10 +992,13 @@ function renderNodeHtml(
   products: ProductRow[],
   orderPath: string,
   mobileRules: string[],
+  desktopRules: string[],
   isEditor = false,
 ): string {
   const hiddenDesktop = Boolean(node.responsive?.desktop?.hidden);
-  if (hiddenDesktop && !isEditor) return "";
+  if (hiddenDesktop && node.responsive?.mobile?.hidden && !isEditor) return "";
+  const desktopCss = nodeInlineCss(node.responsive?.desktop?.layout, node.responsive?.desktop?.style);
+  if (desktopCss || (hiddenDesktop && !isEditor)) desktopRules.push(`[data-node-id="${node.id}"]{${desktopCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hiddenDesktop && !isEditor ? "display:none!important" : ""}}`);
   const inline = nodeInlineCss(node.layout, node.style);
   if (node.responsive?.mobile) {
     const mobCss = nodeInlineCss(node.responsive.mobile.layout, node.responsive.mobile.style);
@@ -994,7 +1007,7 @@ function renderNodeHtml(
   }
   const hiddenAttr = hiddenDesktop ? ' data-ism-hidden="1"' : "";
   const attrs = `data-node-id="${esc(node.id)}" data-node-type="${esc(node.type)}"${hiddenAttr}${inline ? ` style="${esc(inline)}"` : ""}`;
-  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules, isEditor)).join("\n");
+  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules, desktopRules, isEditor)).join("\n");
   const p = node.props;
 
   switch (node.type) {
@@ -1004,28 +1017,28 @@ function renderNodeHtml(
       const brand = esc(p.brand || spec.name);
       const logo = typeof p.logo_url === "string" && p.logo_url ? `<img class="ism-logo" src="${esc(p.logo_url)}" alt="${brand}">` : `<span class="ism-logo-mark" aria-hidden="true">${esc((String(p.brand || spec.name)).slice(0, 1).toUpperCase())}</span>`;
       const cta = esc(p.cta_label || "Hacer pedido");
-      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span>${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
+      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span data-edit-field="brand">${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
     }
     case "hero": {
-      const eyebrow = p.eyebrow ? `<div class="ism-eyebrow">${esc(p.eyebrow)}</div>` : "";
+      const eyebrow = p.eyebrow ? `<div class="ism-eyebrow" data-edit-field="eyebrow">${esc(p.eyebrow)}</div>` : "";
       const title = esc(p.title || spec.name);
-      const tagline = p.tagline ? `<p class="ism-lead">${esc(p.tagline)}</p>` : "";
+      const tagline = p.tagline ? `<p class="ism-lead" data-edit-field="tagline">${esc(p.tagline)}</p>` : "";
       const img = typeof p.image_url === "string" && p.image_url ? `<figure class="ism-hero-media"><img src="${esc(p.image_url)}" alt="${esc(p.alt || title)}" loading="eager"></figure>` : "";
-      return `<section id="inicio" class="ism-hero" ${attrs}><div class="ism-hero-copy">${eyebrow}<h1>${title}</h1>${tagline}<div class="ism-actions"><a class="ism-btn" href="${esc(orderPath)}" target="_top">${esc(p.cta_label || "Hacer pedido")}</a><a class="ism-btn-ghost" href="#productos">${esc(p.cta2_label || "Ver productos")}</a></div></div>${img}${kidsHtml}</section>`;
+      return `<section id="inicio" class="ism-hero" ${attrs}><div class="ism-hero-copy">${eyebrow}<h1 data-edit-field="title">${title}</h1>${tagline}<div class="ism-actions"><a class="ism-btn" href="${esc(orderPath)}" target="_top">${esc(p.cta_label || "Hacer pedido")}</a><a class="ism-btn-ghost" href="#productos">${esc(p.cta2_label || "Ver productos")}</a></div></div>${img}${kidsHtml}</section>`;
     }
     case "section":
-      return `<section class="ism-section" ${attrs}>${p.heading ? `<h2>${esc(p.heading)}</h2>` : ""}${kidsHtml}</section>`;
+      return `<section class="ism-section" ${attrs}>${p.heading ? `<h2 data-edit-field="heading">${esc(p.heading)}</h2>` : ""}${kidsHtml}</section>`;
     case "text":
-      return `<article class="ism-text-block" ${attrs}>${p.heading ? `<h2>${esc(p.heading)}</h2>` : ""}${p.body ? `<p>${esc(p.body)}</p>` : ""}${kidsHtml}</article>`;
+      return `<article class="ism-text-block" ${attrs}>${p.heading ? `<h2 data-edit-field="heading">${esc(p.heading)}</h2>` : ""}${p.body ? `<p data-edit-field="body">${esc(p.body)}</p>` : ""}${kidsHtml}</article>`;
     case "image": {
       const url = typeof p.image_url === "string" ? p.image_url : typeof p.url === "string" ? p.url : "";
       const alt = esc(p.alt || p.caption || "Imagen");
       const role = esc(p.role || "placeholder");
       const inner = url ? `<img src="${esc(url)}" alt="${alt}" loading="lazy">` : `<div class="ism-ph"><span>Sin foto (${role})</span></div>`;
-      return `<figure class="ism-figure" data-asset-role="${role}" ${attrs}>${inner}${p.caption ? `<figcaption>${esc(p.caption)}</figcaption>` : ""}</figure>`;
+      return `<figure class="ism-figure" data-asset-role="${role}" ${attrs}>${inner}${p.caption ? `<figcaption data-edit-field="caption">${esc(p.caption)}</figcaption>` : ""}</figure>`;
     }
     case "cta":
-      return `<div class="ism-cta-wrap" ${attrs}><a class="ism-btn" href="${esc(p.href || orderPath)}" target="_top">${esc(p.label || "Hacer pedido")}</a></div>`;
+      return `<div class="ism-cta-wrap" ${attrs}>${p.heading ? `<h2 data-edit-field="heading">${esc(p.heading)}</h2>` : ""}${p.body ? `<p data-edit-field="body">${esc(p.body)}</p>` : ""}<a class="ism-btn" data-edit-field="${p.label !== undefined ? "label" : "cta_label"}" href="${esc(p.href || orderPath)}" target="_top">${esc(p.label ?? p.cta_label ?? "Hacer pedido")}</a></div>`;
     case "product_grid": {
       const cards = products
         .map((prod) => {
@@ -1040,7 +1053,7 @@ function renderNodeHtml(
         })
         .join("\n");
       const empty = `<p class="ism-muted">Aún no hay productos activos en el catálogo.</p>`;
-      return `<section id="productos" class="ism-catalog" ${attrs}><div class="ism-sec-head"><h2>${esc(p.heading || "Productos")}</h2>${p.subheading ? `<p class="ism-muted">${esc(p.subheading)}</p>` : ""}</div><div class="ism-grid">${products.length ? cards : empty}</div></section>`;
+      return `<section id="productos" class="ism-catalog" ${attrs}><div class="ism-sec-head"><h2 data-edit-field="heading">${esc(p.heading || "Productos")}</h2>${p.subheading ? `<p class="ism-muted" data-edit-field="subheading">${esc(p.subheading)}</p>` : ""}</div><div class="ism-grid">${products.length ? cards : empty}</div></section>`;
     }
     case "product_feature": {
       const sku = String(p.sku ?? "");
@@ -1052,9 +1065,9 @@ function renderNodeHtml(
     case "faq": {
       const items = Array.isArray(p.items) ? (p.items as Array<{ q?: string; a?: string }>) : spec.faq;
       const htmlItems = items
-        .map((it) => `<details class="ism-faq-item"><summary>${esc(it.q)}</summary><p>${esc(it.a)}</p></details>`)
+        .map((it, i) => `<details class="ism-faq-item"><summary data-edit-field="items.${i}.q">${esc(it.q)}</summary><p data-edit-field="items.${i}.a">${esc(it.a)}</p></details>`)
         .join("\n");
-      return `<section id="preguntas" class="ism-faq" ${attrs}><h2>${esc(p.heading || "Preguntas frecuentes")}</h2>${htmlItems}</section>`;
+      return `<section id="preguntas" class="ism-faq" ${attrs}><h2 data-edit-field="heading">${esc(p.heading || "Preguntas frecuentes")}</h2>${htmlItems}</section>`;
     }
     case "contact": {
       const links: string[] = [`<a class="ism-btn" href="${esc(orderPath)}" target="_top">Pedir y pagar con CoDi</a>`];
@@ -1068,10 +1081,10 @@ function renderNodeHtml(
       const shipNote = spec.shipping?.delivery_enabled
         ? `<p class="ism-muted">Envío a domicilio disponible${spec.shipping.zones?.length ? ` (${esc(spec.shipping.zones.join(", "))})` : ""}${spec.shipping.notes ? ` · ${esc(spec.shipping.notes)}` : ""}</p>`
         : "";
-      return `<section id="contacto" class="ism-contact" ${attrs}><h2>${esc(p.heading || "Contacto")}</h2>${addr ? `<p>${esc(addr)}</p>` : ""}${shipNote}<div class="ism-actions">${links.join("")}</div></section>`;
+      return `<section id="contacto" class="ism-contact" ${attrs}><h2 data-edit-field="heading">${esc(p.heading || "Contacto")}</h2>${addr ? `<p>${esc(addr)}</p>` : ""}${shipNote}<div class="ism-actions">${links.join("")}</div></section>`;
     }
     case "footer":
-      return `<footer class="ism-footer" ${attrs}><p><strong>${esc(p.line || `${spec.name} — ISyMarket`)}</strong></p><p class="ism-muted">${esc(p.note || "Los pagos van directo a la cuenta del negocio. ISyMarket no guarda tu dinero.")}</p></footer>`;
+      return `<footer class="ism-footer" ${attrs}><p data-edit-field="line"><strong>${esc(p.line || `${spec.name} — ISyMarket`)}</strong></p><p class="ism-muted" data-edit-field="note">${esc(p.note || "Los pagos van directo a la cuenta del negocio. ISyMarket no guarda tu dinero.")}</p></footer>`;
     case "custom_block":
       return `<section class="ism-custom" ${attrs}>${sanitizeCustomHtml(p.html ?? "")}${kidsHtml}</section>`;
   }
@@ -1088,8 +1101,9 @@ export function compileDocumentToHtml(
     .map(([k, v]) => `--${k}:${v};`)
     .join("");
   const mobileRules: string[] = [];
+  const desktopRules: string[] = [];
   const isEditor = Boolean(opts.editorNonce);
-  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules, isEditor);
+  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules, desktopRules, isEditor);
   const designCompiled = compileDesignLayer(doc.design, spec.name);
   const frameworkCompiled = compileFrameworkLayer(doc.build_mode ?? "editorial", { isEditor });
   const animCss =
@@ -1101,7 +1115,7 @@ export function compileDocumentToHtml(
   // Runs inside the opaque sandbox (no allow-same-origin), so it can never read host cookies/DOM.
   // Supports tap/click selection, live rect tracking on scroll/resize, drag-and-drop reorder, and double-click inline plaintext editing.
   const editorScript = opts.editorNonce
-    ? `<script>(function(){var N=${JSON.stringify(opts.editorNonce)};var sel=null;var dragId=null;function rectOf(el){var r=el.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};}function emitRect(){if(!sel)return;var el=document.querySelector('[data-node-id="'+sel.replace(/"/g,'')+'"]');if(!el)return;window.parent.postMessage({type:'isymarket.editor.rect',nonce:N,nodeId:sel,rect:rectOf(el)},'*');}function mark(id){document.querySelectorAll('[data-ism-sel]').forEach(function(e){e.removeAttribute('data-ism-sel');});sel=id||null;if(!id)return;var el=document.querySelector('[data-node-id="'+id.replace(/"/g,'')+'"]');if(el){el.setAttribute('data-ism-sel','1');emitRect();}}function clearDrop(){document.querySelectorAll('[data-ism-drop]').forEach(function(e){e.removeAttribute('data-ism-drop');});}document.querySelectorAll('.ism-page > [data-node-id]').forEach(function(el){el.setAttribute('draggable','true');el.addEventListener('dragstart',function(e){dragId=el.getAttribute('data-node-id');el.setAttribute('data-ism-dragging','1');try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId||'');}catch(_){}});el.addEventListener('dragend',function(){el.removeAttribute('data-ism-dragging');clearDrop();dragId=null;});el.addEventListener('dragover',function(e){if(!dragId||dragId===el.getAttribute('data-node-id'))return;e.preventDefault();var r=el.getBoundingClientRect();var pos=(e.clientY-r.top)<r.height/2?'before':'after';clearDrop();el.setAttribute('data-ism-drop',pos);});el.addEventListener('drop',function(e){if(!dragId)return;var targetId=el.getAttribute('data-node-id');if(!targetId||targetId===dragId)return;e.preventDefault();var pos=el.getAttribute('data-ism-drop')||'after';clearDrop();window.parent.postMessage({type:'isymarket.editor.drop_move',nonce:N,nodeId:dragId,targetId:targetId,position:pos},'*');dragId=null;});});function fieldFor(el,nodeType){var tag=el.tagName.toLowerCase();if(el.classList.contains('ism-eyebrow'))return'eyebrow';if(el.classList.contains('ism-lead'))return nodeType==='hero'?'tagline':'subheading';if(el.closest('.ism-brand'))return'brand';if(tag==='h1')return'title';if(tag==='h2'||tag==='h3')return'heading';if(tag==='p')return nodeType==='footer'?'line':'body';return null;}document.addEventListener('dblclick',function(e){var txtEl=e.target&&e.target.closest?e.target.closest('h1,h2,h3,p,.ism-eyebrow,.ism-lead,.ism-brand span'):null;if(!txtEl)return;var box=txtEl.closest('[data-node-id]');if(!box)return;var nodeId=box.getAttribute('data-node-id');var field=fieldFor(txtEl,box.getAttribute('data-node-type')||'');if(!nodeId||!field)return;e.preventDefault();e.stopPropagation();txtEl.setAttribute('contenteditable','plaintext-only');txtEl.setAttribute('data-ism-editing','1');txtEl.focus();var orig=txtEl.textContent||'';function finish(commit){txtEl.removeAttribute('contenteditable');txtEl.removeAttribute('data-ism-editing');txtEl.removeEventListener('blur',onBlur);txtEl.removeEventListener('keydown',onKey);var val=(txtEl.textContent||'').trim();if(commit&&val&&val!==orig){window.parent.postMessage({type:'isymarket.editor.inline_text',nonce:N,nodeId:nodeId,field:field,value:val.slice(0,1200)},'*');}else if(!commit){txtEl.textContent=orig;}}function onBlur(){finish(true);}function onKey(ke){if(ke.key==='Escape'){ke.preventDefault();finish(false);}else if(ke.key==='Enter'&&!ke.shiftKey){ke.preventDefault();finish(true);}}txtEl.addEventListener('blur',onBlur);txtEl.addEventListener('keydown',onKey);},true);document.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('[data-ism-editing="1"]'))return;var t=e.target&&e.target.closest?e.target.closest('[data-node-id]'):null;if(!t)return;e.preventDefault();e.stopPropagation();var id=t.getAttribute('data-node-id');mark(id);window.parent.postMessage({type:'isymarket.editor.select',nonce:N,nodeId:id,nodeType:t.getAttribute('data-node-type')||'',rect:rectOf(t)},'*');},true);window.addEventListener('scroll',emitRect,{passive:true});window.addEventListener('resize',emitRect);window.addEventListener('message',function(e){if(!e.data||e.data.nonce!==N)return;if(e.data.type==='isymarket.editor.highlight'&&typeof e.data.nodeId==='string')mark(e.data.nodeId);});})();</script>`
+    ? `<script src="/editor_bridge_runtime.js" data-editor-nonce="${esc(opts.editorNonce)}"></script>`
     : "";
 
   const editorCss = opts.editorNonce
@@ -1167,6 +1181,7 @@ img{max-width:100%;display:block}
 ${templateArtCss(doc)}
 ${frameworkCompiled.css}
 ${designCompiled.css}
+@media (min-width:721px){${desktopRules.join("\n")}}
 @media (max-width:720px){
   ${mobileRules.join("\n  ")}
 }

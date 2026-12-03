@@ -7,7 +7,7 @@ import { BuildError, materializeSite } from "./build";
 import { HostingError, LocalHosting, type HostingProvider } from "./hosting";
 import { buildAppFiles, safeImageUrl, siteText, validateSpec, validSlug, type ProductRow, type ProductVariantGroup, type SiteSpec } from "./sitegen";
 import { assertVersionAssetsAllowed, validateImageBinary } from "./assets";
-import { ASSET_ROLES, compileDocumentToHtml, getSiteDocument, type AssetRole, type DocumentIR } from "./document";
+import { DOCUMENT_COMPILER_VERSION, ASSET_ROLES, compileDocumentToHtml, getSiteDocument, type AssetRole, type DocumentIR } from "./document";
 
 /*
  Sites: a merchant (a provider) declares a site spec and a product list; ISyMarket materializes
@@ -283,7 +283,7 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   const spec = JSON.parse(s.spec) as SiteSpec;
   const prods = products(db, id);
   const docRow = db.query("SELECT doc_json, revision FROM site_documents WHERE site_id = ?").get(id) as { doc_json: string; revision: number } | null;
-  const specFingerprint = docRow ? canonical({ ...spec, _doc_sha256: sha256Hex(docRow.doc_json) }) : s.spec;
+  const specFingerprint = docRow ? canonical({ ...spec, _document_compiler: DOCUMENT_COMPILER_VERSION, _doc_sha256: sha256Hex(docRow.doc_json) }) : s.spec;
   // Nothing changed since the newest version: hand out a fresh preview link for it instead of
   // minting an identical vN+1 (the UI showed v5, v6, v7 with the same build hash).
   const latest = db.query("SELECT id, spec, products FROM site_versions WHERE site_id = ? ORDER BY n DESC LIMIT 1").get(id) as { id: string; spec: string; products: string } | null;
@@ -511,7 +511,7 @@ export function renderDraftDocumentPreview(
     animations: spec.animations,
   });
   const bytes = new TextEncoder().encode(html);
-  return fileResponse({ mime: "text/html; charset=utf-8", content: bytes, sha256: sha256Hex(bytes) }, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" });
+  return fileResponse({ mime: "text/html; charset=utf-8", content: bytes, sha256: sha256Hex(bytes) }, { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store", ...(nonce ? { "content-security-policy": SITE_CSP.replace("script-src 'unsafe-inline'", "script-src 'self'") } : {}) });
 }
 
 /** Immutable published snapshot (spec + products) for a live site. Never reads the mutable draft. */

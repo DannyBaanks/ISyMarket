@@ -117,6 +117,8 @@ const state = {
   templatePreviewId: null,
   editorDoc: null, // { revision, can_undo, can_redo, document }
   editorNonce: null,
+  editorSequence: 0,
+  editorSiteId: null,
   editorSelectedId: null,
   editorSelectedRect: null,
   previewUrl: null,
@@ -295,7 +297,15 @@ async function refreshSites() {
   renderRail();
 }
 
+let activeSiteEpoch = 0;
 async function loadActiveSite(siteId, openArtifact = false) {
+  const epoch = ++activeSiteEpoch;
+  if (state.activeSiteId !== siteId || state.editorSiteId !== siteId) {
+    state.editorDoc = null; state.editorNonce = null; state.editorSelectedId = null; state.editorSelectedRect = null;
+    editorLoadEpoch++;
+    const frame = $("#editor-frame"); if (frame) frame.srcdoc = "";
+    const bar = $("#editor-floating-bar"); if (bar) bar.hidden = true;
+  }
   state.activeSiteId = siteId;
   save();
   if (!siteId || !state.account?.token) {
@@ -313,22 +323,24 @@ async function loadActiveSite(siteId, openArtifact = false) {
       api("GET", `/v1/sites/${siteId}/versions`).catch(() => []),
       api("GET", `/v1/sites/${siteId}/orders`).catch(() => []),
     ]);
-    state.activeSite = site;
-    state.activeVersions = Array.isArray(versions) ? versions : [];
-    state.activeOrders = Array.isArray(orders) ? orders : [];
+    let previewUrl = null;
+    const activeVersions = Array.isArray(versions) ? versions : [];
     if (site.status === "PUBLISHED") {
-      state.previewUrl = `/s/${site.slug}/?v=${encodeURIComponent(site.published_version_id || Date.now())}`;
-    } else if (state.activeVersions.length) {
-      const latest = state.activeVersions[0];
-      const link = await api("POST", `/v1/sites/${siteId}/versions/${latest.id}/preview`, {}).catch(() => null);
-      state.previewUrl = link?.preview_url || null;
-    } else {
-      state.previewUrl = null;
+      previewUrl = `/s/${site.slug}/?v=${encodeURIComponent(site.published_version_id || Date.now())}`;
+    } else if (activeVersions.length) {
+      const link = await api("POST", `/v1/sites/${siteId}/versions/${activeVersions[0].id}/preview`, {}).catch(() => null);
+      previewUrl = link?.preview_url || null;
     }
+    if (epoch !== activeSiteEpoch || state.activeSiteId !== siteId) return;
+    state.activeSite = site;
+    state.activeVersions = activeVersions;
+    state.activeOrders = Array.isArray(orders) ? orders : [];
+    state.previewUrl = previewUrl;
     if (openArtifact && (state.previewUrl || site.status === "PUBLISHED")) {
       setArtifactOpen(true);
     }
   } catch (err) {
+    if (epoch !== activeSiteEpoch) return;
     toast("No se pudo cargar la tienda: " + err.message);
   }
   renderAll();
@@ -1099,9 +1111,17 @@ function wireEvents() {
   // Validated postMessage tactile bridge from sandboxed editor iframe (no allow-same-origin)
   window.addEventListener("message", (e) => {
     const edFrame = $("#editor-frame");
-    if (!edFrame || e.source !== edFrame.contentWindow) return;
+    if (!edFrame || e.source !== edFrame.contentWindow || e.origin !== "null" || state.editorSiteId !== state.activeSiteId) return;
     const d = e.data;
-    if (!d || typeof d !== "object" || d.nonce !== state.editorNonce) return;
+    if (!d || typeof d !== "object" || !state.editorNonce || d.nonce !== state.editorNonce) return;
+    if (!Number.isSafeInteger(d.sequence) || d.sequence <= state.editorSequence) return;
+    state.editorSequence = d.sequence;
+    const validRect = (r) => r && [r.x, r.y, r.w, r.h].every(v => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1e7) && r.w >= 0 && r.h >= 0;
+    if (d.rect && !validRect(d.rect)) return;
+    if (d.type === "isymarket.editor.history" && ["undo", "redo"].includes(d.direction)) {
+      undoRedoEditor(d.direction); return;
+    }
+    if (!state.editorDoc || !findNodeInTree(state.editorDoc.document.root, d.nodeId)) return;
     if (d.type === "isymarket.editor.select" && typeof d.nodeId === "string") {
       state.editorSelectedId = d.nodeId;
       state.editorSelectedRect = d.rect || null;
@@ -1128,7 +1148,7 @@ function wireEvents() {
 
   // Keyboard Undo/Redo inside Visual Editor tab
   window.addEventListener("keydown", (e) => {
-    if (state.artifactTab !== "editor" || !state.activeSiteId) return;
+    if (state.artifactTab !== "editor" || !state.activeSiteId || e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
       e.preventDefault();
       undoRedoEditor("undo");
@@ -1677,19 +1697,23 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
   );
 }
 
+let editorLoadEpoch = 0;
 async function loadAndRenderEditor(siteId) {
+  const epoch = ++editorLoadEpoch;
   const tb = $("#editor-toolbar");
   const edFrame = $("#editor-frame");
   if (!tb || !edFrame) return;
   try {
-    const [docState, prev] = await Promise.all([
-      api("GET", `/v1/sites/${siteId}/document`),
-      api("GET", `/v1/sites/${siteId}/document/preview`),
-    ]);
-    state.editorDoc = docState;
+    const prev = await api("GET", `/v1/sites/${siteId}/document/preview`);
+    if (epoch !== editorLoadEpoch || state.activeSiteId !== siteId || state.artifactTab !== "editor") return;
+    state.editorDoc = prev.document_state;
+    state.editorSiteId = siteId;
     state.editorNonce = prev.editor_nonce;
+    state.editorSequence = 0;
+    state.editorSelectedRect = null;
+    const loaded = new Promise(resolve => edFrame.addEventListener("load", resolve, { once: true }));
     edFrame.onload = () => {
-      if (state.editorSelectedId && state.editorNonce) {
+      if (epoch === editorLoadEpoch && state.activeSiteId === siteId && state.editorSelectedId && state.editorNonce) {
         edFrame.contentWindow?.postMessage({ type: "isymarket.editor.highlight", nonce: state.editorNonce, nodeId: state.editorSelectedId }, "*");
       }
     };
@@ -1697,8 +1721,9 @@ async function loadAndRenderEditor(siteId) {
     renderEditorToolbar();
     renderEditorInspector();
     renderEditorFloatingBar();
+    await loaded;
   } catch (err) {
-    tb.replaceChildren(h("span", { class: "detail-muted" }, "Error cargando editor: " + err.message));
+    if (epoch === editorLoadEpoch && state.activeSiteId === siteId) tb.replaceChildren(h("span", { class: "detail-muted" }, "Error cargando editor: " + err.message));
   }
 }
 
@@ -1787,22 +1812,9 @@ function renderEditorToolbar() {
 }
 
 function positionEditorFloatingBar() {
+  // Reserve space above the canvas: wrapped controls must never cover editable text.
   const bar = $("#editor-floating-bar");
-  const stage = $("#editor-stage");
-  const frame = $("#editor-frame");
-  if (!bar || bar.hidden || !stage || !frame) return;
-  const rect = state.editorSelectedRect;
-  if (!rect) {
-    bar.style.top = "10px";
-    return;
-  }
-  const stageRect = stage.getBoundingClientRect();
-  const frameRect = frame.getBoundingClientRect();
-  const offsetY = frameRect.top - stageRect.top;
-  let top = offsetY + rect.y - 46;
-  if (top < 8) top = offsetY + rect.y + Math.min(rect.h + 8, stageRect.height - 56);
-  top = Math.max(8, Math.min(stageRect.height - 52, top));
-  bar.style.top = `${Math.round(top)}px`;
+  if (bar) bar.style.top = "";
 }
 
 function renderEditorFloatingBar() {
@@ -1836,8 +1848,8 @@ function renderEditorFloatingBar() {
     h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type}`),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group" },
-      h("button", { class: "efb-btn", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index - 1 }]) }, "↑"),
-      h("button", { class: "efb-btn", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index + 1 }]) }, "↓"),
+      h("button", { class: "efb-btn", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "↑"),
+      h("button", { class: "efb-btn", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "↓"),
     ),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Ancho de la caja" },
@@ -1940,7 +1952,7 @@ function renderEditorInspector() {
     propsBox.append(h("h3", {}, `${node.id} (${node.type})`));
 
     // Editable text fields
-    const textFields = ["title", "heading", "tagline", "subheading", "body", "brand", "cta_label", "line"].filter((f) => typeof node.props?.[f] === "string");
+    const textFields = ["title", "heading", "tagline", "subheading", "body", "brand", "cta_label", "label", "line", "note", "eyebrow", "caption"].filter((f) => typeof node.props?.[f] === "string");
     for (const f of textFields) {
       const inp = h("input", { value: node.props[f] });
       propsBox.append(h("div", { class: "ed-field" },
@@ -1957,8 +1969,8 @@ function renderEditorInspector() {
       propsBox.append(
         h("div", { class: "ed-field" }, h("label", {}, "Ancho responsivo"), widthSel),
         h("div", { class: "ed-row" },
-          h("button", { class: "subtle-btn", disabled: index <= 0, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index - 1 }]) }, "Subir"),
-          h("button", { class: "subtle-btn", disabled: index >= (parent.children?.length || 1) - 1, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index + 1 }]) }, "Bajar"),
+          h("button", { class: "subtle-btn", disabled: index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "Subir"),
+          h("button", { class: "subtle-btn", disabled: index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "Bajar"),
         ),
       );
     }
@@ -1998,32 +2010,53 @@ function renderEditorInspector() {
   insp.replaceChildren(treeBox, propsBox);
 }
 
-async function applyEditorOp(ops) {
-  if (!state.activeSiteId || !state.editorDoc) return;
-  try {
-    await api("POST", `/v1/sites/${state.activeSiteId}/document/patch`, {
-      expected_revision: state.editorDoc.revision,
-      ops,
-    });
-    await loadAndRenderEditor(state.activeSiteId);
-    toast("Cambio guardado en borrador");
-  } catch (err) {
-    toast("Error de edición: " + err.message);
-  }
+// Capture the target and account at enqueue time. Each write obtains a fresh revision,
+// then uses CAS; no two local actions compete for the same revision.
+let editorMutationTail = Promise.resolve();
+let editorPendingMutations = 0;
+function enqueueEditorMutation(direction, ops) {
+  const siteId = state.activeSiteId;
+  const token = state.account?.token;
+  if (!siteId || !state.editorDoc || state.editorSiteId !== siteId) return Promise.resolve();
+  editorPendingMutations++;
+  $("#editor-stage")?.setAttribute("aria-busy", "true");
+  const frame = $("#editor-frame"); if (frame) frame.style.pointerEvents = "none";
+  const task = editorMutationTail.then(async () => {
+    if (state.account?.token !== token) return;
+    const current = await api("GET", `/v1/sites/${siteId}/document`, undefined, token);
+    const resolvedOps = typeof ops === "function" ? ops(current.document) : ops;
+    if (!direction && !resolvedOps.length) return;
+    await api("POST", `/v1/sites/${siteId}/document/${direction || "patch"}`, {
+      expected_revision: current.revision,
+      ...(direction ? {} : { ops: resolvedOps }),
+    }, token);
+    if (state.activeSiteId === siteId && state.account?.token === token) {
+      await loadAndRenderEditor(siteId);
+      toast(direction === "undo" ? "Cambio deshecho" : direction === "redo" ? "Cambio rehecho" : "Cambio guardado en borrador");
+    }
+  });
+  editorMutationTail = task.catch(async (err) => {
+    if (state.activeSiteId !== siteId || state.account?.token !== token) return;
+    await loadAndRenderEditor(siteId);
+    toast("No se guardó el cambio: " + err.message);
+  }).finally(() => {
+    editorPendingMutations--;
+    if (!editorPendingMutations) {
+      $("#editor-stage")?.setAttribute("aria-busy", "false");
+      const frame = $("#editor-frame"); if (frame) frame.style.pointerEvents = "";
+    }
+  });
+  return editorMutationTail;
 }
-
-async function undoRedoEditor(dir) {
-  if (!state.activeSiteId || !state.editorDoc) return;
-  try {
-    await api("POST", `/v1/sites/${state.activeSiteId}/document/${dir}`, {
-      expected_revision: state.editorDoc.revision,
-    });
-    await loadAndRenderEditor(state.activeSiteId);
-    toast(dir === "undo" ? "Cambio deshecho" : "Cambio rehecho");
-  } catch (err) {
-    toast(err.message);
-  }
+function applyEditorOp(ops) { return enqueueEditorMutation(null, ops); }
+function moveEditorNode(nodeId, delta) {
+  return applyEditorOp(doc => {
+    const found = findNodeInTree(doc.root, nodeId);
+    if (!found?.parent) return [];
+    return [{ op: "node.move", node_id: nodeId, target_parent_id: found.parent.id, index: Math.max(0, Math.min(found.parent.children.length - 1, found.index + delta)) }];
+  });
 }
+function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
 async function boot() {
   loadSaved();

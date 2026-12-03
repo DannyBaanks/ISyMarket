@@ -1,3 +1,4 @@
+import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -239,7 +240,7 @@ r("GET", "/v1/sites/:id/document/preview", ({ db, principal, params, url, opts }
     editorNonce,
     animations: s.spec.animations,
   });
-  return { site_id: siteId, revision: docState.revision, editor_nonce: editorNonce, html, html_sha256: sha256Hex(html) };
+  return { site_id: siteId, revision: docState.revision, editor_nonce: editorNonce, document_state: docState, html, html_sha256: sha256Hex(html) };
 });
 r("POST", "/v1/sites/:id/versions", ({ db, principal, params, opts }) => buildVersion(db, principal(), params[0]!, opts.publicUrl), true, true);
 r("GET", "/v1/sites/:id/versions", ({ db, principal, params }) => listVersions(db, principal(), params[0]!));
@@ -474,6 +475,9 @@ export function createApp(db: DB, opts: AppOptions) {
         const m = /^\/preview\/(ver_[0-9a-z]{26})\/(spv_[A-Za-z0-9_-]{32})\/([A-Za-z0-9_/-]*\.?[a-z0-9]*)$/.exec(url.pathname);
         const res = m && !m[3]!.includes("..") ? servePreviewFile(db, m[1]!, m[2]!, m[3]!) : null;
         return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      if (req.method === "GET" && url.pathname === "/editor_bridge_runtime.js") {
+        return new Response(`(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`, { headers: { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-cache" } });
       }
       if (req.method === "GET" && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
         return new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": WEB_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });

@@ -1,7 +1,7 @@
 import { appendEvent } from "../core/audit";
-import type { Principal } from "../core/auth";
+import { refreshPrincipal, requireScope, type Principal } from "../core/auth";
 import type { DB } from "../core/db";
-import { invalid, newId } from "../core/util";
+import { canonical, conflict, invalid, MarketError, newId, sha256Hex } from "../core/util";
 import {
   BUILD_MODES,
   FRAMEWORK_REGISTRY,
@@ -10,7 +10,7 @@ import {
   type BuildMode,
   type IntroAnimation,
 } from "../commerce/design_engine";
-import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, type DocumentOp } from "../commerce/document";
+import { getSiteDocument, patchSiteDocument, type DocumentOp } from "../commerce/document";
 import { buildVersion, getSite, uploadSiteMedia } from "../commerce/sites";
 import { applyTemplateToSite, recommendTemplates } from "../commerce/templates";
 
@@ -36,6 +36,7 @@ export interface OrchestratorInput {
   audit_rounds?: number;
   /** Optional custom fetch for tests (never leaks API keys). */
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 export interface OrchestratorStageLog {
@@ -124,6 +125,7 @@ async function tryGenerateFluxImage(
   prompt: string,
   nimKey: string,
   fetchImpl: typeof fetch,
+  signal: AbortSignal,
 ): Promise<{ ok: true; b64: string; ext: "png" | "jpg" } | { ok: false; error: string }> {
   try {
     const res = await fetchImpl("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
@@ -134,7 +136,7 @@ async function tryGenerateFluxImage(
         accept: "application/json",
       },
       body: JSON.stringify({ prompt, width: 1024, height: 768, steps: 4, cfg_scale: 1, seed: 0 }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
     });
     if (!res.ok) return { ok: false, error: `NVIDIA FLUX HTTP ${res.status}` };
     const j = (await res.json()) as any;
@@ -151,6 +153,12 @@ async function tryGenerateFluxImage(
 }
 
 export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string, input: OrchestratorInput) {
+  const checkActive = () => {
+    if (input.signal?.aborted) throw new MarketError(409, "CANCELLED", "orchestration cancelled");
+    p = refreshPrincipal(db, p);
+    requireScope(p, "site:write");
+  };
+  checkActive();
   const goal = String(input.goal ?? "").trim();
   if (goal.length < 4 || goal.length > 1200) throw invalid("goal must be 4-1200 characters");
 
@@ -212,10 +220,18 @@ export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string
   for (const brief of briefs) {
     if (generateImages && nimKey && fluxAttempted < maxFlux) {
       fluxAttempted++;
-      const gen = await tryGenerateFluxImage(brief.prompt, nimKey, fetchImpl);
+      // Poll revocation too: CLI/MCP sessions may live in another process.
+      const request = new AbortController();
+      const timer = setInterval(() => { try { checkActive(); } catch { request.abort(); } }, 100);
+      let gen: Awaited<ReturnType<typeof tryGenerateFluxImage>>;
+      try {
+        gen = await tryGenerateFluxImage(brief.prompt, nimKey, fetchImpl, input.signal ? AbortSignal.any([request.signal, input.signal]) : request.signal);
+      } finally { clearInterval(timer); }
+      checkActive();
       if (gen.ok) {
         try {
-          const uploaded = await uploadSiteMedia(db, p, siteId, {
+          checkActive();
+          const uploaded = uploadSiteMedia(db, p, siteId, {
             bytes: new Uint8Array(Buffer.from(gen.b64, "base64")),
             filename: `orch-${brief.target_role}-${Date.now()}.${gen.ext}`,
             role: brief.target_role,
@@ -247,6 +263,8 @@ export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string
             target_role: brief.target_role,
           });
         } catch (err) {
+          checkActive();
+          if (err instanceof MarketError && err.code === "REVISION_CONFLICT") throw err;
           brief.status = "FAILED";
           brief.note = (err as Error).message.slice(0, 120);
         }
@@ -268,41 +286,54 @@ export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string
     details: { flux_attempted: fluxAttempted, flux_generated: fluxGenerated, total_briefs: briefs.length },
   });
 
-  // ---------------- Stage 3: Visual Auditor & Deterministic Compiler (READY_FOR_REVIEW)
+  // Audit immutable build bytes, never a stale in-memory draft. Structural checks only.
+  checkActive();
   const tAud = performance.now();
-  const siteAfter = getSite(db, p, siteId);
-  const findings: string[] = [];
+  let built: Awaited<ReturnType<typeof buildVersion>> | undefined;
   let roundsRun = 0;
-
   for (let round = 1; round <= auditRounds; round++) {
     roundsRun = round;
-    const html = compileDocumentToHtml(docState.document, siteAfter.spec, siteAfter.products, siteAfter.order_url);
-    if (/<script[^>]*>[\s\S]*?(eval\(|document\.cookie|window\.top)/i.test(html)) {
-      findings.push("CRITICAL: forbidden script pattern detected");
+    checkActive();
+    docState = getSiteDocument(db, p, siteId);
+    try {
+      built = await buildVersion(db, p, siteId);
+      checkActive();
+      const version = db.query("SELECT spec FROM site_versions WHERE id = ?").get(built.id) as { spec: string };
+      if (JSON.parse(version.spec)._doc_sha256 !== sha256Hex(canonical(docState.document))) {
+        throw conflict("document changed during audit", "STALE_BUILD");
+      }
+      break;
+    } catch (e) {
+      checkActive();
+      if (!(e instanceof MarketError) || e.code !== "STALE_BUILD" || round === auditRounds) throw e;
     }
-    if (!siteAfter.products.length) {
-      findings.push("Catálogo vacío: agrega al menos 1 producto con precio en MXN.");
-    }
-    const missingPhotos = siteAfter.products.filter((pr) => !pr.image_url).length;
-    if (missingPhotos > 0) {
-      findings.push(`${missingPhotos} producto(s) aún sin foto propia (usa los placeholders de Gemini o sube fotos).`);
-    }
-    // Check hero exists
-    const hasHero = (docState.document.root.children ?? []).some((n) => n.type === "hero");
-    if (!hasHero) findings.push("No se encontró bloque Hero principal.");
-    break; // Deterministic pass completes cleanly on round 1 unless repair ops are needed
   }
-
-  const built = await buildVersion(db, p, siteId);
+  if (!built) throw conflict("no audited build", "STALE_BUILD");
+  const version = db.query("SELECT products FROM site_versions WHERE id = ?").get(built.id) as { products: string };
+  const file = db.query("SELECT content, sha256 FROM site_version_files WHERE version_id = ? AND path = 'index.html'").get(built.id) as { content: Uint8Array; sha256: string };
+  const html = new TextDecoder().decode(file.content);
+  const catalog = JSON.parse(version.products) as Array<{image_url?: string}>;
+  const blockers: string[] = [];
+  const findings: string[] = [];
+  if (sha256Hex(file.content) !== file.sha256 || sha256Hex(`index.html\t${file.sha256}`) !== built.build_sha256) blockers.push("Integridad del build inválida.");
+  if (/<script[^>]*>[\s\S]*?(eval\(|document\.cookie|window\.top)/i.test(html)) blockers.push("CRITICAL: forbidden script pattern detected");
+  if (!catalog.length) blockers.push("Catálogo vacío: agrega al menos 1 producto con precio en MXN.");
+  const missingPhotos = catalog.filter(pr => !pr.image_url).length;
+  if (missingPhotos) findings.push(`${missingPhotos} producto(s) aún sin foto propia (usa los placeholders de Gemini o sube fotos).`);
+  if (!html.includes('data-node-type="hero"')) findings.push("No se encontró bloque Hero principal visible.");
+  findings.unshift(...blockers);
+  const ready = blockers.length === 0;
+  const audit = { kind: "structural", visual_verified: false, version_id: built.id, build_sha256: built.build_sha256, html_sha256: file.sha256, document_revision: docState.revision, blockers, warnings: findings.slice(blockers.length) };
   stages.push({
     stage: "visual_auditor",
-    status: "DONE",
+    status: ready ? "DONE" : "FAILED",
     duration_ms: Math.round(performance.now() - tAud),
-    summary: `Auditoría (${roundsRun} ronda) + compilación v${built.n} lista para revisión humana`,
-    details: { version_n: built.n, findings_count: findings.length, ready_for_review: true, published: false },
+    summary: `Validación estructural (${roundsRun} intento): ${ready ? "lista para revisión visual humana" : "requiere correcciones"}`,
+    details: { ...audit, version_n: built.n, findings_count: findings.length, ready_for_review: ready, published: false },
   });
+  checkActive();
 
-  appendEvent(db, {
+  db.transaction(() => appendEvent(db, {
     actor: p.userId,
     type: "orchestrator.run_completed",
     entity: "site",
@@ -315,8 +346,9 @@ export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string
       flux_generated: fluxGenerated,
       placeholders: briefs.filter((b) => b.status === "PLACEHOLDER").length,
       doc_revision: docState.revision,
+      audit,
     },
-  });
+  })).immediate();
 
   const geminiItems = briefs
     .filter((b) => b.status !== "GENERATED")
@@ -330,7 +362,8 @@ export async function runStudioOrchestrator(db: DB, p: Principal, siteId: string
 
   return {
     job_id: jobId,
-    status: "READY_FOR_REVIEW",
+    status: ready ? "READY_FOR_REVIEW" : "BLOCKED",
+    audit,
     published: false,
     build_mode: mode,
     available_frameworks: BUILD_MODES,

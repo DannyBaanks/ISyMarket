@@ -59,8 +59,8 @@ test("frameworks: storefront, spa, showcase_3d compile distinct output and spa s
     editorNonce: "nonce_test_123",
   });
   expect(editorHtml).not.toContain("Buscar productos...");
-  expect(editorHtml).toContain("isymarket.editor.drop_move");
-  expect(editorHtml).toContain("isymarket.editor.inline_text");
+  expect(editorHtml).toContain('src="/editor_bridge_runtime.js"');
+  expect(editorHtml).toContain('data-editor-nonce="nonce_test_123"');
 
   // Switch to showcase_3d
   const d3Res = patchSiteDocument(h.db, principal, siteId, {

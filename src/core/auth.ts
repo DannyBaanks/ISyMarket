@@ -101,6 +101,15 @@ export function authenticate(db: DB, authorization: string | null): Principal {
   return { userId: row.user_id, tokenId: row.id, scopes: new Set(JSON.parse(row.scopes)), agentProviderId: row.provider_id, kind };
 }
 
+/** Revalidate a captured principal after asynchronous work; never trust its old scopes. */
+export function refreshPrincipal(db: DB, p: Principal): Principal {
+  const row = db.query("SELECT user_id, provider_id, scopes, revoked_at, kind, expires_at FROM api_tokens WHERE id = ?").get(p.tokenId) as
+    { user_id: string; provider_id: string | null; scopes: string; revoked_at: string | null; kind: TokenKind; expires_at: string | null } | null;
+  if (!row || row.revoked_at || !row.expires_at || !(Date.parse(row.expires_at) > Date.now())) throw unauthenticated("token revoked or expired");
+  if (row.user_id !== p.userId || row.provider_id !== p.agentProviderId || (row.provider_id ? "agent" : row.kind) !== p.kind) throw unauthenticated("token identity changed");
+  return { ...p, scopes: new Set(JSON.parse(row.scopes)) };
+}
+
 export function requireScope(p: Principal, s: Scope) {
   if (!p.scopes.has(s)) throw forbidden(`token lacks scope ${s}`);
   // Defence in depth: even if a row was tampered with, non-human tokens never exercise human-only scopes.

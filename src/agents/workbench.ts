@@ -51,7 +51,7 @@ export interface ToolDef {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
-  run(db: DB, p: Principal, siteId: string, args: Record<string, unknown>, capabilities?: DeploymentCapabilities): Promise<unknown> | unknown;
+  run(db: DB, p: Principal, siteId: string, args: Record<string, unknown>, capabilities?: DeploymentCapabilities, context?: { signal?: AbortSignal }): Promise<unknown> | unknown;
 }
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -602,19 +602,20 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
   {
     name: "studio_orchestrate",
     description:
-      "Hyperframes-style multi-stage Studio orchestrator: coordinates 3 bounded sub-agents (1. Architect: chooses framework editorial/storefront/spa/showcase_3d + template + design layer + asset briefs; 2. Art Director: generates bounded images via NVIDIA NIM FLUX when available and creates interactive Gemini placeholders for remaining products/hero; 3. Visual Auditor: runs security/quality checks and compiles a READY_FOR_REVIEW preview). Never publishes or alters prices/payments.",
+      "Hyperframes-style multi-stage Studio orchestrator: runs 3 bounded deterministic stages (1. Architect: chooses framework editorial/storefront/spa/showcase_3d + template + design layer + asset briefs; 2. Art Director: generates bounded images via NVIDIA NIM FLUX when available and creates interactive Gemini placeholders for remaining products/hero; 3. Structural Auditor: checks immutable build bytes, blocks critical findings, and returns READY_FOR_REVIEW or BLOCKED; visual quality requires human review). Never publishes or alters prices/payments.",
     parameters: obj(
       {
         goal: { type: "string", description: "What visual/commercial upgrade to orchestrate for this store." },
         build_mode: { type: "string", enum: ["editorial", "storefront", "spa", "showcase_3d"] },
         generate_images: { type: "boolean", description: "Try NVIDIA NIM FLUX.1-schnell for up to max_flux_images briefs (default true)." },
         max_flux_images: { type: "integer", description: "Max FLUX images to generate in this run (0-3, default 1)." },
-        audit_rounds: { type: "integer", description: "Visual audit rounds (1-2, default 1)." },
+        audit_rounds: { type: "integer", description: "Maximum build/audit attempts on concurrent edits (1-2, default 1)." },
       },
       ["goal"],
     ),
-    run: (db, p, siteId, args) =>
+    run: (db, p, siteId, args, _caps, context) =>
       runStudioOrchestrator(db, p, siteId, {
+        signal: context?.signal,
         goal: String(args.goal ?? ""),
         build_mode: typeof args.build_mode === "string" ? (args.build_mode as any) : undefined,
         generate_images: args.generate_images !== false,
@@ -669,7 +670,7 @@ for (const t of ALL_WORKBENCH_TOOLS) {
 export const canonicalToolName = (name: string) => WIRE_TO_CANONICAL.get(name) ?? name;
 
 /** Run one tool call as the session's agent token. Errors come back as data, never as internals. Audit-logged. */
-export async function callTool(db: DB, authz: string, siteId: string, name: string, args: unknown, capabilities?: DeploymentCapabilities) {
+export async function callTool(db: DB, authz: string, siteId: string, name: string, args: unknown, capabilities?: DeploymentCapabilities, context?: { signal?: AbortSignal }) {
   const tool = ALL_TOOL_BY_NAME.get(name);
   if (!tool) return { error: { code: "UNKNOWN_TOOL", message: `no tool named ${name}; available: ${ALL_WORKBENCH_TOOLS.map((t) => wireToolName(t.name)).join(", ")}` } };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { error: { code: "BAD_ARGUMENTS", message: "arguments must be a JSON object" } };
@@ -678,7 +679,7 @@ export async function callTool(db: DB, authz: string, siteId: string, name: stri
     const p = authenticate(db, authz); // re-checked on every call: revocation and expiry apply mid-session
     actor = p.userId;
     requireScope(p, "site:write");
-    const result = await tool.run(db, p, siteId, args as Record<string, unknown>, capabilities);
+    const result = await tool.run(db, p, siteId, args as Record<string, unknown>, capabilities, context);
     db.transaction(() =>
       appendEvent(db, {
         actor,
@@ -749,7 +750,7 @@ Reglas de verdad operativa (estrictas):
 - Pagos: ISyMarket usa únicamente pey (CoDi y Payment Link directo a la cuenta del comercio). Distingue siempre si el entorno está en modo prueba (demo/fixture), en vivo (live) o desactivado.
 - Variantes y opciones (tallas, molido/en grano, sabores): SÍ existe selector de variantes por producto en el carrito. Cuando un producto tenga opciones (por ejemplo, "En grano" vs "Molido" o tallas 25–28), configúralas directamente como variantes del producto en lugar de duplicar el producto, salvo que el comerciante prefiera productos separados o precios distintos.
 - Envíos y entregas a domicilio: SÍ puedes configurar recolección en tienda y envío a domicilio (tarifa fija, mínimo para envío gratis, colonias/zonas cubiertas y notas), así como marcar qué productos son solo para recoger en tienda (por ejemplo, bebidas preparadas) y cuáles sí se envían (por ejemplo, bolsas de café). Nunca inventes direcciones ni tarifas que el comerciante no te dio.
-- Diseño avanzado, frameworks, fondos 3D y orquestación: tienes 4 frameworks confiables (editorial, storefront, spa con buscador/filtros interactivos sin CDN, showcase_3d con glassmorphism y 3D GPU) accesibles vía isymarket_design o document_patch (framework.set), además de studio_orchestrate (orquestador de 3 sub-agentes: Arquitecto + Director de Arte con FLUX/Gemini + Auditor Visual) para rediseños completos de extremo a extremo. Cuando el comerciante pida un fondo 3D, animación al entrar, efecto neon/glassmorphism, modo SPA interactivo o un rediseño creativo completo, APLÍCALO directamente en el mismo turno.
+- Diseño avanzado, frameworks, fondos 3D y orquestación: tienes 4 frameworks confiables (editorial, storefront, spa con buscador/filtros interactivos sin CDN, showcase_3d con glassmorphism y 3D GPU) accesibles vía isymarket_design o document_patch (framework.set), además de studio_orchestrate (orquestador de 3 etapas deterministas: Arquitectura + Arte con FLUX/Gemini + Validación estructural; la revisión visual sigue siendo humana) para rediseños completos de extremo a extremo. Cuando el comerciante pida un fondo 3D, animación al entrar, efecto neon/glassmorphism, modo SPA interactivo o un rediseño creativo completo, APLÍCALO directamente en el mismo turno.
 - Colores y animaciones: además del tema base, puedes configurar una paleta personalizada completa (fondo, tarjetas, color principal, acento y texto, p. ej. crema, café y verde olivo) y animaciones suaves al hacer scroll.
 - Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets_search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida (para portada, logo o varios productos), llama UNA sola vez a assets_suggest_external_prompt pasando items: [...] con todos los placeholders juntos (uno por portada/logo/producto) para que Studio muestre una cuadrícula de placeholders con un solo botón "Abrir Gemini", botón independiente "Copiar prompt" por tarjeta, zona de arrastrar/pegar con vista previa y botón "OK · Guardar", y termina tu turno dejando los placeholders listos (NO hagas polling ni esperes a que el usuario pegue en el mismo turno). También existe assets_generate_image (NVIDIA NIM FLUX.1-schnell). Studio YA muestra automáticamente la tarjeta/galería interactiva debajo de tu mensaje (NO preguntes si quiere verla ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
 - Plantillas y editor visual: ya existen 20 plantillas visuales publicadas. Cuando el comerciante quiera empezar una tienda, elegir diseño o cambiar el estilo (por ejemplo "quiero una tienda de café"), llama primero a site_recommend_templates con su giro/estilo para que Studio muestre automáticamente tarjetas visuales interactivas con miniaturas y botón de 1 clic directo en el chat (evita obligarlo a copiar IDs). También puedes aplicar una plantilla directamente con site_apply_template si el comerciante ya pidió una específica; aplicar una plantilla nunca altera productos, precios, variantes ni envíos.
@@ -795,7 +796,7 @@ async function toolLoop(ctx: RunCtx, turn: (messages: ChatMessage[]) => Promise<
       }
       const canonName = canonicalToolName(c.name);
       ctx.emit("tool_call", { name: canonName, arguments: args ?? c.arguments.slice(0, 2000) });
-      const result = args === null ? { error: { code: "BAD_ARGUMENTS", message: "arguments are not valid JSON" } } : await callTool(ctx.db, ctx.authz, ctx.siteId, c.name, args, ctx.capabilities);
+      const result = args === null ? { error: { code: "BAD_ARGUMENTS", message: "arguments are not valid JSON" } } : await callTool(ctx.db, ctx.authz, ctx.siteId, c.name, args, ctx.capabilities, { signal: ctx.signal });
       ctx.emit("tool_result", { name: canonName, result });
       messages.push({ role: "tool", tool_call_id: c.id, content: clip(result) });
     }
