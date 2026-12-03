@@ -503,6 +503,72 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
     run: (db, p, siteId, args) => applyTemplateToSite(db, p, siteId, args),
   },
   {
+    name: "isymarket_design",
+    description:
+      "ISyMarket Design Engine: design custom 3D/kinetic GPU backdrops (grid_3d, aurora_mesh, floating_orbs, kinetic_stripes, radial_pulse, particles_3d), entrance animations (curtain_reveal, hero_rise, zoom_3d, kinetic_slide), design tokens (colors/fonts/radius), custom sanitized CSS (@keyframes, 3D transforms, glassmorphism, hover effects, glow), and optional custom decorative HTML/SVG blocks — then automatically rebuilds the live draft preview. Preserves 100% of products, prices, variants, shipping and payments.",
+    parameters: obj({
+      backdrop: {
+        type: "object",
+        properties: {
+          preset: { type: "string", enum: ["none", "grid_3d", "aurora_mesh", "floating_orbs", "kinetic_stripes", "radial_pulse", "particles_3d"] },
+          intensity: { type: "string", enum: ["subtle", "medium", "bold"] },
+          speed: { type: "string", enum: ["slow", "normal", "fast"] },
+          accent_color: { type: "string" },
+          secondary_color: { type: "string" },
+        },
+      },
+      intro_animation: { type: "string", enum: ["none", "curtain_reveal", "hero_rise", "zoom_3d", "kinetic_slide"] },
+      tokens: { type: "object" },
+      custom_css: { type: "string" },
+      custom_block_html: { type: "string" },
+      custom_block_id: { type: "string" },
+      merge: { type: "boolean" },
+    }),
+    run: async (db, p, siteId, args) => {
+      const current = getSiteDocument(db, p, siteId);
+      const ops: Array<Record<string, unknown>> = [];
+      const designPayload: Record<string, unknown> = {};
+      if (args.backdrop !== undefined) designPayload.backdrop = args.backdrop;
+      if (args.intro_animation !== undefined) designPayload.intro_animation = args.intro_animation;
+      if (args.custom_css !== undefined) designPayload.custom_css = args.custom_css;
+      if (Object.keys(designPayload).length) {
+        ops.push({ op: "design.set", design: designPayload, merge: args.merge !== false });
+      }
+      if (args.tokens && typeof args.tokens === "object" && !Array.isArray(args.tokens) && Object.keys(args.tokens as object).length) {
+        ops.push({ op: "tokens.set", tokens: args.tokens });
+      }
+      if (typeof args.custom_block_html === "string" && args.custom_block_html.trim()) {
+        const blockId = typeof args.custom_block_id === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{1,39}$/.test(args.custom_block_id)
+          ? args.custom_block_id
+          : "design_showcase";
+        const exists = JSON.stringify(current.document.root).includes(`"id":"${blockId}"`);
+        if (exists) {
+          ops.push({ op: "node.set_text", node_id: blockId, field: "html", value: args.custom_block_html });
+        } else {
+          ops.push({
+            op: "node.insert",
+            parent_id: current.document.root.id,
+            index: 2,
+            node: { id: blockId, type: "custom_block", props: { html: args.custom_block_html } },
+          });
+        }
+      }
+      if (!ops.length) {
+        throw invalid("provide at least one of backdrop, intro_animation, tokens, custom_css, or custom_block_html");
+      }
+      const patched = patchSiteDocument(db, p, siteId, { expected_revision: current.revision, ops });
+      const built = await buildVersion(db, p, siteId);
+      return {
+        ok: true,
+        revision: patched.revision,
+        design: patched.document.design ?? null,
+        diff: patched.diff,
+        n: built.n,
+        preview_url: built.preview_url,
+      };
+    },
+  },
+  {
     name: "document.get",
     description: "Read the site's editable Visual Document IR (isymarket.document/v1), revision, undo/redo state and SHA-256.",
     parameters: obj({}),
@@ -619,6 +685,7 @@ Reglas de verdad operativa (estrictas):
 - Pagos: ISyMarket usa únicamente pey (CoDi y Payment Link directo a la cuenta del comercio). Distingue siempre si el entorno está en modo prueba (demo/fixture), en vivo (live) o desactivado.
 - Variantes y opciones (tallas, molido/en grano, sabores): SÍ existe selector de variantes por producto en el carrito. Cuando un producto tenga opciones (por ejemplo, "En grano" vs "Molido" o tallas 25–28), configúralas directamente como variantes del producto en lugar de duplicar el producto, salvo que el comerciante prefiera productos separados o precios distintos.
 - Envíos y entregas a domicilio: SÍ puedes configurar recolección en tienda y envío a domicilio (tarifa fija, mínimo para envío gratis, colonias/zonas cubiertas y notas), así como marcar qué productos son solo para recoger en tienda (por ejemplo, bebidas preparadas) y cuáles sí se envían (por ejemplo, bolsas de café). Nunca inventes direcciones ni tarifas que el comerciante no te dio.
+- Diseño avanzado, fondos 3D y animaciones (ISyMarket Design): SÍ tienes la herramienta isymarket_design para crear fondos 3D/cinéticos acelerados por GPU (grid_3d, aurora_mesh, floating_orbs, kinetic_stripes, radial_pulse, particles_3d), animaciones de entrada cinematográficas (curtain_reveal, hero_rise, zoom_3d, kinetic_slide), paletas/tipografías completas, CSS personalizado con @keyframes/glassmorphism/3D hover y bloques decorativos HTML/SVG sanitizados, compilando la vista previa al instante sin tocar productos ni precios. Cuando el comerciante pida un fondo 3D, animación al entrar, efecto neon/glassmorphism o un rediseño creativo, APLÍCALO directamente con isymarket_design en el mismo turno (nunca digas que no existen fondos 3D ni animaciones de entrada).
 - Colores y animaciones: además del tema base, puedes configurar una paleta personalizada completa (fondo, tarjetas, color principal, acento y texto, p. ej. crema, café y verde olivo) y animaciones suaves al hacer scroll.
 - Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida, puedes usar assets.generate_image (NVIDIA NIM FLUX.1-schnell) o assets.suggest_external_prompt (muestra una tarjeta con botón "Copiar prompt y abrir Gemini" + zona de pegar Ctrl+V directo al producto o portada, usando la propia cuenta del usuario). Studio YA muestra automáticamente la tarjeta/galería interactiva debajo de tu mensaje (NO preguntes si quiere verla ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
 - Plantillas y editor visual: ya existen 20 plantillas visuales publicadas. Cuando el comerciante quiera empezar una tienda, elegir diseño o cambiar el estilo (por ejemplo "quiero una tienda de café"), llama primero a site_recommend_templates con su giro/estilo para que Studio muestre automáticamente tarjetas visuales interactivas con miniaturas y botón de 1 clic directo en el chat (evita obligarlo a copiar IDs). También puedes aplicar una plantilla directamente con site_apply_template si el comerciante ya pidió una específica; aplicar una plantilla nunca altera productos, precios, variantes ni envíos.

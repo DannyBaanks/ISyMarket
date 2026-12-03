@@ -353,6 +353,22 @@ describe("ISyMarket Template Library v1 & Visual Document Engine Gates (T02..T11
       expect(studioJs).toContain("renderChatTemplatePicker");
       expect(studioJs).toContain("renderChatPhotoPicker");
       expect(studioJs).toContain("site_recommend_templates");
+
+      // T13: isymarket_design applies 3D backdrop, entrance animation & sanitized custom CSS, rejects unsafe CSS
+      const designed = (await callTool(db, `Bearer ${tok}`, siteId, "isymarket_design", {
+        backdrop: { preset: "grid_3d", intensity: "bold", speed: "normal", accent_color: "#ff6b35" },
+        intro_animation: "curtain_reveal",
+        custom_css: ".ism-card{transition:transform .25s ease}.ism-card:hover{transform:translateY(-6px)}",
+      })) as any;
+      expect(designed.ok).toBe(true);
+      expect(designed.design.backdrop.preset).toBe("grid_3d");
+      expect(designed.design.intro_animation).toBe("curtain_reveal");
+      expect(designed.n).toBeGreaterThanOrEqual(1);
+
+      const badDesign = (await callTool(db, `Bearer ${tok}`, siteId, "isymarket_design", {
+        custom_css: "body{background:url(https://evil.example/x.png)}",
+      })) as any;
+      expect(badDesign.error?.code).toBe("INVALID_REQUEST");
     } finally {
       db.close();
     }

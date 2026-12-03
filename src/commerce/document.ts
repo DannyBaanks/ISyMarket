@@ -1,4 +1,5 @@
 import { templateArtCss } from "./template-art";
+import { compileDesignLayer, validateDesignLayer, type DesignLayer } from "./design_engine";
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -97,6 +98,7 @@ export interface DocumentIR {
     desktop: { container_max: string; columns: number; padding: string };
     mobile: { container_max: string; columns: number; padding: string };
   };
+  design?: DesignLayer;
   root: DocNode;
 }
 
@@ -109,7 +111,8 @@ export type DocumentOp =
   | { op: "node.set_style"; node_id: string; style: NodeStyle; breakpoint?: "desktop" | "mobile" }
   | { op: "node.set_asset"; node_id: string; url: string; role: AssetRole; alt?: string; field?: string }
   | { op: "layout.set_breakpoint"; breakpoint: "desktop" | "mobile"; container_max?: string; columns?: number; padding?: string }
-  | { op: "tokens.set"; tokens: Record<string, string> };
+  | { op: "tokens.set"; tokens: Record<string, string> }
+  | { op: "design.set"; design: DesignLayer; merge?: boolean };
 
 // ---- Strict validators (no XSS, no CSS injection, no javascript: URLs)
 
@@ -356,12 +359,14 @@ export function validateDocument(raw: unknown): DocumentIR {
   const seen = new Set<string>();
   const root = validateNode(d.root, seen, 0);
   if (root.type !== "page") throw invalid("document.root.type must be 'page'");
+  const design = validateDesignLayer(d.design);
   return {
     schema: DOCUMENT_SCHEMA,
     template_id: typeof d.template_id === "string" && d.template_id ? d.template_id : null,
     template_revision: typeof d.template_revision === "string" && d.template_revision ? d.template_revision : null,
     tokens,
     breakpoints,
+    ...(design ? { design } : {}),
     root,
   };
 }
@@ -639,6 +644,17 @@ export function applyOps(doc: DocumentIR, ops: unknown[]): { next: DocumentIR; d
       const t = validateTokens(o.tokens);
       next.tokens = { ...next.tokens, ...t };
       diff.push({ op: opName, target: Object.keys(t).join(",") });
+    } else if (opName === "design.set") {
+      const incoming = validateDesignLayer(o.design) ?? {};
+      const merged = o.merge === false ? incoming : { ...(next.design ?? {}), ...incoming };
+      const validated = validateDesignLayer(merged);
+      if (validated) next.design = validated;
+      else delete next.design;
+      diff.push({
+        op: opName,
+        target: "design",
+        detail: `${validated?.backdrop?.preset ?? "none"}/${validated?.intro_animation ?? "none"}`,
+      });
     } else {
       throw invalid(`unsupported document operation: ${opName}`);
     }
@@ -1008,6 +1024,7 @@ export function compileDocumentToHtml(
     .join("");
   const mobileRules: string[] = [];
   const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules);
+  const designCompiled = compileDesignLayer(doc.design, spec.name);
   const animCss =
     opts.animations === "none"
       ? ""
@@ -1080,6 +1097,7 @@ img{max-width:100%;display:block}
   .ism-grid{grid-template-columns:repeat(${doc.breakpoints.mobile.columns},minmax(0,1fr))}
 }
 ${templateArtCss(doc)}
+${designCompiled.css}
 @media (max-width:720px){
   ${mobileRules.join("\n  ")}
 }
@@ -1088,6 +1106,7 @@ ${editorCss}
 </style>
 </head>
 <body>
+${designCompiled.html}
 ${bodyHtml}
 ${editorScript}
 </body>

@@ -41,6 +41,7 @@ const TOOL_LABELS = {
   site_get_template: "Leyendo detalles de plantilla",
   site_preview_template: "Generando vista previa de plantilla",
   site_apply_template: "Aplicando plantilla al borrador",
+  isymarket_design: "Diseñando experiencia visual (ISyMarket Design)",
   "document.get": "Leyendo documento visual",
   "document.patch": "Editando documento visual",
   "document.undo": "Deshaciendo cambio visual",
@@ -834,8 +835,10 @@ async function sendPrompt(rawText) {
             } else if (typeof parsedResult === "string" && parsedResult.trim().startsWith("{")) {
               try { parsedResult = JSON.parse(parsedResult); } catch {}
             }
-            if ((rawName === "site_build_preview" || rawName === "site_build_version") && ev.data?.ok !== false) {
+            if ((rawName === "site_build_preview" || rawName === "site_build_version" || rawName === "isymarket_design") && ev.data?.ok !== false) {
               agentTurn.builtVersion = parsedResult?.n || "nueva";
+              const f = $("#preview-frame");
+              if (f) f.dataset.src = "";
             }
             if ((rawName === "site_recommend_templates" || rawName === "site_list_templates") && ev.data?.ok !== false) {
               const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
