@@ -40,7 +40,7 @@ import type { DeploymentCapabilities } from "../core/capabilities";
 */
 
 export const MAX_TASK = 2000;
-export const MAX_TOOL_CALLS = 18;
+export const MAX_TOOL_CALLS = 30;
 const TOOL_RESULT_MAX = 12_000;
 const TOKEN_TTL_S = 15 * 60;
 
@@ -365,28 +365,53 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
   {
     name: "assets.suggest_external_prompt",
     description:
-      "Prepare an interactive card in Studio chat with a ready-to-paste image prompt, a 'Copy prompt & open Gemini' button (opens gemini.google.com in the user's own browser tab), and a 1-click paste/drop zone so the merchant can paste the generated image directly onto the hero banner, logo, or a product.",
-    parameters: obj(
-      {
-        prompt: { type: "string" },
-        title: { type: "string" },
-        sku: { type: "string" },
-        role: { type: "string", enum: ["hero", "product", "logo"] },
+      "Prepare one or multiple interactive image placeholder cards in Studio chat (pass `items: [{title, prompt, sku?, role?}, ...]` for multiple products/hero/logo in ONE call, or a single `prompt`). Studio shows a single 'Abrir Gemini' button plus per-card 'Copiar prompt' buttons and drag/drop/paste placeholders with OK/Save so the merchant can fill all images without opening multiple tabs.",
+    parameters: obj({
+      prompt: { type: "string" },
+      title: { type: "string" },
+      sku: { type: "string" },
+      role: { type: "string", enum: ["hero", "product", "logo"] },
+      items: {
+        type: "array",
+        description: "List of image placeholders (hero, logo, and/or each product SKU) to show together in one grid.",
+        items: obj(
+          {
+            title: { type: "string" },
+            prompt: { type: "string" },
+            sku: { type: "string" },
+            role: { type: "string", enum: ["hero", "product", "logo"] },
+          },
+          ["prompt"],
+        ),
       },
-      ["prompt"],
-    ),
+    }),
     run: (_db, _p, _siteId, args) => {
-      const prompt = String(args.prompt ?? "").trim().slice(0, 800);
-      if (!prompt) throw invalid("prompt is required");
-      const role = args.role === "hero" || args.role === "logo" ? args.role : "product";
+      const url = "https://gemini.google.com/app";
+      const normalize = (raw: Record<string, unknown>, idx: number) => {
+        const prompt = String(raw.prompt ?? "").trim().slice(0, 800);
+        if (!prompt) throw invalid(`items[${idx}].prompt is required`);
+        const role = raw.role === "hero" || raw.role === "logo" ? raw.role : "product";
+        return {
+          title: String(raw.title ?? (role === "hero" ? "Portada principal" : role === "logo" ? "Logo de la tienda" : `Imagen ${idx + 1}`)).trim().slice(0, 120),
+          prompt,
+          target_sku: typeof raw.sku === "string" && raw.sku.trim() ? raw.sku.trim() : null,
+          target_role: role,
+          url,
+        };
+      };
+      const rawItems = Array.isArray(args.items) && args.items.length
+        ? args.items.slice(0, 12).map((x, i) => normalize((x ?? {}) as Record<string, unknown>, i))
+        : [normalize(args, 0)];
+      const first = rawItems[0]!;
       return {
         external_prompt: true,
         provider: "gemini",
-        url: "https://gemini.google.com/app",
-        prompt,
-        title: String(args.title ?? "Imagen con tu cuenta de Gemini").trim().slice(0, 120),
-        target_sku: typeof args.sku === "string" && args.sku.trim() ? args.sku.trim() : null,
-        target_role: role,
+        url,
+        items: rawItems,
+        prompt: first.prompt,
+        title: first.title,
+        target_sku: first.target_sku,
+        target_role: first.target_role,
       };
     },
   },
@@ -697,7 +722,7 @@ Reglas de verdad operativa (estrictas):
 - Envíos y entregas a domicilio: SÍ puedes configurar recolección en tienda y envío a domicilio (tarifa fija, mínimo para envío gratis, colonias/zonas cubiertas y notas), así como marcar qué productos son solo para recoger en tienda (por ejemplo, bebidas preparadas) y cuáles sí se envían (por ejemplo, bolsas de café). Nunca inventes direcciones ni tarifas que el comerciante no te dio.
 - Diseño avanzado, fondos 3D y animaciones (ISyMarket Design): SÍ tienes la herramienta isymarket_design para crear fondos 3D/cinéticos acelerados por GPU (grid_3d, aurora_mesh, floating_orbs, kinetic_stripes, radial_pulse, particles_3d), animaciones de entrada cinematográficas (curtain_reveal, hero_rise, zoom_3d, kinetic_slide), paletas/tipografías completas, CSS personalizado con @keyframes/glassmorphism/3D hover y bloques decorativos HTML/SVG sanitizados, compilando la vista previa al instante sin tocar productos ni precios. Cuando el comerciante pida un fondo 3D, animación al entrar, efecto neon/glassmorphism o un rediseño creativo, APLÍCALO directamente con isymarket_design en el mismo turno (nunca digas que no existen fondos 3D ni animaciones de entrada).
 - Colores y animaciones: además del tema base, puedes configurar una paleta personalizada completa (fondo, tarjetas, color principal, acento y texto, p. ej. crema, café y verde olivo) y animaciones suaves al hacer scroll.
-- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets.search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida, puedes usar assets.generate_image (NVIDIA NIM FLUX.1-schnell) o assets.suggest_external_prompt (muestra una tarjeta con botón "Copiar prompt y abrir Gemini" + zona de pegar Ctrl+V directo al producto o portada, usando la propia cuenta del usuario). Studio YA muestra automáticamente la tarjeta/galería interactiva debajo de tu mensaje (NO preguntes si quiere verla ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
+- Imágenes y logo: el comerciante puede subir fotos de sus productos o su logo directamente desde el botón de imagen en este chat (PNG, JPG o WebP). Cuando pida buscar fotos con licencia o de ambientación, llama a assets_search_candidates con include_web: true, query descriptivo visual en inglés (p. ej. "specialty coffee latte art", nunca nombres de países/ciudades como "café México") y sku si es para un producto concreto. Cuando quiera crear imágenes originales a medida (para portada, logo o varios productos), llama UNA sola vez a assets_suggest_external_prompt pasando items: [...] con todos los placeholders juntos (uno por portada/logo/producto) para que Studio muestre una cuadrícula de placeholders con un solo botón "Abrir Gemini", botón independiente "Copiar prompt" por tarjeta, zona de arrastrar/pegar con vista previa y botón "OK · Guardar", y termina tu turno dejando los placeholders listos (NO hagas polling ni esperes a que el usuario pegue en el mismo turno). También existe assets_generate_image (NVIDIA NIM FLUX.1-schnell). Studio YA muestra automáticamente la tarjeta/galería interactiva debajo de tu mensaje (NO preguntes si quiere verla ni pegues listas largas de atribuciones). Cuando suba fotos, respeta el rol de cada imagen (hero/local, logo, producto individual): NUNCA repitas automáticamente una foto del interior del local como foto de todos los productos ni como logo gráfico; deja marcadores temporales explícitos en los productos sin foto propia. Nunca afirmes haber visto visualmente una imagen si sólo recibiste metadatos textuales.
 - Plantillas y editor visual: ya existen 20 plantillas visuales publicadas. Cuando el comerciante quiera empezar una tienda, elegir diseño o cambiar el estilo (por ejemplo "quiero una tienda de café"), llama primero a site_recommend_templates con su giro/estilo para que Studio muestre automáticamente tarjetas visuales interactivas con miniaturas y botón de 1 clic directo en el chat (evita obligarlo a copiar IDs). También puedes aplicar una plantilla directamente con site_apply_template si el comerciante ya pidió una específica; aplicar una plantilla nunca altera productos, precios, variantes ni envíos.
 - Publicación y autoridad: NO puedes publicar ni cobrar; el comerciante revisa la vista previa y publica con el botón "Publicar tienda". Nunca digas que algo ya está publicado o pagado si una herramienta no lo confirmó.
 - Nunca inventes precios, teléfonos, correos, direcciones, existencias ni ventas.
@@ -857,6 +882,7 @@ async function runCli(
   let final = "";
   let buf = "";
   let stderr = "";
+  let stepLimitHit = false;
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-4000)));
   child.stdout.on("data", (d) => {
     buf += d;
@@ -876,6 +902,7 @@ async function runCli(
           try {
             ctx.countCall();
           } catch {
+            stepLimitHit = true;
             ctx.emit("error", { message: `more than ${MAX_TOOL_CALLS} tool calls: stopped` });
             kill();
           }
@@ -890,6 +917,7 @@ async function runCli(
   ctx.signal.removeEventListener("abort", kill);
   rmSync(work, { recursive: true, force: true });
   if (ctx.signal.aborted) throw new MarketError(409, "CANCELLED", "cancelled");
+  if (stepLimitHit) throw new MarketError(422, "TOO_MANY_STEPS", `el agente superó el límite de ${MAX_TOOL_CALLS} pasos en un solo turno`);
   if (code !== 0) {
     console.error(`[workbench] ${bin} exited`, code, stderr.replace(/ism_[A-Za-z0-9_-]+/g, "ism_…"));
     throw new MarketError(502, "AGENT_BACKEND_FAILED", `${bin.split("/").pop()} exited with ${code}`);

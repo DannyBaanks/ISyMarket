@@ -477,8 +477,8 @@ function renderMessages(forceScroll = false) {
       parts.push(renderChatPhotoPicker(turn));
     }
 
-    if (turn.geminiCard?.prompt) {
-      parts.push(renderChatGeminiCard(turn));
+    if (turn.geminiCards?.length || turn.geminiCard?.prompt) {
+      parts.push(renderChatGeminiGrid(turn));
     }
 
     if (turn.builtVersion) {
@@ -863,16 +863,33 @@ async function sendPrompt(rawText) {
               const list = (parsedResult?.templates || []).filter((t) => t.status === "PUBLISHED").slice(0, 6);
               if (list.length) agentTurn.templateCards = list;
             }
-            if (rawName === "assets.suggest_external_prompt" && ev.data?.ok !== false && parsedResult?.prompt) {
-              agentTurn.geminiCard = {
-                prompt: parsedResult.prompt,
-                title: parsedResult.title || "Crear imagen en tu cuenta de Gemini",
-                url: parsedResult.url || "https://gemini.google.com/app",
-                targetSku: parsedResult.target_sku || null,
-                targetRole: parsedResult.target_role || "product",
-                appliedUrl: null,
-                appliedTarget: null,
-              };
+            if ((rawName === "assets.suggest_external_prompt" || rawName === "assets_suggest_external_prompt") && ev.data?.ok !== false && (parsedResult?.items?.length || parsedResult?.prompt)) {
+              const incoming = Array.isArray(parsedResult.items) && parsedResult.items.length
+                ? parsedResult.items
+                : [parsedResult];
+              agentTurn.geminiCards ||= [];
+              for (const item of incoming) {
+                if (!item?.prompt) continue;
+                const key = `${item.target_sku || item.target_role || ""}::${item.title || ""}`;
+                const existing = agentTurn.geminiCards.find((c) => `${c.targetSku || c.targetRole || ""}::${c.title || ""}` === key);
+                if (existing) {
+                  existing.prompt = item.prompt;
+                } else {
+                  agentTurn.geminiCards.push({
+                    id: `gem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    prompt: item.prompt,
+                    title: item.title || "Imagen con tu cuenta de Gemini",
+                    url: item.url || parsedResult.url || "https://gemini.google.com/app",
+                    targetSku: item.target_sku || null,
+                    targetRole: item.target_role || "product",
+                    selectedTarget: null,
+                    pendingDataUrl: null,
+                    pendingFilename: null,
+                    appliedUrl: null,
+                    appliedTarget: null,
+                  });
+                }
+              }
             }
             if ((rawName === "assets.search_candidates" || rawName === "assets.generate_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
@@ -1313,39 +1330,45 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
   }
 }
 
-function renderChatGeminiCard(turn) {
-  const card = turn.geminiCard;
+function renderChatGeminiGrid(turn) {
+  // Back-compat with older single-card threads saved in localStorage
+  if (!turn.geminiCards?.length && turn.geminiCard?.prompt) {
+    turn.geminiCards = [{ ...turn.geminiCard, id: "gem_legacy", selectedTarget: null, pendingDataUrl: null, pendingFilename: null }];
+  }
+  const cards = turn.geminiCards || [];
   const products = state.activeSite?.products || [];
-  const defaultTarget =
-    card.targetSku ||
-    (card.targetRole === "logo" ? "__logo__" : card.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+  const savedCount = cards.filter((c) => c.appliedUrl).length;
+  const geminiUrl = cards[0]?.url || "https://gemini.google.com/app";
 
-  const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para la imagen de Gemini" },
-    ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
-    h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
-    h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
-  );
-
-  const handleFile = async (file) => {
+  const stageFileForCard = (card, file) => {
     if (!file || !state.activeSiteId) return;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
       toast("Usa una imagen PNG, JPG o WebP");
       return;
     }
+    const fr = new FileReader();
+    fr.onload = () => {
+      card.pendingDataUrl = String(fr.result || "");
+      card.pendingFilename = file.name || `gemini-${Date.now()}.png`;
+      renderMessages();
+    };
+    fr.onerror = () => toast("No se pudo leer la imagen");
+    fr.readAsDataURL(file);
+  };
+
+  const commitCardImage = async (card, targetValue, btn) => {
+    if (!card.pendingDataUrl || !state.activeSiteId) return;
     const siteId = state.activeSiteId;
-    const targetValue = sel.value;
     const role = targetValue === "__logo__" ? "logo" : targetValue === "__hero__" ? "hero" : "product";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Guardando…";
+    }
     try {
-      const dataUrl = await new Promise((res, rej) => {
-        const fr = new FileReader();
-        fr.onload = () => res(String(fr.result || ""));
-        fr.onerror = () => rej(new Error("No se pudo leer la imagen"));
-        fr.readAsDataURL(file);
-      });
-      const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const b64 = card.pendingDataUrl.includes(",") ? card.pendingDataUrl.split(",")[1] : card.pendingDataUrl;
       const up = await api("POST", `/v1/sites/${siteId}/media`, {
         data_base64: b64,
-        filename: file.name || `gemini-${Date.now()}.png`,
+        filename: card.pendingFilename || `gemini-${Date.now()}.png`,
         role,
       });
       const fakeCand = {
@@ -1361,78 +1384,174 @@ function renderChatGeminiCard(turn) {
       if (ok) {
         card.appliedUrl = up.url;
         card.appliedTarget = targetValue;
+        card.pendingDataUrl = null;
+        card.pendingFilename = null;
         save();
         renderMessages();
+      } else if (btn) {
+        btn.disabled = false;
+        btn.textContent = "OK · Guardar";
       }
     } catch (err) {
       toast("Error subiendo imagen: " + err.message);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "OK · Guardar";
+      }
     }
   };
 
-  const fileInput = h("input", {
-    type: "file",
-    accept: "image/png,image/jpeg,image/webp",
-    hidden: true,
-    onchange: (e) => {
-      const f = e.target.files?.[0];
-      if (f) handleFile(f);
-      e.target.value = "";
+  const cardNodes = cards.map((card) => {
+    const defaultTarget =
+      card.selectedTarget ||
+      card.appliedTarget ||
+      card.targetSku ||
+      (card.targetRole === "logo" ? "__logo__" : card.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+    card.selectedTarget = defaultTarget;
+
+    const sel = h("select", {
+      class: "chat-photo-select",
+      "aria-label": `Destino para ${card.title}`,
+      onchange: (e) => { card.selectedTarget = e.target.value; },
     },
+      ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
+      h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
+      h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
+    );
+
+    const fileInput = h("input", {
+      type: "file",
+      accept: "image/png,image/jpeg,image/webp",
+      hidden: true,
+      onchange: (e) => {
+        const f = e.target.files?.[0];
+        if (f) stageFileForCard(card, f);
+        e.target.value = "";
+      },
+    });
+
+    const copyBtn = h("button", {
+      type: "button",
+      class: "pill-btn",
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(card.prompt);
+          copyBtn.textContent = "✓ Copiado";
+          toast(`Prompt copiado: ${card.title}`);
+          setTimeout(() => { copyBtn.textContent = "Copiar prompt"; }, 1500);
+        } catch {
+          toast("No se pudo copiar automáticamente; selecciona el texto");
+        }
+      },
+    }, "Copiar prompt");
+
+    const previewSrc = card.pendingDataUrl || card.appliedUrl;
+    const dropZone = h("div", {
+      class: "gemini-placeholder" + (card.pendingDataUrl ? " staged" : card.appliedUrl ? " saved" : ""),
+      tabindex: "0",
+      role: "button",
+      "aria-label": `Arrastra, pega o sube foto para ${card.title}`,
+      onclick: () => fileInput.click(),
+      onpaste: (e) => {
+        const img = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+        if (img) {
+          e.preventDefault();
+          e.stopPropagation();
+          stageFileForCard(card, img);
+        }
+      },
+      ondragover: (e) => { e.preventDefault(); dropZone.classList.add("over"); },
+      ondragleave: () => dropZone.classList.remove("over"),
+      ondrop: (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("over");
+        const img = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+        if (img) stageFileForCard(card, img);
+      },
+    },
+      previewSrc
+        ? h("img", { src: previewSrc, alt: card.title })
+        : h("div", { class: "gemini-placeholder-empty" },
+            h("span", {}, "🖼️ Arrastra tu foto aquí"),
+            h("small", {}, "o clic / Ctrl+V para pegar"),
+          ),
+    );
+
+    const statusBadge = card.pendingDataUrl
+      ? h("span", { class: "tpl-tag warn" }, "Vista previa · falta OK")
+      : card.appliedUrl
+        ? h("span", { class: "tpl-tag ok" }, "✓ Guardada")
+        : h("span", { class: "tpl-tag" }, "Pendiente");
+
+    const okBtn = card.pendingDataUrl
+      ? h("button", {
+          type: "button",
+          class: "primary-btn",
+          onclick: () => commitCardImage(card, sel.value, okBtn),
+        }, "OK · Guardar")
+      : null;
+
+    const clearPendingBtn = card.pendingDataUrl
+      ? h("button", {
+          type: "button",
+          class: "pill-btn",
+          onclick: () => { card.pendingDataUrl = null; card.pendingFilename = null; renderMessages(); },
+        }, "Cambiar")
+      : null;
+
+    return h("div", { class: "chat-photo-card gemini-slot-card" },
+      h("div", { class: "gemini-slot-top" },
+        h("strong", {}, card.title),
+        statusBadge,
+      ),
+      dropZone,
+      h("div", { class: "gemini-prompt-box gemini-prompt-compact", title: card.prompt }, card.prompt),
+      h("div", { class: "chat-photo-actions" },
+        sel,
+        h("div", { class: "gemini-slot-btns" },
+          copyBtn,
+          okBtn,
+          clearPendingBtn,
+        ),
+      ),
+      fileInput,
+    );
   });
 
-  const dropZone = h("div", {
-    class: "gemini-dropzone",
-    tabindex: "0",
-    role: "button",
-    "aria-label": "Pegar imagen con Ctrl+V, arrastrar o hacer clic para subir",
-    onclick: () => fileInput.click(),
-    onpaste: (e) => {
-      const img = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
-      if (img) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleFile(img);
-      }
+  const sendAllBtn = h("button", {
+    type: "button",
+    class: "primary-btn",
+    disabled: savedCount === 0 || Boolean(state.runningSessionId),
+    onclick: async () => {
+      const doneList = cards
+        .filter((c) => c.appliedUrl)
+        .map((c) => `${c.title} (${c.appliedTarget === "__hero__" ? "Portada" : c.appliedTarget === "__logo__" ? "Logo" : c.appliedTarget})`);
+      if (!doneList.length) return;
+      await sendPrompt(`Ya guardé las imágenes de: ${doneList.join(", ")}. Verifica la tienda y compila la vista previa final.`);
     },
-    ondragover: (e) => { e.preventDefault(); dropZone.classList.add("over"); },
-    ondragleave: () => dropZone.classList.remove("over"),
-    ondrop: (e) => {
-      e.preventDefault();
-      dropZone.classList.remove("over");
-      const img = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
-      if (img) handleFile(img);
-    },
-  },
-    card.appliedUrl
-      ? h("div", { class: "gemini-applied" },
-          h("img", { src: card.appliedUrl, alt: card.title }),
-          h("span", {}, `✓ Asignada a ${card.appliedTarget === "__hero__" ? "Portada" : card.appliedTarget === "__logo__" ? "Logo" : card.appliedTarget} · Clic o Ctrl+V para reemplazar`),
-        )
-      : h("span", {}, "📋 Haz clic aquí y presiona Ctrl+V para pegar tu imagen de Gemini, o arrastra/sube el archivo"),
-  );
+  }, savedCount === cards.length && cards.length > 0 ? "Enviar todas y actualizar tienda" : `Enviar (${savedCount}/${cards.length}) y actualizar`);
 
   return h("div", { class: "chat-picker gemini-card" },
     h("div", { class: "chat-picker-head" },
       h("div", {},
-        h("strong", {}, `✨ ${card.title}`),
-        h("span", {}, "Genera la imagen en tu propia cuenta de Gemini y pégala aquí directo."),
+        h("strong", {}, `✨ Imágenes con tu cuenta de Gemini (${savedCount}/${cards.length} guardadas)`),
+        h("span", {}, "Abre Gemini una vez, copia cada prompt, arrastra o pega su foto en el placeholder y dale OK."),
       ),
       h("button", {
         type: "button",
-        class: "primary-btn",
-        onclick: async () => {
-          try { await navigator.clipboard.writeText(card.prompt); toast("Prompt copiado — pégalo en Gemini"); } catch {}
-          window.open(card.url || "https://gemini.google.com/app", "_blank", "noopener");
-        },
-      }, "Copiar prompt y abrir Gemini ↗"),
+        class: "pill-btn gemini-open-btn",
+        onclick: () => window.open(geminiUrl, "_blank", "noopener"),
+      }, "Abrir Gemini ↗"),
     ),
-    h("div", { class: "gemini-prompt-box" }, card.prompt),
-    h("div", { class: "ed-row" },
-      h("span", { class: "detail-muted" }, "Asignar a:"),
-      sel,
+    h("div", { class: "chat-photo-grid" }, ...cardNodes),
+    h("div", { class: "gemini-grid-foot" },
+      h("span", { class: "detail-muted" },
+        savedCount === 0
+          ? "Arrastra o pega al menos una foto y pulsa OK · Guardar."
+          : `${savedCount} de ${cards.length} imágenes guardadas en tu tienda.`,
+      ),
+      sendAllBtn,
     ),
-    dropZone,
-    fileInput,
   );
 }
 
