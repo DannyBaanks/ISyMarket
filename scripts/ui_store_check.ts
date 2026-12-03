@@ -89,7 +89,7 @@ try {
   await page.locator('img[alt="Código QR CoDi"]').waitFor();
   await page.screenshot({ path: join(out, "3_qr.png"), fullPage: true });
   await page.getByRole("button", { name: "Simular pago (fixture)" }).click();
-  await page.getByText("✔ Pagado (confirmado por pey)").waitFor();
+  await page.getByText("Pagado (confirmado por pey)").waitFor();
   await page.screenshot({ path: join(out, "4_paid.png"), fullPage: true });
 
   const orders = (await api("GET", `/v1/sites/${site.id}/orders`, lupe.token)).json;

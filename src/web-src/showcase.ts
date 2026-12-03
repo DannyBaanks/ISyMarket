@@ -16,7 +16,7 @@ export interface ShowcaseOptions { products: ShowcaseProduct[]; accent: string; 
 export interface Showcase { update(products: ShowcaseProduct[], accent?: string): void; focus(i: number): void; dispose(): void }
 
 const MAX_ITEMS = 8;
-const RING = 1.55;
+const RING = 1.5;
 const mxn = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: c % 100 ? 2 : 0 });
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, maxLines: number): string[] {
@@ -116,8 +116,8 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
   const turntable = new Group();
   turntable.position.y = 0.17;
   scene.add(turntable);
-  const boxGeo = own(new RoundedBoxGeometry(0.8, 1.02, 0.46, 4, 0.07));
-  const labelGeo = own(new PlaneGeometry(0.66, 0.825));
+  const boxGeo = own(new RoundedBoxGeometry(0.96, 1.22, 0.5, 4, 0.08));
+  const labelGeo = own(new PlaneGeometry(0.8, 1.0));
   const blobGeo = own(new CircleGeometry(0.62, 32));
   const blobTex = own(shadowTexture());
   const boxMat = own(new MeshStandardMaterial({ color: opts.dark ? 0x30363a : 0xf6f1e6, roughness: 0.7 }));
@@ -133,11 +133,10 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
       const group = new Group();
       const a = (i / n) * Math.PI * 2;
       group.position.set(Math.sin(a) * (n === 1 ? 0 : RING), 0, Math.cos(a) * (n === 1 ? 0 : RING));
-      group.rotation.y = a;
-      const body = new Mesh(boxGeo, boxMat); body.position.y = 0.53;
+      const body = new Mesh(boxGeo, boxMat); body.position.y = 0.63;
       const tex = labelTexture(p, accent, opts.dark);
       const label = new MeshBasicMaterial({ map: tex, toneMapped: false, transparent: !p, opacity: p ? 1 : 0.85 });
-      const face = new Mesh(labelGeo, label); face.position.set(0, 0.53, 0.232);
+      const face = new Mesh(labelGeo, label); face.position.set(0, 0.63, 0.252);
       const blob = new Mesh(blobGeo, new MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
       blob.rotation.x = -Math.PI / 2; blob.position.y = 0.002;
       own(blob.material as Material);
@@ -211,10 +210,11 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
       angle = target;
       camera.position.x = 0; camera.position.y = 2.35;
     }
-    camera.position.z = 7.4;
-    camera.lookAt(0, 0.62, 0);
+    camera.position.z = 6.9;
+    camera.lookAt(0, 0.72, 0);
     turntable.rotation.y = angle;
     items.forEach((it, i) => {
+      it.group.rotation.y = -angle; // each product faces the viewer, so every label stays readable
       const lift = i === focused ? 0.12 : 0;
       const y = it.group.position.y + (lift - it.group.position.y) * (opts.reducedMotion ? 1 : Math.min(1, dt * 8));
       if (Math.abs(y - it.group.position.y) > 0.0005) moving = true;

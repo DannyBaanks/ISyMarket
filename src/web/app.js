@@ -533,7 +533,7 @@ function catalogTab(ctx, vit) {
     };
     paintThumb();
     skuEl = inp("sku", { class: "sku", "aria-label": `Clave de ${label}`, placeholder: "CLAVE", maxlength: 32, spellcheck: "false", disabled: r.state === "removed" });
-    const more = h("div", { class: "more", hidden: !(r.description || r.image_url || err("image_url")) },
+    const more = h("div", { class: "more", hidden: !err("image_url") },
       h("label", {}, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
       h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }), err("image_url") && h("span", { class: "field-error" }, err("image_url"))));
     const removed = r.state === "removed";

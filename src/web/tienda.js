@@ -81,7 +81,7 @@ async function orderPage(id) {
   $("#shop-sub").textContent = "Pedido " + o.id.slice(-8);
   const lines = h("table", { class: "lines" }, ...o.items.map((it) => h("tr", {}, h("td", {}, `${it.qty} × ${it.name}`), h("td", {}, mxn(it.line_cents)))),
     h("tr", {}, h("td", {}, h("b", {}, "Total")), h("td", {}, h("b", {}, mxn(o.total_cents)))));
-  const pill = h("span", { class: "status-pill " + o.status }, { OPEN: "Pendiente de pago", PAID: "✔ Pagado (confirmado por pey)", CANCELLED: "Cancelado" }[o.status] || o.status);
+  const pill = h("span", { class: "status-pill " + o.status }, { OPEN: "Pendiente de pago", PAID: "Pagado (confirmado por pey)", CANCELLED: "Cancelado" }[o.status] || o.status);
   const parts = [h("p", {}, pill), lines];
 
   if (o.status === "PAID") {
@@ -101,16 +101,16 @@ async function orderPage(id) {
       else {
         const phone = h("input", { inputmode: "numeric", maxlength: "10", placeholder: "Celular a 10 dígitos", "aria-label": "Celular" });
         parts.push(h("div", { class: "pay-options" },
-          h("button", { class: "primary", onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "QR" }, id); render(); }) }, "📱 Pagar con CoDi (QR para escanear con la app de tu banco)"),
-          h("div", {}, phone, " ", h("button", { onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "PN", phone_number: phone.value.replace(/\D/g, "") }, id); render(); }) }, "🔔 Enviar cobro CoDi a mi celular")),
-          h("button", { onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "LINK" }, id); render(); }) }, "💳 Pagar con tarjeta (página segura de pey)"),
+          h("button", { class: "primary", onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "QR" }, id); render(); }) }, h("span", { class: "i i-qr", "aria-hidden": "true" }), "Pagar con CoDi (QR para escanear con la app de tu banco)"),
+          h("div", { class: "pn" }, phone, h("button", { onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "PN", phone_number: phone.value.replace(/\D/g, "") }, id); render(); }) }, h("span", { class: "i i-phone", "aria-hidden": "true" }), "Enviar cobro CoDi a mi celular")),
+          h("button", { onclick: safe(async () => { await api("POST", `/v1/orders/${id}/pay`, { method: "LINK" }, id); render(); }) }, h("span", { class: "i i-card", "aria-hidden": "true" }), "Pagar con tarjeta (página segura de pey)"),
         ));
       }
     } else {
       if (p.method === "QR" && p.qr_image) parts.push(h("div", { class: "qr-box" }, h("img", { src: p.qr_image, alt: "Código QR CoDi" }), h("p", {}, "Escanéalo con la app de tu banco (CoDi). Vence: " + new Date(p.expires_at).toLocaleTimeString("es-MX"))));
       if (p.method === "PN") parts.push(h("p", {}, "Te enviamos una solicitud de cobro CoDi. Ábrela en la app de tu banco y apruébala."));
       if (p.method === "LINK") {
-        if (/^https:\/\//.test(p.link_url)) parts.push(h("p", {}, h("a", { class: "button primary", href: p.link_url, rel: "noopener" }, "💳 Ir a pagar con tarjeta")));
+        if (/^https:\/\//.test(p.link_url)) parts.push(h("p", {}, h("a", { class: "button primary", href: p.link_url, rel: "noopener" }, "Ir a pagar con tarjeta")));
         else parts.push(h("p", {}, "Link de pago de prueba (fixture): " + p.link_url));
       }
       if (!p.live) parts.push(h("p", { class: "banner" }, "Modo prueba (fixture): ningún banco cobra de verdad."),

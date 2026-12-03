@@ -2,7 +2,7 @@
  {
   "file": "src/web/showcase.js",
   "bytes": 560437,
-  "sha256": "8edd2afae182f9829d6fa7f5d0906a714a313baf6371865ccfea393fc3bd7f7c",
+  "sha256": "114a85e92f459bd6d687766ef0251be1dc16dc5b2305fcea2d70aa17b908578e",
   "package": "three",
   "version": "0.187.0",
   "license": "MIT"
