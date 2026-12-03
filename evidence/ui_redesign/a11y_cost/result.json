@@ -1,0 +1,69 @@
+{
+ "initial_bytes": {
+  "/": 1882,
+  "/app.css": 43286,
+  "/font-inter.woff2": 48256,
+  "/app.js": 83339,
+  "/font-fraunces.woff2": 67304
+ },
+ "showcase_loaded_on_market": false,
+ "focus_order": [
+  {
+   "tag": "A",
+   "text": "ISyMarket",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Mercado",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Publicar encargo",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Mis contratos",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Ser proveedor",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Mi negocio",
+   "outline": "solid 2px",
+   "ring": "none"
+  },
+  {
+   "tag": "SELECT",
+   "text": "@espiga",
+   "outline": "none 3px",
+   "ring": "oklab(0 0 0 / 0) 0px 0px 0px 0px"
+  },
+  {
+   "tag": "BUTTON",
+   "text": "Nueva cuenta",
+   "outline": "solid 2px",
+   "ring": "none"
+  }
+ ],
+ "focus_all_visible": true,
+ "vitrina_mode": "3d",
+ "showcase_bytes": 560437,
+ "arrow_moves_tab": true,
+ "dialog_initial_focus": "Cancelar",
+ "dialog_closed_by_escape": true,
+ "vitrina_mode_reduced_motion": "3d:estático",
+ "mobile_horizontal_overflow": false,
+ "console_errors": []
+}
