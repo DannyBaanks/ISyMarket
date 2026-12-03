@@ -679,7 +679,7 @@ function versionsTab(ctx) {
         h("div", { class: "ops" },
           h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); openPreview(pl.preview_url); }) }, icon("ext"), "Ver"),
           !v.live && !v.deploys && h("button", { class: isPending ? "primary" : "ghost", onclick: () => publishVersion(ctx, v) }, icon("publish"), "Publicar esta versión"),
-          !v.live && v.deploys && h("button", { class: "ghost", onclick: async () => {
+          !v.live && v.deploys > 0 && h("button", { class: "ghost", onclick: async () => {
             const ok = await confirmDialog({ title: `¿Volver a la versión ${v.n}?`, body: `Tu sitio en línea dejará de mostrar la versión ${s.published_version} y mostrará la ${v.n}, tal como estuvo publicada.`, confirm: `Volver a la versión ${v.n}` });
             if (!ok) return;
             try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a v${v.n}`); route("site", id, { tab: "versions" }); } catch (err) { toast(err.message, "error"); }

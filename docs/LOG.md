@@ -236,3 +236,14 @@ pago fixture → resumen reconciliado.
 `ui_xss_check` PASS, capturas desktop/móvil/no-WebGL (`flat:sin WebGL`) y reporte con SHA-256 en
 `evidence/m4_catalog_accounting_assets/`. Pey real sigue `BLOCKED`; proveedores externos de imágenes en vivo siguen
 `NOT_DEMONSTRATED` (fixtures ≠ permisos reales).
+
+## 2026-12-02 · Rediseño: segunda pasada (tienda, vitrina, teclado, costo)
+
+Tienda pública sobre los tokens del panel y sin emojis en los botones de pago; etiquetas de la vitrina
+siempre legibles (cada producto mira a la cámara); filas del catálogo en una columna en móvil, con
+descripción/imagen plegadas; chevrons en los `<details>`. Bug visto en captura: un `0` suelto junto a
+«Publicar esta versión» (`v.deploys && …` con 0 deploys) — corregido. Nuevo
+`scripts/ui_a11y_cost_check.ts`: foco visible en el recorrido con Tab, flechas entre pestañas, el diálogo
+de publicar abre con foco en «Cancelar» y cierra con Escape, sin desbordamiento horizontal a 390 px,
+three.js no se carga en Mercado, `data-mode` = `3d` / `3d:estático` (movimiento reducido). Decisión ADR 0004.
+Evidencia: `evidence/ui_redesign/{after_v2,after_v2_nowebgl,after_v2_reduced,a11y_cost}` + `SHA256SUMS.after_v2.txt`.
