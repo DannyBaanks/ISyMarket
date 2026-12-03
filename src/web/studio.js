@@ -1,6 +1,8 @@
 // ISyMarket Studio — conversational desktop-app shell (ChatGPT / Claude / Orca Harness style).
 // Everything from the server or agent is inserted as text (no innerHTML).
 
+import { renderMarkdown } from "/studio_md.js";
+
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -18,21 +20,6 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-function renderInlineMd(text) {
-  const frag = document.createDocumentFragment();
-  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`/g;
-  let last = 0;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
-    if (m[1] !== undefined) frag.append(h("strong", {}, m[1]));
-    else if (m[2] !== undefined) frag.append(h("code", {}, m[2]));
-    last = re.lastIndex;
-  }
-  if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
-  return frag;
-}
-
 const mxn = (c) => (Number(c || 0) / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 let toastTimer = null;
 function toast(msg) {
@@ -44,19 +31,23 @@ function toast(msg) {
 }
 
 const TOOL_LABELS = {
+  studio_capabilities: "Verificando capacidades reales del servidor",
   site_get: "Leyendo tienda actual",
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
   site_build_preview: "Compilando vista previa",
   site_build_version: "Compilando vista previa",
-  catalog_list_offers: "Revisando inventario y ofertas",
-  catalog_get_offer: "Consultando oferta",
-  catalog_preview_csv: "Analizando importación CSV",
-  assets_search: "Buscando imágenes licenciadas",
-  assets_get: "Verificando derechos de imagen",
-  accounting_summary: "Consultando resumen contable",
-  accounting_list_entries: "Revisando libro contable",
-  accounting_reconcile: "Conciliando pagos",
+  "catalog.list": "Revisando catálogo",
+  "catalog.get": "Consultando producto",
+  "catalog.search": "Buscando en catálogo",
+  "catalog.propose_import": "Analizando importación CSV",
+  "catalog.propose_change": "Proponiendo cambio de catálogo",
+  "assets.search_candidates": "Buscando imágenes licenciadas",
+  "assets.get_rights": "Verificando derechos de imagen",
+  "assets.propose_assign": "Proponiendo imagen para producto",
+  "accounting.summary": "Consultando resumen contable",
+  "accounting.list_entries": "Revisando libro contable",
+  "accounting.reconcile_preview": "Conciliando pagos",
 };
 
 const BACKEND_LABELS = {
@@ -88,6 +79,7 @@ const STORE_KEY = "ism.studio.v1";
 
 const state = {
   config: { payments_mode: "off", dev_signup: false },
+  capabilities: null,
   account: null, // { handle, name, token, providerId }
   backends: [],
   selectedBackend: "",
@@ -303,9 +295,10 @@ function renderRail() {
   } else {
     for (const s of state.sites) {
       const active = s.id === state.activeSiteId;
-      const specName = (typeof s.spec === "string" ? JSON.parse(s.spec)?.name : s.spec?.name) || s.slug;
+      const specName = s.name || (typeof s.spec === "string" ? JSON.parse(s.spec)?.name : s.spec?.name) || s.slug;
       list.append(h("button", {
         class: "store-item" + (active ? " on" : ""),
+        title: `/${s.slug}`,
         onclick: () => loadActiveSite(s.id, true),
       },
         h("span", { class: "store-item-name" }, specName),
@@ -351,8 +344,9 @@ function renderTopbar() {
   toggleBtn.hidden = false;
 }
 
-function renderMessages() {
+function renderMessages(forceScroll = false) {
   const box = $("#messages");
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const thread = state.activeSiteId ? (state.threads[state.activeSiteId] || []) : [];
   box.replaceChildren();
 
@@ -412,7 +406,7 @@ function renderMessages() {
     }
 
     if (turn.text) {
-      parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, renderInlineMd(turn.text)));
+      parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, renderMarkdown(turn.text, document)));
     }
 
     if (turn.builtVersion) {
@@ -428,7 +422,9 @@ function renderMessages() {
     box.append(h("div", { class: "turn agent" }, ...parts));
   }
 
-  box.scrollTop = box.scrollHeight;
+  if (forceScroll || nearBottom) {
+    box.scrollTop = box.scrollHeight;
+  }
 }
 
 function renderArtifact() {
@@ -549,10 +545,22 @@ function renderDetails(site) {
 
   const snippet = `<script src="${apiBase}/peyhost.js"></script>\n<script>\n  PeyHost.checkout({\n    api: "${apiBase}",\n    slug: "${site.slug}",\n    items: [{ sku: "${prods[0]?.sku || "SKU-1"}", qty: 1 }],\n    method: "LINK",\n    redirect: true\n  });\n</script>`;
 
+  const caps = state.capabilities;
+  const capRows = caps
+    ? [
+        ["Pagos", `${caps.payments.provider} (${caps.payments.status})`],
+        ["Carrito y precios MXN", "Disponible al publicar"],
+        ["Selector de tallas/variantes", "No disponible aún (usa SKUs separados)"],
+        ["Adjuntar fotos en chat", "No disponible aún"],
+        ["Dominios propios", "No disponible aún"],
+      ].map(([k, v]) => h("div", { class: "detail-row" }, h("span", { class: "detail-muted" }, k), h("strong", {}, v)))
+    : [];
+
   box.replaceChildren(
     h("div", { class: "detail-box" }, h("h3", {}, `Catálogo (${prods.length})`), h("div", { class: "detail-list" }, ...prodRows)),
     h("div", { class: "detail-box" }, h("h3", {}, "Versiones"), h("div", { class: "detail-list" }, ...verRows)),
     h("div", { class: "detail-box" }, h("h3", {}, `Pedidos recientes (${state.activeOrders.length})`), h("div", { class: "detail-list" }, ...ordRows)),
+    ...(capRows.length ? [h("div", { class: "detail-box" }, h("h3", {}, "Capacidades reales de este servidor"), h("div", { class: "detail-list" }, ...capRows))] : []),
     h("div", { class: "detail-box" },
       h("h3", {}, "Conectar desde Netlify (PeyHost)"),
       h("div", { class: "detail-muted", style: "margin-bottom:8px" }, "Pega esto en cualquier página estática alojada en Netlify para cobrar directo contra tu PeyHost sin exponer llaves."),
@@ -619,6 +627,7 @@ async function sendPrompt(rawText) {
     thread.push(agentTurn);
     save();
     renderAll();
+    renderMessages(true);
 
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
       backend: state.selectedBackend,
@@ -799,7 +808,12 @@ async function boot() {
   loadSaved();
   wireEvents();
   try {
-    state.config = await api("GET", "/v1/config", undefined, null);
+    const [cfg, caps] = await Promise.all([
+      api("GET", "/v1/config", undefined, null),
+      api("GET", "/v1/capabilities", undefined, null).catch(() => null),
+    ]);
+    state.config = cfg;
+    state.capabilities = caps;
   } catch {}
   if (state.account?.token) {
     await Promise.all([refreshBackends(), refreshSites()]);
