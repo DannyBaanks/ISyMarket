@@ -18,6 +18,21 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+function renderInlineMd(text) {
+  const frag = document.createDocumentFragment();
+  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
+    if (m[1] !== undefined) frag.append(h("strong", {}, m[1]));
+    else if (m[2] !== undefined) frag.append(h("code", {}, m[2]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
+  return frag;
+}
+
 const mxn = (c) => (Number(c || 0) / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 let toastTimer = null;
 function toast(msg) {
@@ -397,7 +412,7 @@ function renderMessages() {
     }
 
     if (turn.text) {
-      parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, turn.text));
+      parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, renderInlineMd(turn.text)));
     }
 
     if (turn.builtVersion) {
