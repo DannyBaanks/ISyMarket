@@ -1,5 +1,5 @@
 import { templateArtCss } from "./template-art";
-import { compileDesignLayer, validateDesignLayer, type DesignLayer } from "./design_engine";
+import { compileDesignLayer, compileFrameworkLayer, FRAMEWORK_REGISTRY, validateBuildMode, validateDesignLayer, type BuildMode, type DesignLayer } from "./design_engine";
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -91,6 +91,7 @@ export interface DocNode {
 
 export interface DocumentIR {
   schema: typeof DOCUMENT_SCHEMA;
+  build_mode?: BuildMode;
   template_id: string | null;
   template_revision: string | null;
   tokens: Record<string, string>;
@@ -105,6 +106,8 @@ export interface DocumentIR {
 export type DocumentOp =
   | { op: "node.insert"; parent_id: string; index?: number; node: DocNode }
   | { op: "node.remove"; node_id: string }
+  | { op: "node.duplicate"; node_id: string }
+  | { op: "node.set_hidden"; node_id: string; hidden: boolean; breakpoint?: "desktop" | "mobile" }
   | { op: "node.move"; node_id: string; target_parent_id: string; index?: number }
   | { op: "node.resize"; node_id: string; width?: WidthConstraint; max_width?: string; min_height?: string; columns?: number; breakpoint?: "desktop" | "mobile" }
   | { op: "node.set_text"; node_id: string; field: string; value: string }
@@ -112,7 +115,8 @@ export type DocumentOp =
   | { op: "node.set_asset"; node_id: string; url: string; role: AssetRole; alt?: string; field?: string }
   | { op: "layout.set_breakpoint"; breakpoint: "desktop" | "mobile"; container_max?: string; columns?: number; padding?: string }
   | { op: "tokens.set"; tokens: Record<string, string> }
-  | { op: "design.set"; design: DesignLayer; merge?: boolean };
+  | { op: "design.set"; design: DesignLayer; merge?: boolean }
+  | { op: "framework.set"; build_mode: BuildMode; apply_defaults?: boolean };
 
 // ---- Strict validators (no XSS, no CSS injection, no javascript: URLs)
 
@@ -360,8 +364,10 @@ export function validateDocument(raw: unknown): DocumentIR {
   const root = validateNode(d.root, seen, 0);
   if (root.type !== "page") throw invalid("document.root.type must be 'page'");
   const design = validateDesignLayer(d.design);
+  const buildMode = d.build_mode !== undefined ? validateBuildMode(d.build_mode) : undefined;
   return {
     schema: DOCUMENT_SCHEMA,
+    ...(buildMode ? { build_mode: buildMode } : {}),
     template_id: typeof d.template_id === "string" && d.template_id ? d.template_id : null,
     template_revision: typeof d.template_revision === "string" && d.template_revision ? d.template_revision : null,
     tokens,
@@ -549,6 +555,45 @@ export function applyOps(doc: DocumentIR, ops: unknown[]): { next: DocumentIR; d
       if (!found || !found.parent) throw notFound(`node ${nodeId} not found`);
       found.parent.children!.splice(found.index, 1);
       diff.push({ op: opName, target: nodeId });
+    } else if (opName === "node.duplicate") {
+      const nodeId = String(o.node_id ?? "");
+      if (nodeId === next.root.id) throw invalid("cannot duplicate root node");
+      const found = findNodeAndParent(next.root, nodeId);
+      if (!found || !found.parent) throw notFound(`node ${nodeId} not found`);
+      const usedIds = collectIds(next.root);
+      const cloneWithFreshIds = (n: DocNode): DocNode => {
+        const base = n.id.slice(0, 36);
+        let suffix = 2;
+        let candidate = `${base}_${suffix}`;
+        while (usedIds.has(candidate)) {
+          suffix++;
+          candidate = `${base}_${suffix}`;
+        }
+        usedIds.add(candidate);
+        return {
+          ...JSON.parse(JSON.stringify(n)),
+          id: candidate,
+          ...(n.children ? { children: n.children.map(cloneWithFreshIds) } : {}),
+        };
+      };
+      const copy = cloneWithFreshIds(found.node);
+      found.parent.children!.splice(found.index + 1, 0, copy);
+      diff.push({ op: opName, target: copy.id, detail: `duplicated from ${nodeId}` });
+    } else if (opName === "node.set_hidden") {
+      const nodeId = String(o.node_id ?? "");
+      if (nodeId === next.root.id) throw invalid("cannot hide root node");
+      const found = findNodeAndParent(next.root, nodeId);
+      if (!found) throw notFound(`node ${nodeId} not found`);
+      const hidden = Boolean(o.hidden);
+      const bp = o.breakpoint === "mobile" ? "mobile" : "desktop";
+      found.node.responsive ||= {};
+      found.node.responsive[bp] ||= {};
+      found.node.responsive[bp]!.hidden = hidden;
+      if (o.breakpoint === undefined) {
+        found.node.responsive.mobile ||= {};
+        found.node.responsive.mobile.hidden = hidden;
+      }
+      diff.push({ op: opName, target: nodeId, detail: `${bp}:${hidden}` });
     } else if (opName === "node.move") {
       const nodeId = String(o.node_id ?? "");
       const targetParentId = String(o.target_parent_id ?? "");
@@ -655,6 +700,22 @@ export function applyOps(doc: DocumentIR, ops: unknown[]): { next: DocumentIR; d
         target: "design",
         detail: `${validated?.backdrop?.preset ?? "none"}/${validated?.intro_animation ?? "none"}`,
       });
+    } else if (opName === "framework.set") {
+      const mode = validateBuildMode(o.build_mode);
+      next.build_mode = mode;
+      if (o.apply_defaults !== false) {
+        const fw = FRAMEWORK_REGISTRY.find((f) => f.id === mode);
+        if (fw) {
+          const curDesign = next.design ?? {};
+          const nextDesign = validateDesignLayer({
+            ...curDesign,
+            backdrop: fw.defaultBackdrop === "none" ? undefined : (curDesign.backdrop ?? { preset: fw.defaultBackdrop, intensity: "medium", speed: "normal" }),
+            intro_animation: curDesign.intro_animation ?? fw.defaultIntro,
+          });
+          if (nextDesign) next.design = nextDesign;
+        }
+      }
+      diff.push({ op: opName, target: "build_mode", detail: mode });
     } else {
       throw invalid(`unsupported document operation: ${opName}`);
     }
@@ -921,15 +982,19 @@ function renderNodeHtml(
   products: ProductRow[],
   orderPath: string,
   mobileRules: string[],
+  isEditor = false,
 ): string {
+  const hiddenDesktop = Boolean(node.responsive?.desktop?.hidden);
+  if (hiddenDesktop && !isEditor) return "";
   const inline = nodeInlineCss(node.layout, node.style);
   if (node.responsive?.mobile) {
     const mobCss = nodeInlineCss(node.responsive.mobile.layout, node.responsive.mobile.style);
-    const hideCss = node.responsive.mobile.hidden ? "display:none!important;" : "";
+    const hideCss = node.responsive.mobile.hidden && !isEditor ? "display:none!important;" : "";
     if (mobCss || hideCss) mobileRules.push(`[data-node-id="${node.id}"]{${mobCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hideCss}}`);
   }
-  const attrs = `data-node-id="${esc(node.id)}" data-node-type="${esc(node.type)}"${inline ? ` style="${esc(inline)}"` : ""}`;
-  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules)).join("\n");
+  const hiddenAttr = hiddenDesktop ? ' data-ism-hidden="1"' : "";
+  const attrs = `data-node-id="${esc(node.id)}" data-node-type="${esc(node.type)}"${hiddenAttr}${inline ? ` style="${esc(inline)}"` : ""}`;
+  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules, isEditor)).join("\n");
   const p = node.props;
 
   switch (node.type) {
@@ -1023,21 +1088,24 @@ export function compileDocumentToHtml(
     .map(([k, v]) => `--${k}:${v};`)
     .join("");
   const mobileRules: string[] = [];
-  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules);
+  const isEditor = Boolean(opts.editorNonce);
+  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules, isEditor);
   const designCompiled = compileDesignLayer(doc.design, spec.name);
+  const frameworkCompiled = compileFrameworkLayer(doc.build_mode ?? "editorial", { isEditor });
   const animCss =
     opts.animations === "none"
       ? ""
       : `html{scroll-behavior:smooth}@keyframes ismFadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}section,article{animation:ismFadeUp .5s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}section,article{animation:none}}`;
 
-  // Editor selection bridge: ONLY emitted in draft editor preview with a per-session nonce.
+  // Tactile Editor bridge: ONLY emitted in draft editor preview with a per-session nonce.
   // Runs inside the opaque sandbox (no allow-same-origin), so it can never read host cookies/DOM.
+  // Supports tap/click selection, live rect tracking on scroll/resize, drag-and-drop reorder, and double-click inline plaintext editing.
   const editorScript = opts.editorNonce
-    ? `<script>(function(){var N=${JSON.stringify(opts.editorNonce)};var sel=null;function mark(id){document.querySelectorAll('[data-ism-sel]').forEach(function(e){e.removeAttribute('data-ism-sel');});if(!id)return;var el=document.querySelector('[data-node-id="'+id.replace(/"/g,'')+'"]');if(el)el.setAttribute('data-ism-sel','1');sel=id;}document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('[data-node-id]'):null;if(!t)return;e.preventDefault();e.stopPropagation();var id=t.getAttribute('data-node-id');mark(id);var r=t.getBoundingClientRect();window.parent.postMessage({type:'isymarket.editor.select',nonce:N,nodeId:id,nodeType:t.getAttribute('data-node-type')||'',rect:{x:r.x,y:r.y,w:r.width,h:r.height}},'*');},true);window.addEventListener('message',function(e){if(!e.data||e.data.nonce!==N)return;if(e.data.type==='isymarket.editor.highlight'&&typeof e.data.nodeId==='string')mark(e.data.nodeId);});})();</script>`
+    ? `<script>(function(){var N=${JSON.stringify(opts.editorNonce)};var sel=null;var dragId=null;function rectOf(el){var r=el.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};}function emitRect(){if(!sel)return;var el=document.querySelector('[data-node-id="'+sel.replace(/"/g,'')+'"]');if(!el)return;window.parent.postMessage({type:'isymarket.editor.rect',nonce:N,nodeId:sel,rect:rectOf(el)},'*');}function mark(id){document.querySelectorAll('[data-ism-sel]').forEach(function(e){e.removeAttribute('data-ism-sel');});sel=id||null;if(!id)return;var el=document.querySelector('[data-node-id="'+id.replace(/"/g,'')+'"]');if(el){el.setAttribute('data-ism-sel','1');emitRect();}}function clearDrop(){document.querySelectorAll('[data-ism-drop]').forEach(function(e){e.removeAttribute('data-ism-drop');});}document.querySelectorAll('.ism-page > [data-node-id]').forEach(function(el){el.setAttribute('draggable','true');el.addEventListener('dragstart',function(e){dragId=el.getAttribute('data-node-id');el.setAttribute('data-ism-dragging','1');try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId||'');}catch(_){}});el.addEventListener('dragend',function(){el.removeAttribute('data-ism-dragging');clearDrop();dragId=null;});el.addEventListener('dragover',function(e){if(!dragId||dragId===el.getAttribute('data-node-id'))return;e.preventDefault();var r=el.getBoundingClientRect();var pos=(e.clientY-r.top)<r.height/2?'before':'after';clearDrop();el.setAttribute('data-ism-drop',pos);});el.addEventListener('drop',function(e){if(!dragId)return;var targetId=el.getAttribute('data-node-id');if(!targetId||targetId===dragId)return;e.preventDefault();var pos=el.getAttribute('data-ism-drop')||'after';clearDrop();window.parent.postMessage({type:'isymarket.editor.drop_move',nonce:N,nodeId:dragId,targetId:targetId,position:pos},'*');dragId=null;});});function fieldFor(el,nodeType){var tag=el.tagName.toLowerCase();if(el.classList.contains('ism-eyebrow'))return'eyebrow';if(el.classList.contains('ism-lead'))return nodeType==='hero'?'tagline':'subheading';if(el.closest('.ism-brand'))return'brand';if(tag==='h1')return'title';if(tag==='h2'||tag==='h3')return'heading';if(tag==='p')return nodeType==='footer'?'line':'body';return null;}document.addEventListener('dblclick',function(e){var txtEl=e.target&&e.target.closest?e.target.closest('h1,h2,h3,p,.ism-eyebrow,.ism-lead,.ism-brand span'):null;if(!txtEl)return;var box=txtEl.closest('[data-node-id]');if(!box)return;var nodeId=box.getAttribute('data-node-id');var field=fieldFor(txtEl,box.getAttribute('data-node-type')||'');if(!nodeId||!field)return;e.preventDefault();e.stopPropagation();txtEl.setAttribute('contenteditable','plaintext-only');txtEl.setAttribute('data-ism-editing','1');txtEl.focus();var orig=txtEl.textContent||'';function finish(commit){txtEl.removeAttribute('contenteditable');txtEl.removeAttribute('data-ism-editing');txtEl.removeEventListener('blur',onBlur);txtEl.removeEventListener('keydown',onKey);var val=(txtEl.textContent||'').trim();if(commit&&val&&val!==orig){window.parent.postMessage({type:'isymarket.editor.inline_text',nonce:N,nodeId:nodeId,field:field,value:val.slice(0,1200)},'*');}else if(!commit){txtEl.textContent=orig;}}function onBlur(){finish(true);}function onKey(ke){if(ke.key==='Escape'){ke.preventDefault();finish(false);}else if(ke.key==='Enter'&&!ke.shiftKey){ke.preventDefault();finish(true);}}txtEl.addEventListener('blur',onBlur);txtEl.addEventListener('keydown',onKey);},true);document.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('[data-ism-editing="1"]'))return;var t=e.target&&e.target.closest?e.target.closest('[data-node-id]'):null;if(!t)return;e.preventDefault();e.stopPropagation();var id=t.getAttribute('data-node-id');mark(id);window.parent.postMessage({type:'isymarket.editor.select',nonce:N,nodeId:id,nodeType:t.getAttribute('data-node-type')||'',rect:rectOf(t)},'*');},true);window.addEventListener('scroll',emitRect,{passive:true});window.addEventListener('resize',emitRect);window.addEventListener('message',function(e){if(!e.data||e.data.nonce!==N)return;if(e.data.type==='isymarket.editor.highlight'&&typeof e.data.nodeId==='string')mark(e.data.nodeId);});})();</script>`
     : "";
 
   const editorCss = opts.editorNonce
-    ? `[data-node-id]{cursor:pointer;transition:outline-color .15s ease}[data-node-id]:hover{outline:1.5px dashed var(--color-accent,#2563eb);outline-offset:3px}[data-ism-sel="1"]{outline:2.5px solid var(--color-accent,#2563eb)!important;outline-offset:4px}`
+    ? `[data-node-id]{cursor:pointer;position:relative;transition:outline-color .15s ease,opacity .15s ease}[data-node-id]:hover{outline:1.5px dashed var(--color-accent,#2563eb);outline-offset:3px}[data-ism-sel="1"]{outline:2.5px solid var(--color-accent,#2563eb)!important;outline-offset:4px}[data-ism-dragging="1"]{opacity:.45}[data-ism-drop="before"]{box-shadow:inset 0 4px 0 0 #3b82f6!important}[data-ism-drop="after"]{box-shadow:inset 0 -4px 0 0 #3b82f6!important}[data-ism-hidden="1"]{opacity:.4;filter:grayscale(.65)}[data-ism-hidden="1"]::after{content:"OCULTO";position:absolute;top:8px;right:8px;font:600 10px/1 system-ui,sans-serif;padding:3px 6px;border-radius:999px;background:#111827;color:#fbbf24;border:1px solid rgba(251,191,36,.4)}[data-ism-editing="1"]{outline:2px solid #3b82f6!important;border-radius:6px;padding:2px 4px;cursor:text}`
     : "";
 
   return `<!doctype html>
@@ -1097,6 +1165,7 @@ img{max-width:100%;display:block}
   .ism-grid{grid-template-columns:repeat(${doc.breakpoints.mobile.columns},minmax(0,1fr))}
 }
 ${templateArtCss(doc)}
+${frameworkCompiled.css}
 ${designCompiled.css}
 @media (max-width:720px){
   ${mobileRules.join("\n  ")}
@@ -1108,6 +1177,7 @@ ${editorCss}
 <body>
 ${designCompiled.html}
 ${bodyHtml}
+${frameworkCompiled.script}
 ${editorScript}
 </body>
 </html>`;

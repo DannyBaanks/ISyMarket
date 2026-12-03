@@ -116,6 +116,7 @@ const state = {
   editorDoc: null, // { revision, can_undo, can_redo, document }
   editorNonce: null,
   editorSelectedId: null,
+  editorSelectedRect: null,
   previewUrl: null,
   artifactTab: "preview", // preview | shop | details
   viewport: "desktop",
@@ -1093,7 +1094,7 @@ function wireEvents() {
   $("#publish-btn").addEventListener("click", () => publishVersion(null));
   $("#rebuild-btn").addEventListener("click", () => rebuildVersion());
 
-  // Validated postMessage selection bridge from sandboxed editor iframe (no allow-same-origin)
+  // Validated postMessage tactile bridge from sandboxed editor iframe (no allow-same-origin)
   window.addEventListener("message", (e) => {
     const edFrame = $("#editor-frame");
     if (!edFrame || e.source !== edFrame.contentWindow) return;
@@ -1101,7 +1102,25 @@ function wireEvents() {
     if (!d || typeof d !== "object" || d.nonce !== state.editorNonce) return;
     if (d.type === "isymarket.editor.select" && typeof d.nodeId === "string") {
       state.editorSelectedId = d.nodeId;
+      state.editorSelectedRect = d.rect || null;
       renderEditorInspector();
+      renderEditorFloatingBar();
+    } else if (d.type === "isymarket.editor.rect" && typeof d.nodeId === "string" && d.nodeId === state.editorSelectedId) {
+      state.editorSelectedRect = d.rect || null;
+      positionEditorFloatingBar();
+    } else if (d.type === "isymarket.editor.drop_move" && typeof d.nodeId === "string" && typeof d.targetId === "string") {
+      const root = state.editorDoc?.document?.root;
+      const src = root ? findNodeInTree(root, d.nodeId) : null;
+      const dst = root ? findNodeInTree(root, d.targetId) : null;
+      if (src?.parent && dst?.parent && src.parent.id === dst.parent.id) {
+        let toIndex = d.position === "before" ? dst.index : dst.index + 1;
+        if (src.index < toIndex) toIndex--;
+        if (toIndex !== src.index) {
+          applyEditorOp([{ op: "node.move", node_id: d.nodeId, target_parent_id: dst.parent.id, index: Math.max(0, toIndex) }]);
+        }
+      }
+    } else if (d.type === "isymarket.editor.inline_text" && typeof d.nodeId === "string" && typeof d.field === "string" && typeof d.value === "string") {
+      applyEditorOp([{ op: "node.set_text", node_id: d.nodeId, field: d.field, value: d.value }]);
     }
   });
 
@@ -1667,26 +1686,208 @@ async function loadAndRenderEditor(siteId) {
     ]);
     state.editorDoc = docState;
     state.editorNonce = prev.editor_nonce;
+    edFrame.onload = () => {
+      if (state.editorSelectedId && state.editorNonce) {
+        edFrame.contentWindow?.postMessage({ type: "isymarket.editor.highlight", nonce: state.editorNonce, nodeId: state.editorSelectedId }, "*");
+      }
+    };
     edFrame.srcdoc = prev.html;
     renderEditorToolbar();
     renderEditorInspector();
+    renderEditorFloatingBar();
   } catch (err) {
     tb.replaceChildren(h("span", { class: "detail-muted" }, "Error cargando editor: " + err.message));
   }
+}
+
+const FRAMEWORKS_UI = [
+  { id: "editorial", label: "Editorial IR" },
+  { id: "storefront", label: "Storefront Moderno" },
+  { id: "spa", label: "SPA Interactiva" },
+  { id: "showcase_3d", label: "Showcase 3D" },
+];
+
+function insertQuickBlock(kind) {
+  const root = state.editorDoc?.document?.root;
+  if (!root) return;
+  const suffix = Math.random().toString(36).slice(2, 6);
+  const templates = {
+    text: {
+      id: `sec_text_${suffix}`,
+      type: "text",
+      props: { heading: "Nueva sección", body: "Haz doble clic aquí para editar este texto directamente en el lienzo." },
+      layout: { width: "wide" },
+      style: { padding: "28px 24px", radius: "16px" },
+    },
+    cta: {
+      id: `sec_cta_${suffix}`,
+      type: "cta",
+      props: { heading: "¿Listo para hacer tu pedido?", body: "Compra en línea y paga directo al negocio con CoDi.", cta_label: "Pedir ahora" },
+      layout: { width: "wide" },
+      style: { padding: "28px 24px", radius: "18px", text_align: "center" },
+    },
+    faq: {
+      id: `sec_faq_${suffix}`,
+      type: "faq",
+      props: { heading: "Preguntas frecuentes", items: [{ q: "¿Cómo hago un pedido?", a: "Elige tus productos y confirma tu pago directo con CoDi." }] },
+      layout: { width: "wide" },
+      style: { padding: "24px", radius: "16px" },
+    },
+  };
+  const node = templates[kind];
+  if (!node) return;
+  const kids = root.children || [];
+  const footerIdx = kids.findIndex((c) => c.type === "footer");
+  const idx = footerIdx >= 0 ? footerIdx : kids.length;
+  state.editorSelectedId = node.id;
+  applyEditorOp([{ op: "node.insert", parent_id: root.id, index: idx, node }]);
 }
 
 function renderEditorToolbar() {
   const tb = $("#editor-toolbar");
   const d = state.editorDoc;
   if (!tb || !d) return;
+  const curMode = d.document?.build_mode || "editorial";
+  const fwSel = h("select", {
+    class: "ed-fw-select",
+    "aria-label": "Framework de diseño",
+    title: "Framework / modo de compilación",
+    onchange: (e) => applyEditorOp([{ op: "framework.set", build_mode: e.target.value, apply_defaults: true }]),
+  }, ...FRAMEWORKS_UI.map((fw) => h("option", { value: fw.id, selected: fw.id === curMode }, `Framework: ${fw.label}`)));
+
+  const addSel = h("select", {
+    class: "ed-fw-select",
+    "aria-label": "Añadir bloque al lienzo",
+    onchange: (e) => {
+      const v = e.target.value;
+      e.target.value = "";
+      if (v) insertQuickBlock(v);
+    },
+  },
+    h("option", { value: "" }, "+ Bloque"),
+    h("option", { value: "text" }, "+ Texto / Historia"),
+    h("option", { value: "cta" }, "+ Banner CTA"),
+    h("option", { value: "faq" }, "+ Preguntas FAQ"),
+  );
+
   tb.replaceChildren(
-    h("span", {}, `Documento rev ${d.revision}${d.template_id ? ` · ${d.template_id}` : ""}`),
     h("div", { class: "ed-row" },
-      h("button", { class: "subtle-btn", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo") }, "Deshacer"),
-      h("button", { class: "subtle-btn", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo") }, "Rehacer"),
+      fwSel,
+      addSel,
+      h("span", { class: "detail-muted" }, `rev ${d.revision}`),
+    ),
+    h("div", { class: "ed-row" },
+      h("button", { class: "subtle-btn", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, "↶"),
+      h("button", { class: "subtle-btn", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, "↷"),
       h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Compilar borrador"),
     ),
   );
+}
+
+function positionEditorFloatingBar() {
+  const bar = $("#editor-floating-bar");
+  const stage = $("#editor-stage");
+  const frame = $("#editor-frame");
+  if (!bar || bar.hidden || !stage || !frame) return;
+  const rect = state.editorSelectedRect;
+  if (!rect) {
+    bar.style.top = "10px";
+    return;
+  }
+  const stageRect = stage.getBoundingClientRect();
+  const frameRect = frame.getBoundingClientRect();
+  const offsetY = frameRect.top - stageRect.top;
+  let top = offsetY + rect.y - 46;
+  if (top < 8) top = offsetY + rect.y + Math.min(rect.h + 8, stageRect.height - 56);
+  top = Math.max(8, Math.min(stageRect.height - 52, top));
+  bar.style.top = `${Math.round(top)}px`;
+}
+
+function renderEditorFloatingBar() {
+  const bar = $("#editor-floating-bar");
+  const d = state.editorDoc;
+  if (!bar) return;
+  const found = d && state.editorSelectedId ? findNodeInTree(d.document.root, state.editorSelectedId) : null;
+  if (!found || found.node.id === d.document.root.id) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  const { node, parent, index } = found;
+  const isProtected = node.type === "header" || node.type === "footer";
+  const curWidth = node.layout?.width || "full";
+  const curRadius = node.style?.radius || "14px";
+  const curShadow = node.style?.shadow || "none";
+  const curAlign = node.style?.text_align || "left";
+  const isHidden = Boolean(node.responsive?.desktop?.hidden);
+  const nextShadow = { none: "sm", sm: "md", md: "lg", lg: "none" }[curShadow] || "md";
+
+  const bgPicker = h("input", {
+    type: "color",
+    class: "efb-color",
+    title: "Color de fondo de esta caja",
+    value: /^#[0-9a-fA-F]{6}$/.test(node.style?.bg || "") ? node.style.bg : "#1c1410",
+    onchange: (e) => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: e.target.value } }]),
+  });
+
+  bar.replaceChildren(
+    h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type}`),
+    h("span", { class: "efb-sep" }),
+    h("span", { class: "efb-group" },
+      h("button", { class: "efb-btn", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index - 1 }]) }, "↑"),
+      h("button", { class: "efb-btn", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => applyEditorOp([{ op: "node.move", node_id: node.id, target_parent_id: parent.id, index: index + 1 }]) }, "↓"),
+    ),
+    h("span", { class: "efb-sep" }),
+    h("span", { class: "efb-group", title: "Ancho de la caja" },
+      ...[
+        ["narrow", "S"],
+        ["medium", "M"],
+        ["wide", "L"],
+        ["full", "XL"],
+      ].map(([w, lbl]) => h("button", {
+        class: "efb-btn" + (curWidth === w ? " active" : ""),
+        onclick: () => applyEditorOp([{ op: "node.resize", node_id: node.id, width: w }]),
+      }, lbl)),
+    ),
+    h("span", { class: "efb-sep" }),
+    h("span", { class: "efb-group", title: "Forma / redondeo de esquinas" },
+      ...[
+        ["0px", "▢"],
+        ["14px", "▢·"],
+        ["28px", "◯"],
+      ].map(([rad, lbl]) => h("button", {
+        class: "efb-btn" + (curRadius === rad ? " active" : ""),
+        title: `Radio ${rad}`,
+        onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { radius: rad } }]),
+      }, lbl)),
+    ),
+    h("span", { class: "efb-sep" }),
+    h("span", { class: "efb-group", title: "Alineación" },
+      ...[["left", "⫷"], ["center", "☰"], ["right", "⫸"]].map(([al, lbl]) => h("button", {
+        class: "efb-btn" + (curAlign === al ? " active" : ""),
+        onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { text_align: al } }]),
+      }, lbl)),
+    ),
+    h("span", { class: "efb-sep" }),
+    h("button", { class: "efb-btn" + (curShadow !== "none" ? " active" : ""), title: `Sombra actual: ${curShadow} (clic para cambiar)`, onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: nextShadow } }]) }, `✦ ${curShadow}`),
+    bgPicker,
+    h("span", { class: "efb-sep" }),
+    h("button", { class: "efb-btn", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, "⧉"),
+    h("button", { class: "efb-btn" + (isHidden ? " active" : ""), title: isHidden ? "Mostrar bloque" : "Ocultar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHidden }]) }, isHidden ? "👁‍🗨" : "👁"),
+    h("button", {
+      class: "efb-btn danger",
+      title: "Eliminar bloque",
+      disabled: isProtected,
+      onclick: () => {
+        if (!confirm(`¿Eliminar el bloque "${node.id}"? (Puedes deshacerlo con Ctrl+Z)`)) return;
+        state.editorSelectedId = null;
+        state.editorSelectedRect = null;
+        applyEditorOp([{ op: "node.remove", node_id: node.id }]);
+      },
+    }, "🗑"),
+  );
+  bar.hidden = false;
+  positionEditorFloatingBar();
 }
 
 function findNodeInTree(node, id, parent = null) {
@@ -1760,13 +1961,36 @@ function renderEditorInspector() {
       );
     }
 
-    // Style background color
+    // Style controls (form, spacing, shadow, background color)
+    const curRad = node.style?.radius || "14px";
+    const curPad = node.style?.padding || "24px";
+    const curSh = node.style?.shadow || "none";
     const bgInp = h("input", { placeholder: "#FFFDF9", value: node.style?.bg || "" });
-    propsBox.append(h("div", { class: "ed-field" },
-      h("label", {}, "Fondo (#rrggbb)"),
-      bgInp,
-      h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: bgInp.value.trim() } }]) }, "Aplicar color"),
-    ));
+    propsBox.append(
+      h("div", { class: "ed-field" },
+        h("label", {}, "Forma / esquinas"),
+        h("div", { class: "ed-chip-row" }, ...[["0px", "Recto"], ["14px", "Suave"], ["28px", "Curvo"], ["40px", "Pill"]].map(([r, l]) =>
+          h("button", { type: "button", class: curRad === r ? "active" : "", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { radius: r } }]) }, l),
+        )),
+      ),
+      h("div", { class: "ed-field" },
+        h("label", {}, "Espaciado interior"),
+        h("div", { class: "ed-chip-row" }, ...[["14px", "Compacto"], ["26px", "Normal"], ["44px 28px", "Amplio"]].map(([p, l]) =>
+          h("button", { type: "button", class: curPad === p ? "active" : "", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { padding: p } }]) }, l),
+        )),
+      ),
+      h("div", { class: "ed-field" },
+        h("label", {}, "Sombra"),
+        h("div", { class: "ed-chip-row" }, ...[["none", "Sin"], ["sm", "SM"], ["md", "MD"], ["lg", "LG"]].map(([sh, l]) =>
+          h("button", { type: "button", class: curSh === sh ? "active" : "", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: sh } }]) }, l),
+        )),
+      ),
+      h("div", { class: "ed-field" },
+        h("label", {}, "Fondo (#rrggbb)"),
+        bgInp,
+        h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: bgInp.value.trim() } }]) }, "Aplicar color"),
+      ),
+    );
   }
 
   insp.replaceChildren(treeBox, propsBox);

@@ -6,6 +6,122 @@ import { invalid } from "../core/util";
  Zero external URLs, zero scripts, 100% compatible with SITE_CSP and prefers-reduced-motion.
 */
 
+export const BUILD_MODES = ["editorial", "storefront", "spa", "showcase_3d"] as const;
+export type BuildMode = (typeof BUILD_MODES)[number];
+
+export interface FrameworkSpec {
+  id: BuildMode;
+  label: string;
+  badge: string;
+  summary: string;
+  defaultBackdrop: BackdropPreset;
+  defaultIntro: IntroAnimation;
+}
+
+export const FRAMEWORK_REGISTRY: readonly FrameworkSpec[] = [
+  {
+    id: "editorial",
+    label: "Editorial IR",
+    badge: "Clásico",
+    summary: "Diseño editorial limpio, ligero y 100% determinista.",
+    defaultBackdrop: "none",
+    defaultIntro: "none",
+  },
+  {
+    id: "storefront",
+    label: "Storefront Moderno",
+    badge: "Conversión",
+    summary: "Hero de alto impacto, tarjetas con zoom suave, badges y micro-interacciones CSS.",
+    defaultBackdrop: "aurora_mesh",
+    defaultIntro: "hero_rise",
+  },
+  {
+    id: "spa",
+    label: "SPA Interactiva",
+    badge: "Filtros en vivo",
+    summary: "Catálogo interactivo con buscador instantáneo y filtros por categoría sin CDN externo.",
+    defaultBackdrop: "radial_pulse",
+    defaultIntro: "curtain_reveal",
+  },
+  {
+    id: "showcase_3d",
+    label: "Showcase 3D",
+    badge: "3D / Glass",
+    summary: "Escena 3D GPU, tarjetas con profundidad y glassmorphism con fallback reduced-motion.",
+    defaultBackdrop: "grid_3d",
+    defaultIntro: "zoom_3d",
+  },
+] as const;
+
+export function validateBuildMode(raw: unknown): BuildMode {
+  if (raw === undefined || raw === null || raw === "") return "editorial";
+  const s = String(raw).trim();
+  if (!(BUILD_MODES as readonly string[]).includes(s)) {
+    throw invalid(`build_mode must be one of ${BUILD_MODES.join(", ")}`);
+  }
+  return s as BuildMode;
+}
+
+/** Trusted deterministic CSS/JS layer per framework. Never emits interactive JS inside the Editor iframe. */
+export function compileFrameworkLayer(mode: BuildMode, opts: { isEditor?: boolean } = {}): { css: string; script: string } {
+  if (mode === "editorial") return { css: "", script: "" };
+
+  if (mode === "storefront") {
+    return {
+      css: `
+.ism-page{gap:34px}
+.ism-header{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);background:color-mix(in srgb,var(--color-bg,#fff) 86%,transparent);padding:14px 18px;border-radius:14px;border:1px solid var(--color-border,#e5e7eb)}
+.ism-hero{padding:52px 36px;box-shadow:0 20px 50px rgba(0,0,0,.09);position:relative;overflow:hidden}
+.ism-hero-media img{transition:transform .6s cubic-bezier(.22,1,.36,1)}
+.ism-hero:hover .ism-hero-media img{transform:scale(1.03)}
+.ism-card{transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s ease,border-color .28s ease}
+.ism-card:hover{transform:translateY(-5px);box-shadow:0 18px 38px rgba(0,0,0,.14);border-color:var(--color-accent,#2563eb)}
+.ism-card-media{overflow:hidden}
+.ism-prod-img{transition:transform .45s cubic-bezier(.22,1,.36,1)}
+.ism-card:hover .ism-prod-img{transform:scale(1.06)}
+.ism-btn,.ism-btn-sm{transition:transform .18s ease,filter .18s ease;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.ism-btn:hover,.ism-btn-sm:hover{transform:translateY(-1px);filter:brightness(1.06)}
+@media (prefers-reduced-motion:reduce){.ism-card,.ism-prod-img,.ism-hero-media img,.ism-btn{transition:none!important;transform:none!important}}
+`,
+      script: "",
+    };
+  }
+
+  if (mode === "spa") {
+    const css = `
+.ism-header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:color-mix(in srgb,var(--color-bg,#fff) 88%,transparent);padding:14px 18px;border-radius:14px;border:1px solid var(--color-border,#e5e7eb)}
+.ism-spa-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0 6px;padding:10px 12px;border-radius:12px;background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb)}
+.ism-spa-search{flex:1 1 200px;min-width:160px;padding:8px 12px;border-radius:9px;border:1px solid var(--color-border,#e5e7eb);background:var(--color-bg,#fff);color:var(--color-text,#1f2937);font:inherit;font-size:.9rem}
+.ism-spa-pills{display:flex;flex-wrap:wrap;gap:6px}
+.ism-spa-pill{padding:6px 12px;border-radius:999px;border:1px solid var(--color-border,#e5e7eb);background:transparent;color:var(--color-text,#1f2937);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.ism-spa-pill.active,.ism-spa-pill:hover{background:var(--color-accent,#2563eb);color:#fff;border-color:var(--color-accent,#2563eb)}
+.ism-card{transition:transform .24s ease,box-shadow .24s ease,opacity .2s ease}
+.ism-card:hover{transform:translateY(-4px);box-shadow:0 16px 34px rgba(0,0,0,.13)}
+.ism-card[data-spa-hidden="1"]{display:none!important}
+.ism-spa-empty{grid-column:1/-1;text-align:center;padding:24px;color:var(--color-muted,#6b7280);font-size:.92rem}
+`;
+    // Trusted local SPA filter/search controller: zero eval, zero external calls, never emitted in editor mode
+    const script = opts.isEditor
+      ? ""
+      : `<script>(function(){var grids=document.querySelectorAll('.ism-grid');grids.forEach(function(grid){var cards=[].slice.call(grid.querySelectorAll('.ism-card'));if(cards.length<2)return;var cats=['Todos'];cards.forEach(function(c){var el=c.querySelector('.ism-card-cat');var t=el?el.textContent.trim():'';if(t&&cats.indexOf(t)<0)cats.push(t);});var bar=document.createElement('div');bar.className='ism-spa-bar';var inp=document.createElement('input');inp.type='search';inp.className='ism-spa-search';inp.placeholder='Buscar productos...';inp.setAttribute('aria-label','Buscar productos');var pills=document.createElement('div');pills.className='ism-spa-pills';var activeCat='Todos';var empty=document.createElement('div');empty.className='ism-spa-empty';empty.textContent='No hay productos que coincidan con tu filtro.';empty.style.display='none';grid.appendChild(empty);function apply(){var q=inp.value.trim().toLowerCase();var shown=0;cards.forEach(function(c){var catEl=c.querySelector('.ism-card-cat');var cat=catEl?catEl.textContent.trim():'';var txt=(c.textContent||'').toLowerCase();var ok=(activeCat==='Todos'||cat===activeCat)&&(!q||txt.indexOf(q)>=0);c.setAttribute('data-spa-hidden',ok?'0':'1');if(ok)shown++;});empty.style.display=shown?'none':'block';}cats.forEach(function(cat){var b=document.createElement('button');b.type='button';b.className='ism-spa-pill'+(cat==='Todos'?' active':'');b.textContent=cat;b.addEventListener('click',function(){activeCat=cat;pills.querySelectorAll('.ism-spa-pill').forEach(function(x){x.classList.toggle('active',x===b);});apply();});pills.appendChild(b);});inp.addEventListener('input',apply);bar.appendChild(inp);if(cats.length>1)bar.appendChild(pills);grid.parentNode.insertBefore(bar,grid);});})();</script>`;
+    return { css, script };
+  }
+
+  // showcase_3d
+  return {
+    css: `
+.ism-page{perspective:1200px}
+.ism-header{position:sticky;top:0;z-index:20;backdrop-filter:blur(16px);background:color-mix(in srgb,var(--color-surface,#171a21) 72%,transparent);padding:14px 20px;border-radius:16px;border:1px solid color-mix(in srgb,var(--color-accent,#2563eb) 32%,var(--color-border,#2a2f3a))}
+.ism-hero{backdrop-filter:blur(16px);background:color-mix(in srgb,var(--color-surface,#171a21) 78%,transparent);border:1px solid color-mix(in srgb,var(--color-accent,#2563eb) 36%,var(--color-border,#2a2f3a));box-shadow:0 28px 70px rgba(0,0,0,.32);transform-style:preserve-3d}
+.ism-card,.ism-text-block,.ism-contact,.ism-faq,.ism-feature{backdrop-filter:blur(14px);background:color-mix(in srgb,var(--color-surface,#171a21) 76%,transparent);border:1px solid color-mix(in srgb,var(--color-border,#2a2f3a) 85%,var(--color-accent,#2563eb) 15%);transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease,border-color .35s ease}
+.ism-card:hover{transform:translateY(-8px) rotateX(3deg) rotateY(-2deg);box-shadow:0 24px 48px rgba(0,0,0,.34);border-color:var(--color-accent,#2563eb)}
+.ism-btn,.ism-btn-sm{box-shadow:0 0 24px color-mix(in srgb,var(--color-accent,#2563eb) 45%,transparent)}
+@media (prefers-reduced-motion:reduce){.ism-card,.ism-hero{transition:none!important;transform:none!important}}
+`,
+    script: "",
+  };
+}
+
 export const BACKDROP_PRESETS = [
   "none",
   "grid_3d",
