@@ -156,7 +156,9 @@ test("NIM: request shape, hostile tool calls are refused as data, validation hol
   const req = seen[0]!;
   expect(req.auth).toBe("Bearer nvapi-test-key");
   expect(req.body.model).toBe("nvidia/test-model");
-  expect(req.body.tools.map((t: any) => t.function.name)).toEqual(["site_get", "site_update_spec", "site_set_products", "site_list_media", "site_build_preview"]);
+  const toolNames = req.body.tools.map((t: any) => t.function.name);
+  expect(toolNames).toEqual(expect.arrayContaining(["site_get", "site_update_spec", "site_set_products", "site_list_media", "site_build_preview", "site_recommend_templates", "isymarket_design", "assets.search_candidates", "document.undo", "accounting.summary"]));
+  expect(toolNames).not.toContain("site_publish");
   expect(req.body.messages[1].content).toStartWith("<instruccion_del_comerciante>");
   expect(seen[1]!.body.messages.at(-1).role).toBe("tool");
 });
@@ -229,7 +231,11 @@ for (const kind of ["codex", "claude-code"] as const) {
       expect(r.status).toBe(201);
       await finish(r.json.id);
       const done = (await s.u.call("GET", `/v1/agent-sessions/${r.json.id}`)).json;
-      expect([done.status, done.result]).toEqual(["DONE", "Listo (site_get,site_update_spec,site_set_products,site_list_media,site_build_preview)"]);
+      expect(done.status).toBe("DONE");
+      expect(done.result).toStartWith("Listo (site_get,site_update_spec,site_set_products,site_list_media,site_build_preview");
+      expect(done.result).toContain("isymarket_design");
+      expect(done.result).toContain("site_recommend_templates");
+      expect(done.result).not.toContain("site_publish");
       expect(done.events.filter((e: any) => e.kind === "tool_call").map((e: any) => e.data.name)).toEqual(["site_get", "site_update_spec", "site_publish", "site_build_preview"]);
       expect(JSON.stringify(done.events)).toContain("UNKNOWN_TOOL");
       expect((await s.u.call("GET", `/v1/sites/${s.siteId}`)).json.spec.tagline).toBe("Hecho por el CLI");

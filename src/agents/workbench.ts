@@ -40,7 +40,7 @@ import type { DeploymentCapabilities } from "../core/capabilities";
 */
 
 export const MAX_TASK = 2000;
-export const MAX_TOOL_CALLS = 12;
+export const MAX_TOOL_CALLS = 18;
 const TOOL_RESULT_MAX = 12_000;
 const TOKEN_TTL_S = 15 * 60;
 
@@ -776,7 +776,7 @@ export class NimBackend implements AgentBackend {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
   run(ctx: RunCtx) {
-    const tools = WORKBENCH_TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    const tools = ALL_WORKBENCH_TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
     return toolLoop(ctx, async (messages) => {
       let res: Response;
       try {
@@ -826,7 +826,12 @@ async function runCli(
   const mcpServer = {
     command: process.execPath,
     args: ["run", join(import.meta.dir, "../mcp/workbench_stdio.ts")],
-    env: { ISYMARKET_DB: ctx.dbPath, ISYMARKET_TOKEN_FILE: tokenFile, ISYMARKET_SITE_ID: ctx.siteId },
+    env: {
+      ISYMARKET_DB: ctx.dbPath,
+      ISYMARKET_TOKEN_FILE: tokenFile,
+      ISYMARKET_SITE_ID: ctx.siteId,
+      ...(ctx.capabilities ? { ISYMARKET_CAPABILITIES_JSON: JSON.stringify(ctx.capabilities) } : {}),
+    },
   };
   let env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" };
   for (const k of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"]) if (process.env[k]) env[k] = process.env[k]!;
