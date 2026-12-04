@@ -821,7 +821,6 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   gap: clamp(24px, 4vw, 48px);
   align-items: center;
   margin: 12px 0;
-  box-shadow: 0 26px 60px -30px rgba(8, 18, 14, .65);
 }
 .im-dark-copy h2 {
   font-family: var(--font-display);
@@ -996,7 +995,6 @@ html.im-scroll-reveal .im-reveal.is-in {
     radial-gradient(70% 100% at 50% 0%, color-mix(in srgb, var(--acc) 9%, transparent) 0%, transparent 65%),
     linear-gradient(155deg, var(--surface) 0%, var(--sunken) 100%);
   border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-1);
   text-align: center;
 }
 .im-closing h2 {
