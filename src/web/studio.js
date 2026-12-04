@@ -359,6 +359,20 @@ async function loadActiveSite(siteId, openArtifact = false) {
       }
       state.threads[siteId] = restored;
       save();
+    } else if (Array.isArray(state.threads[siteId]) && !state.runningSessionId) {
+      const hasBackendRunning = Array.isArray(sessions) && sessions.some((s) => s.status === "RUNNING");
+      if (!hasBackendRunning) {
+        let repaired = false;
+        for (const turn of state.threads[siteId]) {
+          if (turn.role !== "user" && turn.status === "RUNNING") {
+            turn.status = "FAILED";
+            turn.error = true;
+            if (!turn.text) turn.text = "La sesión no se pudo iniciar o se interrumpió.";
+            repaired = true;
+          }
+        }
+        if (repaired) save();
+      }
     }
     if (openArtifact && (state.previewUrl || site.status === "PUBLISHED")) {
       setArtifactOpen(true);
@@ -949,6 +963,7 @@ async function sendPrompt(rawText) {
   $("#prompt").value = "";
   autoSizePrompt();
   setRunningUI(true);
+  let agentTurn = null;
 
   try {
     const acct = await ensureClientAccount();
@@ -981,7 +996,7 @@ async function sendPrompt(rawText) {
 
     const thread = (state.threads[siteId] ||= []);
     thread.push({ role: "user", text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
-    const agentTurn = {
+    agentTurn = {
       role: "agent",
       backend: state.selectedBackend,
       status: "RUNNING",
@@ -1131,6 +1146,13 @@ async function sendPrompt(rawText) {
     state.pollTimer = setInterval(poll, 700);
     await poll();
   } catch (err) {
+    if (agentTurn && agentTurn.status === "RUNNING") {
+      agentTurn.status = "FAILED";
+      agentTurn.error = true;
+      agentTurn.text = err?.message || "No se pudo iniciar la sesión del agente.";
+      save();
+      renderMessages();
+    }
     state.isSubmitting = false;
     setRunningUI(false);
     toast(err.message);

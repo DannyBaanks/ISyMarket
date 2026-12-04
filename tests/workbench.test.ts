@@ -111,6 +111,9 @@ test("who may start, see and cancel: owner only; agents never; operator-only bac
   expect((await agent.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "hola mundo" })).status).toBe(403);
   expect((await agent.call("GET", `/v1/agent-sessions/${r.json.id}`)).status).toBe(404);
   expect((await a.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "x" })).status).toBe(400);
+  const shortOk = await a.u.call("POST", `/v1/sites/${a.siteId}/agent-sessions`, { backend: "fixture", task: "Hola" });
+  expect(shortOk.status).toBe(201);
+  await finish(shortOk.json.id);
 });
 
 // ---- NIM against a local fake of the OpenAI-compatible endpoint

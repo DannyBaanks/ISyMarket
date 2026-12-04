@@ -1330,7 +1330,7 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
     chosenModel = `${parsed.account}:${parsed.model}`;
   }
   const task = typeof body.task === "string" ? body.task.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "";
-  if (task.length < 5 || task.length > MAX_TASK) throw invalid(`task must be 5-${MAX_TASK} characters`);
+  if (task.length < 2 || task.length > MAX_TASK) throw invalid(`task must be 2-${MAX_TASK} characters`);
 
   const id = newId("ags");
   const tok = db.transaction(() => {
