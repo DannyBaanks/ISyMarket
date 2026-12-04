@@ -25,10 +25,10 @@
   </a>
 
   <nav class="step-nav" id="step-nav" aria-label="Pasos para crear tu página">
-    <button type="button" class="step-link on" data-step="1" aria-current="step">1. Tu negocio</button>
-    <button type="button" class="step-link" data-step="2">2. Estilo y fotos</button>
-    <button type="button" class="step-link" data-step="3">3. Tus productos</button>
-    <button type="button" class="step-link" data-step="4">4. Publicar</button>
+    <button type="button" class="step-link on" data-step="1" aria-current="step" aria-label="Paso 1: Tu negocio"><span class="step-n" aria-hidden="true">1.</span><span class="step-t" aria-hidden="true">Tu negocio</span></button>
+    <button type="button" class="step-link" data-step="2" aria-label="Paso 2: Estilo y fotos"><span class="step-n" aria-hidden="true">2.</span><span class="step-t" aria-hidden="true">Estilo y fotos</span></button>
+    <button type="button" class="step-link" data-step="3" aria-label="Paso 3: Tus productos"><span class="step-n" aria-hidden="true">3.</span><span class="step-t" aria-hidden="true">Tus productos</span></button>
+    <button type="button" class="step-link" data-step="4" aria-label="Paso 4: Publicar"><span class="step-n" aria-hidden="true">4.</span><span class="step-t" aria-hidden="true">Publicar</span></button>
   </nav>
 
   <div class="top-actions">
@@ -39,25 +39,28 @@
 <main class="workspace" id="workspace">
   <section class="builder-col" aria-label="Asistente paso a paso">
     <div class="builder-meta">
-      <span id="step-counter">Paso 1 de 4</span>
-      <span aria-hidden="true">·</span>
-      <span id="save-status">Se guarda automáticamente</span>
-      <button type="button" class="text-action" id="guide-toggle-btn">Guía (0/5)</button>
-      <button type="button" class="text-action" id="undo-btn" disabled>Deshacer</button>
-      <a class="text-action" id="studio-link" href="/studio">Modo avanzado</a>
-    </div>
-
-    <div class="progress-track" aria-hidden="true">
-      <div class="progress-fill" id="progress-fill" style="width:25%"></div>
+      <div class="meta-info">
+        <span id="step-counter">Paso 1 de 4</span>
+        <span id="save-status">Se guarda automáticamente</span>
+      </div>
+      <div class="meta-actions">
+        <button type="button" class="text-action" id="guide-toggle-btn" aria-controls="guide-overlay-host" aria-expanded="false">Abrir guía (0/5)</button>
+        <button type="button" class="text-action" id="undo-btn" disabled>Deshacer</button>
+        <a class="text-action" id="studio-link" href="/studio">Modo avanzado</a>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
     </div>
 
     <div id="guide-overlay-host"></div>
-    <div id="converse-host"></div>
 
     <div class="step-container" id="step-container"></div>
 
+    <div id="converse-host"></div>
+
     <div class="step-footer" id="step-footer">
-      <button type="button" class="btn-secondary" id="prev-btn">Anterior</button>
+      <button type="button" class="btn-secondary" id="prev-btn" hidden>Anterior</button>
       <button type="button" class="btn-secondary mobile-only" id="mobile-preview-btn">Ver cómo queda</button>
       <button type="button" class="btn-primary" id="next-btn">Siguiente paso</button>
     </div>
@@ -67,7 +70,7 @@
     <div class="preview-bar">
       <div class="preview-caption">
         <strong id="preview-title">Así se ve tu página</strong>
-        <span id="preview-hint">Nadie verá estos cambios hasta que presiones Publicar</span>
+        <span id="preview-hint">Nadie verá estos cambios hasta que presiones Publicar.</span>
       </div>
       <div class="preview-controls">
         <div class="seg" role="group" aria-label="Tamaño de vista previa">
@@ -85,8 +88,8 @@
   </aside>
 </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div id="step-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="step-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <script src="/facil.js" type="module"></script>
 </body>
 </html>

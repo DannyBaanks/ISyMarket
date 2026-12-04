@@ -354,7 +354,7 @@ export function computeOnboardingTasks(draft, meta = {}) {
       step: 2,
       target: ".color-grid",
       title: "Elige estilo y color de tu tienda",
-      tip: "Toca un color o escribe en el asistente de arriba algo como “cambia el tema a azul”.",
+      tip: "Toca un color o pídelo con tus palabras en «Pide un cambio», abajo del formulario: «cambia el tema a azul».",
       done: styleDone,
     },
     {

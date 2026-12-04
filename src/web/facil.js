@@ -192,7 +192,10 @@ async function ensureServerAccount() {
 function setSaveStatus(mode, text) {
   state.syncStatus = mode;
   const el = $("#save-status");
-  if (el) el.textContent = text;
+  if (el) {
+    el.textContent = text;
+    el.dataset.state = mode;
+  }
 }
 
 function updatePreview() {
@@ -678,7 +681,7 @@ function renderStep1() {
         h("input", {
           id: "f-name",
           class: "input",
-          placeholder: "Ej. Tacos Doña Lupe, Panadería Sol, Estética Rosa",
+          placeholder: "Ej. Panadería Sol",
           value: d.name,
           "aria-required": "true",
           "aria-invalid": String(d.name || "").trim().length >= 2 ? "false" : "true",
@@ -723,7 +726,7 @@ function renderStep1() {
         h("input", {
           id: "f-tagline",
           class: "input",
-          placeholder: "Ej. Tacos al pastor hechos al momento desde 1998",
+          placeholder: "Ej. Recién horneado",
           value: d.tagline,
           oninput: (e) => {
             state.draft.tagline = e.target.value;
@@ -892,7 +895,7 @@ function renderProductEditorForm() {
   const pd = state.productDraft;
   let tempImage = pd.image;
 
-  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. Orden de 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
+  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
   const priceInp = h("input", {
     id: "p-price",
     class: "input",
@@ -901,9 +904,9 @@ function renderProductEditorForm() {
     value: pd.price,
     oninput: (e) => { pd.price = e.target.value; },
   });
-  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas, Ropa", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
+  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
   const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; } });
-  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande (opcional)", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
+  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
 
   const syncDraftFields = () => {
@@ -938,7 +941,7 @@ function renderProductEditorForm() {
     id: "p-img-url",
     class: "input",
     type: "url",
-    placeholder: "O pega enlace de imagen (https://...)",
+    placeholder: "https://…",
     value: tempImage.startsWith("data:") ? "" : tempImage,
     oninput: (e) => {
       const v = e.target.value.trim();
@@ -1001,7 +1004,7 @@ function renderProductEditorForm() {
   const offQueryInp = h("input", {
     id: "p-off-query",
     class: "input",
-    placeholder: "Código de barras (ej. 7501055300075) o nombre (ej. leche lala)",
+    placeholder: "Ej. leche lala",
   });
   const offStatus = h("span", { class: "field-help", id: "p-off-status", "aria-live": "polite" });
   const offResults = h("div", { class: "off-results", id: "p-off-results" });
@@ -1018,7 +1021,7 @@ function renderProductEditorForm() {
       if (wrap) wrap.replaceChildren(h("img", { class: "upload-thumb", src: item.image_url, alt: "Foto del producto" }));
     }
     offResults.replaceChildren();
-    offStatus.textContent = `✓ Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
+    offStatus.textContent = `Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
     priceInp.focus();
   };
   const offSearchBtn = h("button", {
@@ -1049,7 +1052,7 @@ function renderProductEditorForm() {
         offStatus.textContent = `Encontramos ${items.length} productos — toca uno para rellenar nombre y foto:`;
         offResults.replaceChildren(...items.map((it) =>
           h("button", { type: "button", class: "off-item", onclick: () => applyOffItem(it) },
-            it.image_url ? h("img", { src: it.image_url, alt: "", class: "off-thumb", referrerpolicy: "no-referrer" }) : h("span", { class: "off-thumb-ph" }, "📦"),
+            it.image_url ? h("img", { src: it.image_url, alt: "", class: "off-thumb", referrerpolicy: "no-referrer" }) : h("span", { class: "off-thumb-ph", "aria-hidden": "true" }, "—"),
             h("span", { class: "off-meta" }, h("strong", {}, it.name), h("small", {}, it.category)),
           ),
         ));
@@ -1127,7 +1130,7 @@ function renderStep3() {
         class: "btn-primary",
         id: "add-product-btn",
         onclick: () => { state.editingProductIdx = -1; state.productError = ""; renderStep(); },
-      }, "+ Agregar producto"),
+      }, "Agregar producto"),
       products.length === 0
         ? h("button", {
             type: "button",
@@ -1143,7 +1146,7 @@ function renderStep3() {
     products.length === 0 && state.editingProductIdx === null
       ? h("div", { class: "card-box" },
           h("strong", {}, "Tu catálogo todavía está vacío"),
-          h("span", { class: "field-help" }, "Presiona “+ Agregar producto” para escribir tu primer artículo, o carga 3 ejemplos de tu giro para empezar rápido y luego editarlos."),
+          h("span", { class: "field-help" }, "Presiona “Agregar producto” para escribir tu primer artículo, o carga 3 ejemplos de tu giro para empezar rápido y luego editarlos."),
         )
       : h("div", { class: "product-list" },
           ...products.map((p, idx) => {
@@ -1307,7 +1310,7 @@ function renderStep4() {
           h("input", {
             id: "f-hours",
             class: "input",
-            placeholder: "Ej. Lun a Sáb 9:00 a 19:00",
+            placeholder: "Ej. 9:00 a 19:00",
             value: d.contact.hours,
             oninput: (e) => { state.draft.contact.hours = e.target.value; scheduleServerSync(); },
           }),
@@ -1318,7 +1321,7 @@ function renderStep4() {
         h("input", {
           id: "f-addr",
           class: "input",
-          placeholder: "Ej. Colonia Centro, entregas a 3 km",
+          placeholder: "Ej. Colonia Centro, 3 km",
           value: d.contact.address,
           oninput: (e) => { state.draft.contact.address = e.target.value; scheduleServerSync(); },
         }),
@@ -1329,7 +1332,7 @@ function renderStep4() {
     (() => {
       const clabeStatus = validateClabe(state.payoutInput.clabe);
       const hintText = !clabeStatus.empty
-        ? (clabeStatus.valid ? `✓ CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
+        ? (clabeStatus.valid ? `CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
         : (state.payoutSummary?.configured
             ? `Cuenta activa en Paso 4: ${state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`}${state.payoutSummary.holder_name ? ` · ${state.payoutSummary.holder_name}` : ""} · ${state.payoutSummary.codi_status === "ACTIVE" ? (state.config.payments_mode === "live" ? "Activa en Pey" : "Lista en modo fixture") : "Pendiente de validación Banxico"}`
             : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.");
@@ -1348,14 +1351,14 @@ function renderStep4() {
               maxlength: "22",
               autocomplete: "off",
               placeholder: state.payoutSummary?.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••"
-                ? `Guardada: ••••${state.payoutSummary.clabe_last4} (escribe nueva para cambiar)`
+                ? `Guardada ••••${state.payoutSummary.clabe_last4}`
                 : "Ej. 012180001234567899",
               value: state.payoutInput.clabe,
               oninput: (e) => {
                 state.payoutInput.clabe = e.target.value;
                 const c = validateClabe(e.target.value);
                 hintNode.textContent = !c.empty
-                  ? (c.valid ? `✓ CLABE válida (terminación ••••${c.last4})` : c.error)
+                  ? (c.valid ? `CLABE válida (terminación ••••${c.last4})` : c.error)
                   : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.";
                 if (c.valid && !c.empty) scheduleServerSync();
               },
@@ -1367,19 +1370,19 @@ function renderStep4() {
               id: "f-holder",
               class: "input",
               maxlength: "120",
-              placeholder: d.name ? `Ej. ${d.name}` : "Ej. María Guadalupe Pérez",
+              placeholder: "Ej. María Pérez",
               value: state.payoutInput.holderName || state.payoutSummary?.holder_name || "",
               oninput: (e) => { state.payoutInput.holderName = e.target.value; },
             }),
           ),
         ),
         h("div", { class: "field" },
-          h("label", { for: "f-pey-id" }, "O ID de cuenta Pey (si ya la diste de alta en Pey)"),
+          h("label", { for: "f-pey-id" }, "ID de tu cuenta Pey (opcional)"),
           h("input", {
             id: "f-pey-id",
             class: "input",
             maxlength: "64",
-            placeholder: state.payoutSummary?.pey_bank_account_id ? `Actual: ${state.payoutSummary.pey_bank_account_id}` : "Ej. 01J... (déjalo vacío si pusiste CLABE)",
+            placeholder: state.payoutSummary?.pey_bank_account_id ? "Guardada" : "Ej. 01J… (opcional)",
             value: state.payoutInput.peyAccountId,
             oninput: (e) => { state.payoutInput.peyAccountId = e.target.value; },
           }),
@@ -1408,13 +1411,10 @@ function renderStep4() {
       h("ul", { class: "checklist" },
         ...check.items.map((item) =>
           h("li", { class: "check-item" },
-            h("span", {},
-              h("span", { class: "check-state " + (item.done ? "ok" : "todo") }, item.done ? "✓" : "•"),
-              item.label,
-            ),
-            !item.done
-              ? h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.step = item.step; renderAll(); } }, "Completar")
-              : null,
+            h("span", { class: "check-label" }, item.label),
+            item.done
+              ? h("span", { class: "check-state ok" }, "Listo")
+              : h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.step = item.step; renderAll(); } }, "Completar"),
           ),
         ),
       ),
@@ -1507,14 +1507,20 @@ function renderChrome() {
 
   const prev = $("#prev-btn");
   const next = $("#next-btn");
-  if (prev) prev.disabled = state.step <= 1;
+  if (prev) {
+    prev.hidden = state.step <= 1;
+    prev.disabled = false;
+  }
   if (next) {
     next.hidden = state.step >= 4;
     next.textContent = state.step === 3 ? "Ir a publicar" : "Siguiente paso";
   }
 
   const stage = $("#preview-stage");
-  if (stage) stage.dataset.vp = state.viewport;
+  if (stage) {
+    stage.dataset.vp = state.viewport;
+    stage.dataset.theme = state.draft.theme || "editorial-luxury";
+  }
   for (const b of $$(".seg-btn")) {
     b.classList.toggle("on", b.dataset.vp === state.viewport);
     b.setAttribute("aria-pressed", b.dataset.vp === state.viewport ? "true" : "false");
@@ -1562,8 +1568,10 @@ function renderGuideOverlay() {
   });
 
   if (toggleBtn) {
-    toggleBtn.textContent = `Guía (${info.completedCount}/${info.totalCount})`;
+    const progress = `${info.completedCount}/${info.totalCount}`;
+    toggleBtn.textContent = state.guideOpen ? `Ocultar guía (${progress})` : `Abrir guía (${progress})`;
     toggleBtn.setAttribute("aria-expanded", state.guideOpen ? "true" : "false");
+    toggleBtn.classList.toggle("on", state.guideOpen);
   }
   if (!host) return;
   if (!state.guideOpen) {
@@ -1599,7 +1607,7 @@ function renderGuideOverlay() {
   const card = h("section", { class: "guide-overlay", id: "getting-started-overlay", "aria-label": "Guía paso a paso para empezar" },
     h("div", { class: "guide-top" },
       h("span", { class: "guide-meta" }, `Guía paso a paso · ${info.completedCount} de ${info.totalCount} tareas listas`),
-      h("button", { type: "button", class: "guide-close", onclick: () => setGuideOpen(false) }, "Ocultar guía"),
+      h("button", { type: "button", class: "guide-close", onclick: () => setGuideOpen(false) }, "Ocultar"),
     ),
     h("div", { class: "guide-bar", "aria-hidden": "true" },
       h("div", { class: "guide-bar-fill", style: `width:${info.percent}%` }),
@@ -1621,8 +1629,8 @@ function renderGuideOverlay() {
             class: "guide-task-btn" + (t.done ? " done" : "") + (!info.allDone && activeTask && t.id === activeTask.id ? " active" : ""),
             onclick: () => jumpToTask(t),
           },
-            h("span", { class: "guide-mark", "aria-hidden": "true" }, t.done ? "✓" : String(idx + 1)),
-            h("span", {}, t.title),
+            h("span", { class: "guide-mark", "aria-hidden": "true" }, String(idx + 1)),
+            h("span", { class: "guide-task-label" }, t.title),
           ),
         ),
       ),
@@ -1729,7 +1737,7 @@ function renderConverseBox() {
       id: "converse-input",
       class: "input",
       "aria-label": "Describe un cambio para tu página o pregunta por tu negocio",
-      placeholder: "Ej. “cambia el tema a azul”, “haz los botones más grandes” o “¿cuánto vendí hoy?”",
+      placeholder: "Ej. cambia el color",
       value: state.converseInput,
       disabled: state.converseBusy,
       oninput: (e) => { state.converseInput = e.target.value; },
@@ -1768,7 +1776,7 @@ function renderConverseBox() {
         Array.isArray(res.actions) && res.actions.length
           ? h("div", { style: "display:flex;flex-direction:column;gap:8px" },
               h("ul", { class: "proposal-list" },
-                ...res.actions.map((a) => h("li", {}, `• ${a.summary || a.type}`)),
+                ...res.actions.map((a) => h("li", {}, a.summary || a.type)),
               ),
               h("div", { class: "upload-actions" },
                 h("button", {
