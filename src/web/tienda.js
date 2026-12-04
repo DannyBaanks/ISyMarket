@@ -41,6 +41,7 @@ const safe = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } 
 const setBusy = (button, busy) => { button.disabled = busy; button.setAttribute("aria-busy", busy ? "true" : "false"); };
 const validSiteUrl = (value) => { try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol) ? u.toString() : "#"; } catch { return "#"; } };
 const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? value : "";
+const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/|data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(value) ? value : "";
 
 let config = { payments_mode: "off" };
 function variantKey(sku, variant) {
@@ -161,7 +162,7 @@ async function orderPage(id) {
       }
     } else {
       const expiry = expiryText(p.expires_at);
-      if (p.method === "QR" && validRemoteImage(p.qr_image)) parts.push(h("div", { class: "qr-box" }, h("img", { src: p.qr_image, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` }), h("p", { id: "qr-expiry", "aria-live": "polite" }, expiry ? expiry.label() : "Tiempo de vencimiento no disponible")));
+      if (p.method === "QR" && validQrImage(p.qr_image)) parts.push(h("div", { class: "qr-box" }, h("img", { class: "qr", src: p.qr_image, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` }), h("p", { id: "qr-expiry", "aria-live": "polite" }, expiry ? expiry.label() : "Tiempo de vencimiento no disponible")));
       if (p.method === "QR" && (!expiry || expiry.time <= Date.now())) parts.push(h("p", { class: "banner" }, "Este QR expiró."), h("button", { type: "button", onclick: safe(async (e) => { setBusy(e.currentTarget, true); try { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id); await orderPage(id); } finally { setBusy(e.currentTarget, false); } }) }, "Generar nuevo QR"));
       if (p.method === "PN") parts.push(h("p", {}, "Te enviamos una solicitud de cobro CoDi. Ábrela en la app de tu banco y apruébala."));
       if (p.method === "LINK") { if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Ir a pagar con tarjeta"))); else parts.push(h("p", {}, "Link de pago de prueba (fixture): ", p.link_url || "")); }

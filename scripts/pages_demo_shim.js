@@ -1,0 +1,384 @@
+// Browser-only demo backend shim for GitHub Pages (https://dannybaanks.github.io/ISyMarket/).
+// Intercepts /v1/* REST calls in-memory + localStorage so all 5 ISyMarket surfaces work live
+// with zero external server. Never loaded by the production Bun server.
+(function () {
+  const BASE = new URL("./", document.baseURI).pathname.replace(/\/+$/, "");
+  const u = (rel) => (BASE ? BASE + "/" + rel.replace(/^\/+/, "") : "./" + rel.replace(/^\/+/, ""));
+  const KEY = "ism.pages_demo.v1";
+  const nowIso = () => new Date().toISOString();
+  const rnd = (p) => p + "_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-6);
+
+  function qrSvgDataUri(text) {
+    // Deterministic crisp QR-like SVG matrix (clearly labeled demo CoDi payload)
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    const n = 25;
+    const cells = [];
+    const finder = (ox, oy) => {
+      for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+        const edge = x === 0 || y === 0 || x === 6 || y === 6;
+        const inner = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+        if (edge || inner) cells.push(`<rect x="${ox + x}" y="${oy + y}" width="1" height="1"/>`);
+      }
+    };
+    finder(1, 1); finder(n - 8, 1); finder(1, n - 8);
+    for (let y = 1; y < n - 1; y++) {
+      for (let x = 1; x < n - 1; x++) {
+        const inF = (x < 9 && y < 9) || (x >= n - 9 && y < 9) || (x < 9 && y >= n - 9);
+        if (inF) continue;
+        h = Math.imul(h ^ (x * 31 + y * 17), 16777619);
+        if ((h >>> 29) & 1) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+      }
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="240" height="240" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#ffffff"/><g fill="#0c1411">${cells.join("")}</g></svg>`;
+    return "data:image/svg+xml;base64," + btoa(svg);
+  }
+
+  function initialState() {
+    const lupeId = "usr_demolupe00000000000001";
+    const buyerId = "usr_demoluna00000000000002";
+    const provId = "prv_demolupe00000000000001";
+    const siteId = "sit_demolupe00000000000001";
+    const verId = "ver_demolupe00000000000001";
+    const taskId = "tsk_demoluna00000000000001";
+    const bidId = "bid_demolupe00000000000001";
+    const ctrId = "ctr_demoluna00000000000001";
+    const th = "sha256:demo9cd80c3a4f1b2e078c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f";
+    return {
+      users: {
+        lupe_tacos: { id: lupeId, handle: "lupe_tacos", token: "ism_demo_lupe_tacos" },
+        cafeteria_luna: { id: buyerId, handle: "cafeteria_luna", token: "ism_demo_cafeteria_luna" },
+      },
+      providers: [
+        { id: provId, user_id: lupeId, kind: "HUMAN", display_name: "Tacos Doña Lupe", bio: "Taquería familiar con pedidos directos por CoDi", capabilities: ["tacos", "banquetes", "entrega local"], created_at: nowIso() },
+      ],
+      services: [
+        { id: "srv_demolupe00000000000001", provider_id: provId, provider_name: "Tacos Doña Lupe", provider_kind: "HUMAN", title: "Taquiza a domicilio (30 personas)", description: "Pastor, suadero, salsas artesanales y aguas frescas.", price_cents: 185000, delivery_days: 2, validation_mode: "HUMAN", created_at: nowIso() },
+      ],
+      tasks: [
+        { id: taskId, buyer_id: buyerId, buyer_handle: "cafeteria_luna", title: "Jingle para Cafetería Luna", description: "30 s, tono cálido para radio y redes locales.", budget_cents: 50000, deadline: "2026-12-20", allowed_kinds: ["HUMAN", "COMPUTE", "AGENT"], deliverables: ["letra", "audio WAV"], acceptance: { mode: "HUMAN", criteria: ["menciona Cafetería Luna", "duración <= 30s"] }, status: "OPEN", created_at: nowIso() },
+      ],
+      bids: {
+        [taskId]: [
+          { id: bidId, task_id: taskId, provider_id: provId, provider_name: "Tacos Doña Lupe", provider_kind: "HUMAN", amount_cents: 45000, eta_days: 3, message: "Incluye 2 versiones y entrega masterizada.", status: "PENDING", created_at: nowIso() },
+        ],
+      },
+      contracts: [
+        {
+          id: ctrId, task_id: taskId, task_title: "Jingle para Cafetería Luna",
+          buyer_id: buyerId, provider_id: provId, provider_user_id: lupeId,
+          status: "ACTIVE", work_status: "SUBMITTED", active_version: 1, latest_version: 1,
+          amount_cents: 45000, currency: "MXN",
+          versions: [{ version: 1, terms_hash: th, amount_cents: 45000, eta_days: 3, deliverables: ["letra", "audio WAV"], signed_by: [buyerId, lupeId], created_at: nowIso() }],
+          deliveries: [{ id: "del_demo000000000000000001", version: 1, terms_hash: th, content: "Luna, tu café de la mañana, recién molido en el corazón de la colonia.", status: "ACCEPTED", created_at: nowIso() }],
+          payments: [],
+          events: [{ type: "CONTRACT_SIGNED", at: nowIso() }, { type: "DELIVERY_ACCEPTED", at: nowIso() }],
+        },
+      ],
+      sites: [
+        {
+          id: siteId, owner_id: lupeId, provider_id: provId, slug: "tacos-lupe",
+          status: "PUBLISHED", current_version_id: verId, live_version: 1,
+          url: u("s/tacos-lupe/"), order_url: u("tienda.html?slug=tacos-lupe"),
+          spec: {
+            name: "Tacos Doña Lupe",
+            tagline: "Pastor, suadero y campechanos recién salidos",
+            about: "Desde 1990 en la colonia. Haz tu pedido en línea y paga directo con CoDi.",
+            theme: "clean-commerce", accent: "#e85d04",
+            contact: { whatsapp: "5512345678", address: "Calle 5 #12, Col. Centro" },
+            faq: [{ q: "¿Hacen envíos?", a: "Sí, en toda la colonia en menos de 30 minutos." }],
+          },
+          products: [
+            { sku: "PASTOR", name: "Taco al pastor", price_cents: 2500, category: "Tacos", description: "Con piña y salsa verde", active: true },
+            { sku: "SUADERO", name: "Taco de suadero", price_cents: 2500, category: "Tacos", description: "Bien dorado en comal", active: true },
+            { sku: "AGUA", name: "Agua de horchata", price_cents: 3500, category: "Bebidas", description: "Medio litro con canela", active: true },
+          ],
+          versions: [{ id: verId, version: 1, status: "PUBLISHED", build_sha256: "9cd80c3demo0001", preview_url: u("s/tacos-lupe/"), created_at: nowIso() }],
+          orders: [],
+          created_at: nowIso(),
+        },
+      ],
+      orders: {},
+      sessions: {},
+    };
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    const s = initialState();
+    save(s);
+    return s;
+  }
+  function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+
+  // Pre-seed accounts so judges can click around immediately
+  try {
+    const acc = JSON.parse(localStorage.getItem("ism.accounts") || "{}");
+    if (!Object.keys(acc).length) {
+      localStorage.setItem("ism.accounts", JSON.stringify({
+        lupe_tacos: { token: "ism_demo_lupe_tacos", id: "usr_demolupe00000000000001" },
+        cafeteria_luna: { token: "ism_demo_cafeteria_luna", id: "usr_demoluna00000000000002" },
+      }));
+      localStorage.setItem("ism.current", "lupe_tacos");
+    }
+  } catch {}
+
+  function authUser(state, headers) {
+    const h = headers?.get ? (headers.get("authorization") || "") : (headers?.authorization || headers?.Authorization || "");
+    const tok = h.replace(/^Bearer\s+/i, "").trim();
+    const list = Object.values(state.users);
+    return list.find((x) => x.token === tok) || list[0];
+  }
+
+  function jsonRes(body, status = 200) {
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const urlStr = typeof input === "string" ? input : input?.url || "";
+    const parsed = new URL(urlStr, location.href);
+    const p = parsed.pathname.replace(BASE, "") || "/";
+    if (!p.startsWith("/v1/")) return origFetch(input, init);
+
+    const method = (init?.method || (typeof input !== "string" && input?.method) || "GET").toUpperCase();
+    let body = {};
+    if (init?.body && typeof init.body === "string") {
+      try { body = JSON.parse(init.body); } catch {}
+    }
+    const state = load();
+    const me = authUser(state, new Headers(init?.headers || {}));
+
+    // Config & health
+    if (p === "/v1/health") return jsonRes({ ok: true, service: "isymarket-pages-demo", time: nowIso() });
+    if (p === "/v1/config") {
+      return jsonRes({
+        dev_signup: true,
+        payments_mode: "fixture",
+        payments_live: false,
+        payments_ready: true,
+        payments_banner: "DEMO EN NAVEGADOR (GitHub Pages · MODO PRUEBA): cobros CoDi sintéticos sin mover dinero real.",
+        workbench: { enabled: true, backends: [{ id: "fixture", label: "CoDIA Demo (navegador)", available: true }] },
+      });
+    }
+
+    // Users & Me
+    if (p === "/v1/users" && method === "POST") {
+      const handle = String(body.handle || "comercio_" + Math.floor(Math.random() * 900 + 100)).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (!state.users[handle]) {
+        state.users[handle] = { id: rnd("usr"), handle, token: "ism_demo_" + handle + "_" + Math.random().toString(36).slice(2, 8) };
+        save(state);
+      }
+      const user = state.users[handle];
+      return jsonRes({ user: { id: user.id, handle: user.handle }, token: user.token }, 201);
+    }
+    if (p === "/v1/me") {
+      const provs = state.providers.filter((x) => x.user_id === me.id);
+      return jsonRes({ user: { id: me.id, handle: me.handle }, providers: provs });
+    }
+
+    // Marketplace tasks & services
+    if (p === "/v1/tasks" && method === "GET") return jsonRes(state.tasks);
+    if (p === "/v1/tasks" && method === "POST") {
+      const t = { id: rnd("tsk"), buyer_id: me.id, buyer_handle: me.handle, ...body, status: "OPEN", created_at: nowIso() };
+      state.tasks.unshift(t); save(state); return jsonRes(t, 201);
+    }
+    let m;
+    if ((m = /^\/v1\/tasks\/([^/]+)$/.exec(p)) && method === "GET") {
+      const t = state.tasks.find((x) => x.id === m[1]);
+      return t ? jsonRes(t) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/tasks\/([^/]+)\/bids$/.exec(p))) {
+      if (method === "GET") return jsonRes(state.bids[m[1]] || []);
+      const prov = state.providers.find((x) => x.id === body.provider_id) || state.providers[0];
+      const b = { id: rnd("bid"), task_id: m[1], provider_id: prov?.id || "prv_1", provider_name: prov?.display_name || me.handle, provider_kind: prov?.kind || "HUMAN", ...body, status: "PENDING", created_at: nowIso() };
+      (state.bids[m[1]] ||= []).push(b); save(state); return jsonRes(b, 201);
+    }
+    if ((m = /^\/v1\/tasks\/([^/]+)\/award$/.exec(p)) && method === "POST") {
+      const t = state.tasks.find((x) => x.id === m[1]);
+      const b = (state.bids[m[1]] || []).find((x) => x.id === body.bid_id);
+      const cid = rnd("ctr");
+      const th = "sha256:demo" + Math.random().toString(16).slice(2, 18);
+      const c = { id: cid, task_id: m[1], task_title: t?.title || "Encargo", buyer_id: me.id, provider_id: b?.provider_id, status: "PROPOSED", work_status: "NOT_STARTED", active_version: null, latest_version: 1, amount_cents: b?.amount_cents || 10000, currency: "MXN", versions: [{ version: 1, terms_hash: th, amount_cents: b?.amount_cents || 10000, eta_days: b?.eta_days || 3, signed_by: [], created_at: nowIso() }], deliveries: [], payments: [], events: [{ type: "CONTRACT_PROPOSED", at: nowIso() }] };
+      if (t) t.status = "AWARDED";
+      state.contracts.unshift(c); save(state); return jsonRes(c, 201);
+    }
+    if (p === "/v1/services" && method === "GET") return jsonRes(state.services);
+    if (p === "/v1/services" && method === "POST") {
+      const prov = state.providers.find((x) => x.id === body.provider_id) || state.providers[0];
+      const s = { id: rnd("srv"), provider_name: prov?.display_name || me.handle, provider_kind: prov?.kind || "HUMAN", ...body, created_at: nowIso() };
+      state.services.unshift(s); save(state); return jsonRes(s, 201);
+    }
+    if (p === "/v1/providers" && method === "POST") {
+      const pr = { id: rnd("prv"), user_id: me.id, ...body, created_at: nowIso() };
+      state.providers.push(pr); save(state); return jsonRes(pr, 201);
+    }
+
+    // Contracts & contract payments
+    if (p === "/v1/contracts" && method === "GET") return jsonRes(state.contracts);
+    if ((m = /^\/v1\/contracts\/([^/]+)$/.exec(p)) && method === "GET") {
+      const c = state.contracts.find((x) => x.id === m[1]);
+      return c ? jsonRes(c) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/contracts\/([^/]+)\/payments$/.exec(p))) {
+      const c = state.contracts.find((x) => x.id === m[1]);
+      if (!c) return jsonRes({ error: "not_found" }, 404);
+      if (method === "GET") return jsonRes(c.payments || []);
+      const pid = rnd("pay");
+      const pay = { id: pid, contract_id: c.id, method: body.method || "QR", amount_cents: c.amount_cents, status: "AWAITING_BANK", live: false, qr_image: qrSvgDataUri("codi://demo/" + pid), expires_at: new Date(Date.now() + 15 * 60000).toISOString(), created_at: nowIso() };
+      c.payments = [pay, ...(c.payments || [])]; save(state); return jsonRes(pay, 201);
+    }
+    if ((m = /^\/v1\/dev\/fixture\/payments\/([^/]+)\/confirm$/.exec(p)) && method === "POST") {
+      for (const c of state.contracts) {
+        const pay = (c.payments || []).find((x) => x.id === m[1]);
+        if (pay) { pay.status = "CONFIRMED"; c.status = "CLOSED"; save(state); return jsonRes(pay); }
+      }
+      return jsonRes({ error: "not_found" }, 404);
+    }
+
+    // Sites & Studio / Modo Fácil
+    if (p === "/v1/sites" && method === "GET") return jsonRes(state.sites);
+    if (p === "/v1/sites" && method === "POST") {
+      const slug = (body.slug || "mi-tienda-" + Math.floor(Math.random() * 900 + 100)).toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      const id = rnd("sit");
+      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: u("s/tacos-lupe/"), order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], created_at: nowIso() };
+      state.sites.unshift(site); save(state); return jsonRes(site, 201);
+    }
+    if (p === "/v1/studio/templates" && method === "GET") {
+      return jsonRes({ templates: [
+        { id: "clean-commerce", name: "Comercio Limpio", summary: "Catálogo claro con cobro CoDi directo" },
+        { id: "editorial-luxury", name: "Editorial Cálido", summary: "Tipografía Fraunces para panaderías y cafés" },
+        { id: "bold-street", name: "Urbano Oscuro", summary: "Alto contraste para marcas independientes" },
+      ] });
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/products$/.exec(p)) && method === "POST") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      s.products = body.products || []; save(state); return jsonRes({ products: s.products });
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/spec$/.exec(p)) && method === "POST") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      s.spec = { ...s.spec, ...body }; save(state); return jsonRes(s);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/versions$/.exec(p))) {
+      const s = state.sites.find((x) => x.id === m[1]);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      if (method === "GET") return jsonRes(s.versions || []);
+      const v = { id: rnd("ver"), version: (s.versions?.length || 0) + 1, status: "DRAFT", build_sha256: "demo" + Date.now().toString(16), preview_url: u("s/tacos-lupe/"), created_at: nowIso() };
+      s.versions = [v, ...(s.versions || [])]; save(state); return jsonRes(v, 201);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/publish$/.exec(p)) && method === "POST") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      s.status = "PUBLISHED";
+      s.live_version = (s.live_version || 0) + 1;
+      s.url = u("s/tacos-lupe/");
+      s.order_url = u("tienda.html?slug=" + encodeURIComponent(s.slug));
+      save(state);
+      return jsonRes({ status: "PUBLISHED", version: s.live_version, url: s.url, order_url: s.order_url, build_sha256: "9cd80c3demo" }, 201);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/orders$/.exec(p)) && method === "GET") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      return jsonRes(Object.values(state.orders).filter((o) => o.site_id === s?.id));
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/(document|ledger|assets|media)/.exec(p))) {
+      return jsonRes({ ok: true, items: [], revision: 1 });
+    }
+
+    // Public Storefront Checkout (/tienda & /pedido)
+    if ((m = /^\/v1\/public\/stores\/([^/]+)$/.exec(p)) && method === "GET") {
+      const slug = decodeURIComponent(m[1]);
+      const s = state.sites.find((x) => x.slug === slug) || state.sites[0];
+      return jsonRes({
+        slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
+        site_url: u("s/tacos-lupe/"),
+        delivery: { pickup: true, delivery: true, fee_cents: 2500 },
+        products: (s.products || []).filter((x) => x.active !== false),
+      });
+    }
+    if ((m = /^\/v1\/public\/stores\/([^/]+)\/orders$/.exec(p)) && method === "POST") {
+      const slug = decodeURIComponent(m[1]);
+      const s = state.sites.find((x) => x.slug === slug) || state.sites[0];
+      const items = (body.items || []).map((it) => {
+        const prod = (s.products || []).find((pr) => pr.sku === it.sku);
+        const qty = Math.max(1, Number(it.qty || 1));
+        const unit = prod ? prod.price_cents : 2500;
+        return { sku: it.sku, name: prod?.name || it.sku, variant: it.variant || null, qty, unit_price_cents: unit, line_cents: unit * qty, line_total_cents: unit * qty };
+      });
+      const subtotal = items.reduce((a, b) => a + b.line_cents, 0);
+      const isDel = body.delivery?.mode === "DELIVERY" || body.fulfillment === "DELIVERY";
+      const shipping = isDel ? 2500 : 0;
+      const oid = rnd("ord");
+      const order = {
+        id: oid, site_id: s.id, status: "OPEN", currency: "MXN",
+        delivery: { mode: isDel ? "DELIVERY" : "PICKUP", address: body.delivery?.address || body.address || "", pickup_address: s.spec.contact?.address || "" },
+        subtotal_cents: subtotal, shipping_cents: shipping, total_cents: subtotal + shipping,
+        items, store: { slug: s.slug, name: s.spec.name, site_url: u("s/tacos-lupe/") },
+        payment: null, created_at: nowIso(),
+      };
+      state.orders[oid] = order; save(state);
+      return jsonRes({ order, order_token: "otok_demo_" + oid }, 201);
+    }
+    if ((m = /^\/v1\/orders\/([^/]+)$/.exec(p)) && method === "GET") {
+      const o = state.orders[decodeURIComponent(m[1])];
+      return o ? jsonRes(o) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/orders\/([^/]+)\/pay$/.exec(p)) && method === "POST") {
+      const o = state.orders[decodeURIComponent(m[1])];
+      if (!o) return jsonRes({ error: "not_found" }, 404);
+      const pid = rnd("pay");
+      o.payment = {
+        id: pid, method: body.method || "QR", status: "AWAITING_BANK", live: false,
+        amount_cents: o.total_cents,
+        qr_image: qrSvgDataUri(`codi://pey-demo/${o.id}/${o.total_cents}`),
+        phone_number: body.phone_number || null,
+        link_url: u("tienda.html?order=" + encodeURIComponent(o.id)),
+        expires_at: new Date(Date.now() + 15 * 60000).toISOString(),
+      };
+      save(state); return jsonRes(o.payment, 201);
+    }
+    if ((m = /^\/v1\/dev\/fixture\/orders\/([^/]+)\/pay$/.exec(p)) && method === "POST") {
+      const o = state.orders[decodeURIComponent(m[1])];
+      if (!o) return jsonRes({ error: "not_found" }, 404);
+      o.status = "PAID";
+      if (o.payment) {
+        o.payment.status = "CONFIRMED";
+        o.payment.settlement = { payment_method: o.payment.method === "LINK" ? "CARD" : "CODI", transaction_id: "pey_demo_" + o.id.slice(-8) };
+      }
+      o.paid_at = nowIso();
+      save(state); return jsonRes(o);
+    }
+    if ((m = /^\/v1\/orders\/([^/]+)\/refresh$/.exec(p)) && method === "POST") {
+      const o = state.orders[decodeURIComponent(m[1])];
+      return o ? jsonRes(o) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/orders\/([^/]+)\/receipt$/.exec(p)) && method === "GET") {
+      const o = state.orders[decodeURIComponent(m[1])];
+      if (!o) return jsonRes({ error: "not_found" }, 404);
+      return jsonRes({ receipt_version: 1, mode: "fixture_pages_demo", order: o, verified_by: "pey_fixture_webhook", sha256: "demo9cd80c3" });
+    }
+
+    // Studio demo agent fallback
+    if (/^\/v1\/sites\/[^/]+\/agent\/sessions$/.exec(p)) {
+      if (method === "GET") return jsonRes([]);
+      const sid = rnd("ses");
+      state.sessions[sid] = { id: sid, status: "DONE", prompt: body.prompt || "", reply: "Listo (demo en navegador): en el servidor local de Bun + SQLite el agente CoDIA edita tu DocumentIR y compila nuevas versiones en vivo. También puedes probar el constructor interactivo completo en **Modo Fácil**.", created_at: nowIso() };
+      save(state);
+      return jsonRes({ session: state.sessions[sid], events: [{ seq: 1, type: "assistant", text: state.sessions[sid].reply }] }, 201);
+    }
+    if ((m = /^\/v1\/agent\/sessions\/([^/]+)$/.exec(p))) {
+      const s = state.sessions[m[1]];
+      return s ? jsonRes({ session: s, events: [{ seq: 1, type: "assistant", text: s.reply }] }) : jsonRes({ error: "not_found" }, 404);
+    }
+
+    return jsonRes({ ok: true, demo: true });
+  };
+})();

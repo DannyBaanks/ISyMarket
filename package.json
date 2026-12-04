@@ -18,6 +18,7 @@
   "scripts": {
     "start": "bun run src/api/main.ts",
     "build": "bunx tsc --noEmit",
+    "build:pages": "bun run scripts/build_pages.ts",
     "lint": "bunx tsc --noEmit",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
