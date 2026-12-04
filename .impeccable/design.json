@@ -1,0 +1,451 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T20:35:45.950Z",
+  "title": "Design System: ISyMarket",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Papel de cuaderno",
+        "canonical": "#f6f2ea",
+        "tonalRamp": [
+          "#2f291e",
+          "#5d4b28",
+          "#886e3a",
+          "#b3904c",
+          "#c5ab77",
+          "#d7c6a2",
+          "#e3ded3",
+          "#f5f3ef"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Superficie de tarjeta",
+        "canonical": "#fcfaf6",
+        "tonalRamp": [
+          "#312a1c",
+          "#634d21",
+          "#917130",
+          "#bf9540",
+          "#cfae6e",
+          "#dec89c",
+          "#e5dfd1",
+          "#f6f3ef"
+        ]
+      },
+      "sunken": {
+        "role": "neutral",
+        "displayName": "Papel hundido",
+        "canonical": "#ece5d8",
+        "tonalRamp": [
+          "#2e281f",
+          "#59492b",
+          "#826b3f",
+          "#ab8d54",
+          "#c0a87d",
+          "#d4c4a6",
+          "#e2ddd5",
+          "#f5f3f0"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#141a17",
+        "tonalRamp": [
+          "#242926",
+          "#3a4b42",
+          "#546e61",
+          "#6f9080",
+          "#91ab9e",
+          "#b4c5bd",
+          "#d9dedb",
+          "#f1f3f2"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Tinta secundaria",
+        "canonical": "#3a453f",
+        "tonalRamp": [
+          "#242826",
+          "#3d4842",
+          "#596960",
+          "#748b7e",
+          "#96a69d",
+          "#b7c2bc",
+          "#dadddb",
+          "#f2f3f2"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Tinta apagada",
+        "canonical": "#65706a",
+        "tonalRamp": [
+          "#252826",
+          "#3f4642",
+          "#5c6660",
+          "#79867f",
+          "#99a39e",
+          "#b9c0bc",
+          "#dadddb",
+          "#f2f3f2"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Filete fuerte",
+        "canonical": "#c8beac",
+        "tonalRamp": [
+          "#2b2722",
+          "#504635",
+          "#75674d",
+          "#998766",
+          "#b2a48a",
+          "#cac1af",
+          "#dfdcd7",
+          "#f4f3f1"
+        ]
+      },
+      "petroleum": {
+        "role": "primary",
+        "displayName": "Verde petróleo del mostrador",
+        "canonical": "#0d5c50",
+        "tonalRamp": [
+          "#163631",
+          "#107465",
+          "#18aa94",
+          "#20dfc2",
+          "#55e7d1",
+          "#8befdf",
+          "#cdeae6",
+          "#edf8f6"
+        ]
+      },
+      "petroleum-bright": {
+        "role": "primary",
+        "displayName": "Señal de consola",
+        "canonical": "#47e59a",
+        "tonalRamp": [
+          "#163627",
+          "#107445",
+          "#18aa65",
+          "#20df84",
+          "#55e7a2",
+          "#8befbf",
+          "#cdeadc",
+          "#edf8f3"
+        ]
+      },
+      "terra": {
+        "role": "secondary",
+        "displayName": "Tierra de cocina",
+        "canonical": "#a64b2a",
+        "tonalRamp": [
+          "#33201a",
+          "#6a301b",
+          "#9b4627",
+          "#cc5c33",
+          "#d88364",
+          "#e4aa95",
+          "#e7d6d0",
+          "#f6f0ee"
+        ]
+      },
+      "success": {
+        "role": "tertiary",
+        "displayName": "Verde verificado",
+        "canonical": "#1d6f46",
+        "tonalRamp": [
+          "#1a3326",
+          "#1b6942",
+          "#289a61",
+          "#35ca80",
+          "#65d79e",
+          "#96e4bd",
+          "#d0e7db",
+          "#eef6f2"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Rojo de fallo",
+        "canonical": "#b42318",
+        "tonalRamp": [
+          "#361816",
+          "#751710",
+          "#ab2117",
+          "#e12c1e",
+          "#e85e54",
+          "#ef918a",
+          "#eacecc",
+          "#f8eeed"
+        ]
+      },
+      "console-ground": {
+        "role": "neutral",
+        "displayName": "Obsidiana",
+        "canonical": "#0c1411",
+        "tonalRamp": [
+          "#212c28",
+          "#325346",
+          "#497967",
+          "#609f87",
+          "#86b6a4",
+          "#accdc1",
+          "#d6e0dd",
+          "#f0f4f3"
+        ]
+      },
+      "console-ink": {
+        "role": "neutral",
+        "displayName": "Tinta de consola",
+        "canonical": "#eef5f1",
+        "tonalRamp": [
+          "#212c25",
+          "#315340",
+          "#487a5d",
+          "#5ea17b",
+          "#85b79b",
+          "#acceba",
+          "#d6e0db",
+          "#f0f4f2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Fraunces · Display",
+        "purpose": "Titulares de portada y de página; máxima medida 14ch."
+      },
+      "headline": {
+        "displayName": "Fraunces · Headline",
+        "purpose": "Cabeceras de sección."
+      },
+      "title": {
+        "displayName": "Fraunces · Title",
+        "purpose": "Nombres de negocio y cifras destacadas."
+      },
+      "body": {
+        "displayName": "Inter · Body",
+        "purpose": "Prosa de interfaz, 54–66ch."
+      },
+      "label": {
+        "displayName": "Inter · Label",
+        "purpose": "Etiquetas de campo y de sección, sin versalitas."
+      },
+      "mono": {
+        "displayName": "Mono del sistema",
+        "purpose": "Ids, hashes, SKUs, CLABE enmascarada y código. Nunca como disfraz técnico."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-1",
+        "value": "0 1px 2px rgb(23 32 29/.06), 0 1px 1px rgb(23 32 29/.04)",
+        "purpose": "Peso mínimo de un botón primario."
+      },
+      {
+        "name": "shadow-2",
+        "value": "0 10px 30px -12px rgb(23 32 29/.22), 0 2px 6px rgb(23 32 29/.06)",
+        "purpose": "Respuesta a la interacción y diálogo de confirmación."
+      },
+      {
+        "name": "console-float",
+        "value": "0 28px 60px -26px rgb(10 24 18/.58), inset 0 1px 0 rgb(255 255 255/.06)",
+        "purpose": "La tarjeta de telemetría, el único objeto que flota en reposo."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(.2,.7,.2,1)",
+        "purpose": "Transición por defecto de color, borde, sombra y transform."
+      },
+      {
+        "name": "rise-in",
+        "value": "520ms cubic-bezier(.22,1,.36,1)",
+        "purpose": "Aparición de una sección al entrar en pantalla; visible por defecto sin JS."
+      },
+      {
+        "name": "field",
+        "value": "requestAnimationFrame, 30-60fps",
+        "purpose": "Campo magnético de la portada; un cuadro estático con prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone-small",
+        "value": "520px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "tablet",
+        "value": "768px"
+      },
+      {
+        "name": "tablet-wide",
+        "value": "980px"
+      },
+      {
+        "name": "header-split",
+        "value": "1020px"
+      },
+      {
+        "name": "container",
+        "value": "1180px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "La acción que el comerciante toma sin pensar: crear tienda, publicar, avanzar de paso.",
+      "html": "<button class=\"ds-btn-primary\">Crear mi tienda<span class=\"ds-arrow\" aria-hidden=\"true\"></span></button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--petroleum,#0d5c50);background:var(--petroleum,#0d5c50);color:var(--surface,#fcfaf6);font:600 .95rem/1 \"Inter Variable\",system-ui,sans-serif;box-shadow:0 1px 2px rgb(23 32 29/.06),0 1px 1px rgb(23 32 29/.04);cursor:pointer;transition:background 180ms cubic-bezier(.2,.7,.2,1),transform 180ms cubic-bezier(.2,.7,.2,1)}.ds-btn-primary:hover{background:var(--petroleum-deep,#08453c);border-color:var(--petroleum-deep,#08453c)}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:2px solid var(--petroleum,#0d5c50);outline-offset:2px}.ds-arrow{width:16px;height:16px;background:currentColor;-webkit-mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E\") center/contain no-repeat;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E\") center/contain no-repeat}"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "La alternativa honesta al lado de la primaria; nunca compite en color.",
+      "html": "<button class=\"ds-btn-secondary\">Abrir Studio con CoDIA</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line-strong,#c8beac);background:var(--surface,#fcfaf6);color:var(--ink,#141a17);font:500 .95rem/1 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:border-color 180ms cubic-bezier(.2,.7,.2,1),transform 180ms cubic-bezier(.2,.7,.2,1)}.ds-btn-secondary:hover{border-color:var(--ink-secondary,#3a453f)}.ds-btn-secondary:active{transform:translateY(1px)}.ds-btn-secondary:focus-visible{outline:2px solid var(--petroleum,#0d5c50);outline-offset:2px}"
+    },
+    {
+      "name": "Botón deshabilitado",
+      "kind": "button",
+      "refersTo": "button-disabled",
+      "description": "Legible y quieto: no se logra con opacity, se logra con tono.",
+      "html": "<button class=\"ds-btn-disabled\" disabled>Pedir y pagar</button>",
+      "css": ".ds-btn-disabled{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line,#dfd7c8);background:var(--sunken,#ece5d8);color:var(--muted,#65706a);font:500 .95rem/1 \"Inter Variable\",system-ui,sans-serif;cursor:not-allowed}"
+    },
+    {
+      "name": "Campo de texto",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Un campo tiene que parecer un campo: filete fuerte y foco con halo.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">¿Cómo se llama tu negocio?</span><input class=\"ds-input\" placeholder=\"Ej. Panadería Sol\" /></label>",
+      "css": ".ds-field{display:grid;gap:6px}.ds-field-label{font:600 .8125rem/1.4 \"Inter Variable\",system-ui,sans-serif;color:var(--ink-secondary,#3a453f)}.ds-input{min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line-strong,#c8beac);background:var(--surface,#fcfaf6);color:var(--ink,#141a17);font:400 .9375rem/1.4 \"Inter Variable\",system-ui,sans-serif;transition:border-color 180ms,box-shadow 180ms}.ds-input::placeholder{color:var(--muted,#65706a);opacity:1}.ds-input:focus{outline:2px solid transparent;border-color:var(--petroleum,#0d5c50);box-shadow:0 0 0 3px rgb(13 92 80/.11)}.ds-input:focus-visible{outline:2px solid var(--petroleum,#0d5c50);outline-offset:2px}"
+    },
+    {
+      "name": "Chip de estado",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Un punto de color y una palabra; el color del estado es estable en toda la app.",
+      "html": "<p class=\"ds-chips\"><span class=\"ds-chip\">Borrador</span><span class=\"ds-chip ds-chip-live\">En línea</span><span class=\"ds-chip ds-chip-warn\">En revisión</span></p>",
+      "css": ".ds-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0}.ds-chip{display:inline-flex;align-items:center;gap:6px;font:600 .75rem/1 \"Inter Variable\",system-ui,sans-serif;padding:4px 10px;border-radius:999px;background:var(--sunken,#ece5d8);color:var(--ink-secondary,#3a453f)}.ds-chip::before{content:\"\";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}.ds-chip-live{background:rgb(13 92 80/.11);color:var(--petroleum,#0d5c50)}.ds-chip-warn{background:rgb(199 106 0/.14);color:var(--warning,#8f4700)}"
+    },
+    {
+      "name": "Tarjeta editorial",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Papel sobre papel: el filete separa, la sombra solo responde al cursor.",
+      "html": "<article class=\"ds-card\"><h3 class=\"ds-card-title\">Jingle para Cafetería Luna</h3><p class=\"ds-card-body\">Aparece cuando eliges una oferta o te eligen a ti.</p><p class=\"ds-card-foot\"><span class=\"ds-money\">$500.00</span><span class=\"ds-meta\">vence 20 dic</span></p></article>",
+      "css": ".ds-card{display:grid;gap:8px;padding:16px 24px;border-radius:12px;border:1px solid var(--line,#dfd7c8);background:var(--surface,#fcfaf6);transition:border-color 180ms,box-shadow 180ms,transform 180ms}.ds-card:hover{border-color:var(--line-strong,#c8beac);box-shadow:0 10px 30px -12px rgb(23 32 29/.22),0 2px 6px rgb(23 32 29/.06);transform:translateY(-2px)}.ds-card-title{margin:0;font:600 1.0625rem/1.15 \"Fraunces Variable\",Georgia,serif;color:var(--ink,#141a17)}.ds-card-body{margin:0;font:400 .9375rem/1.5 \"Inter Variable\",system-ui,sans-serif;color:var(--ink-secondary,#3a453f)}.ds-card-foot{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:4px 0 0;padding-top:12px;border-top:1px solid var(--line,#dfd7c8)}.ds-money{font:600 1.375rem/1.1 \"Inter Variable\",system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink,#141a17)}.ds-meta{font:400 .8125rem/1.4 \"Inter Variable\",system-ui,sans-serif;color:var(--muted,#65706a)}"
+    },
+    {
+      "name": "Navegación de secciones",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Texto, no cajas; el indicador es un filete de 2 px del acento.",
+      "html": "<nav class=\"ds-nav\"><button class=\"ds-nav-item ds-nav-on\">Mercado</button><button class=\"ds-nav-item\">Publicar</button><button class=\"ds-nav-item\">Mis contratos</button></nav>",
+      "css": ".ds-nav{display:flex;gap:2px;border-bottom:1px solid var(--line,#dfd7c8);background:var(--paper,#f6f2ea);font:500 .8125rem/1 \"Inter Variable\",system-ui,sans-serif}.ds-nav-item{position:relative;min-height:44px;padding:0 12px;border:0;background:none;color:var(--ink-secondary,#3a453f);font:inherit;cursor:pointer}.ds-nav-item:hover{color:var(--ink,#141a17)}.ds-nav-item:focus-visible{outline:2px solid var(--petroleum,#0d5c50);outline-offset:2px}.ds-nav-on{color:var(--ink,#141a17);font-weight:600}.ds-nav-on::after{content:\"\";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--petroleum,#0d5c50)}"
+    },
+    {
+      "name": "Tarjeta de telemetría",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "El único objeto que flota: la cifra que sostiene toda la promesa, en el mundo consola.",
+      "html": "<div class=\"ds-console\"><p class=\"ds-console-head\"><span class=\"ds-dot\" aria-hidden=\"true\"></span>COBRO DIRECTO · PEY / CODI</p><p class=\"ds-console-figure\">0% custodia</p><p class=\"ds-console-sub\">El dinero viaja directo del cliente a tu CLABE</p><div class=\"ds-console-steps\"><div><b>01</b><span>Pedido firmado</span></div><div><b>02</b><span>Cobro CoDi vía Pey</span></div><div><b>03</b><span>Recibo y póliza</span></div></div></div>",
+      "css": ".ds-console{display:grid;gap:16px;padding:22px 24px;border-radius:24px;border:1px solid rgb(71 229 154/.18);background:radial-gradient(120% 90% at 88% 12%,rgb(71 229 154/.11) 0%,transparent 56%),var(--console-ground,#0c1411);color:var(--console-ink,#eef5f1);box-shadow:0 28px 60px -26px rgb(10 24 18/.58),inset 0 1px 0 rgb(255 255 255/.06);font-family:\"Inter Variable\",system-ui,sans-serif}.ds-console-head{display:flex;align-items:center;gap:8px;margin:0;font:600 .72rem/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--petroleum-bright,#47e59a)}.ds-dot{width:8px;height:8px;border-radius:50%;background:currentColor}.ds-console-figure{margin:0;font:600 2rem/1.05 \"Fraunces Variable\",Georgia,serif;color:#fff}.ds-console-sub{margin:4px 0 0;font-size:.84rem;color:var(--console-muted,#92a89d)}.ds-console-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-top:12px;border-top:1px solid rgb(71 229 154/.18)}.ds-console-steps div{display:flex;flex-direction:column;gap:2px}.ds-console-steps b{font:600 .72rem/1 ui-monospace,monospace;color:var(--petroleum-bright,#47e59a)}.ds-console-steps span{font-size:.8rem;color:var(--console-ink,#eef5f1)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Mostrador y consola",
+    "overview": "El comerciante trabaja en un mostrador: luz de calle, papel cálido, un cuaderno donde las cifras se escriben a mano. El dinero se verifica en una consola: fondo casi negro, cifras que nadie puede reescribir, un punto verde que respira mientras el banco confirma. ISyMarket es esos dos lugares a la vez, y la interfaz nunca confunde cuál de los dos está mostrando. El sistema es editorial antes que administrativo: la tipografía hace el trabajo pesado y el color aparece poco. La calidez es el lado del comerciante; la precisión tipográfica es el lado del sistema. Cuando el producto duda entre verse refinado y verse firme, se ve firme.",
+    "keyCharacteristics": [
+      "Papel cálido y tinta oscura; verde petróleo como único acento, usado con avaricia.",
+      "Dos voces tipográficas y una tercera de servicio: Fraunces dice, Inter opera, mono mide.",
+      "Plano en reposo: un filete o un tono separan; la sombra aparece cuando algo responde o flota.",
+      "Ninguna pieza ambigua: fixture se rotula, el dinero no se mueve solo, y lo que no se ha probado se dice.",
+      "Diseñado a 390 px con un dedo y a 1440 px con prisa."
+    ],
+    "rules": [
+      {
+        "name": "The Two Grounds Rule",
+        "body": "El papel y la obsidiana no se mezclan dentro de una misma superficie. Se tocan en una orilla: la banda oscura empieza donde termina una fila clara, y el Studio es de obsidiana de arriba abajo.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Voice Rule",
+        "body": "El acento cubre menos del 10% de cualquier pantalla. Su rareza es lo que lo hace significar algo.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tinted Muted Rule",
+        "body": "Sobre una superficie oscura, el texto secundario se tiñe del tono de esa superficie —nunca gris neutro—. El gris sobre negro se lee como suciedad, no como jerarquía.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Fraunces dice, Inter opera. Un control, un importe o un mensaje de estado nunca se compone en Fraunces; un titular nunca se compone en Inter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Money Rule",
+        "body": "Las cifras se componen con tabular-nums. Fraunces no tiene cifras tabulares, así que un importe que cambia nunca se pone en la display: el total deja de temblar solo si está en Inter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Measured Rule",
+        "body": "Mono solo para lo que se copia o se compara carácter por carácter: ids de contrato, hashes, SKUs, CLABE enmascarada, código. Un texto «técnico» en mono es un disfraz.",
+        "section": "typography"
+      },
+      {
+        "name": "The 44-Point Rule",
+        "body": "Todo control mide 44 px de alto cuando el puntero es un dedo (pointer: coarse); con ratón puede bajar a 40. Un objetivo de 24 px es el mínimo legal, no la meta.",
+        "section": "layout"
+      },
+      {
+        "name": "The Band Rule",
+        "body": "La página se divide en bandas horizontales; una tarjeta nunca contiene otra tarjeta, y una sección nunca se dibuja como una cuadrícula de cajas iguales.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-at-Rest Rule",
+        "body": "En reposo hay borde o tono; no hay sombra. Si una superficie necesita una sombra para separarse, el problema es el tono o el filete.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Declaration Rule",
+        "body": "Un elemento declara su elevación una sola vez: borde o sombra, nunca ambos en reposo. Un borde de 1 px bajo una sombra ancha es una tarjeta fantasma.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do usar papel cálido #f6f2ea como fondo y reservar el blanco para lo que debe destacar.",
+      "Do componer titulares en Fraunces y controles en Inter; importes siempre con cifras tabulares.",
+      "Do separar con un filete de 1 px y un cambio de tono; dejar la sombra para la respuesta y para el único objeto que flota.",
+      "Do rotular el modo prueba donde sea visible: «MODO PRUEBA: los cobros CoDi son sintéticos y no mueven dinero».",
+      "Do escribir en español de México, con acentos y comillas angulares «así», y explicar lo técnico por lo que hace.",
+      "Do verificar texto de cuerpo a 4.5:1 y texto grande a 3:1 con valores medidos, no a ojo."
+    ],
+    "donts": [
+      "Don't poner una etiqueta pequeña en mayúsculas encima de un titular. El titular se sostiene solo.",
+      "Don't numerar opciones paralelas con 01/02/03. Los números solo describen un orden que el lector necesita.",
+      "Don't usar emojis, glifos Unicode ni caracteres tipográficos como iconos: los iconos son máscaras CSS dibujadas.",
+      "Don't usar degradados de texto, cristal o desenfoque decorativo, ni declarar borde y sombra a la vez sobre la misma caja en reposo.",
+      "Don't poner gris neutro sobre superficie oscura; tíñelo del tono de esa superficie.",
+      "Don't mostrar fondos, precios, clientes, testimonios o métricas que no existan.",
+      "Don't permitir que un agente firme, acepte, adjudique o cobre: esas acciones son humanas."
+    ]
+  }
+}
