@@ -111,6 +111,8 @@ nav.main button.on::after { content: ""; position: absolute; left: var(--s-3); r
 .nav-inline-cta, .nav-inline-studio { display: none; }
 @media (max-width: 640px) {
   .app-header .bar { gap: 0 var(--s-2); padding: 0 var(--s-3); }
+  /* The strip bleeds past the bar's padding, so it must bleed by the padding that bar has now. */
+  nav.main { margin: 0 calc(-1 * var(--s-3)); }
   .who .nav-link-studio, .who .nav-cta-facil { display: none; }
   .nav-inline-cta, .nav-inline-studio { display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 var(--s-3); font-size: var(--t-sm); font-weight: 600; white-space: nowrap; flex: none; text-decoration: none; }
   .nav-inline-cta { color: var(--acc-ink); }
@@ -496,8 +498,6 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 .im-bg-field {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
   pointer-events: none;
   z-index: 0;
   opacity: .78;
@@ -1031,3 +1031,67 @@ html.im-scroll-reveal .im-reveal.is-in {
   .console-steps { grid-template-columns: 1fr; }
   .console-pill-stack { align-items: flex-start; }
 }
+
+/* ---------- dashboard: the landing of Mi negocio ----------
+   One question per screen: how much money actually arrived. The figure is Inter with
+   tabular figures (Fraunces has none, so an amount would jitter), and every number that
+   could be mistaken for cash carries the word that says what it is. */
+.dash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-5); flex-wrap: wrap; }
+.dash-head h1 { max-width: 18ch; }
+.dash-head p { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.dash-slug { font-family: var(--font-mono); font-size: var(--t-sm); color: var(--mute); }
+.dash-actions { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; }
+.dash-switch { display: grid; gap: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--ink-2); }
+.dash-switch select { min-width: 190px; }
+@media (max-width: 620px) { .dash-actions { width: 100%; } .dash-actions .primary { flex: 1; } .dash-switch select { min-width: 0; } }
+
+.dash-range-row { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin: var(--s-5) 0 var(--s-3); }
+.dash-range { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-pill); overflow: hidden; background: var(--surface); }
+.dash-range button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: var(--t-sm); font-weight: 500; min-height: 36px; padding: 0 var(--s-3); box-shadow: none; }
+.dash-range button + button { border-left: 1px solid var(--line); }
+.dash-range button:hover { background: var(--sunken); color: var(--ink); }
+.dash-range button[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc-ink); font-weight: 600; }
+@media (pointer: coarse) { .dash-range button { min-height: var(--hit); } }
+
+.dash-lead { padding: var(--s-5) 0 var(--s-4); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.dash-lead-inner { display: grid; gap: var(--s-4); }
+.dash-label { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
+.dash-figure { margin: 2px 0 0; font-family: var(--font-ui); font-size: clamp(2.5rem, 1.6rem + 3.2vw, 3.6rem); font-weight: 600; line-height: 1.02; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dash-caption { margin: 6px 0 0; font-size: var(--t-sm); color: var(--ink-2); max-width: 58ch; }
+.dash-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0; }
+.dash-figures > div { display: grid; gap: 2px; padding: var(--s-3) var(--s-4) var(--s-3) 0; border-top: 1px solid var(--line); }
+.dash-figures > div:first-child { padding-left: 0; }
+.dash-figures b { font-size: 1.15rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dash-figures span { font-size: var(--t-sm); color: var(--mute); }
+.dash-notice { margin: 0; align-items: center; }
+.dash-profit { margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
+.dash-profit b { color: var(--ok); }
+
+.dash-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--s-5); margin-top: var(--s-5); align-items: start; }
+.dash-col { display: grid; gap: var(--s-5); min-width: 0; }
+@media (max-width: 900px) { .dash-body { grid-template-columns: 1fr; } }
+
+.dash-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-4) var(--s-5); display: grid; gap: var(--s-3); }
+.dash-card h2 { margin: 0; font-size: var(--t-lg); font-family: var(--font-display); letter-spacing: -.01em; }
+.dash-card p { margin: 0; color: var(--ink-2); font-size: var(--t-sm); }
+.dash-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.dash-card-head .ghost { min-height: 32px; padding: 0 var(--s-2); font-size: var(--t-sm); }
+.dash-next { background: var(--acc-soft); border-color: color-mix(in srgb, var(--acc) 26%, var(--line)); }
+.dash-next h2 { font-family: var(--font-display); font-size: var(--t-xl); }
+.dash-next .primary { justify-self: start; }
+.dash-count { display: flex; align-items: baseline; gap: 6px; }
+.dash-count b { font-size: 1.5rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dash-hint { color: var(--warn); font-size: var(--t-sm); }
+
+.dash-orders { list-style: none; margin: 0; padding: 0; display: grid; }
+.dash-orders li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "concept money state" "meta money state"; align-items: center; gap: 2px var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.dash-orders li:first-child { border-top: 0; }
+.dash-order-concept { grid-area: concept; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-order-meta { grid-area: meta; font-size: var(--t-xs); }
+.dash-order-money { grid-area: money; font-variant-numeric: tabular-nums; font-weight: 600; }
+.dash-orders .chip { grid-area: state; justify-self: end; }
+@media (max-width: 460px) {
+  .dash-orders li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "concept state" "meta money"; }
+  .dash-order-money { justify-self: end; }
+}
+.dash-idle { margin: 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--ink-2); }

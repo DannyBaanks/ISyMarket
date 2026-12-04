@@ -333,6 +333,40 @@
       const s = state.sites.find((x) => x.id === m[1]);
       return jsonRes(Object.values(state.orders).filter((o) => o.site_id === s?.id));
     }
+    if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
+    }
+    // The dashboard's numbers. Everything here derives from the orders this demo already
+    // holds, and it keeps the same honesty as the server: nothing confirmed by a bank is
+    // claimed, and gross profit stays null because no cost is known.
+    if ((m = /^\/v1\/sites\/([^/]+)\/accounting\/summary$/.exec(p)) && method === "GET") {
+      const s = state.sites.find((x) => x.id === m[1]);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      const mine = Object.values(state.orders).filter((o) => o.site_id === s.id);
+      const live = mine.filter((o) => o.status !== "CANCELLED");
+      const ordered = live.reduce((n, o) => n + (o.total_cents || 0), 0);
+      const simulated = live.filter((o) => o.status === "PAID").reduce((n, o) => n + (o.total_cents || 0), 0);
+      return jsonRes({
+        site_id: s.id,
+        currency: "MXN",
+        range: { from: new URLSearchParams(location.search).get("from"), to: null },
+        metrics: {
+          ordered_cents: ordered,
+          collected_confirmed_cents: 0,
+          collected_simulated_cents: simulated,
+          receivable_cents: ordered - simulated,
+          discounts_cents: 0,
+          refunds_cents: 0,
+          expenses_cents: 0,
+          known_cogs_cents: 0,
+          gross_profit_cents: null,
+        },
+        cost_coverage: ordered === 0 ? "NONE" : "UNKNOWN",
+        orders_with_unknown_cost: live.length,
+        disclaimer: "Demostración en el navegador: cifras sintéticas, sin valor contable.",
+      });
+    }
     if ((m = /^\/v1\/sites\/([^/]+)\/media$/.exec(p)) && method === "POST") {
       const fd = init?.body;
       const f = fd && typeof fd.get === "function" ? fd.get("file") : null;

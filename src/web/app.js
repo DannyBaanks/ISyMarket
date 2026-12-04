@@ -97,6 +97,9 @@ const formData = (f) => Object.fromEntries(new FormData(f).entries());
 const safeUrl = (url) => /^https:\/\//i.test(String(url || "")) ? String(url) : null;
 const normalizeQrImage = (value) => /^data:image\/(?:png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/.test(String(value || "")) ? String(value) : /^[A-Za-z0-9+/=]+$/.test(String(value || "")) ? "data:image/png;base64," + value : null;
 const openPreview = (url) => { const safe = safeUrl(url); if (safe) window.open(safe, "_blank", "noopener"); else toast("La vista previa no tiene un enlace válido", "error"); };
+// A relative path served by this app (/s/slug/, /tienda/slug): same-origin, no scheme, no "//" host.
+const appPath = (p) => { const v = String(p || ""); return /^\/[^/\\]/.test(v) && !v.includes("..") ? v : null; };
+const openAppPath = (p, fallback) => { const safe = appPath(p); if (safe) window.open(safe, "_blank", "noopener"); else toast(fallback || "Ese enlace todavía no existe", "error"); };
 const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${v.n}: abrí su vista previa en otra pestaña` : `Versión ${v.n} lista: se abrió la vista previa en otra pestaña`);
 
 // ---------- accounts ----------
@@ -725,24 +728,160 @@ async function business() {
   if (!token()) return needAccount("Mi negocio", "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi.");
   const [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
   const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
-  const head = h("div", { class: "page-head" }, h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea"),
-    h("p", {}, "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi. Tú revisas cada versión antes de publicarla."));
-  const cards = h("div", { class: "sites" }, sites.map((s) => h("div", { class: "card click site-card", role: "link", tabindex: "0", onclick: () => route("site", s.id), onkeydown: goKey(() => route("site", s.id)) },
-    h("div", { class: "spread" }, state(s.status), icon("arrow")),
-    h("div", { class: "name" }, s.spec.name),
-    h("div", { class: "path" }, "/" + s.slug),
-    h("div", { class: "meta" }, `${s.products.length} ${s.products.length === 1 ? "producto" : "productos"}`, s.published_version ? ` · en línea la versión ${s.published_version}` : " · sin publicar"))));
   if (!me.providers.length) {
-    return page(head, h("h2", {}, "Mis sitios"), sites.length ? cards : null,
+    return page(h("div", { class: "page-head" }, h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea")),
       h("div", { class: "empty" }, icon("store", "lg"), h("b", {}, "Primero crea el perfil de tu negocio"), h("span", {}, "Ese perfil es quien cobra y quien firma."), h("button", { class: "primary", onclick: () => route("provider") }, "Ir a «Ser proveedor»")));
   }
+  if (sites.length) return dashboard(sites, me);
+  const head = h("div", { class: "page-head" }, h("h1", {}, "Pon tu negocio en línea"),
+    h("p", {}, "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi. Tú revisas cada versión antes de publicarla."));
   const create = createSite(me);
-  page(head, h("h2", {}, "Mis sitios"),
-    sites.length ? cards : h("div", { class: "steps-intro" },
+  page(head,
+    h("div", {}, h("h2", {}, "Tu primer sitio"),
+      h("div", { class: "steps-intro" },
       h("div", {}, h("b", {}, "Cuéntanos de tu negocio"), "Un asistente propone textos y productos; tú decides."),
       h("div", {}, h("b", {}, "Revisa la vista previa"), "Cada cambio genera una versión privada."),
-      h("div", {}, h("b", {}, "Publica cuando quieras"), "Y vuelve a una versión anterior si algo no te gusta.")),
-    sites.length ? h("details", { style: "margin-top:32px" }, h("summary", {}, icon("plus"), "Crear otro sitio"), h("div", { style: "margin-top:16px" }, create)) : h("div", {}, h("h2", {}, "Crear sitio"), create));
+      h("div", {}, h("b", {}, "Publica cuando quieras"), "Y vuelve a una versión anterior si algo no te gusta."))),
+    h("h2", {}, "Crear sitio"), create);
+}
+
+// ---------- dashboard: the landing of Mi negocio once a store exists ----------
+// Lead figure is the money that actually arrived; in fixture mode the simulated amount is
+// shown instead, always labelled, and the real confirmed figure stays visible beside it.
+let dashRange = "30d";
+const DASH_RANGES = [["today", "Hoy"], ["7d", "7 días"], ["30d", "30 días"], ["all", "Todo"]];
+const dashSiteKey = "ism.dashSite";
+
+function dashBounds(key) {
+  if (key === "all") return {};
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  if (key !== "today") start.setDate(start.getDate() - (key === "7d" ? 6 : 29));
+  return { from: start.toISOString() };
+}
+
+function dashFigure(cents) {
+  return h("p", { class: "dash-figure money" }, fmtMoney(cents));
+}
+
+/** The numbers block, rebuilt alone when the range changes. */
+async function dashNumbers(siteId, host) {
+  host.setAttribute("aria-busy", "true");
+  try {
+    const b = dashBounds(dashRange);
+    const qs = new URLSearchParams();
+    if (b.from) qs.set("from", b.from);
+    const summary = await api("GET", `/v1/sites/${siteId}/accounting/summary${qs.toString() ? "?" + qs : ""}`).catch(() => null);
+    fill(host, summary ? buildNumbers(summary) : h("p", { class: "notice" }, "No se pudieron leer los números de este periodo. Vuelve a intentarlo."));
+  } catch (err) {
+    fill(host, h("p", { class: "notice" }, err?.message || "No se pudieron leer los números de este periodo."));
+  } finally {
+    host.removeAttribute("aria-busy");
+  }
+}
+
+function buildNumbers(summary) {
+  const m = summary.metrics;
+  const live = CONFIG.payments_mode === "live";
+  const lead = live ? m.collected_confirmed_cents : m.collected_simulated_cents;
+  const idle = !m.ordered_cents && !m.collected_confirmed_cents && !m.collected_simulated_cents;
+  const side = idle ? [] : [
+    live ? null : [m.collected_confirmed_cents, "Cobrado real confirmado"],
+    [m.receivable_cents, "Por cobrar"],
+    [m.ordered_cents, "Vendido en total"],
+    [Math.max(0, m.refunds_cents + m.discounts_cents), "Devoluciones y descuentos"],
+  ].filter(Boolean);
+  return h("div", { class: "dash-lead-inner" },
+    h("div", { class: "dash-lead-main" },
+      h("p", { class: "dash-label" }, live ? "Cobrado" : "Cobrado en modo prueba"),
+      dashFigure(lead),
+      h("p", { class: "dash-caption" }, live
+        ? "Confirmado por el banco. ISyMarket no retiene ese dinero."
+        : "Cobros sintéticos del fixture de pey: no es dinero real. Lo que confirma el banco se cuenta aparte, aquí abajo.")),
+    side.length
+      ? h("div", { class: "dash-figures" }, side.map(([cents, label]) => h("div", {}, h("b", { class: "money" }, fmtMoney(cents)), h("span", {}, label))))
+      : h("p", { class: "dash-idle" }, "Todavía no hay ventas en este periodo. Cuando entre el primer pedido, sus cifras aparecen aquí."),
+    summary.gross_profit_cents == null
+      ? h("p", { class: "notice dash-notice" }, icon("alert", "sm"), h("span", {}, "No calculamos tu utilidad todavía: faltan los costos de tus productos. Regístralos en «Libro y derechos» y el número aparece aquí."))
+      : h("p", { class: "dash-profit" }, "Utilidad con costos completos: ", h("b", { class: "money" }, fmtMoney(summary.gross_profit_cents))),
+  );
+}
+
+function dashOrders(siteId, orders) {
+  const rows = orders.slice(0, 6);
+  return h("section", { class: "dash-card" },
+    h("div", { class: "dash-card-head" },
+      h("h2", {}, "Últimos pedidos"),
+      h("button", { class: "ghost", onclick: () => route("site", siteId, { tab: "till" }) }, "Abrir caja", icon("arrow", "sm"))),
+    rows.length
+      ? h("ul", { class: "dash-orders" }, rows.map((o) => h("li", {},
+          h("span", { class: "dash-order-concept" }, o.concept || "Venta"),
+          h("span", { class: "dash-order-meta meta" }, (o.channel === "POS" ? "Mostrador" : "En línea"), " · ", when(o.created_at)),
+          h("span", { class: "dash-order-money money" }, fmtMoney(o.total_cents)),
+          state(o.status))))
+      : h("div", { class: "empty" }, h("b", {}, "Todavía no hay pedidos"), h("span", {}, "Aparecen aquí en cuanto alguien compre en tu tienda o cobres en mostrador.")),
+  );
+}
+
+function dashSide(siteId, site) {
+  const products = site.products || [];
+  const noPhoto = products.filter((p) => !p.image_url).length;
+  const noPrice = products.filter((p) => !p.price_cents).length;
+  const isLive = Boolean(site.published_version || site.live_version) || site.status === "PUBLISHED";
+  const next = !isLive
+    ? { title: "Tu tienda aún no está en línea", body: "Genera una vista previa, revísala y publica tú.", action: "Preparar mi tienda", go: () => route("site", siteId) }
+    : { title: "Tu tienda está en línea", body: "Comparte el enlace con tus clientes o imprime tu QR.", action: "Ver mi tienda", go: () => openAppPath(site.url, "Publica tu tienda para abrir el enlace") };
+  return h("div", { class: "dash-side" },
+    h("section", { class: "dash-card dash-next" },
+      h("h2", {}, next.title),
+      h("p", {}, next.body),
+      h("button", { class: "primary", onclick: next.go }, next.action)),
+    h("section", { class: "dash-card" },
+      h("div", { class: "dash-card-head" },
+        h("h2", {}, "Catálogo"),
+        h("button", { class: "ghost", onclick: () => route("site", siteId, { tab: "catalog" }) }, "Editar", icon("arrow", "sm"))),
+      h("p", { class: "dash-count" }, h("b", {}, String(products.length)), products.length === 1 ? " producto" : " productos"),
+      (noPhoto || noPrice) && h("p", { class: "dash-hint" },
+        [noPhoto ? `${noPhoto} sin foto` : null, noPrice ? `${noPrice} sin precio` : null].filter(Boolean).join(" · "))),
+  );
+}
+
+function dashboard(sites) {
+  const wanted = localStorage.getItem(dashSiteKey);
+  const site = sites.find((s) => s.id === wanted) || sites[0];
+  localStorage.setItem(dashSiteKey, site.id);
+  const numbersHost = h("div", { class: "dash-lead" });
+  const pending = { orders: api("GET", `/v1/sites/${site.id}/orders`).catch(() => []) };
+  dashNumbers(site.id, numbersHost);
+  const rangeBar = h("div", { class: "dash-range", role: "group", "aria-label": "Periodo de los números" },
+    DASH_RANGES.map(([key, label]) => h("button", {
+      type: "button", "aria-pressed": String(dashRange === key), "data-range": key,
+      onclick: (e) => {
+        dashRange = key;
+        for (const b of rangeBar.children) b.setAttribute("aria-pressed", String(b.dataset.range === key));
+        dashNumbers(site.id, numbersHost);
+      },
+    }, label)));
+  const switcher = sites.length > 1
+    ? h("label", { class: "dash-switch" }, "Negocio",
+        h("select", { onchange: (e) => { localStorage.setItem(dashSiteKey, e.target.value); route("business"); } },
+          sites.map((s) => h("option", { value: s.id, selected: s.id === site.id }, s.spec.name))))
+    : null;
+  const head = h("div", { class: "page-head dash-head" },
+    h("div", {}, h("h1", {}, site.spec.name),
+      h("p", {}, state(site.status), " ", h("span", { class: "dash-slug meta" }, "/" + site.slug))),
+    h("div", { class: "dash-actions" },
+      switcher,
+      h("button", { class: "primary", onclick: () => route("site", site.id) }, icon("pen", "sm"), "Abrir editor")));
+  page(head, h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
+    numbersHost,
+    h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })));
+  pending.orders.then((orders) => {
+    const [left, right] = document.querySelectorAll(".dash-body .dash-col");
+    if (!left || !right) return;
+    left.append(dashOrders(site.id, orders));
+    right.append(dashSide(site.id, site));
+  });
 }
 
 function createSite(me) {
