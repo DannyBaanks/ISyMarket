@@ -101,3 +101,10 @@ export declare function validateClabe(raw: string): {
   last4: string;
   error: string;
 };
+export declare function parseOpenFoodFactsProduct(raw: Record<string, unknown> | null | undefined): {
+  name: string;
+  category: string;
+  description: string;
+  image_url: string;
+  barcode: string;
+} | null;

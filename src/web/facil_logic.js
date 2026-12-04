@@ -51,6 +51,25 @@ export const BUTTON_SIZE_OPTIONS = {
 
 export const BUSINESS_PRESETS = [
   {
+    id: "abarrotes",
+    title: "Abarrotes y tiendita",
+    examples: "Miscelánea, cremería, bebidas, botanas, despensa",
+    defaultTheme: "clean-commerce",
+    defaultAccent: "#0d5c50",
+    tagline: "Tu despensa diaria con entrega rápida y cobro CoDi sin comisión",
+    about: "Surtido fresco de abarrotes, lácteos, bebidas y básicos del hogar. Haz tu pedido desde tu celular para recoger sin fila o recibir cerca de tu casa.",
+    faq: [
+      { q: "¿Puedo pagar con CoDi al pedir?", a: "Sí, pagas directo a nuestra cuenta bancaria con QR CoDi sin comisiones." },
+      { q: "¿Tienen entrega a domicilio?", a: "Sí, entregamos en la colonia o puedes pasar directo al mostrador." },
+    ],
+    sampleProducts: [
+      { name: "Leche entera 1L", price_cents: 2900, category: "Lácteos", description: "Leche entera pasteurizada de 1 litro.", variants: [], shippable: true },
+      { name: "Huevo blanco (12 piezas)", price_cents: 4800, category: "Despensa", description: "Cartera fresca de 12 huevos seleccionados.", variants: [], shippable: true },
+      { name: "Refresco familiar 2L", price_cents: 3800, category: "Bebidas", description: "Botella familiar bien fría.", variants: [{ label: "Sabor", options: ["Cola", "Naranja", "Limón"] }], shippable: true },
+      { name: "Pan de caja blanco grande", price_cents: 4600, category: "Panadería", description: "Empaque familiar suave para sándwiches.", variants: [], shippable: true },
+    ],
+  },
+  {
     id: "comida",
     title: "Comida y bebidas",
     examples: "Taquería, cafetería, antojitos, cocina económica",
@@ -837,4 +856,30 @@ export function validateClabe(raw) {
     return { empty: false, valid: false, normalized: digits, last4: "", error: "El dígito verificador de la CLABE no coincide." };
   }
   return { empty: false, valid: true, normalized: digits, last4: digits.slice(-4), error: "" };
+}
+
+/**
+ * Normalizes a product record from Open Food Facts API (barcode or search) into ISyMarket product fields.
+ */
+export function parseOpenFoodFactsProduct(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const nameRaw = String(raw.product_name_es || raw.product_name || raw.generic_name_es || raw.generic_name || "").trim();
+  const brand = String(raw.brands || "").split(",")[0]?.trim() || "";
+  const qty = String(raw.quantity || "").trim();
+  if (!nameRaw) return null;
+  const fullName = [nameRaw, brand && !nameRaw.toLowerCase().includes(brand.toLowerCase()) ? brand : "", qty && !nameRaw.toLowerCase().includes(qty.toLowerCase()) ? qty : ""]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 80);
+  const catRaw = String(raw.categories || "").split(",")[0]?.replace(/^[a-z]{2}:/i, "").trim() || "Abarrotes";
+  const imgCandidates = [raw.image_front_small_url, raw.image_front_url, raw.image_small_url, raw.image_url];
+  const img = imgCandidates.find((u) => typeof u === "string" && /^https:\/\//i.test(u.trim())) || "";
+  const desc = [brand ? `Marca: ${brand}` : "", qty ? `Presentación: ${qty}` : ""].filter(Boolean).join(" · ").slice(0, 240);
+  return {
+    name: fullName,
+    category: catRaw.slice(0, 40) || "Abarrotes",
+    description: desc,
+    image_url: img.trim(),
+    barcode: String(raw.code || raw._id || "").replace(/\D+/g, ""),
+  };
 }

@@ -11,6 +11,7 @@ import {
   formatMxn,
   generateSku,
   getPresetById,
+  parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseVariantsLine,
   renderLocalPreviewHtml,
@@ -186,6 +187,31 @@ describe("Modo Fácil pure logic", () => {
     expect(validateClabe("012180001234567890").valid).toBe(false);
     expect(validateClabe("01218000").valid).toBe(false);
     expect(validateClabe("01218000abc").valid).toBe(false);
+  });
+
+  test("abarrotes preset exists and parseOpenFoodFactsProduct normalizes API payloads safely", () => {
+    const abarrotes = getPresetById("abarrotes");
+    expect(abarrotes.id).toBe("abarrotes");
+    expect(abarrotes.sampleProducts.length).toBeGreaterThanOrEqual(3);
+
+    const parsed = parseOpenFoodFactsProduct({
+      code: "7501055300075",
+      product_name_es: "Leche entera",
+      brands: "Lala, Grupo Lala",
+      quantity: "1 L",
+      categories: "es:Lácteos, Bebidas",
+      image_front_small_url: "https://images.openfoodfacts.org/images/products/750/105/530/0075/front_es.jpg",
+    });
+    expect(parsed).toEqual({
+      name: "Leche entera Lala 1 L",
+      category: "Lácteos",
+      description: "Marca: Lala · Presentación: 1 L",
+      image_url: "https://images.openfoodfacts.org/images/products/750/105/530/0075/front_es.jpg",
+      barcode: "7501055300075",
+    });
+    // Rejects non-https image URLs and empty names
+    expect(parseOpenFoodFactsProduct({ product_name: "Pan", image_url: "javascript:alert(1)" })?.image_url).toBe("");
+    expect(parseOpenFoodFactsProduct({ brands: "SinNombre" })).toBeNull();
   });
 });
 

@@ -125,17 +125,185 @@ async function store(slug) {
   main.replaceChildren(...sections); refresh();
 }
 
-let pollTimer = null, pollDelay = 3000, pollStopped = false, currentOrderId = "", currentStatus = "";
+let pollTimer = null, pollDelay = 3000, pollStopped = false, pollTick = 0, currentOrderId = "", currentStatus = "", currentHasOpenPayment = false;
 function stopPolling() { pollStopped = true; if (pollTimer) clearTimeout(pollTimer); pollTimer = null; }
 function expiryText(expiresAt) { const time = Date.parse(expiresAt || ""); return Number.isFinite(time) ? { time, label: () => { const left = Math.max(0, time - Date.now()); return left ? `Vence en ${String(Math.floor(left / 60000)).padStart(2, "0")}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}` : "QR expirado"; } } : null; }
-function schedulePoll() { if (pollStopped || document.hidden || !currentOrderId) return; if (pollTimer) clearTimeout(pollTimer); pollTimer = setTimeout(async () => { if (document.hidden || pollStopped) return; try { const next = await api("GET", `/v1/orders/${currentOrderId}`, null, currentOrderId); pollDelay = 3000; if (next.status !== currentStatus) { currentStatus = next.status; await orderPage(currentOrderId); } else { updateOrderLive(next); schedulePoll(); } } catch { pollDelay = Math.min(10000, pollDelay + 2000); schedulePoll(); } }, pollDelay); }
+function schedulePoll() {
+  if (pollStopped || document.hidden || !currentOrderId) return;
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    if (document.hidden || pollStopped) return;
+    try {
+      pollTick += 1;
+      let next;
+      // Auto-reconcile with pey (GET /transaction/codi/qr/{id} via /refresh) every 2nd tick (~6s) when a payment is open
+      if (currentHasOpenPayment && pollTick % 2 === 0) {
+        try { next = await api("POST", `/v1/orders/${encodeURIComponent(currentOrderId)}/refresh`, {}, currentOrderId); }
+        catch { next = await api("GET", `/v1/orders/${encodeURIComponent(currentOrderId)}`, null, currentOrderId); }
+      } else {
+        next = await api("GET", `/v1/orders/${encodeURIComponent(currentOrderId)}`, null, currentOrderId);
+      }
+      pollDelay = 3000;
+      const p = next.payment;
+      currentHasOpenPayment = Boolean(next.status === "OPEN" && p && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(p.status));
+      if (next.status !== currentStatus) { currentStatus = next.status; await orderPage(currentOrderId); }
+      else { updateOrderLive(next); schedulePoll(); }
+    } catch { pollDelay = Math.min(10000, pollDelay + 2000); schedulePoll(); }
+  }, pollDelay);
+}
 function updateOrderLive(o) { const pill = $("#order-status"); if (pill) { pill.className = "status-pill " + o.status; pill.textContent = ({ OPEN: "Pendiente de pago", PAID: "Pagado (confirmado por pey)", CANCELLED: "Cancelado" }[o.status] || o.status); } const expiry = $("#qr-expiry"); if (expiry) { const e = expiryText(o.payment?.expires_at); expiry.textContent = e ? e.label() : "Tiempo de vencimiento no disponible"; } }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (pollTimer) clearTimeout(pollTimer); pollTimer = null; } else if (currentStatus === "OPEN") schedulePoll(); });
 
+function wrapCanvasText(ctx, text, maxWidth) {
+  const words = String(text || "").split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const test = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(test).width <= maxWidth) cur = test;
+    else { if (cur) lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [""];
+}
+
+async function renderReceiptPng(order, receiptData) {
+  const scale = 2;
+  const width = 420;
+  const pad = 28;
+  const inner = width - pad * 2;
+  const settlement = order.payment?.settlement || {};
+  const paidAt = settlement.verified_at || order.updated_at || new Date().toISOString();
+  const dateStr = new Date(paidAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+  const methodLabel = settlement.payment_method === "CARD" ? "Tarjeta (pey)" : "CoDi directo (pey)";
+  const txId = settlement.transaction_id || receiptData?.receipt?.pey?.transaction_id || "—";
+  const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 16);
+  const rows = (order.items || []).map((it) => {
+    const v = formatVariant(it.variant);
+    return { left: `${it.qty} × ${it.name}${v ? ` (${v})` : ""}`, right: mxn(it.line_cents) };
+  });
+  if (order.delivery?.mode === "DELIVERY") rows.push({ left: "Envío a domicilio", right: order.shipping_cents ? mxn(order.shipping_cents) : "Gratis" });
+
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = "400 13px Inter, system-ui, sans-serif";
+  const measured = rows.map((r) => ({ ...r, lines: wrapCanvasText(probe, r.left, inner - 92) }));
+  const rowsHeight = measured.reduce((acc, r) => acc + r.lines.length * 18 + 10, 0);
+  const height = 276 + rowsHeight + 118;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+
+  // Card background
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+
+  // Header band
+  ctx.fillStyle = "#0b1220";
+  ctx.fillRect(0, 0, width, 98);
+  ctx.fillStyle = "#34d399";
+  ctx.font = "600 11px Inter, system-ui, sans-serif";
+  ctx.fillText("COMPROBANTE DE PAGO VERIFICADO", pad, 34);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 22px Inter, system-ui, sans-serif";
+  ctx.fillText(String(order.store?.name || "ISyMarket").slice(0, 28), pad, 64);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "400 12px Inter, system-ui, sans-serif";
+  ctx.fillText(`Folio ${order.id.slice(-8)} · ${dateStr}`, pad, 84);
+
+  // Confirmed pill
+  let y = 122;
+  ctx.fillStyle = "#ecfdf5";
+  ctx.fillRect(pad, y - 16, inner, 34);
+  ctx.fillStyle = "#047857";
+  ctx.font = "600 12px Inter, system-ui, sans-serif";
+  ctx.fillText("✓ Pago confirmado por pey · directo al comercio", pad + 12, y + 5);
+
+  // Meta grid
+  y += 42;
+  ctx.fillStyle = "#64748b";
+  ctx.font = "500 11px Inter, system-ui, sans-serif";
+  ctx.fillText("MÉTODO", pad, y);
+  ctx.fillText("TRANSACCIÓN PEY", pad + 170, y);
+  y += 18;
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "600 13px Inter, system-ui, sans-serif";
+  ctx.fillText(methodLabel, pad, y);
+  ctx.fillText(String(txId).slice(0, 24), pad + 170, y);
+
+  // Divider
+  y += 20;
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(width - pad, y); ctx.stroke();
+
+  // Items
+  y += 22;
+  ctx.fillStyle = "#64748b";
+  ctx.font = "600 11px Inter, system-ui, sans-serif";
+  ctx.fillText("DETALLE DEL PEDIDO", pad, y);
+  y += 20;
+  for (const r of measured) {
+    ctx.fillStyle = "#1e293b";
+    ctx.font = "400 13px Inter, system-ui, sans-serif";
+    r.lines.forEach((line, idx) => ctx.fillText(line, pad, y + idx * 18));
+    ctx.font = "600 13px Inter, system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(r.right, width - pad, y);
+    ctx.textAlign = "left";
+    y += r.lines.length * 18 + 10;
+  }
+
+  // Total divider
+  y += 4;
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(width - pad, y); ctx.stroke();
+
+  y += 28;
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "700 16px Inter, system-ui, sans-serif";
+  ctx.fillText("Total pagado", pad, y);
+  ctx.textAlign = "right";
+  ctx.font = "700 20px Inter, system-ui, sans-serif";
+  ctx.fillText(mxn(order.total_cents), width - pad, y);
+  ctx.textAlign = "left";
+
+  // Footer
+  y += 34;
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillRect(0, y - 14, width, height - (y - 14));
+  ctx.fillStyle = "#64748b";
+  ctx.font = "400 11px Inter, system-ui, sans-serif";
+  ctx.fillText(hash ? `Verificación SHA-256: ${hash}…` : "Emitido con ISyMarket · CoDi / Pey", pad, y + 8);
+  ctx.fillText("0% custodia · El dinero llega directo a la cuenta del comercio", pad, y + 26);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("No se pudo generar el comprobante"))), "image/png");
+  });
+}
+
+function receiptShareText(order, receiptData) {
+  const s = order.payment?.settlement || {};
+  const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 12);
+  const items = (order.items || []).map((it) => `• ${it.qty} × ${it.name} (${mxn(it.line_cents)})`).join("\n");
+  return [
+    `✅ Comprobante de pago — ${order.store?.name || "ISyMarket"}`,
+    `Folio: ${order.id.slice(-8)}`,
+    `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : "CoDi / Pey"})`,
+    s.transaction_id ? `Transacción pey: ${s.transaction_id}` : "",
+    hash ? `SHA-256: ${hash}…` : "",
+    items ? `\nDetalle:\n${items}` : "",
+  ].filter(Boolean).join("\n");
+}
+
 async function orderPage(id) {
-  stopPolling(); currentOrderId = id; pollStopped = false;
+  stopPolling(); currentOrderId = id; pollStopped = false; pollTick = 0;
   if (!tokenFor(id)) { main.replaceChildren(h("p", {}, "Este pedido se abrió en otro dispositivo. Por seguridad sólo se puede ver desde el navegador donde se creó.")); return; }
   const o = await api("GET", `/v1/orders/${encodeURIComponent(id)}`, null, id); currentStatus = o.status;
+  currentHasOpenPayment = Boolean(o.status === "OPEN" && o.payment && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(o.payment.status));
   document.title = o.store.name + " · Pedido"; $("#site-link").textContent = o.store.name; $("#site-link").href = `/s/${encodeURIComponent(o.store.slug)}/`; $("#shop-sub").textContent = "Pedido " + o.id.slice(-8);
   const itemRows = o.items.map((it) => { const v = formatVariant(it.variant); return h("tr", {}, h("td", {}, `${it.qty} × ${it.name}${v ? ` (${v})` : ""}`), h("td", {}, mxn(it.line_cents))); });
   if (o.delivery?.mode === "DELIVERY") itemRows.push(h("tr", {}, h("td", {}, "Envío a domicilio"), h("td", {}, o.shipping_cents ? mxn(o.shipping_cents) : "Gratis")));
@@ -147,7 +315,63 @@ async function orderPage(id) {
   parts.push(lines);
   if (o.status === "PAID") {
     const s = o.payment?.settlement; parts.push(h("p", {}, `Pago ${s?.payment_method === "CARD" ? "con tarjeta" : "CoDi"} verificado. Transacción pey ${s?.transaction_id || ""}.`));
-    parts.push(h("button", { type: "button", onclick: safe(async (e) => { setBusy(e.currentTarget, true); try { const r = await api("GET", `/v1/orders/${encodeURIComponent(id)}/receipt`, null, id); const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = h("a", { href: url, download: `recibo-${id}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 0); } finally { setBusy(e.currentTarget, false); } }) }, "Descargar recibo"));
+    const slug = (o.store?.slug || "tienda").replace(/[^a-z0-9-]/gi, "");
+    const folio = o.id.slice(-8);
+    const getReceipt = () => api("GET", `/v1/orders/${encodeURIComponent(id)}/receipt`, null, id).catch(() => null);
+    const dlPng = h("button", {
+      type: "button",
+      class: "primary",
+      onclick: safe(async (e) => {
+        setBusy(e.currentTarget, true);
+        try {
+          const r = await getReceipt();
+          const blob = await renderReceiptPng(o, r);
+          const url = URL.createObjectURL(blob);
+          const a = h("a", { href: url, download: `comprobante-${slug}-${folio}.png` });
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          toast("Comprobante PNG descargado");
+        } finally { setBusy(e.currentTarget, false); }
+      }),
+    }, "Descargar comprobante (PNG)");
+    const shareWa = h("button", {
+      type: "button",
+      onclick: safe(async (e) => {
+        setBusy(e.currentTarget, true);
+        try {
+          const r = await getReceipt();
+          const text = receiptShareText(o, r);
+          const blob = await renderReceiptPng(o, r);
+          const file = new File([blob], `comprobante-${slug}-${folio}.png`, { type: "image/png" });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: `Comprobante ${o.store.name}`, text });
+          } else {
+            const url = URL.createObjectURL(blob);
+            const a = h("a", { href: url, download: `comprobante-${slug}-${folio}.png` });
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+            toast("Comprobante descargado y listo para enviar por WhatsApp");
+          }
+        } finally { setBusy(e.currentTarget, false); }
+      }),
+    }, "Compartir por WhatsApp");
+    const dlJson = h("button", {
+      type: "button",
+      class: "ghost",
+      onclick: safe(async (e) => {
+        setBusy(e.currentTarget, true);
+        try {
+          const r = await api("GET", `/v1/orders/${encodeURIComponent(id)}/receipt`, null, id);
+          const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = h("a", { href: url, download: `recibo-${id}.json` });
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 0);
+        } finally { setBusy(e.currentTarget, false); }
+      }),
+    }, "Recibo verificable (JSON)");
+    parts.push(h("div", { class: "receipt-actions" }, dlPng, shareWa, dlJson));
   } else if (o.status === "OPEN") {
     const p = o.payment, open = p && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(p.status);
     if (!open) {
@@ -162,7 +386,7 @@ async function orderPage(id) {
       }
     } else {
       const expiry = expiryText(p.expires_at);
-      if (p.method === "QR" && validQrImage(p.qr_image)) parts.push(h("div", { class: "qr-box" }, h("img", { class: "qr", src: p.qr_image, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` }), h("p", { id: "qr-expiry", "aria-live": "polite" }, expiry ? expiry.label() : "Tiempo de vencimiento no disponible")));
+      if (p.method === "QR" && validQrImage(p.qr_image)) parts.push(h("div", { class: "qr-box" }, h("img", { class: "qr", src: p.qr_image, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` }), h("p", { id: "qr-expiry", "aria-live": "polite" }, expiry ? expiry.label() : "Tiempo de vencimiento no disponible"), h("p", { class: "delivery-note" }, "Verificando automáticamente con pey cada pocos segundos…")));
       if (p.method === "QR" && (!expiry || expiry.time <= Date.now())) parts.push(h("p", { class: "banner" }, "Este QR expiró."), h("button", { type: "button", onclick: safe(async (e) => { setBusy(e.currentTarget, true); try { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id); await orderPage(id); } finally { setBusy(e.currentTarget, false); } }) }, "Generar nuevo QR"));
       if (p.method === "PN") parts.push(h("p", {}, "Te enviamos una solicitud de cobro CoDi. Ábrela en la app de tu banco y apruébala."));
       if (p.method === "LINK") { if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Ir a pagar con tarjeta"))); else parts.push(h("p", {}, "Link de pago de prueba (fixture): ", p.link_url || "")); }

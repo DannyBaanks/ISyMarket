@@ -11,6 +11,7 @@ import {
   formatMxn,
   generateSku,
   getPresetById,
+  parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseVariantsLine,
   renderLocalPreviewHtml,
@@ -997,9 +998,78 @@ function renderProductEditorForm() {
     toast(isNew ? "Producto agregado" : "Producto actualizado");
   };
 
+  const offQueryInp = h("input", {
+    id: "p-off-query",
+    class: "input",
+    placeholder: "Código de barras (ej. 7501055300075) o nombre (ej. leche lala)",
+  });
+  const offStatus = h("span", { class: "field-help", id: "p-off-status", "aria-live": "polite" });
+  const offResults = h("div", { class: "off-results", id: "p-off-results" });
+  const applyOffItem = (item) => {
+    nameInp.value = item.name;
+    pd.name = item.name;
+    if (item.category) { catInp.value = item.category; pd.category = item.category; }
+    if (item.description && !descInp.value.trim()) { descInp.value = item.description; pd.description = item.description; }
+    if (item.image_url) {
+      tempImage = item.image_url;
+      pd.image = item.image_url;
+      imgUrlInp.value = item.image_url;
+      const wrap = $("#p-thumb-wrap");
+      if (wrap) wrap.replaceChildren(h("img", { class: "upload-thumb", src: item.image_url, alt: "Foto del producto" }));
+    }
+    offResults.replaceChildren();
+    offStatus.textContent = `✓ Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
+    priceInp.focus();
+  };
+  const offSearchBtn = h("button", {
+    type: "button",
+    class: "btn-secondary btn-sm",
+    onclick: async () => {
+      const q = offQueryInp.value.trim();
+      if (q.length < 2) { offStatus.textContent = "Escribe un código de barras o al menos 2 letras."; return; }
+      offSearchBtn.disabled = true;
+      offStatus.textContent = "Buscando en Open Food Facts…";
+      offResults.replaceChildren();
+      try {
+        const isBarcode = /^\d{8,14}$/.test(q);
+        const url = isBarcode
+          ? `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(q)}.json?fields=code,product_name,product_name_es,generic_name,generic_name_es,brands,quantity,categories,image_front_small_url,image_front_url,image_small_url,image_url`
+          : `https://mx.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=4&fields=code,product_name,product_name_es,generic_name,generic_name_es,brands,quantity,categories,image_front_small_url,image_front_url,image_small_url,image_url`;
+        const res = await fetch(url, { headers: { accept: "application/json" } });
+        if (!res.ok) throw new Error("No se pudo consultar Open Food Facts.");
+        const data = await res.json();
+        const items = isBarcode
+          ? [parseOpenFoodFactsProduct(data?.product)].filter(Boolean)
+          : (Array.isArray(data?.products) ? data.products.map(parseOpenFoodFactsProduct).filter(Boolean).slice(0, 4) : []);
+        if (!items.length) {
+          offStatus.textContent = "No encontramos coincidencias. Puedes escribir el producto manualmente.";
+          return;
+        }
+        if (items.length === 1) { applyOffItem(items[0]); return; }
+        offStatus.textContent = `Encontramos ${items.length} productos — toca uno para rellenar nombre y foto:`;
+        offResults.replaceChildren(...items.map((it) =>
+          h("button", { type: "button", class: "off-item", onclick: () => applyOffItem(it) },
+            it.image_url ? h("img", { src: it.image_url, alt: "", class: "off-thumb", referrerpolicy: "no-referrer" }) : h("span", { class: "off-thumb-ph" }, "📦"),
+            h("span", { class: "off-meta" }, h("strong", {}, it.name), h("small", {}, it.category)),
+          ),
+        ));
+      } catch {
+        offStatus.textContent = "No pudimos conectar con Open Food Facts ahora. Puedes llenar los campos a mano.";
+      } finally {
+        offSearchBtn.disabled = false;
+      }
+    },
+  }, "Buscar");
+
   return h("form", { class: "product-form", onsubmit: saveProduct },
     h("strong", {}, isNew ? "Nuevo producto o servicio" : `Editando: ${existing?.name || "Producto"}`),
     state.productError ? h("div", { class: "input-error", role: "alert" }, state.productError) : null,
+    h("div", { class: "field off-box" },
+      h("label", { for: "p-off-query" }, "Autocompletar con Open Food Facts (abarrotes / código de barras · opcional)"),
+      h("div", { class: "off-row" }, offQueryInp, offSearchBtn),
+      offStatus,
+      offResults,
+    ),
     h("div", { class: "form-two" },
       h("div", { class: "field" }, h("label", { for: "p-name" }, "Nombre"), nameInp),
       h("div", { class: "field" }, h("label", { for: "p-price" }, "Precio ($ MXN)"), priceInp),
