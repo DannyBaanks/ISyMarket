@@ -811,3 +811,30 @@ export function renderQrSvg(text, { size = 220, fg = "#18181b", bg = "#ffffff", 
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="${size}" height="${size}" role="img" aria-label="Código QR de tu tienda" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="${escHtml(bg)}"/><path d="${rects.join("")}" fill="${escHtml(fg)}"/></svg>`;
 }
+
+const CLABE_WEIGHTS = [3, 7, 1];
+
+/**
+ * Validates an optional Mexican 18-digit CLABE (Banxico check-digit algorithm).
+ */
+export function validateClabe(raw) {
+  const digits = String(raw || "").replace(/[\s-]+/g, "").trim();
+  if (!digits) {
+    return { empty: true, valid: true, normalized: "", last4: "", error: "" };
+  }
+  if (!/^\d+$/.test(digits)) {
+    return { empty: false, valid: false, normalized: digits, last4: "", error: "Usa solo números (18 dígitos)." };
+  }
+  if (digits.length !== 18) {
+    return { empty: false, valid: false, normalized: digits, last4: "", error: `Faltan dígitos: van ${digits.length} de 18.` };
+  }
+  let sum = 0;
+  for (let i = 0; i < 17; i++) {
+    sum += (Number(digits[i]) * CLABE_WEIGHTS[i % 3]) % 10;
+  }
+  const checkDigit = (10 - (sum % 10)) % 10;
+  if (checkDigit !== Number(digits[17])) {
+    return { empty: false, valid: false, normalized: digits, last4: "", error: "El dígito verificador de la CLABE no coincide." };
+  }
+  return { empty: false, valid: true, normalized: digits, last4: digits.slice(-4), error: "" };
+}

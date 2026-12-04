@@ -44,6 +44,19 @@ export interface PeyTransaction {
   datePaid?: number;
 }
 
+export interface RegisterBankAccountInput {
+  alias: string;
+  name: string;
+  clabe: string;
+  entity: "BUSINESS" | "PERSON";
+}
+
+export interface PeyBankAccount {
+  id: string;
+  codiStatus: "PENDING" | "PROCESSING" | "ACTIVE" | "ERROR";
+  errorMessage?: string;
+}
+
 export interface PeyClient {
   readonly live: boolean; // true only for the real HTTP client
   createQr(i: CreateQrInput): Promise<{ id: string; qrString: string; qrImage: string | null }>;
@@ -53,6 +66,8 @@ export interface PeyClient {
   /** Payment links carry no bankAccountId: money goes to the account behind the API key. */
   createPaymentLink(i: CreateLinkInput): Promise<{ id: string; url: string }>;
   getPaymentLink(id: string): Promise<PeyPaymentLink | null>;
+  registerBankAccount(i: RegisterBankAccountInput): Promise<PeyBankAccount>;
+  getBankAccount(id: string): Promise<PeyBankAccount | null>;
 }
 
 export class PeyError extends Error {
@@ -164,5 +179,33 @@ export class HttpPeyClient implements PeyClient {
     if (r.status === 404) return null;
     if (r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, "payment link lookup failed");
     return r.json as PeyPaymentLink;
+  }
+
+  async registerBankAccount(i: RegisterBankAccountInput): Promise<PeyBankAccount> {
+    const r = await this.req(
+      "POST",
+      "/bank-account",
+      { alias: i.alias, name: i.name, clabe: i.clabe, entity: i.entity },
+      true,
+    );
+    if (r.status !== 200 && r.status !== 201) {
+      throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, r.json?.error?.message ?? "bank account rejected");
+    }
+    return {
+      id: String(r.json.id),
+      codiStatus: (r.json.codiStatus as PeyBankAccount["codiStatus"]) ?? "PENDING",
+      ...(r.json.errorMessage ? { errorMessage: String(r.json.errorMessage) } : {}),
+    };
+  }
+
+  async getBankAccount(id: string): Promise<PeyBankAccount | null> {
+    const r = await this.req("GET", `/bank-account/${encodeURIComponent(id)}`);
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw new PeyError("REJECTED", r.status, r.json?.error?.type ?? null, "bank account lookup failed");
+    return {
+      id: String(r.json.id),
+      codiStatus: (r.json.codiStatus as PeyBankAccount["codiStatus"]) ?? "PENDING",
+      ...(r.json.errorMessage ? { errorMessage: String(r.json.errorMessage) } : {}),
+    };
   }
 }

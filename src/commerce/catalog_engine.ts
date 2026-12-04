@@ -154,8 +154,8 @@ export function validateOfferInput(raw: Record<string, unknown>, prefix = ""): O
   const description = cleanShort(raw.description ?? "", f("description"), 600, 0);
   const category = cleanShort(raw.category ?? "", f("category"), 40, 0);
   const price = raw.price_cents;
-  if (typeof price !== "number" || !Number.isInteger(price) || price < 100 || price > MAX_OFFER_PRICE_CENTS) {
-    throw invalid(`${f("price_cents")} must be an integer 100..${MAX_OFFER_PRICE_CENTS}`);
+  if (typeof price !== "number" || !Number.isInteger(price) || price < 1 || price > MAX_OFFER_PRICE_CENTS) {
+    throw invalid(`${f("price_cents")} must be an integer 1..${MAX_OFFER_PRICE_CENTS}`);
   }
   const currency = raw.currency === undefined ? "MXN" : String(raw.currency).toUpperCase();
   if (currency !== "MXN") throw invalid(`${f("currency")} must be MXN`);

@@ -216,6 +216,50 @@
       const pr = { id: rnd("prv"), user_id: me.id, ...body, created_at: nowIso() };
       state.providers.push(pr); save(state); return jsonRes(pr, 201);
     }
+    if ((m = /^\/v1\/providers\/([^/]+)\/payout-account\/refresh$/.exec(p)) && method === "POST") {
+      const pid = m[1];
+      state.payout_accounts ||= {};
+      const acct = state.payout_accounts[pid];
+      if (!acct) return jsonRes({ error: { code: "NOT_FOUND", message: "payout account not configured" } }, 404);
+      acct.codi_status = "ACTIVE";
+      acct.owner_verified = true;
+      acct.updated_at = nowIso();
+      save(state);
+      return jsonRes(acct);
+    }
+    if ((m = /^\/v1\/providers\/([^/]+)\/payout-account$/.exec(p))) {
+      const pid = m[1];
+      state.payout_accounts ||= {};
+      if (method === "GET") {
+        return jsonRes(state.payout_accounts[pid] || { configured: false, provider_id: pid, pey_bank_account_id: null, holder_name: null, clabe_last4: null, codi_status: null, owner_verified: false, updated_at: null });
+      }
+      if (method === "POST") {
+        const rawClabe = String(body.clabe || "").replace(/[\s-]+/g, "").trim();
+        const rawPeyId = String(body.pey_bank_account_id || "").trim();
+        if (!rawClabe && !rawPeyId) return jsonRes({ error: { code: "INVALID_INPUT", message: "Proporciona una CLABE de 18 dígitos o un ID de cuenta Pey." } }, 400);
+        if (rawClabe) {
+          if (!/^\d{18}$/.test(rawClabe)) return jsonRes({ error: { code: "INVALID_CLABE", message: "La CLABE debe tener 18 dígitos." } }, 400);
+          const w = [3, 7, 1];
+          let sum = 0;
+          for (let i = 0; i < 17; i++) sum += (Number(rawClabe[i]) * w[i % 3]) % 10;
+          if ((10 - (sum % 10)) % 10 !== Number(rawClabe[17])) return jsonRes({ error: { code: "INVALID_CLABE", message: "El dígito verificador de la CLABE no es válido." } }, 400);
+        }
+        const entry = {
+          configured: true,
+          provider_id: pid,
+          pey_bank_account_id: rawPeyId || rnd("fxba"),
+          holder_name: String(body.holder_name || "Comercio demo").slice(0, 120),
+          clabe_last4: rawClabe ? rawClabe.slice(-4) : (state.payout_accounts[pid]?.clabe_last4 || "••••"),
+          codi_status: "ACTIVE",
+          owner_verified: true,
+          live: false,
+          updated_at: nowIso(),
+        };
+        state.payout_accounts[pid] = entry;
+        save(state);
+        return jsonRes(entry, 201);
+      }
+    }
 
     // Contracts & contract payments
     if (p === "/v1/contracts" && method === "GET") return jsonRes(state.contracts);
@@ -288,6 +332,19 @@
     if ((m = /^\/v1\/sites\/([^/]+)\/orders$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);
       return jsonRes(Object.values(state.orders).filter((o) => o.site_id === s?.id));
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/media$/.exec(p)) && method === "POST") {
+      const fd = init?.body;
+      const f = fd && typeof fd.get === "function" ? fd.get("file") : null;
+      if (f && typeof f.arrayBuffer === "function") {
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const mime = f.type || "image/jpeg";
+        return jsonRes({ id: rnd("med"), url: `data:${mime};base64,${btoa(bin)}` }, 201);
+      }
+      return jsonRes({ id: rnd("med"), url: "" }, 201);
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/(document|ledger|assets|media)/.exec(p))) {
       return jsonRes({ ok: true, items: [], revision: 1 });

@@ -2,7 +2,9 @@ import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { canonical, conflict, forbidden, invalid, MarketError, newId, notFound, nowIso, oneOf, sha256Hex, str } from "../core/util";
+import { actsForProvider } from "../market/catalog";
 import { partyRole, type Terms } from "../market/contracts";
+import { assertValidClabe } from "./clabe";
 import { mxnToCents, PeyError, type PeyClient, type PeyTransaction } from "./pey_client";
 import { verifyStandardWebhook, WebhookVerificationError } from "./standard_webhooks";
 import { handleCommerceEvent } from "../commerce/orders";
@@ -374,4 +376,183 @@ export function paymentReceipt(db: DB, p: Principal, id: string) {
     verified_at: t.verified_at,
   };
   return { receipt, receipt_sha256: sha256Hex(canonical(receipt)) };
+}
+
+export function getProviderPayoutAccount(db: DB, p: Principal, providerId: string) {
+  if (!actsForProvider(db, p, providerId)) throw notFound("provider not found");
+  const row = db
+    .query("SELECT provider_id, pey_bank_account_id, holder_name, clabe_last4, codi_status, owner_verified, updated_at FROM payout_accounts WHERE provider_id = ?")
+    .get(providerId) as {
+    provider_id: string;
+    pey_bank_account_id: string;
+    holder_name: string;
+    clabe_last4: string;
+    codi_status: string;
+    owner_verified: number;
+    updated_at: string;
+  } | null;
+  if (!row) {
+    return {
+      configured: false,
+      provider_id: providerId,
+      pey_bank_account_id: null,
+      holder_name: null,
+      clabe_last4: null,
+      codi_status: null,
+      owner_verified: false,
+      updated_at: null,
+    };
+  }
+  return {
+    configured: true,
+    provider_id: row.provider_id,
+    pey_bank_account_id: row.pey_bank_account_id,
+    holder_name: row.holder_name,
+    clabe_last4: row.clabe_last4,
+    codi_status: row.codi_status,
+    owner_verified: row.owner_verified === 1,
+    updated_at: row.updated_at,
+  };
+}
+
+export async function upsertProviderPayoutAccount(
+  db: DB,
+  cfg: PaymentsConfig,
+  p: Principal,
+  providerId: string,
+  body: Record<string, unknown>,
+) {
+  requireScope(p, "site:write");
+  if (p.kind !== "human" || p.agentProviderId) {
+    throw forbidden("only the human merchant operator can configure a payout account");
+  }
+  if (!actsForProvider(db, p, providerId)) throw notFound("provider not found");
+
+  const rawClabe = typeof body.clabe === "string" ? body.clabe.trim() : "";
+  const rawPeyId = typeof body.pey_bank_account_id === "string" ? body.pey_bank_account_id.trim() : "";
+  if (!rawClabe && !rawPeyId) {
+    throw invalid("Proporciona una CLABE de 18 dígitos o un ID de cuenta Pey.");
+  }
+
+  const clabeDigits = rawClabe ? assertValidClabe(rawClabe) : "";
+  if (rawPeyId && !/^[A-Za-z0-9_-]{4,64}$/.test(rawPeyId)) {
+    throw invalid("El ID de cuenta Pey debe tener entre 4 y 64 caracteres alfanuméricos, guiones o guion bajo.");
+  }
+
+  const prov = db.query("SELECT display_name FROM providers WHERE id = ?").get(providerId) as { display_name: string } | null;
+  const rawHolder = typeof body.holder_name === "string" ? body.holder_name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120) : "";
+  const holderName = rawHolder || prov?.display_name || "Comercio";
+  const entity = body.entity === "BUSINESS" ? "BUSINESS" : "PERSON";
+
+  const existing = db
+    .query("SELECT clabe_last4 FROM payout_accounts WHERE provider_id = ?")
+    .get(providerId) as { clabe_last4: string } | null;
+  const clabeLast4 = clabeDigits ? clabeDigits.slice(-4) : existing?.clabe_last4 || "••••";
+
+  let peyBankAccountId = rawPeyId;
+  let codiStatus: "PENDING" | "PROCESSING" | "ACTIVE" | "ERROR" = cfg.mode === "fixture" ? "ACTIVE" : "PENDING";
+  let ownerVerified = cfg.mode === "fixture" ? 1 : 0;
+
+  if (!peyBankAccountId) {
+    if (cfg.mode === "live" && cfg.client) {
+      try {
+        const reg = await cfg.client.registerBankAccount({
+          alias: holderName.slice(0, 80),
+          name: holderName,
+          clabe: clabeDigits,
+          entity,
+        });
+        peyBankAccountId = reg.id;
+        codiStatus = reg.codiStatus;
+        ownerVerified = 0;
+      } catch (e) {
+        if (e instanceof PeyError) {
+          throw new MarketError(e.kind === "REJECTED" ? 400 : 502, e.peyType || "PEY_REJECTED", e.message);
+        }
+        throw e;
+      }
+    } else if (cfg.mode === "fixture" && cfg.client) {
+      const reg = await cfg.client.registerBankAccount({
+        alias: holderName.slice(0, 80),
+        name: holderName,
+        clabe: clabeDigits,
+        entity,
+      });
+      peyBankAccountId = reg.id;
+      codiStatus = "ACTIVE";
+      ownerVerified = 1;
+    } else {
+      peyBankAccountId = `off_${newId("ba")}`;
+      codiStatus = "PENDING";
+      ownerVerified = 0;
+    }
+  }
+
+  const now = nowIso();
+  db.transaction(() => {
+    db.query(
+      `INSERT INTO payout_accounts (provider_id, pey_bank_account_id, holder_name, clabe_last4, codi_status, owner_verified, updated_at)
+       VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(provider_id) DO UPDATE SET
+         pey_bank_account_id = excluded.pey_bank_account_id,
+         holder_name = excluded.holder_name,
+         clabe_last4 = excluded.clabe_last4,
+         codi_status = excluded.codi_status,
+         owner_verified = excluded.owner_verified,
+         updated_at = excluded.updated_at`,
+    ).run(providerId, peyBankAccountId, holderName, clabeLast4, codiStatus, ownerVerified, now);
+    appendEvent(db, {
+      actor: p.userId,
+      type: "provider.payout_account_updated",
+      entity: "provider",
+      entityId: providerId,
+      data: { clabe_last4: clabeLast4, codi_status: codiStatus, live: cfg.mode === "live" },
+    });
+  }).immediate();
+
+  return { ...getProviderPayoutAccount(db, p, providerId), live: cfg.mode === "live" };
+}
+
+export async function refreshProviderPayoutAccount(
+  db: DB,
+  cfg: PaymentsConfig,
+  p: Principal,
+  providerId: string,
+) {
+  requireScope(p, "site:write");
+  if (!actsForProvider(db, p, providerId)) throw notFound("provider not found");
+  const cur = db
+    .query("SELECT pey_bank_account_id, codi_status, owner_verified FROM payout_accounts WHERE provider_id = ?")
+    .get(providerId) as { pey_bank_account_id: string; codi_status: string; owner_verified: number } | null;
+  if (!cur) throw notFound("payout account not configured");
+
+  if (cfg.client && !cur.pey_bank_account_id.startsWith("off_")) {
+    try {
+      const remote = await cfg.client.getBankAccount(cur.pey_bank_account_id);
+      if (remote) {
+        const nextVerified = remote.codiStatus === "ACTIVE" ? 1 : cur.owner_verified;
+        db.transaction(() => {
+          db.query("UPDATE payout_accounts SET codi_status = ?, owner_verified = ?, updated_at = ? WHERE provider_id = ?").run(
+            remote.codiStatus,
+            nextVerified,
+            nowIso(),
+            providerId,
+          );
+          appendEvent(db, {
+            actor: p.userId,
+            type: "provider.payout_account_refreshed",
+            entity: "provider",
+            entityId: providerId,
+            data: { codi_status: remote.codiStatus, owner_verified: nextVerified === 1 },
+          });
+        }).immediate();
+      }
+    } catch (e) {
+      if (e instanceof PeyError) {
+        throw new MarketError(e.kind === "UNAVAILABLE" ? 503 : 502, e.peyType || "PEY_LOOKUP_FAILED", e.message);
+      }
+      throw e;
+    }
+  }
+  return { ...getProviderPayoutAccount(db, p, providerId), live: cfg.mode === "live" };
 }

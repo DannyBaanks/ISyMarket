@@ -27,7 +27,7 @@ import { cancelOrder, createOnlineOrder, createPosOrder, getOrder, listSiteOrder
 import { adjustInventory, commitCsvImport, getMerchantOffer, listMerchantOffers, previewCsvImport, upsertGlobalProduct, upsertMerchantOffer } from "../commerce/catalog_engine";
 import { accountingSummary, exportLedgerCsv, listLedgerEntries, reconcileSiteLedger, recordExpense, recordRefund, reverseEntry } from "../commerce/accounting";
 import { approveAsset, assignAssetToOffer, getAsset, listAssets, registerAsset, revokeAsset, searchAssetCandidates } from "../commerce/assets";
-import { getPayment, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, requestPayment, type PaymentsConfig } from "../payments/payments";
+import { getPayment, getProviderPayoutAccount, handlePeyWebhook, listContractPayments, PAYMENTS_OFF, paymentReceipt, refreshPayment, refreshProviderPayoutAccount, requestPayment, upsertProviderPayoutAccount, type PaymentsConfig } from "../payments/payments";
 import { buildDeploymentCapabilities } from "../core/capabilities";
 import { ComponentRegistry } from "../framework/components";
 import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
@@ -63,7 +63,7 @@ export interface AppOptions {
 const LOCAL_HOSTING = new LocalHosting();
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/grants$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions)$|agent-sessions\/[^/]+\/cancel$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account(\/refresh)?)$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions)$|agent-sessions\/[^/]+\/cancel$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
@@ -128,6 +128,9 @@ r("POST", "/v1/tokens/:id/revoke", ({ db, principal, params }) => {
 
 r("POST", "/v1/providers", ({ db, principal, body }) => createProvider(db, principal(), body), true, true);
 r("GET", "/v1/providers/:id", ({ db, params }) => getProvider(db, params[0]!), false);
+r("GET", "/v1/providers/:id/payout-account", ({ db, principal, params }) => getProviderPayoutAccount(db, principal(), params[0]!));
+r("POST", "/v1/providers/:id/payout-account", ({ db, pay, principal, params, body }) => upsertProviderPayoutAccount(db, pay, principal(), params[0]!, body), true, true);
+r("POST", "/v1/providers/:id/payout-account/refresh", ({ db, pay, principal, params }) => refreshProviderPayoutAccount(db, pay, principal(), params[0]!));
 r("POST", "/v1/services", ({ db, principal, body }) => createService(db, principal(), body), true, true);
 r("GET", "/v1/services", ({ db, url }) => listServices(db, { kind: url.searchParams.get("kind"), q: url.searchParams.get("q"), provider_id: url.searchParams.get("provider_id") }), false);
 

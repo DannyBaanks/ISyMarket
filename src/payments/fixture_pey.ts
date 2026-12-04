@@ -1,4 +1,5 @@
-import { centsToMxn, type CreateLinkInput, type CreatePnInput, type CreateQrInput, type PeyClient, type PeyPaymentLink, type PeyTransaction, PeyError } from "./pey_client";
+import { centsToMxn, type CreateLinkInput, type CreatePnInput, type CreateQrInput, type PeyBankAccount, type PeyClient, type PeyPaymentLink, type PeyTransaction, type RegisterBankAccountInput, PeyError } from "./pey_client";
+import { isValidClabe } from "./clabe";
 import { signStandardWebhook } from "./standard_webhooks";
 
 /**
@@ -15,6 +16,7 @@ export class FixturePeyClient implements PeyClient {
   readonly pns = new Map<string, CreatePnInput>();
   readonly txs = new Map<string, PeyTransaction & { qr?: string; link?: string }>();
   readonly links = new Map<string, CreateLinkInput & { status: PeyPaymentLink["status"] }>();
+  readonly bankAccounts = new Map<string, PeyBankAccount>();
   /** Test hooks: make the next create call fail in a given way. */
   failNext: null | "REJECTED" | "UNKNOWN_OUTCOME" = null;
   unavailable = false;
@@ -78,6 +80,26 @@ export class FixturePeyClient implements PeyClient {
       id, amount: centsToMxn(l.amountCents), status: l.status, remainingAmount: l.status === "PAID" ? 0 : centsToMxn(l.amountCents),
       transactions: txs.map((t) => ({ transactionId: t.id, paymentMethod: t.paymentMethod, amount: t.amount, amountBreakdown: t.amountBreakdown })),
     };
+  }
+
+  async registerBankAccount(i: RegisterBankAccountInput): Promise<PeyBankAccount> {
+    this.maybeFail();
+    if (!isValidClabe(i.clabe)) throw new PeyError("REJECTED", 400, "INVALID_CLABE", "clabe is not valid");
+    const acct: PeyBankAccount = { id: this.id("fxba"), codiStatus: "PENDING" };
+    this.bankAccounts.set(acct.id, acct);
+    return acct;
+  }
+
+  async getBankAccount(id: string): Promise<PeyBankAccount | null> {
+    if (this.unavailable) throw new PeyError("UNAVAILABLE", 503, "SERVICE_UNAVAILABLE", "fixture unavailable");
+    return this.bankAccounts.get(id) ?? null;
+  }
+
+  activateBankAccount(id: string, status: PeyBankAccount["codiStatus"] = "ACTIVE") {
+    const existing = this.bankAccounts.get(id) ?? { id, codiStatus: status };
+    existing.codiStatus = status;
+    this.bankAccounts.set(id, existing);
+    return existing;
   }
 
   /** Simulate a payer completing pey's hosted page (CARD by default). Returns the webhook pey would send. */

@@ -16,6 +16,7 @@ import {
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
+  validateClabe,
 } from "./facil_logic.js";
 
 const STUDIO_STORE_KEY = "ism.studio.v1";
@@ -69,6 +70,8 @@ const state = {
   converseBusy: false,
   converseError: "",
   converseResult: null, // { reply, engine, actions, insights, blocked_reason }
+  payoutSummary: null, // { configured, clabe_last4, pey_bank_account_id, holder_name, codi_status }
+  payoutInput: { clabe: "", peyAccountId: "", holderName: "" },
   draft: {
     presetId: "comida",
     name: "",
@@ -112,6 +115,7 @@ function loadLocalState() {
       if (draftRaw.slug) state.slug = draftRaw.slug;
       if (draftRaw.published) state.published = Boolean(draftRaw.published);
       if (isSafePublishedUrl(draftRaw.publishedUrl)) state.publishedUrl = draftRaw.publishedUrl;
+      if (draftRaw.payoutSummary?.configured) state.payoutSummary = draftRaw.payoutSummary;
     }
   } catch {}
 }
@@ -124,6 +128,7 @@ function saveLocalState() {
       slug: state.slug,
       published: state.published,
       publishedUrl: state.publishedUrl,
+      payoutSummary: state.payoutSummary,
     }));
   } catch (err) {
     if (err?.name === "QuotaExceededError") toast("El almacenamiento local está lleno. Quita alguna foto o descarga una copia HTML.");
@@ -311,6 +316,9 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       }
     } catch {}
 
+    // Sync optional merchant payout account (CLABE / Pey) without storing full 18-digit CLABE in SiteSpec or localStorage
+    await syncPayoutAccountIfNeeded(acc, { strict: false });
+
     saveLocalState();
     setSaveStatus("saved", "Guardado");
     return state.siteId;
@@ -466,8 +474,79 @@ function loadSampleProductsForPreset() {
   toast("Se agregaron 3 productos de ejemplo. Tócalos para cambiarles el precio o nombre.");
 }
 
+async function syncPayoutAccountIfNeeded(acc, { strict = false } = {}) {
+  const rawClabe = state.payoutInput?.clabe || "";
+  const rawPeyId = (state.payoutInput?.peyAccountId || "").trim();
+  if (!rawClabe.trim() && !rawPeyId) return state.payoutSummary;
+
+  const clabeCheck = validateClabe(rawClabe);
+  if (!clabeCheck.empty && !clabeCheck.valid) {
+    if (strict) throw new Error(clabeCheck.error || "CLABE inválida");
+    return null;
+  }
+  if (!acc?.providerId) return null;
+
+  const res = await api("POST", `/v1/providers/${acc.providerId}/payout-account`, {
+    ...(clabeCheck.normalized ? { clabe: clabeCheck.normalized } : {}),
+    ...(rawPeyId ? { pey_bank_account_id: rawPeyId } : {}),
+    ...(state.payoutInput.holderName.trim() ? { holder_name: state.payoutInput.holderName.trim() } : state.draft.name.trim() ? { holder_name: state.draft.name.trim() } : {}),
+  });
+  state.payoutSummary = res;
+  state.payoutInput.clabe = "";
+  state.payoutInput.peyAccountId = "";
+  saveLocalState();
+  return res;
+}
+
+async function savePayoutAccountFromStep4() {
+  const clabeCheck = validateClabe(state.payoutInput.clabe);
+  if (!clabeCheck.empty && !clabeCheck.valid) {
+    toast(clabeCheck.error || "Revisa los 18 dígitos de tu CLABE.");
+    $("#f-clabe")?.focus();
+    return;
+  }
+  if (clabeCheck.empty && !state.payoutInput.peyAccountId.trim()) {
+    toast("Escribe tu CLABE de 18 dígitos o tu ID de cuenta Pey.");
+    $("#f-clabe")?.focus();
+    return;
+  }
+  try {
+    const acc = await ensureServerAccount();
+    if (!acc) {
+      toast("Conecta tu cuenta primero para guardar la CLABE.");
+      return;
+    }
+    await syncPayoutAccountIfNeeded(acc, { strict: true });
+    toast("Cuenta destino guardada (0% custodia).");
+    renderStep();
+  } catch (err) {
+    toast(err?.message || "No se pudo guardar la cuenta.");
+  }
+}
+
+async function refreshPayoutAccountStatus() {
+  if (!state.account?.providerId) return;
+  try {
+    const res = await api("POST", `/v1/providers/${state.account.providerId}/payout-account/refresh`, {});
+    state.payoutSummary = res;
+    saveLocalState();
+    renderStep();
+    toast(res?.codi_status === "ACTIVE" ? "Cuenta verificada y activa en Pey." : `Estado en Pey: ${res?.codi_status || "PENDING"}`);
+  } catch (err) {
+    toast(err?.message || "No se pudo consultar el estado en Pey.");
+  }
+}
+
 async function publishStoreNow() {
   if (state.publishing) return;
+  const clabeCheck = validateClabe(state.payoutInput.clabe);
+  if (!clabeCheck.empty && !clabeCheck.valid) {
+    state.step = 4;
+    renderAll();
+    toast(`Revisa tu CLABE antes de publicar: ${clabeCheck.error}`);
+    $("#f-clabe")?.focus();
+    return;
+  }
   const check = computePublishChecklist(state.draft);
   if (!check.canPublish) {
     const firstMissing = check.items.find((i) => i.required && !i.done);
@@ -504,6 +583,11 @@ async function publishStoreNow() {
     }
 
     const res = await api("POST", `/v1/sites/${siteId}/publish`, {});
+    if (state.account) {
+      await syncPayoutAccountIfNeeded(state.account, { strict: true }).catch((err) => {
+        toast(err?.message || "Tienda publicada, pero revisa tu CLABE en Paso 4.");
+      });
+    }
     const slug = res?.site?.slug || state.slug;
     state.slug = slug;
     state.published = true;
@@ -812,7 +896,7 @@ function renderProductEditorForm() {
     id: "p-price",
     class: "input",
     inputmode: "decimal",
-    placeholder: "Ej. 85",
+    placeholder: "Ej. 85 o 0.01",
     value: pd.price,
     oninput: (e) => { pd.price = e.target.value; },
   });
@@ -821,9 +905,18 @@ function renderProductEditorForm() {
   const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande (opcional)", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
 
-  const thumbPreview = h("div", { id: "p-thumb-wrap" },
-    tempImage ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" }) : null,
-  );
+  const syncDraftFields = () => {
+    Object.assign(pd, {
+      name: nameInp.value,
+      price: priceInp.value,
+      category: catInp.value,
+      description: descInp.value,
+      variants: varsInp.value,
+      image: tempImage,
+      pickup: pickupChk.checked,
+    });
+  };
+
   const photoFile = h("input", {
     type: "file",
     accept: "image/png,image/jpeg,image/webp",
@@ -834,9 +927,31 @@ function renderProductEditorForm() {
       const url = await handleImageFile(f, "product");
       if (url) {
         tempImage = url;
-        pd.image = url;
-        thumbPreview.replaceChildren(h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" }));
+        syncDraftFields();
+        renderStep();
         toast("Foto lista");
+      }
+    },
+  });
+  const imgUrlInp = h("input", {
+    id: "p-img-url",
+    class: "input",
+    type: "url",
+    placeholder: "O pega enlace de imagen (https://...)",
+    value: tempImage.startsWith("data:") ? "" : tempImage,
+    oninput: (e) => {
+      const v = e.target.value.trim();
+      if (!v || /^(\/media\/|https?:\/\/)/i.test(v)) {
+        tempImage = v;
+        pd.image = v;
+        const wrap = $("#p-thumb-wrap");
+        if (wrap) {
+          wrap.replaceChildren(
+            v
+              ? h("img", { class: "upload-thumb", src: v, alt: "Foto del producto" })
+              : h("span", { class: "field-help" }, "Una foto real del producto aumenta tus ventas."),
+          );
+        }
       }
     },
   });
@@ -896,11 +1011,26 @@ function renderProductEditorForm() {
     h("div", { class: "field" }, h("label", { for: "p-desc" }, "Descripción corta (opcional)"), descInp),
     h("div", { class: "field" },
       h("label", {}, "Foto del producto (opcional)"),
-      thumbPreview,
-      photoFile,
-      h("div", { class: "upload-actions" },
-        h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => photoFile.click() }, tempImage ? "Cambiar foto" : "Elegir foto del celular"),
-        tempImage ? h("button", { type: "button", class: "btn-danger btn-sm", onclick: () => { tempImage = ""; thumbPreview.replaceChildren(); } }, "Quitar foto") : null,
+      h("div", { class: "upload-card" },
+        h("div", { id: "p-thumb-wrap" },
+          tempImage
+            ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" })
+            : h("span", { class: "field-help" }, "Sube una foto o pega un enlace para lucir este producto."),
+        ),
+        photoFile,
+        h("div", { class: "upload-actions" },
+          h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => photoFile.click() }, tempImage ? "Cambiar foto" : "Subir foto"),
+          tempImage ? h("button", {
+            type: "button",
+            class: "btn-danger btn-sm",
+            onclick: () => {
+              tempImage = "";
+              syncDraftFields();
+              renderStep();
+            },
+          }, "Quitar") : null,
+        ),
+        imgUrlInp,
       ),
     ),
     h("label", { class: "check-line" }, pickupChk, h("span", {}, "Solo para recoger en tienda o consumo en local")),
@@ -955,6 +1085,23 @@ function renderStep3() {
               isPaused ? "Agotado" : "Disponible",
               p.shippable === false ? "Solo en tienda" : null,
             ].filter(Boolean);
+            const rowPhotoInput = h("input", {
+              type: "file",
+              accept: "image/png,image/jpeg,image/webp",
+              hidden: true,
+              onchange: async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const url = await handleImageFile(f, "product");
+                if (url) {
+                  pushUndoSnapshot();
+                  state.draft.products[idx].image_url = url;
+                  scheduleServerSync();
+                  renderAll();
+                  toast(`Foto de ${p.name} guardada`);
+                }
+              },
+            });
             return h("div", { class: "product-row" + (isPaused ? " paused" : "") },
               p.image_url
                 ? h("img", { class: "product-thumb", src: p.image_url, alt: p.name })
@@ -963,7 +1110,14 @@ function renderStep3() {
                 h("strong", {}, p.name),
                 h("div", { class: "product-meta" }, metaParts.join(" · ")),
               ),
+              rowPhotoInput,
               h("div", { class: "product-btns" },
+                h("button", {
+                  type: "button",
+                  class: "btn-secondary btn-sm",
+                  "aria-label": `${p.image_url ? "Cambiar" : "Subir"} foto de ${p.name}`,
+                  onclick: () => rowPhotoInput.click(),
+                }, p.image_url ? "Cambiar foto" : "Subir foto"),
                 h("button", {
                   type: "button",
                   class: "btn-secondary btn-sm",
@@ -1102,10 +1256,81 @@ function renderStep4() {
       h("p", { class: "field-help" }, paymentExplain),
     ),
 
+    (() => {
+      const clabeStatus = validateClabe(state.payoutInput.clabe);
+      const hintText = !clabeStatus.empty
+        ? (clabeStatus.valid ? `✓ CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
+        : (state.payoutSummary?.configured
+            ? `Cuenta activa en Paso 4: ${state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`}${state.payoutSummary.holder_name ? ` · ${state.payoutSummary.holder_name}` : ""} · ${state.payoutSummary.codi_status === "ACTIVE" ? (state.config.payments_mode === "live" ? "Activa en Pey" : "Lista en modo fixture") : "Pendiente de validación Banxico"}`
+            : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.");
+      const hintNode = h("p", { id: "f-clabe-hint", class: "field-help" }, hintText);
+      return h("div", { class: "card-box", id: "payout-account-box" },
+        h("h2", {}, "¿A qué cuenta cae el dinero? (CoDi / Pey · opcional)"),
+        h("p", { class: "field-help" }, "0% custodia: ISyMarket nunca retiene tus fondos. Cada cobro CoDi vía Pey entra directo a tu cuenta bancaria."),
+        h("div", { class: "form-two" },
+          h("div", { class: "field" },
+            h("label", { for: "f-clabe" }, "CLABE interbancaria (18 dígitos)"),
+            h("input", {
+              id: "f-clabe",
+              class: "input",
+              type: "text",
+              inputmode: "numeric",
+              maxlength: "22",
+              autocomplete: "off",
+              placeholder: state.payoutSummary?.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••"
+                ? `Guardada: ••••${state.payoutSummary.clabe_last4} (escribe nueva para cambiar)`
+                : "Ej. 012180001234567899",
+              value: state.payoutInput.clabe,
+              oninput: (e) => {
+                state.payoutInput.clabe = e.target.value;
+                const c = validateClabe(e.target.value);
+                hintNode.textContent = !c.empty
+                  ? (c.valid ? `✓ CLABE válida (terminación ••••${c.last4})` : c.error)
+                  : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.";
+                if (c.valid && !c.empty) scheduleServerSync();
+              },
+            }),
+          ),
+          h("div", { class: "field" },
+            h("label", { for: "f-holder" }, "Titular de la cuenta (opcional)"),
+            h("input", {
+              id: "f-holder",
+              class: "input",
+              maxlength: "120",
+              placeholder: d.name ? `Ej. ${d.name}` : "Ej. María Guadalupe Pérez",
+              value: state.payoutInput.holderName || state.payoutSummary?.holder_name || "",
+              oninput: (e) => { state.payoutInput.holderName = e.target.value; },
+            }),
+          ),
+        ),
+        h("div", { class: "field" },
+          h("label", { for: "f-pey-id" }, "O ID de cuenta Pey (si ya la diste de alta en Pey)"),
+          h("input", {
+            id: "f-pey-id",
+            class: "input",
+            maxlength: "64",
+            placeholder: state.payoutSummary?.pey_bank_account_id ? `Actual: ${state.payoutSummary.pey_bank_account_id}` : "Ej. 01J... (déjalo vacío si pusiste CLABE)",
+            value: state.payoutInput.peyAccountId,
+            oninput: (e) => { state.payoutInput.peyAccountId = e.target.value; },
+          }),
+        ),
+        hintNode,
+        h("div", { class: "upload-actions" },
+          h("button", { type: "button", class: "btn-secondary", id: "save-payout-btn", onclick: savePayoutAccountFromStep4 }, state.payoutSummary?.configured ? "Actualizar cuenta destino" : "Guardar cuenta destino"),
+          state.payoutSummary?.configured ? h("button", { type: "button", class: "btn-secondary", id: "refresh-payout-btn", onclick: refreshPayoutAccountStatus }, "Verificar estado con Pey") : null,
+        ),
+      );
+    })(),
+
     state.publishConfirmOpen ? h("div", { class: "card-box", role: "dialog", "aria-modal": "true", "aria-labelledby": "publish-confirm-title" },
       h("h2", { id: "publish-confirm-title" }, "Confirma la publicación"),
       h("p", {}, "Se hará pública esta información:"),
-      h("ul", {}, h("li", {}, `Negocio: ${d.name || "Sin nombre"}`), h("li", {}, `URL: ${state.publishedUrl || `${location.origin}/s/${slugifyStoreName(d.name || "mi-tienda")}/`}`), h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`)),
+      h("ul", {},
+        h("li", {}, `Negocio: ${d.name || "Sin nombre"}`),
+        h("li", {}, `URL: ${state.publishedUrl || `${location.origin}/s/${slugifyStoreName(d.name || "mi-tienda")}/`}`),
+        h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`),
+        h("li", {}, `Cuenta destino CoDi/Pey (privada, 0% custodia): ${!validateClabe(state.payoutInput.clabe).empty && validateClabe(state.payoutInput.clabe).valid ? `CLABE ••••${validateClabe(state.payoutInput.clabe).last4}` : state.payoutSummary?.configured ? (state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`) : "Pendiente (pedidos por WhatsApp)"}`),
+      ),
       h("div", { class: "upload-actions" }, h("button", { type: "button", class: "btn-primary", onclick: publishStoreNow }, "Sí, publicar"), h("button", { type: "button", class: "btn-secondary", onclick: () => { state.publishConfirmOpen = false; renderAll(); } }, "Cancelar")),
     ) : null,
     h("div", { class: "card-box", id: "publish-checklist-box" },
@@ -1562,6 +1787,10 @@ async function hydrateExistingSite(siteId) {
       faq: Array.isArray(sp.faq) ? sp.faq : [],
       products: Array.isArray(s.products) ? s.products.map((p) => ({ ...p, active: true })) : [],
     };
+    if (state.account?.providerId) {
+      const pa = await api("GET", `/v1/providers/${state.account.providerId}/payout-account`).catch(() => null);
+      if (pa?.configured) state.payoutSummary = pa;
+    }
     saveLocalState();
   } catch {}
 }

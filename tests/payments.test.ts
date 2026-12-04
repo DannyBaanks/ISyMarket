@@ -255,3 +255,64 @@ test("webhook stores only a hash of the body (payer account data is not kept)", 
   const dump = JSON.stringify(env.h.db.query("SELECT * FROM webhook_receipts").all()) + JSON.stringify(env.h.db.query("SELECT * FROM events").all());
   expect(dump).not.toContain("012180015826225713");
 });
+
+test("merchant registers CLABE payout account without exposing full 18 digits; agents and strangers are denied", async () => {
+  const env = setup({ platformAuthorized: true });
+  const ana = await env.h.user("ana_shop");
+  const prov = (await ana.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Tienda Ana" })).json;
+  const stranger = await env.h.user("stranger_shop");
+
+  expect((await ana.call("GET", `/v1/providers/${prov.id}/payout-account`)).json.configured).toBe(false);
+  expect((await stranger.call("GET", `/v1/providers/${prov.id}/payout-account`)).status).toBe(404);
+  expect((await stranger.call("POST", `/v1/providers/${prov.id}/payout-account`, { clabe: "012180001234567899" })).status).toBe(404);
+  expect((await ana.call("POST", `/v1/providers/${prov.id}/payout-account`, { clabe: "012180001234567890" })).status).toBe(400);
+
+  const tok = (await ana.call("POST", "/v1/tokens/agent", { provider_id: prov.id, scopes: ["site:write"] })).json;
+  expect((await env.h.client(tok.token).call("POST", `/v1/providers/${prov.id}/payout-account`, { clabe: "012180001234567899" })).status).toBe(403);
+
+  const saved = await ana.call("POST", `/v1/providers/${prov.id}/payout-account`, {
+    clabe: "0121 8000 1234 5678 99",
+    holder_name: "Ana López",
+  });
+  expect(saved.status).toBe(201);
+  expect(saved.json.configured).toBe(true);
+  expect(saved.json.clabe_last4).toBe("7899");
+  expect(saved.json.codi_status).toBe("ACTIVE");
+  expect(JSON.stringify(saved.json)).not.toContain("012180001234567899");
+  const dbDump = JSON.stringify(env.h.db.query("SELECT * FROM payout_accounts").all()) + JSON.stringify(env.h.db.query("SELECT * FROM events").all());
+  expect(dbDump).not.toContain("012180001234567899");
+
+  // Refresh checks GET /bank-account/{id} and flips owner_verified when ACTIVE
+  env.pey.activateBankAccount(saved.json.pey_bank_account_id, "ACTIVE");
+  const refreshed = await ana.call("POST", `/v1/providers/${prov.id}/payout-account/refresh`, {});
+  expect(refreshed.status).toBe(201);
+  expect(refreshed.json.codi_status).toBe("ACTIVE");
+  expect(refreshed.json.owner_verified).toBe(true);
+});
+
+test("supports $0.01 MXN (1 centavo) product and CoDi QR charge via registered CLABE payout account", async () => {
+  const env = setup({ platformAuthorized: true });
+  const seller = await env.h.user("danny");
+  const prov = (await seller.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Tienda Centavo" })).json;
+  const acct = await seller.call("POST", `/v1/providers/${prov.id}/payout-account`, {
+    clabe: "012180001234567899",
+    holder_name: "Danny Tienda",
+  });
+  expect(acct.status).toBe(201);
+  const site = (await seller.call("POST", "/v1/sites", { provider_id: prov.id, slug: "centavo-live", name: "Prueba Centavo", tagline: "Test $0.01" })).json;
+  const prods = await seller.call("POST", `/v1/sites/${site.id}/products`, {
+    products: [{ sku: "TEST-01", name: "Prueba 1 centavo", price_cents: 1, category: "Prueba" }],
+  });
+  expect(prods.status).toBe(201);
+  expect((await seller.call("POST", `/v1/sites/${site.id}/publish`, {})).status).toBe(201);
+
+  const ord = await env.h.anon.call("POST", "/v1/public/stores/centavo-live/orders", { items: [{ sku: "TEST-01", qty: 1 }] });
+  expect(ord.status).toBe(201);
+  expect(ord.json.order.total_cents).toBe(1);
+  const pay = await env.h.anon.call("POST", `/v1/orders/${ord.json.order.id}/pay`, { method: "QR" }, { "x-order-token": ord.json.order_token });
+  expect(pay.status).toBe(201);
+  expect(pay.json.payment.amount_cents).toBe(1);
+  const qr = [...env.pey.qrs.values()][0]!;
+  expect(qr.amountCents).toBe(1);
+  expect(qr.bankAccountId).toBe(acct.json.pey_bank_account_id);
+});

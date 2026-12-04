@@ -16,6 +16,7 @@ import {
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
+  validateClabe,
 } from "../src/web/facil_logic.js";
 
 describe("Modo Fácil pure logic", () => {
@@ -175,6 +176,16 @@ describe("Modo Fácil pure logic", () => {
     expect(svg.startsWith("<svg ")).toBe(true);
     expect(svg).toContain('role="img"');
     expect(svg).toContain("<path d=");
+  });
+
+  test("validateClabe allows empty optional field, validates Banxico check digit, and rejects bad digits", () => {
+    expect(validateClabe("").empty).toBe(true);
+    expect(validateClabe("").valid).toBe(true);
+    const ok = validateClabe("0121 8000 1234 5678 99");
+    expect(ok).toEqual({ empty: false, valid: true, normalized: "012180001234567899", last4: "7899", error: "" });
+    expect(validateClabe("012180001234567890").valid).toBe(false);
+    expect(validateClabe("01218000").valid).toBe(false);
+    expect(validateClabe("01218000abc").valid).toBe(false);
   });
 });
 

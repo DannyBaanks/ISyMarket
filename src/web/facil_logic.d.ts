@@ -94,3 +94,10 @@ export declare function applyProposedActionsToDraft(
 export declare function renderLocalPreviewHtml(draft: Record<string, unknown>): string;
 export declare function encodeQrMatrix(text: string): Uint8Array[];
 export declare function renderQrSvg(text: string, opts?: { size?: number; fg?: string; bg?: string; quiet?: number }): string;
+export declare function validateClabe(raw: string): {
+  empty: boolean;
+  valid: boolean;
+  normalized: string;
+  last4: string;
+  error: string;
+};

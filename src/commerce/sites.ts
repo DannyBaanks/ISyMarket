@@ -111,7 +111,7 @@ export function validateProducts(list: unknown) {
     if (seen.has(sku)) throw invalid(`duplicate sku ${sku}`);
     seen.add(sku);
     const price = o.price_cents;
-    if (typeof price !== "number" || !Number.isInteger(price) || price < 100 || price > 10_000_000) throw invalid(`products[${i}].price_cents must be an integer 100..10000000`);
+    if (typeof price !== "number" || !Number.isInteger(price) || price < 1 || price > 10_000_000) throw invalid(`products[${i}].price_cents must be an integer 1..10000000`);
     const t = (v: unknown, f: string, max: number, min = 0) => siteText(v, `products[${i}].${f}`, max, min);
     const variantsRaw = o.variants ?? [];
     if (!Array.isArray(variantsRaw) || variantsRaw.length > 3) throw invalid(`products[${i}].variants must be a list of at most 3 groups`);
