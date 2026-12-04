@@ -31,7 +31,7 @@ function toast(msg) {
 }
 
 const TOOL_LABELS = {
-  studio_capabilities: "Verificando capacidades reales del servidor",
+  studio_capabilities: "Comprobando qué está activo en este servidor",
   site_get: "Leyendo tienda actual",
   site_update_spec: "Actualizando identidad y textos",
   site_set_products: "Actualizando catálogo de productos",
@@ -41,29 +41,86 @@ const TOOL_LABELS = {
   site_get_template: "Leyendo detalles de plantilla",
   site_preview_template: "Generando vista previa de plantilla",
   site_apply_template: "Aplicando plantilla al borrador",
-  isymarket_design: "Diseñando experiencia visual (ISyMarket Design)",
-  studio_orchestrate: "Orquestando Arquitecto + Arte + Auditor",
-  "document.get": "Leyendo documento visual",
-  "document.patch": "Editando documento visual",
-  "document.undo": "Deshaciendo cambio visual",
-  "document.redo": "Rehaciendo cambio visual",
-  "framework.list_profiles": "Consultando perfiles del framework",
-  "framework.list_components": "Consultando componentes registrados",
-  site_build_preview: "Compilando vista previa",
-  site_build_version: "Compilando vista previa",
+  isymarket_design: "Diseñando cómo se ve tu tienda",
+  studio_orchestrate: "Coordinando diseño y revisión",
+  "document.get": "Leyendo el borrador de tu página",
+  "document.patch": "Editando el borrador de tu página",
+  "document.undo": "Deshaciendo un cambio",
+  "document.redo": "Rehaciendo un cambio",
+  "framework.list_profiles": "Revisando estilos de tienda disponibles",
+  "framework.list_components": "Revisando bloques disponibles",
+  site_build_preview: "Generando la vista previa",
+  site_build_version: "Generando la vista previa",
   "catalog.list": "Revisando catálogo",
   "catalog.get": "Consultando producto",
   "catalog.search": "Buscando en catálogo",
-  "catalog.propose_import": "Analizando importación CSV",
+  "catalog.propose_import": "Leyendo tu lista de productos",
   "catalog.propose_change": "Proponiendo cambio de catálogo",
-  "assets.search_candidates": "Buscando imágenes licenciadas",
-  "assets.generate_image": "Generando imagen con FLUX (NVIDIA NIM)",
-  "assets.suggest_external_prompt": "Preparando tarjeta para tu cuenta de Gemini",
+  "assets.search_candidates": "Buscando imágenes con licencia",
+  "assets.generate_image": "Creando una imagen para tu producto",
+  "assets.suggest_external_prompt": "Preparando la imagen para tu cuenta de Gemini",
   "assets.get_rights": "Verificando derechos de imagen",
   "assets.propose_assign": "Proponiendo imagen para producto",
   "accounting.summary": "Consultando resumen contable",
   "accounting.list_entries": "Revisando libro contable",
   "accounting.reconcile_preview": "Conciliando pagos",
+};
+
+const SESSION_STATUS_LABELS = {
+  RUNNING: "En curso",
+  DONE: "Terminada",
+  FAILED: "Falló",
+  CANCELLED: "Cancelada",
+  BLOCKED: "Detenida",
+  UNKNOWN: "Sin estado",
+};
+
+const ORDER_STATUS_LABELS = {
+  PENDING: "Pendiente",
+  PAID: "Pagado",
+  AUTHORIZED: "Autorizado",
+  FAILED: "Falló",
+  CANCELLED: "Cancelado",
+  REFUNDED: "Devuelto",
+  DELIVERED: "Entregado",
+  ACCEPTED: "Aceptado",
+};
+
+const NODE_TYPE_LABELS = {
+  page: "Página completa",
+  header: "Encabezado",
+  hero: "Portada principal",
+  product_grid: "Tus productos",
+  product_feature: "Producto destacado",
+  text: "Historia / Texto",
+  faq: "Preguntas frecuentes",
+  contact: "Contacto",
+  cta: "Botón de acción",
+  image: "Imagen",
+  footer: "Pie de página",
+  component: "Bloque especial",
+};
+
+const PROFILE_LABELS = {
+  editorial: "Editorial clásico",
+  storefront: "Tienda moderna",
+  spa: "Catálogo con buscador",
+  showcase_3d: "Vitrina 3D",
+};
+
+const TEXT_FIELD_LABELS = {
+  title: "Título",
+  heading: "Encabezado",
+  tagline: "Frase corta",
+  subheading: "Subtítulo",
+  body: "Texto",
+  brand: "Marca",
+  cta_label: "Texto del botón",
+  label: "Etiqueta",
+  line: "Línea",
+  note: "Nota",
+  eyebrow: "Antetítulo",
+  caption: "Pie de foto",
 };
 
 const BACKEND_LABELS = {
@@ -85,7 +142,7 @@ const AGY_MODEL_SHORT = {
 const STARTERS = [
   {
     title: "Cafetería de especialidad",
-    desc: "4 bebidas artesanales, tema cálido editorial y FAQ de envíos",
+    desc: "4 bebidas artesanales, diseño cálido y preguntas de envío",
     prompt: "Créame una tienda para una cafetería de especialidad llamada Café Bruma en CDMX, con 4 productos (espresso, flat white, cold brew y bolsa de grano 250g con precios en MXN), una sección de nosotros y 3 preguntas frecuentes. Compila la vista previa al terminar.",
   },
   {
@@ -207,7 +264,7 @@ async function ensureClientAccount() {
     u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, name: "Comerciante Nuevo" }, null);
   } catch (err) {
     if (err.code === "SIGNUP_DISABLED") {
-      throw new Error("El registro automático está desactivado en este servidor (ISYMARKET_DEV_SIGNUP=1).");
+      throw new Error("Este servidor no permite crear cuentas nuevas en este momento. Pide a quien lo administra que las habilite.");
     }
     throw err;
   }
@@ -273,20 +330,20 @@ function renderBackends() {
   sel.replaceChildren();
   if (!state.account) {
     sel.append(h("option", { value: "" }, "Agente automático"));
-    dot.style.background = "var(--ok)";
+    dot.className = "backend-dot";
     return;
   }
   const opts = backendOptions();
   if (!opts.length) {
     sel.append(h("option", { value: "" }, "Sin agente configurado"));
-    dot.style.background = "var(--warn)";
+    dot.className = "backend-dot warn";
     return;
   }
   for (const o of opts) {
     sel.append(h("option", { value: o.value, selected: o.value === state.selectedBackend }, o.label));
   }
   sel.value = state.selectedBackend;
-  dot.style.background = "var(--ok)";
+  dot.className = "backend-dot";
 }
 
 async function refreshSites() {
@@ -351,7 +408,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
         restored.push({ role: "user", text: s.task || "" });
         restored.push({
           role: "assistant",
-          text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Sesión ${s.status}`),
+          text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Conversación: ${SESSION_STATUS_LABELS[String(s.status || "UNKNOWN").toUpperCase()] || "Sin estado"}`),
           backend: s.backend,
           status: String(s.status || "UNKNOWN").toUpperCase(),
           steps: [],
@@ -428,7 +485,7 @@ function setArtifactOpen(open) {
   const btn = $("#toggle-artifact");
   const lbl = $("#toggle-artifact-label");
   btn.hidden = !state.activeSite;
-  lbl.textContent = open ? "Ocultar vista previa" : "Ver vista previa";
+  lbl.textContent = open ? "Ocultar vista previa" : "Vista previa";
   if (open) artifactRestoreFocus = document.activeElement;
   syncInert();
   if (!open && artifactRestoreFocus?.focus) artifactRestoreFocus.focus();
@@ -458,7 +515,7 @@ function renderRail() {
   const dot = $("#pey-dot");
   const lbl = $("#pey-label");
   dot.className = "dot " + (mode === "live" ? "ok" : mode === "fixture" ? "warn" : "");
-  lbl.textContent = mode === "live" ? "Pey en vivo (producción)" : mode === "fixture" ? "Pey en modo prueba" : "Cobros desactivados";
+  lbl.textContent = mode === "live" ? "Pey en vivo (cobros reales)" : mode === "fixture" ? "Pey en modo prueba" : "Cobros desactivados";
 
   if (state.account) {
     $("#account-handle").textContent = "@" + state.account.handle;
@@ -509,30 +566,41 @@ function renderMessages(forceScroll = false) {
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const thread = state.activeSiteId ? (state.threads[state.activeSiteId] || []) : [];
   box.replaceChildren();
+  // The composer is the primary action on a first run; only then does it get the emphasis border.
+  const composer = $("#composer");
+  if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
   if (!thread.length) {
     const facilHref = state.activeSiteId ? `/facil?site=${encodeURIComponent(state.activeSiteId)}` : "/facil";
     box.append(h("div", { class: "welcome" },
       h("h1", {}, "¿Qué tienda vamos a construir hoy?"),
-      h("p", {}, "Cuéntame qué vendes en lenguaje normal o usa el asistente guiado paso a paso sin código ni IA."),
-      h("div", { class: "inline-card", style: "margin:0 auto 18px;text-align:left;" },
-        h("div", {},
-          h("strong", {}, "¿Primera vez creando una página?"),
-          h("span", {}, "Arma tu tienda en 4 pasos sencillos con fotos, productos, WhatsApp y código QR para imprimir."),
-        ),
-        h("a", { class: "primary-btn", href: facilHref, style: "text-decoration:none;white-space:nowrap;" }, "Abrir Modo Fácil"),
+      h("p", { class: "welcome-sub" },
+        "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo.",
       ),
-      h("div", { class: "starters" }, ...STARTERS.map((st) =>
-        h("button", {
-          type: "button",
-          class: "starter",
-          onclick: () => {
-            $("#prompt").value = st.prompt;
-            autoSizePrompt();
-            sendPrompt(st.prompt);
+      h("div", { class: "examples", role: "group", "aria-label": "Ejemplos de tienda para empezar" },
+        ...STARTERS.map((st) =>
+          h("button", {
+            type: "button",
+            class: "starter",
+            onclick: () => {
+              $("#prompt").value = st.prompt;
+              autoSizePrompt();
+              sendPrompt(st.prompt);
+            },
           },
-        }, h("strong", {}, st.title), h("span", {}, st.desc)),
-      )),
+            h("span", { class: "starter-copy" },
+              h("strong", {}, st.title),
+              h("span", {}, st.desc),
+            ),
+            h("span", { class: "starter-go" }, "Empezar"),
+          ),
+        ),
+      ),
+      h("p", { class: "welcome-alt" },
+        "¿Prefieres no conversar? El ",
+        h("a", { href: facilHref }, "Modo Fácil"),
+        " arma la tienda en 4 pasos con fotos, productos, WhatsApp y un código QR para imprimir.",
+      ),
     ));
     return;
   }
@@ -674,7 +742,7 @@ function renderArtifact() {
     ? `Publicada · versión ${site.published_version || latest?.n || 1}`
     : latest
       ? `Borrador v${latest.n} · sin publicar`
-      : "Borrador sin compilar";
+      : "Borrador sin generar";
 
   if (state.artifactTab === "templates") {
     details.hidden = true;
@@ -691,10 +759,10 @@ function renderArtifact() {
         frame.src = previewUrl;
       }
       tplView.hidden = false;
-      tplView.style.flex = "0 0 auto";
+      tplView.classList.add("previewing");
       tplView.replaceChildren(
         h("div", { class: "ed-row" },
-          h("button", { class: "subtle-btn", onclick: () => { state.templatePreviewId = null; renderArtifact(); } }, "← Volver a plantillas"),
+          h("button", { class: "subtle-btn ico-btn", onclick: () => { state.templatePreviewId = null; renderArtifact(); } }, h("span", { class: "ico ico-undo", "aria-hidden": "true" }), "Volver a plantillas"),
           h("button", { class: "primary-btn", onclick: () => applyTemplateFromUI(state.templatePreviewId) }, "Aplicar esta plantilla al borrador"),
         ),
       );
@@ -703,7 +771,7 @@ function renderArtifact() {
     stage.hidden = true;
     vpToggle.hidden = true;
     ext.hidden = true;
-    tplView.style.flex = "1 1 0";
+    tplView.classList.remove("previewing");
     tplView.hidden = false;
     renderTemplatesBrowser();
     return;
@@ -748,7 +816,7 @@ function renderArtifact() {
   if (!targetUrl) {
     frame.hidden = true;
     empty.hidden = false;
-    empty.textContent = "Aún no hay una vista previa compilada. Pídele al agente que la compile o haz clic en Recompilar.";
+    empty.textContent = "Todavía no hay una vista previa generada. Pídele al agente que la genere o usa «Actualizar vista previa».";
     ext.hidden = true;
     return;
   }
@@ -774,7 +842,7 @@ function renderShop(site, isPublished) {
         href: storeUrl,
         target: "_blank",
         rel: "noopener noreferrer",
-      }, "Abrir tienda y cobro en nueva pestaña ↗")
+      }, "Abrir tienda y cobro")
     : h("span", { class: "shop-disabled-link" }, "Publica la tienda para habilitar el cobro público.");
   const copy = isPublished
     ? h("button", {
@@ -783,23 +851,21 @@ function renderShop(site, isPublished) {
         onclick: async (e) => {
           try {
             await navigator.clipboard.writeText(new URL(storeUrl, location.origin).href);
-            e.currentTarget.textContent = "URL copiada";
-            setTimeout(() => { e.currentTarget.textContent = "Copiar URL"; }, 1600);
+            e.currentTarget.textContent = "Enlace copiado";
+            setTimeout(() => { e.currentTarget.textContent = "Copiar enlace"; }, 1600);
           } catch {
-            toast("No se pudo copiar la URL automáticamente.");
+            toast("No se pudo copiar el enlace. Puedes seleccionarlo en la barra del navegador.");
           }
         },
-      }, "Copiar URL")
+      }, "Copiar enlace")
     : null;
   box.replaceChildren(
     h("div", { class: "shop-card" },
-      h("div", { class: "shop-card-icon", "aria-hidden": "true" }, "$"),
       h("div", { class: "shop-card-content" },
-        h("span", { class: "shop-eyebrow" }, "TIENDA PÚBLICA"),
         h("h2", {}, "Tienda y cobro"),
         h("p", {}, isPublished
-          ? "La tienda publicada abre fuera de la vista previa aislada para que el carrito y Pey funcionen con normalidad."
-          : "La tienda y el checkout se habilitan al publicar una versión del borrador."),
+          ? "Se abre en una pestaña nueva: por seguridad, el carrito y el cobro con Pey solo funcionan ahí, fuera de la vista previa."
+          : "La tienda y el cobro se activan cuando publicas una versión del borrador."),
         h("div", { class: "shop-meta" },
           h("span", { class: "pill" }, paymentMode),
           h("code", {}, storeUrl),
@@ -818,7 +884,7 @@ function renderDetails(site) {
   const prodRows = prods.length
     ? prods.map((p) => h("div", { class: "detail-row" },
       h("div", {}, h("strong", {}, p.name), h("div", { class: "detail-muted" }, `${p.sku} · ${p.category || "General"}`)),
-      h("strong", {}, mxn(p.price_cents)),
+      h("strong", { class: "money" }, mxn(p.price_cents)),
     ))
     : [h("div", { class: "detail-muted" }, "Sin productos todavía.")];
 
@@ -832,32 +898,43 @@ function renderDetails(site) {
         ? h("span", { class: "pill live" }, "En vivo")
         : h("button", { class: "subtle-btn", onclick: () => publishVersion(v.id) }, "Activar"),
     ))
-    : [h("div", { class: "detail-muted" }, "Aún no se ha compilado ninguna versión.")];
+    : [h("div", { class: "detail-muted" }, "Todavía no hay ninguna versión generada.")];
 
   const ordRows = state.activeOrders.length
     ? state.activeOrders.slice(0, 8).map((o) => h("div", { class: "detail-row" },
       h("div", {},
         h("strong", {}, `Pedido ${o.id.slice(-8)}`),
-        h("div", { class: "detail-muted" }, `${o.status} · ${new Date(o.created_at).toLocaleTimeString("es-MX")}`),
+        h("div", { class: "detail-muted" }, `${ORDER_STATUS_LABELS[String(o.status || "").toUpperCase()] || "En proceso"} · ${new Date(o.created_at).toLocaleTimeString("es-MX")}`),
       ),
-      h("strong", {}, mxn(o.total_cents)),
+      h("strong", { class: "money" }, mxn(o.total_cents)),
     ))
     : [h("div", { class: "detail-muted" }, "Sin pedidos todavía.")];
 
   const snippet = `<script src="${apiBase}/peyhost.js"></script>\n<script>\n  PeyHost.checkout({\n    api: "${apiBase}",\n    slug: "${site.slug}",\n    items: [{ sku: "${prods[0]?.sku || "SKU-1"}", qty: 1 }],\n    method: "LINK",\n    redirect: true\n  });\n</script>`;
 
   const caps = state.capabilities;
-  const avail = (v) => (v === "available" ? "Disponible" : v === "demo" ? "Modo demo" : v === "live" ? "En vivo" : "No disponible aún");
+  const avail = (v) => (v === "available" ? "Disponible" : v === "demo" ? "Modo de prueba" : v === "live" ? "En vivo" : "Todavía no");
+  const paymentText = caps
+    ? (caps.payments?.status === "live"
+        ? "Cobros reales activos"
+        : caps.payments?.status === "demo"
+          ? "Modo de prueba, sin dinero real"
+          : "Cobros desactivados")
+    : "";
+  // The server reports style slots as indices; name them from the styles the editor really offers.
+  const reportedProfiles = Array.isArray(caps?.framework?.profiles) ? caps.framework.profiles : [];
+  const knownProfiles = reportedProfiles.filter((id) => PROFILE_LABELS[id]);
+  const profileNames = (knownProfiles.length ? knownProfiles : Object.keys(PROFILE_LABELS)).map((id) => PROFILE_LABELS[id]);
   const capRows = caps
     ? [
-        ["Pagos", `${caps.payments.provider} (${caps.payments.status})`],
-        ["Carrito y cotizador MXN", caps.framework?.public_quote_endpoint ? "Disponible (/quote + /orders)" : "Disponible al publicar"],
-        ["Selector de tallas/variantes", avail(caps.storefront?.product_variants_selector)],
+        ["Cobros", paymentText],
+        ["Carrito y cotizador en pesos", caps.framework?.public_quote_endpoint ? "Disponible" : "Se activa al publicar"],
+        ["Tallas y variantes", avail(caps.storefront?.product_variants_selector)],
         ["Envíos y recolección", avail(caps.storefront?.shipping_and_delivery)],
-        ["Adjuntar fotos en chat", avail(caps.catalog_and_assets?.chat_file_attachments)],
-        ["Perfiles de framework", (caps.framework?.profiles || ["editorial", "storefront", "spa", "showcase_3d"]).join(", ")],
-        ["Componentes SDK", `${caps.framework?.registered_components ?? state.frameworkComponents.length} registrados`],
-        ["MCP Commerce HTTP", caps.framework?.commerce_mcp_endpoint || "/mcp/commerce"],
+        ["Fotos en el chat", avail(caps.catalog_and_assets?.chat_file_attachments)],
+        ["Estilos de tienda", profileNames.join(" · ")],
+        ["Bloques extra", `${caps.framework?.registered_components ?? state.frameworkComponents.length} disponibles`],
+        ["Conexión con otros programas", caps.framework?.commerce_mcp_endpoint ? "Disponible" : "Todavía no"],
         ["Dominios propios", avail(caps.hosting?.custom_domains)],
       ].map(([k, v]) => h("div", { class: "detail-row" }, h("span", { class: "detail-muted" }, k), h("strong", {}, v)))
     : [];
@@ -866,10 +943,10 @@ function renderDetails(site) {
     h("div", { class: "detail-box" }, h("h3", {}, `Catálogo (${prods.length})`), h("div", { class: "detail-list" }, ...prodRows)),
     h("div", { class: "detail-box" }, h("h3", {}, "Versiones"), h("div", { class: "detail-list" }, ...verRows)),
     h("div", { class: "detail-box" }, h("h3", {}, `Pedidos recientes (${state.activeOrders.length})`), h("div", { class: "detail-list" }, ...ordRows)),
-    ...(capRows.length ? [h("div", { class: "detail-box" }, h("h3", {}, "Capacidades reales de este servidor"), h("div", { class: "detail-list" }, ...capRows))] : []),
+    ...(capRows.length ? [h("div", { class: "detail-box" }, h("h3", {}, "Qué puede hacer tu tienda en este servidor"), h("div", { class: "detail-list" }, ...capRows))] : []),
     h("div", { class: "detail-box" },
-      h("h3", {}, "Conectar desde Netlify (PeyHost)"),
-      h("div", { class: "detail-muted", style: "margin-bottom:8px" }, "Pega esto en cualquier página estática alojada en Netlify para cobrar directo contra tu PeyHost sin exponer llaves."),
+      h("h3", {}, "Cobrar desde un sitio propio (avanzado)"),
+      h("div", { class: "detail-lead" }, "Si además de la tienda tienes una página hecha aparte en Netlify, pega este bloque en ella: cobra con tu PeyHost sin exponer tus llaves. Está pensado para quien edita la página, no para el día a día de la tienda."),
       h("div", { class: "code-block" }, snippet),
     ),
   );
@@ -885,7 +962,8 @@ function renderAll() {
 function setRunningUI(running) {
   $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
-  $("#stop-btn").textContent = running ? "Deteniendo…" : "Detener";
+  $("#stop-btn").textContent = "Detener";
+  $("#stop-btn").disabled = false;
 }
 
 function renderAttachStrip() {
@@ -969,7 +1047,7 @@ async function sendPrompt(rawText) {
     const acct = await ensureClientAccount();
     if (!state.backends.length) await refreshBackends();
     if (!state.selectedBackend) {
-      throw new Error("No hay ningún motor de agente activo en este servidor.");
+      throw new Error("No hay ningún agente activo en este servidor.");
     }
 
     // First message with no active store: create a fresh draft store automatically
@@ -1214,6 +1292,9 @@ function wireEvents() {
   });
   $("#stop-btn").addEventListener("click", async () => {
     if (!state.runningSessionId) return;
+    const btn = $("#stop-btn");
+    btn.disabled = true;
+    btn.textContent = "Deteniendo…";
     await api("POST", `/v1/agent-sessions/${state.runningSessionId}/cancel`, {}).catch(() => {});
   });
   $("#backend-select").addEventListener("change", (e) => {
@@ -1233,7 +1314,7 @@ function wireEvents() {
   });
   $("#reset-client-btn").addEventListener("click", async () => {
     if (state.runningSessionId) return toast("Detén la sesión actual antes de reiniciar.");
-    if (!await confirmAction("Se borrará la sesión local y empezarás como cliente nuevo. ¿Continuar?")) return;
+    if (!await confirmAction("Se borrará lo guardado en este navegador y empezarás como cliente nuevo. ¿Continuar?")) return;
     localStorage.removeItem(STORE_KEY);
     state.account = null;
     state.sites = [];
@@ -1359,7 +1440,7 @@ async function renderTemplatesBrowser() {
     try {
       state.templatesCatalog = await api("GET", "/v1/templates?limit=50", undefined, null);
     } catch (err) {
-      box.replaceChildren(h("div", { class: "detail-muted" }, "Error cargando plantillas: " + err.message));
+      box.replaceChildren(h("div", { class: "detail-muted" }, "No se pudieron cargar las plantillas: " + err.message));
       return;
     }
   }
@@ -1373,7 +1454,7 @@ async function renderTemplatesBrowser() {
       h("img", { src: `/v1/templates/${encodeURIComponent(t.id)}/thumbnail/desktop`, alt: "Vista previa de " + t.title, loading: "lazy" }))] : []),
     h("div", { class: "ed-row" },
       h("span", { class: "tpl-tag" }, t.sector),
-      h("span", { class: "tpl-tag" }, t.status === "TECHNICAL_FIXTURE" ? "Fixture técnico" : t.status === "PUBLISHED" ? "Publicada" : "Reservada"),
+      h("span", { class: "tpl-tag" }, t.status === "TECHNICAL_FIXTURE" ? "De prueba" : t.status === "PUBLISHED" ? "Disponible" : "Reservada"),
     ),
     h("h4", {}, t.title),
     h("p", {}, t.description),
@@ -1383,22 +1464,22 @@ async function renderTemplatesBrowser() {
           h("button", { class: "subtle-btn", onclick: () => { state.templatePreviewId = t.id; renderArtifact(); } }, "Previsualizar"),
           h("button", { class: "primary-btn", onclick: () => applyTemplateFromUI(t.id) }, "Aplicar"),
         )
-      : h("div", { class: "detail-muted" }, `Slot ${t.id} · pendiente de diseño`),
+      : h("div", { class: "detail-muted" }, "Espacio reservado para un diseño que aún no existe."),
   );
 
   box.replaceChildren(
     h("div", { class: "detail-box" },
       h("h3", {}, `Disponibles para aplicar (${ready.length})`),
       h("div", { class: "detail-muted" }, "Aplicar una plantilla actualiza solo el borrador visual sin modificar productos, precios, variantes ni envíos."),
-      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...ready.map(cardFor)),
+      h("div", { class: "tpl-grid" }, ...ready.map(cardFor)),
     ),
     ...(reserved.length ? [h("div", { class: "detail-box" },
-      h("h3", {}, `Slots pendientes (${reserved.length})`),
-      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...reserved.map(cardFor)),
+      h("h3", {}, `Espacios reservados (${reserved.length})`),
+      h("div", { class: "tpl-grid" }, ...reserved.map(cardFor)),
     )] : []),
     ...(fixtures.length ? [h("details", { class: "detail-box" },
-      h("summary", {}, `Fixtures técnicas (${fixtures.length})`),
-      h("div", { class: "tpl-grid", style: "margin-top:10px" }, ...fixtures.map(cardFor)),
+      h("summary", {}, `Ejemplos de prueba (${fixtures.length})`),
+      h("div", { class: "tpl-grid" }, ...fixtures.map(cardFor)),
     )] : []),
   );
 }
@@ -1433,7 +1514,7 @@ function renderChatTemplatePicker(turn) {
     const chosenTpl = turn.templateCards.find((t) => t.id === turn.appliedTemplateId);
     return h("div", { class: "inline-card" },
       h("div", {},
-        h("strong", {}, `✓ Plantilla aplicada: ${chosenTpl?.title || turn.appliedTemplateId}`),
+        h("strong", {}, `Plantilla aplicada: ${chosenTpl?.title || turn.appliedTemplateId}`),
         h("span", {}, "Vista previa actualizada con tus productos y precios intactos."),
       ),
       h("div", { class: "ed-row" },
@@ -1454,7 +1535,7 @@ function renderChatTemplatePicker(turn) {
     h("div", { class: "chat-picker-head" },
       h("div", {},
         h("strong", {}, "Plantillas recomendadas para tu tienda"),
-        h("span", {}, "Haz clic para previsualizar o elegir sin copiar códigos."),
+        h("span", {}, "Ábrela para verla antes de decidir; aplicarla no toca tus productos ni tus precios."),
       ),
       h("button", {
         type: "button",
@@ -1465,7 +1546,7 @@ function renderChatTemplatePicker(turn) {
           setArtifactOpen(true);
           renderArtifact();
         },
-      }, "Ver las 20"),
+      }, "Ver todas"),
     ),
     h("div", { class: "chat-tpl-grid" }, ...turn.templateCards.map((t) => {
       const chosen = turn.appliedTemplateId === t.id;
@@ -1509,7 +1590,7 @@ function renderChatTemplatePicker(turn) {
                 renderMessages();
               }
             },
-          }, chosen ? "✓ Elegida" : "Elegir"),
+          }, chosen ? "Elegida" : "Elegir"),
         ),
       );
     })),
@@ -1653,13 +1734,13 @@ function renderChatGeminiGrid(turn) {
         renderMessages();
       } else if (btn) {
         btn.disabled = false;
-        btn.textContent = "OK · Guardar";
+        btn.textContent = "Registrar foto";
       }
     } catch (err) {
-      toast("Error subiendo imagen: " + err.message);
+      toast("No se pudo subir la imagen: " + err.message);
       if (btn) {
         btn.disabled = false;
-        btn.textContent = "OK · Guardar";
+        btn.textContent = "Registrar foto";
       }
     }
   };
@@ -1678,7 +1759,7 @@ function renderChatGeminiGrid(turn) {
       onchange: (e) => { card.selectedTarget = e.target.value; },
     },
       ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
-      h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
+      h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal"),
       h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
     );
 
@@ -1699,14 +1780,14 @@ function renderChatGeminiGrid(turn) {
       onclick: async () => {
         try {
           await navigator.clipboard.writeText(card.prompt);
-          copyBtn.textContent = "✓ Copiado";
-          toast(`Prompt copiado: ${card.title}`);
-          setTimeout(() => { copyBtn.textContent = "Copiar prompt"; }, 1500);
+          copyBtn.textContent = "Copiado";
+          toast(`Descripción copiada: ${card.title}`);
+          setTimeout(() => { copyBtn.textContent = "Copiar la descripción"; }, 1500);
         } catch {
           toast("No se pudo copiar automáticamente; selecciona el texto");
         }
       },
-    }, "Copiar prompt");
+    }, "Copiar la descripción");
 
     const previewSrc = card.pendingDataUrl || card.appliedUrl;
     const dropZone = h("div", {
@@ -1736,15 +1817,15 @@ function renderChatGeminiGrid(turn) {
       previewSrc
         ? h("img", { src: previewSrc, alt: card.title })
         : h("div", { class: "gemini-placeholder-empty" },
-            h("span", {}, "🖼️ Arrastra tu foto aquí"),
+            h("span", {}, "Arrastra tu foto aquí"),
             h("small", {}, "o clic / Ctrl+V para pegar"),
           ),
     );
 
     const statusBadge = card.pendingDataUrl
-      ? h("span", { class: "tpl-tag warn" }, "Vista previa · falta OK")
+      ? h("span", { class: "tpl-tag warn" }, "Elegida · falta registrarla")
       : card.appliedUrl
-        ? h("span", { class: "tpl-tag ok" }, "✓ Guardada")
+        ? h("span", { class: "tpl-tag ok" }, "Guardada")
         : h("span", { class: "tpl-tag" }, "Pendiente");
 
     const okBtn = card.pendingDataUrl
@@ -1752,7 +1833,7 @@ function renderChatGeminiGrid(turn) {
           type: "button",
           class: "primary-btn",
           onclick: () => commitCardImage(card, sel.value, okBtn),
-        }, "OK · Guardar")
+        }, "Registrar foto")
       : null;
 
     const clearPendingBtn = card.pendingDataUrl
@@ -1818,21 +1899,21 @@ function renderChatGeminiGrid(turn) {
   return h("div", { class: "chat-picker gemini-card" },
     h("div", { class: "chat-picker-head" },
       h("div", {},
-        h("strong", {}, `✨ Imágenes con tu cuenta de Gemini (${savedCount}/${cards.length} guardadas)`),
-        h("span", {}, "Abre Gemini una vez, copia cada prompt, arrastra o pega su foto en el placeholder y dale OK."),
+        h("strong", {}, `Imágenes con tu cuenta de Gemini (${savedCount} de ${cards.length} guardadas)`),
+        h("span", {}, "Abre Gemini, copia cada descripción, arrastra o pega la foto que te dé en su recuadro y pulsa «Registrar foto»."),
       ),
       h("button", {
         type: "button",
         class: "pill-btn gemini-open-btn",
         "aria-label": "Abrir Gemini en una pestaña nueva",
         onclick: () => window.open(geminiUrl, "_blank", "noopener"),
-      }, "Abrir Gemini ↗"),
+      }, "Abrir Gemini"),
     ),
     ...sections,
     h("div", { class: "gemini-grid-foot" },
       h("span", { class: "detail-muted" },
         savedCount === 0
-          ? "Arrastra o pega al menos una foto y pulsa OK · Guardar."
+          ? "Arrastra o pega al menos una foto y pulsa «Registrar foto»."
           : `${savedCount} de ${cards.length} imágenes guardadas en tu tienda.`,
       ),
       sendAllBtn,
@@ -1854,7 +1935,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
     h("div", { class: "chat-picker-head" },
       h("div", {},
         h("strong", {}, heading),
-        h("span", {}, "Selecciona el producto o logo y haz clic en Usar foto (aprobación humana en 1 clic)."),
+        h("span", {}, "Elige el destino y pulsa «Usar foto»: nada se aplica a tu tienda sin tu visto bueno."),
       ),
     ),
     h("div", { class: "chat-photo-grid" }, ...picker.candidates.map((c) => {
@@ -1862,7 +1943,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
       const assignedTo = picker.assigned?.[c.candidate_id] || null;
       const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para " + c.title },
         ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
-        h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
+        h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal"),
         h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
       );
       const card = h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") });
@@ -1876,7 +1957,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
             imgEl.dataset.retried = "1";
             imgEl.src = c.source_url;
           } else {
-            card.style.display = "none";
+            card.classList.add("is-broken");
           }
         },
       });
@@ -1898,7 +1979,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
                 type: "button",
                 class: assignedTo ? "subtle-btn" : "primary-btn",
                 onclick: () => applyLicensedPhotoFromUI(c, sel.value, turn),
-              }, assignedTo ? `✓ En ${assignedTo === "__logo__" ? "logo" : assignedTo === "__hero__" ? "portada" : assignedTo}` : "Usar foto"),
+              }, assignedTo ? `En ${assignedTo === "__logo__" ? "logo" : assignedTo === "__hero__" ? "portada" : assignedTo}` : "Usar foto"),
             )
           : h("div", { class: "detail-muted" }, (c.rights?.reasons || ["No autorizada para uso comercial"]).slice(0, 1).join("")),
       );
@@ -1933,15 +2014,15 @@ async function loadAndRenderEditor(siteId) {
     renderEditorFloatingBar();
     await loaded;
   } catch (err) {
-    if (epoch === editorLoadEpoch && state.activeSiteId === siteId) tb.replaceChildren(h("span", { class: "detail-muted" }, "Error cargando editor: " + err.message));
+    if (epoch === editorLoadEpoch && state.activeSiteId === siteId) tb.replaceChildren(h("span", { class: "detail-muted" }, "No se pudo cargar el editor: " + err.message));
   }
 }
 
 const FRAMEWORKS_UI = [
-  { id: "editorial", label: "Editorial IR" },
-  { id: "storefront", label: "Storefront Moderno" },
-  { id: "spa", label: "SPA Interactiva" },
-  { id: "showcase_3d", label: "Showcase 3D" },
+  { id: "editorial", label: PROFILE_LABELS.editorial, hint: "Limpio y muy ligero: textos e imágenes, sin animaciones." },
+  { id: "storefront", label: PROFILE_LABELS.storefront, hint: "Portada de alto impacto y tarjetas con movimiento suave." },
+  { id: "spa", label: PROFILE_LABELS.spa, hint: "Buscador y filtros del catálogo sin recargar la página." },
+  { id: "showcase_3d", label: PROFILE_LABELS.showcase_3d, hint: "Profundidad y efecto 3D; se simplifica si el visitante lo pide." },
 ];
 
 function insertQuickBlock(kind) {
@@ -2009,16 +2090,16 @@ function renderEditorToolbar() {
   const d = state.editorDoc;
   if (!tb || !d) return;
   const curMode = d.document?.build_mode || "editorial";
-  const profileSpec = state.frameworkProfiles.find((p) => p.id === curMode);
+  const curFw = FRAMEWORKS_UI.find((fw) => fw.id === curMode);
   const fwSel = h("select", {
     class: "ed-fw-select",
-    "aria-label": "Framework de diseño",
-    title: profileSpec ? `${profileSpec.title}: ${profileSpec.description}` : "Framework / modo de compilación",
+    "aria-label": "Estilo de diseño de la tienda",
+    title: curFw ? `Estilo: ${curFw.label}. ${curFw.hint}` : "Estilo de diseño de la tienda",
     onchange: (e) => applyEditorOp([{ op: "framework.set", build_mode: e.target.value, apply_defaults: true }]),
-  }, ...FRAMEWORKS_UI.map((fw) => h("option", { value: fw.id, selected: fw.id === curMode }, `Framework: ${fw.label}`)));
+  }, ...FRAMEWORKS_UI.map((fw) => h("option", { value: fw.id, selected: fw.id === curMode, title: fw.hint }, fw.label)));
 
   const compOpts = (state.frameworkComponents || []).map((c) =>
-    h("option", { value: `comp:${c.id}` }, `+ Componente: ${c.title}`),
+    h("option", { value: `comp:${c.id}` }, `+ Bloque extra: ${c.title}`),
   );
   const addSel = h("select", {
     class: "ed-fw-select",
@@ -2029,18 +2110,15 @@ function renderEditorToolbar() {
       if (v) insertQuickBlock(v);
     },
   },
-    h("option", { value: "" }, "+ Bloque / Componente"),
+    h("option", { value: "" }, "+ Añadir bloque"),
     h("option", { value: "text" }, "+ Texto / Historia"),
-    h("option", { value: "cta" }, "+ Banner CTA"),
-    h("option", { value: "faq" }, "+ Preguntas FAQ"),
-    h("option", { value: "image" }, "+ Bloque de Imagen"),
+    h("option", { value: "cta" }, "+ Botón de compra"),
+    h("option", { value: "faq" }, "+ Preguntas frecuentes"),
+    h("option", { value: "image" }, "+ Imagen"),
     ...compOpts,
   );
 
-  const jsBudget = profileSpec?.compute_cost?.client_js_kb_budget ?? 0;
-  const profileNote = profileSpec
-    ? `${jsBudget} KB JS · ${profileSpec.visual_editing_level || "full"}`
-    : "";
+  const revisionNote = `${d.revision > 0 ? `Cambio ${d.revision}` : "Borrador"}${curFw ? ` · ${curFw.label}` : ""}`;
 
   tb.replaceChildren(
     h("div", { class: "ed-row" },
@@ -2048,18 +2126,17 @@ function renderEditorToolbar() {
       addSel,
     ),
     h("div", { class: "ed-row" },
-      h("span", { class: "detail-muted", id: "editor-profile-meta", title: profileSpec?.security_envelope?.csp_script_policy || "" }, profileNote ? `rev ${d.revision} · ${profileNote}` : `rev ${d.revision}`),
-      h("button", { class: "subtle-btn", "aria-label": "Deshacer", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, "↶"),
-      h("button", { class: "subtle-btn", "aria-label": "Rehacer", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, "↷"),
-      h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Compilar borrador"),
+      h("span", { class: "detail-muted num", id: "editor-profile-meta", title: curFw ? curFw.hint : "" }, revisionNote),
+      h("button", { class: "subtle-btn ico-btn", "aria-label": "Deshacer", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, h("span", { class: "ico ico-undo", "aria-hidden": "true" })),
+      h("button", { class: "subtle-btn ico-btn", "aria-label": "Rehacer", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, h("span", { class: "ico ico-redo", "aria-hidden": "true" })),
+      h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Generar vista previa"),
     ),
   );
 }
 
 function positionEditorFloatingBar() {
-  // Reserve space above the canvas: wrapped controls must never cover editable text.
-  const bar = $("#editor-floating-bar");
-  if (bar) bar.style.top = "";
+  // The bar sits in normal flow above the canvas, so wrapped controls never cover editable
+  // text and no inline positioning is needed; layout lives in studio.css.
 }
 
 function renderEditorFloatingBar() {
@@ -2083,6 +2160,7 @@ function renderEditorFloatingBar() {
   const curShadow = node.style?.shadow || "none";
   const curAlign = node.style?.text_align || "left";
   const bp = state.viewport === "mobile" ? "mobile" : "desktop";
+  const bpLabel = bp === "mobile" ? "móvil" : "escritorio";
   const isHidden = Boolean(node.responsive?.[bp]?.hidden);
   const nextShadow = { none: "sm", sm: "md", md: "lg", lg: "none" }[curShadow] || "md";
   const confirmingDelete = state.editorPendingDeleteId === node.id;
@@ -2097,11 +2175,11 @@ function renderEditorFloatingBar() {
   });
 
   bar.replaceChildren(
-    h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type} · ${bp}`),
+    h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o haz doble clic para editar el texto" }, `${NODE_TYPE_LABELS[node.type] || "Bloque"} · ${bp === "mobile" ? "móvil" : "escritorio"}`),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group" },
-      h("button", { class: "efb-btn", "aria-label": "Subir sección", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "↑"),
-      h("button", { class: "efb-btn", "aria-label": "Bajar sección", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "↓"),
+      h("button", { class: "efb-btn", "aria-label": "Subir sección", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, h("span", { class: "ico ico-up", "aria-hidden": "true" })),
+      h("button", { class: "efb-btn", "aria-label": "Bajar sección", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, h("span", { class: "ico ico-down", "aria-hidden": "true" })),
     ),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Ancho de la caja" },
@@ -2118,34 +2196,40 @@ function renderEditorFloatingBar() {
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Forma / redondeo de esquinas" },
       ...[
-        ["0px", "▢"],
-        ["14px", "▢·"],
-        ["28px", "◯"],
-      ].map(([rad, lbl]) => h("button", {
+        ["0px", "ico-radius-none"],
+        ["14px", "ico-radius-soft"],
+        ["28px", "ico-radius-round"],
+      ].map(([rad, ico]) => h("button", {
         class: "efb-btn" + (curRadius === rad ? " active" : ""), "aria-pressed": curRadius === rad,
         "aria-label": `Radio ${rad}`, title: `Radio ${rad}`,
         onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { radius: rad } }]),
-      }, lbl)),
+      }, h("span", { class: `ico ${ico}`, "aria-hidden": "true" }))),
     ),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Alineación" },
-      ...[["left", "⫷"], ["center", "☰"], ["right", "⫸"]].map(([al, lbl]) => h("button", {
-        class: "efb-btn" + (curAlign === al ? " active" : ""), "aria-label": `Alinear ${al}`, "aria-pressed": curAlign === al,
+      ...[["left", "ico-align-left", "izquierda"], ["center", "ico-align-center", "centro"], ["right", "ico-align-right", "derecha"]].map(([al, ico, name]) => h("button", {
+        class: "efb-btn" + (curAlign === al ? " active" : ""), "aria-label": `Alinear a la ${name}`, "aria-pressed": curAlign === al, title: `Alinear a la ${name}`,
         onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { text_align: al } }]),
-      }, lbl)),
+      }, h("span", { class: `ico ${ico}`, "aria-hidden": "true" }))),
     ),
     h("span", { class: "efb-sep" }),
-    h("button", { class: "efb-btn" + (curShadow !== "none" ? " active" : ""), "aria-label": "Cambiar sombra", "aria-pressed": curShadow !== "none", title: `Sombra actual: ${curShadow} (clic para cambiar)`, onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: nextShadow } }]) }, `✦ ${curShadow}`),
+    h("button", {
+      class: "efb-btn" + (curShadow !== "none" ? " active" : ""),
+      "aria-label": "Cambiar sombra",
+      "aria-pressed": curShadow !== "none",
+      title: "Cambiar la sombra de esta caja",
+      onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: nextShadow } }]),
+    }, `Sombra: ${({ none: "ninguna", sm: "suave", md: "media", lg: "alta" })[curShadow] || "media"}`),
     bgPicker,
     h("span", { class: "efb-sep" }),
-    h("button", { class: "efb-btn", "aria-label": "Duplicar bloque", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, "⧉"),
+    h("button", { class: "efb-btn", "aria-label": "Duplicar bloque", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, h("span", { class: "ico ico-duplicate", "aria-hidden": "true" })),
     h("button", {
       class: "efb-btn" + (isHidden ? " active" : ""),
-      "aria-label": isHidden ? `Mostrar en ${bp}` : `Ocultar en ${bp}`, "aria-pressed": isHidden,
-      title: isHidden ? `Mostrar en ${bp}` : `Ocultar en ${bp}`,
+      "aria-label": isHidden ? `Mostrar en ${bpLabel}` : `Ocultar en ${bpLabel}`, "aria-pressed": isHidden,
+      title: isHidden ? `Mostrar en ${bpLabel}` : `Ocultar en ${bpLabel}`,
       disabled: isProtected,
       onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHidden, breakpoint: bp }]),
-    }, isHidden ? "👁‍🗨" : "👁"),
+    }, h("span", { class: `ico ${isHidden ? "ico-eye-off" : "ico-eye"}`, "aria-hidden": "true" })),
     confirmingDelete
       ? h("span", { class: "efb-group" },
           h("button", {
@@ -2167,7 +2251,7 @@ function renderEditorFloatingBar() {
               state.editorPendingDeleteId = null;
               renderEditorFloatingBar();
             },
-          }, "×"),
+          }, "Cancelar"),
         )
       : h("button", {
           class: "efb-btn danger",
@@ -2178,7 +2262,7 @@ function renderEditorFloatingBar() {
             state.editorPendingDeleteId = node.id;
             renderEditorFloatingBar();
           },
-        }, "🗑"),
+        }, h("span", { class: "ico ico-trash", "aria-hidden": "true" })),
   );
   bar.hidden = false;
   positionEditorFloatingBar();
@@ -2207,30 +2291,16 @@ function renderEditorInspector() {
   };
   walk(d.document.root, 0);
 
-  const FRIENDLY_NODE_LABELS = {
-    page: "Página completa",
-    header: "Encabezado",
-    hero: "Portada principal",
-    product_grid: "Tus productos",
-    product_feature: "Producto destacado",
-    text: "Historia / Texto",
-    faq: "Preguntas frecuentes",
-    contact: "Contacto",
-    cta: "Botón de acción",
-    image: "Imagen",
-    footer: "Pie de página",
-    component: "Bloque especial",
-  };
   const treeBox = h("div", {},
     h("strong", {}, "Secciones de tu página"),
     ...flat.map(({ n, depth }) => {
       const label = n.type === "component"
         ? (state.frameworkComponents.find((c) => c.id === n.props?.component_id)?.title || n.props?.component_id || "Bloque")
-        : (FRIENDLY_NODE_LABELS[n.type] || n.id);
+        : (NODE_TYPE_LABELS[n.type] || n.id);
       return h("button", {
         type: "button",
         class: "ed-tree-item" + (state.editorSelectedId === n.id ? " sel" : ""),
-        style: `padding-left:${8 + depth * 10}px`,
+        "data-depth": Math.min(depth, 5),
         onclick: () => {
           state.editorSelectedId = n.id;
           state.editorPendingDeleteId = null;
@@ -2238,21 +2308,21 @@ function renderEditorInspector() {
           renderEditorInspector();
           renderEditorFloatingBar();
         },
-      }, h("span", {}, label), h("span", { class: "detail-muted" }, n.type === "page" ? "" : FRIENDLY_NODE_LABELS[n.type] ? "" : n.type));
+      }, h("span", {}, label), h("span", { class: "detail-muted" }, n.type === "page" ? "" : NODE_TYPE_LABELS[n.type] ? "" : n.type));
     }),
   );
 
   // Global Design Tokens box
   const tokens = d.document.tokens || {};
   const tokenFields = [
-    ["color-bg", "Fondo global", "#faf8f4"],
-    ["color-surface", "Superficie / Tarjetas", "#ffffff"],
+    ["color-bg", "Fondo de la página", "#faf8f4"],
+    ["color-surface", "Tarjetas y bloques", "#ffffff"],
     ["color-primary", "Color principal", "#14532d"],
-    ["color-accent", "Color acento", "#c2410c"],
-    ["color-text", "Color de texto", "#171412"],
+    ["color-accent", "Color de acento", "#c2410c"],
+    ["color-text", "Color del texto", "#171412"],
   ];
   const tokensBox = h("div", { class: "detail-box" },
-    h("h3", {}, "Tokens de marca"),
+    h("h3", {}, "Colores de tu marca"),
     ...tokenFields.map(([key, label, defHex]) => {
       const curVal = /^#[0-9a-fA-F]{6}$/.test(tokens[key] || "") ? tokens[key] : defHex;
       const picker = h("input", {
@@ -2275,14 +2345,14 @@ function renderEditorInspector() {
     propsBox.append(h("div", { class: "detail-muted" }, "Haz clic en un bloque en la vista previa o en el árbol para editarlo."));
   } else {
     const { node, parent, index } = found;
-    propsBox.append(h("h3", {}, `${node.id} (${node.type})`));
+    propsBox.append(h("h3", { title: node.id }, NODE_TYPE_LABELS[node.type] || node.type));
 
     // Editable text fields
     const textFields = ["title", "heading", "tagline", "subheading", "body", "brand", "cta_label", "label", "line", "note", "eyebrow", "caption"].filter((f) => typeof node.props?.[f] === "string");
     for (const f of textFields) {
       const inp = h("input", { value: node.props[f] });
       propsBox.append(h("div", { class: "ed-field" },
-        h("label", {}, f),
+        h("label", {}, TEXT_FIELD_LABELS[f] || f),
         inp,
         h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_text", node_id: node.id, field: f, value: inp.value }]) }, "Guardar texto"),
       ));
@@ -2321,7 +2391,7 @@ function renderEditorInspector() {
           }
         }
         if (inputs.length) {
-          propsBox.append(h("button", { class: "subtle-btn", onclick: commitCompProps }, "Aplicar propiedades"));
+          propsBox.append(h("button", { class: "subtle-btn", onclick: commitCompProps }, "Guardar estos datos"));
         }
       }
     }
@@ -2329,7 +2399,7 @@ function renderEditorInspector() {
     // Asset URL & uploaded media picker for image/hero/header nodes
     if (node.type === "hero" || node.type === "image" || node.type === "header") {
       const curUrl = node.type === "header" ? (node.props?.logo_url || "") : (node.props?.image_url || node.props?.url || "");
-      const urlInp = h("input", { placeholder: "/media/... o https://...", value: curUrl });
+      const urlInp = h("input", { placeholder: "Elige una foto subida o pega su enlace", value: curUrl });
       const mediaQuick = state.activeMedia.length
         ? h("select", {
             onchange: (e) => {
@@ -2343,31 +2413,33 @@ function renderEditorInspector() {
           )
         : null;
       propsBox.append(h("div", { class: "ed-field" },
-        h("label", {}, node.type === "header" ? "Logo (URL o foto subida)" : "Imagen del bloque"),
+        h("label", {}, node.type === "header" ? "Logo (foto subida o enlace)" : "Imagen del bloque (foto subida o enlace)"),
         urlInp,
         mediaQuick,
         h("button", {
           class: "subtle-btn",
           onclick: () => applyEditorOp([{ op: "node.set_asset", node_id: node.id, url: urlInp.value.trim(), role: node.type === "header" ? "logo" : node.type === "hero" ? "hero" : "lifestyle" }]),
-        }, "Aplicar imagen"),
+        }, "Usar esta imagen"),
       ));
     }
 
     // Reorder & responsive width + breakpoint visibility
     if (parent && node.id !== d.document.root.id) {
       const bp = state.viewport === "mobile" ? "mobile" : "desktop";
+      const bpLabel = bp === "mobile" ? "móvil" : "escritorio";
       const isHiddenBp = Boolean(node.responsive?.[bp]?.hidden);
-      const widthSel = h("select", {}, ...["full", "wide", "medium", "narrow"].map((w) => h("option", { value: w, selected: (node.layout?.width || "full") === w }, w)));
+      const widthLabels = { full: "Todo el ancho", wide: "Amplio", medium: "Medio", narrow: "Angosto" };
+      const widthSel = h("select", { "aria-label": "Ancho del bloque" }, ...["full", "wide", "medium", "narrow"].map((w) => h("option", { value: w, selected: (node.layout?.width || "full") === w }, widthLabels[w])));
       widthSel.addEventListener("change", () => applyEditorOp([{ op: "node.resize", node_id: node.id, width: widthSel.value }]));
       propsBox.append(
-        h("div", { class: "ed-field" }, h("label", {}, "Ancho responsivo"), widthSel),
+        h("div", { class: "ed-field" }, h("label", {}, "Ancho del bloque"), widthSel),
         h("div", { class: "ed-row" },
           h("button", { class: "subtle-btn", disabled: index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "Subir"),
           h("button", { class: "subtle-btn", disabled: index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "Bajar"),
           h("button", {
             class: "subtle-btn",
             onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHiddenBp, breakpoint: bp }]),
-          }, isHiddenBp ? `Mostrar (${bp})` : `Ocultar (${bp})`),
+          }, isHiddenBp ? `Mostrar en ${bpLabel}` : `Ocultar en ${bpLabel}`),
         ),
       );
     }
@@ -2376,11 +2448,11 @@ function renderEditorInspector() {
     const curRad = node.style?.radius || "14px";
     const curPad = node.style?.padding || "24px";
     const curSh = node.style?.shadow || "none";
-    const bgInp = h("input", { placeholder: "#FFFDF9", value: node.style?.bg || "" });
+    const bgInp = h("input", { placeholder: "#FFFDF9", value: node.style?.bg || "", "aria-label": "Color de fondo en código de color" });
     propsBox.append(
       h("div", { class: "ed-field" },
         h("label", {}, "Forma / esquinas"),
-        h("div", { class: "ed-chip-row" }, ...[["0px", "Recto"], ["14px", "Suave"], ["28px", "Curvo"], ["40px", "Pill"]].map(([r, l]) =>
+        h("div", { class: "ed-chip-row" }, ...[["0px", "Recto"], ["14px", "Suave"], ["28px", "Curvo"], ["40px", "Cápsula"]].map(([r, l]) =>
           h("button", { type: "button", class: curRad === r ? "active" : "", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { radius: r } }]) }, l),
         )),
       ),
@@ -2397,7 +2469,7 @@ function renderEditorInspector() {
         )),
       ),
       h("div", { class: "ed-field" },
-        h("label", {}, "Fondo (#rrggbb)"),
+        h("label", {}, "Color de fondo (código como #FFFDF9)"),
         bgInp,
         h("button", { class: "subtle-btn", onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: bgInp.value.trim() } }]) }, "Aplicar color"),
       ),
@@ -2417,7 +2489,6 @@ function enqueueEditorMutation(direction, ops) {
   if (!siteId || !state.editorDoc || state.editorSiteId !== siteId) return Promise.resolve();
   editorPendingMutations++;
   $("#editor-stage")?.setAttribute("aria-busy", "true");
-  const frame = $("#editor-frame"); if (frame) frame.style.pointerEvents = "none";
   const task = editorMutationTail.then(async () => {
     if (state.account?.token !== token) return;
     const current = await api("GET", `/v1/sites/${siteId}/document`, undefined, token);
@@ -2440,7 +2511,6 @@ function enqueueEditorMutation(direction, ops) {
     editorPendingMutations--;
     if (!editorPendingMutations) {
       $("#editor-stage")?.setAttribute("aria-busy", "false");
-      const frame = $("#editor-frame"); if (frame) frame.style.pointerEvents = "";
     }
   });
   return editorMutationTail;
@@ -2494,8 +2564,19 @@ function mountStudioMagneticField() {
   if (!ctx) return;
 
   const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const themeQuery = window.matchMedia?.("(prefers-color-scheme: light)");
   let reduced = motionQuery?.matches ?? false;
-  const palette = ["#47e59a", "#2fd68a", "#52f2a8", "#3a8ef5", "#a78bfa", "#f5b841"];
+  let light = themeQuery?.matches ?? false;
+  // The field is paper grain, not confetti: one hue pulled from the product palette
+  // (petroleum green, with the warm note only as a rare speck). No blue, violet or pastel.
+  let palette = ["#2fd68a"];
+  const readPalette = () => {
+    const cs = getComputedStyle(document.documentElement);
+    const accent = (cs.getPropertyValue("--accent").trim() || "#2fd68a");
+    const terra = (cs.getPropertyValue("--terra").trim() || accent);
+    palette = [accent, accent, accent, accent, accent, accent, accent, terra];
+  };
+  readPalette();
   let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
   let targetX = 0.5, targetY = 0.44, curX = 0.5, curY = 0.44, vx = 0, vy = 0, active = false;
 
@@ -2508,14 +2589,14 @@ function mountStudioMagneticField() {
     canvas.height = Math.round(hgt * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     pts = [];
-    const step = w < 640 ? 38 : 34;
+    const step = w < 640 ? 46 : 44;
     for (let y = step * 0.5; y < hgt; y += step) {
       for (let x = step * 0.5; x < w; x += step) {
         const jx = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
         const jy = (Math.sin(x * 39.346 + y * 11.135) * 24634.6345) % 1;
         pts.push({
-          x: x + (jx - 0.5) * 14,
-          y: y + (jy - 0.5) * 14,
+          x: x + (jx - 0.5) * 16,
+          y: y + (jy - 0.5) * 16,
           color: palette[Math.abs(Math.floor(x * 7 + y * 13)) % palette.length],
         });
       }
@@ -2537,6 +2618,7 @@ function mountStudioMagneticField() {
     const my = curY * hgt;
     const maxR = Math.min(w, hgt) * 0.52;
     const ringR = maxR * 0.54;
+    const peak = light ? 0.26 : 0.42;
 
     for (let i = 0; i < pts.length; i += 1) {
       const p = pts[i];
@@ -2544,8 +2626,9 @@ function mountStudioMagneticField() {
       const dy = p.y - my;
       const dist = Math.hypot(dx, dy);
       if (dist > maxR * 1.15) {
-        ctx.fillStyle = "rgba(71, 229, 154, 0.07)";
-        ctx.fillRect(p.x - 0.7, p.y - 0.7, 1.4, 1.4);
+        ctx.globalAlpha = light ? 0.1 : 0.07;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - 0.6, p.y - 0.6, 1.2, 1.2);
         continue;
       }
       const ringBell = Math.exp(-Math.pow((dist - ringR) / (maxR * 0.34), 2));
@@ -2554,13 +2637,13 @@ function mountStudioMagneticField() {
       if (strength < 0.03) continue;
 
       const angle = Math.atan2(dy, dx);
-      const len = 2.4 + strength * 8.5;
-      const thick = 1.4 + strength * 1.4;
-      const push = strength * 8;
+      const len = 1.8 + strength * 5.4;
+      const thick = 1 + strength * 0.9;
+      const push = strength * 7;
       ctx.save();
       ctx.translate(p.x + Math.cos(angle) * push, p.y + Math.sin(angle) * push);
       ctx.rotate(angle);
-      ctx.globalAlpha = 0.12 + strength * 0.56;
+      ctx.globalAlpha = 0.03 + strength * peak;
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.roundRect(-len * 0.5, -thick * 0.5, len, thick, thick * 0.5);
@@ -2576,6 +2659,7 @@ function mountStudioMagneticField() {
   };
 
   motionQuery?.addEventListener("change", (e) => { reduced = e.matches; if (reduced) { if (raf) cancelAnimationFrame(raf); raf = 0; draw(0); } else if (!document.hidden && !raf) raf = requestAnimationFrame(loop); });
+  themeQuery?.addEventListener("change", (e) => { light = e.matches; readPalette(); rebuild(); if (reduced) draw(0); });
   pane.addEventListener("pointermove", (e) => {
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
