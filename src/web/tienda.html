@@ -1,23 +1,47 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX" class="shop-root">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b120f" media="(prefers-color-scheme: dark)">
 <title>Tienda · ISyMarket</title>
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/tienda.css">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 </head>
 <body class="shop">
+<a class="skip" href="#shop">Saltar al contenido</a>
+
 <header class="shop-head">
+  <div class="shop-nav">
+    <a class="back" id="back-link" href="/" hidden>
+      <span class="i i-back" aria-hidden="true"></span><span id="back-label">Volver a la tienda</span>
+    </a>
+  </div>
   <h1 class="shop-title"><a id="site-link" class="shop-name" href="#">Tienda</a></h1>
-  <span class="shop-sub" id="shop-sub"></span>
+  <p class="shop-sub" id="shop-sub"><span class="skel sub-skel" aria-hidden="true"></span><span class="sr">Cargando la tienda…</span></p>
+  <div class="mode-slot">
+    <p id="mode-banner" role="status" hidden></p>
+  </div>
 </header>
-<div class="banner" id="mode-banner" role="region" aria-label="Estado de pagos" hidden></div>
-<main id="shop"><p aria-live="polite">Cargando tienda…</p></main>
-<footer class="shop-foot">Pagos con CoDi directo a la cuenta del negocio, verificados con pey. ISyMarket no recibe ni guarda tu dinero.</footer>
+
+<main id="shop" aria-busy="true">
+  <p class="sr" role="status">Cargando el catálogo de la tienda…</p>
+  <div aria-hidden="true">
+    <div class="prod sk"><span class="skel sk-thumb"></span><div class="meta"><span class="skel line"></span><span class="skel line sm"></span><span class="skel line"></span></div><span class="skel sk-qty"></span></div>
+    <div class="prod sk"><span class="skel sk-thumb"></span><div class="meta"><span class="skel line"></span><span class="skel line sm"></span><span class="skel line"></span></div><span class="skel sk-qty"></span></div>
+    <div class="prod sk"><span class="skel sk-thumb"></span><div class="meta"><span class="skel line"></span><span class="skel line sm"></span><span class="skel line"></span></div><span class="skel sk-qty"></span></div>
+    <div class="cart sk"><div class="cart-summary"><span class="skel line big"></span></div><span class="skel sk-cta"></span><span class="skel line sm"></span></div>
+  </div>
+</main>
+
+<footer class="shop-foot">
+  <p>Pagos con CoDi directo a la cuenta del negocio, verificados con pey. ISyMarket no recibe ni guarda tu dinero.</p>
+</footer>
+
 <div id="toast" role="status"></div>
-<noscript><p class="banner">Activa JavaScript para consultar el catálogo y realizar pedidos.</p></noscript>
+<noscript><p class="notice notice-warn">Activa JavaScript para consultar el catálogo y hacer tu pedido.</p></noscript>
 <script src="/tienda.js" type="module"></script>
 </body>
 </html>
