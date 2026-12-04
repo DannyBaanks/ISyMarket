@@ -279,11 +279,13 @@ export const EXTENDED_WORKBENCH_TOOLS: ToolDef[] = [
       const includeWeb = Boolean(args.include_web);
       const limit = Math.max(1, Math.min(10, Number(args.limit ?? 6) || 6));
       const providers = includeWeb
-        ? [new OpenverseAssetProvider(limit), new WikimediaCommonsAssetProvider(Math.max(2, Math.floor(limit / 2))), new FixtureAssetProvider()]
+        ? [new OpenverseAssetProvider(limit), new WikimediaCommonsAssetProvider(limit)]
         : [new FixtureAssetProvider()];
       const res = await searchAssetCandidates({ ...(args as any), name }, providers);
+      const candidates = includeWeb ? res.candidates.filter((c) => c.publishable).slice(0, limit) : res.candidates;
       return {
         ...res,
+        candidates,
         query: name,
         target_sku: typeof args.sku === "string" && args.sku.trim() ? args.sku.trim() : null,
       };

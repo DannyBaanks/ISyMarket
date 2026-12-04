@@ -1865,10 +1865,23 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
         h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal (Hero)"),
         h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
       );
-      return h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") },
-        h("div", { class: "chat-photo-thumb" },
-          h("img", { src: c.preview_url || c.source_url, alt: c.alt_text || c.title || "Foto licenciada", loading: "lazy" }),
-        ),
+      const card = h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") });
+      const imgEl = h("img", {
+        src: c.preview_url || c.source_url,
+        alt: c.alt_text || c.title || "Foto licenciada",
+        loading: "lazy",
+        referrerpolicy: "no-referrer",
+        onerror: () => {
+          if (c.source_url && imgEl.src !== c.source_url && !imgEl.dataset.retried) {
+            imgEl.dataset.retried = "1";
+            imgEl.src = c.source_url;
+          } else {
+            card.style.display = "none";
+          }
+        },
+      });
+      card.append(
+        h("div", { class: "chat-photo-thumb" }, imgEl),
         h("div", { class: "chat-photo-meta" },
           h("div", { class: "ed-row" },
             h("span", { class: "tpl-tag" }, c.license_code || "LICENCIA"),
@@ -1889,6 +1902,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
             )
           : h("div", { class: "detail-muted" }, (c.rights?.reasons || ["No autorizada para uso comercial"]).slice(0, 1).join("")),
       );
+      return card;
     })),
   );
 }

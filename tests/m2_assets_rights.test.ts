@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp } from "../src/api/server";
 import { openDb } from "../src/core/db";
 import {
+  buildSemanticPhotoQueries,
   evaluateRights,
   matchCandidate,
   normalizeProductIdentity,
@@ -293,4 +294,15 @@ describe("M2: Semantic ImageResolver, RightsGate & AssetRegistry (ASSET-01..ASSE
     expect(rb.status).toBe(409);
     expect(rb.json.error.code).toBe("ASSET_BLOCKED");
   }, 30_000);
+
+  test("buildSemanticPhotoQueries strips filler words and builds concise bilingual fallback cascade", () => {
+    const pepsi = buildSemanticPhotoQueries({ brand: "Pepsi", name: "Pepsi soda soft drink bottle" });
+    expect(pepsi.length).toBeGreaterThanOrEqual(2);
+    expect(pepsi).toContain("Pepsi");
+    expect(pepsi).toContain("soda bottle");
+
+    const suadero = buildSemanticPhotoQueries({ name: "Tacos de suadero (orden de 5)" });
+    expect(suadero[0]).toBe("Tacos suadero");
+    expect(suadero).toContain("mexican tacos");
+  });
 });

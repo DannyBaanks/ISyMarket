@@ -42,6 +42,10 @@ export const DEFAULT_ALLOWED_ASSET_HOSTS = new Set([
   "api.openverse.org",
   "live.staticflickr.com",
   "pd.w.org",
+  "images.unsplash.com",
+  "images.pexels.com",
+  "cdn.stocksnap.io",
+  "cdn.pixabay.com",
   "upload.wikimedia.org",
   "thumb.wikimedia.org",
   "cdn.merchant-feed.example",
@@ -923,39 +927,108 @@ function mapWikimediaLicense(rawShort: string, rawUrl: string): {
   return { license_code: "UNKNOWN", commercial_use: false, modifications_allowed: false };
 }
 
-const ES_TO_EN_PHOTO_HINTS: Array<[RegExp, string]> = [
-  [/\bcaf[eé]\b|\bcafeter[ií]a\b|\bespecialidad\b/gi, "specialty coffee espresso"],
-  [/\bpanader[ií]a\b|\bmasa madre\b|\bpan artesanal\b/gi, "artisan sourdough bread bakery"],
-  [/\btenis\b|\bcalzado\b|\bstreetwear\b/gi, "sneakers streetwear shoes"],
-  [/\bjoyer[ií]a\b|\banillos?\b|\bcollares?\b/gi, "minimalist jewelry ring necklace"],
-  [/\bflorer[ií]a\b|\bflores\b|\bramos?\b/gi, "fresh flower bouquet florist"],
-  [/\breposter[ií]a\b|\bpasteles?\b|\bgalletas?\b/gi, "artisan pastry cake bakery"],
-  [/\bcosm[eé]tica\b|\bskincare\b|\bcremas?\b/gi, "skincare cosmetic bottle minimal"],
-  [/\bmascotas?\b|\bperros?\b|\bgatos?\b/gi, "happy dog pet accessories"],
-  [/\bferreter[ií]a\b|\bherramientas?\b/gi, "workshop hand tools hardware"],
-  [/\bmuebles?\b|\binteriorismo\b/gi, "minimalist furniture interior design"],
-  [/\bartesan[ií]as?\b|\bcer[aá]mica\b|\bbarro\b/gi, "handmade ceramic pottery craft"],
-  [/\brestaurante\b|\btacos?\b|\bcomida\b/gi, "artisan food restaurant dish"],
-  [/\blibrer[ií]a\b|\blibros?\b/gi, "bookstore books aesthetic"],
-  [/\bpapeler[ií]a\b|\blibretas?\b/gi, "stationery notebook desk"],
-  [/\belectr[oó]nica\b|\baud[ií]fonos?\b/gi, "headphones tech gadget minimal"],
-  [/\bbienestar\b|\bvelas?\b|\bspa\b/gi, "wellness candle spa minimal"],
-  [/\bm[eé]xico\b|\bcdmx\b|\boaxaca\b|\bveracruz\b/gi, ""],
+const SEMANTIC_PHOTO_CONCEPTS: Array<[RegExp, string]> = [
+  [/\btacos?\b|\bsuadero\b|\bpastor\b|\bcampechanos?\b|\bcarnitas\b|\bbarbacoa\b|\btaquer[ií]a\b/i, "mexican tacos"],
+  [/\bquesadillas?\b|\bantojitos?\b|\bsopes?\b|\btlacoyos?\b/i, "quesadilla mexican food"],
+  [/\bhorchata\b|\bjamaica\b|\bagua fresca\b/i, "mexican horchata drink"],
+  [/\brefrescos?\b|\bsoda\b|\bsoft drink\b|\bcola\b|\bbebidas?\b/i, "soda bottle"],
+  [/\bhamburguesas?\b|\bburgers?\b/i, "gourmet burger"],
+  [/\bpizzas?\b/i, "artisan pizza"],
+  [/\bcaf[eé]\b|\bcafeter[ií]a\b|\bespresso\b|\blatte\b/i, "coffee cup"],
+  [/\bpanader[ií]a\b|\bmasa madre\b|\bpan dulce\b|\bconchas?\b|\bpan artesanal\b/i, "artisan bread"],
+  [/\breposter[ií]a\b|\bpasteles?\b|\bgalletas?\b|\bpostres?\b/i, "bakery cake"],
+  [/\bhelados?\b|\bnieves?\b|\bpaletas?\b/i, "ice cream"],
+  [/\babarrotes?\b|\btiendita\b|\bdespensa\b|\bmiscel[aá]nea\b/i, "grocery store"],
+  [/\btenis\b|\bcalzado\b|\bzapatos?\b|\bstreetwear\b/i, "sneakers shoes"],
+  [/\bropa\b|\bplayeras?\b|\bsudaderas?\b|\bboutique\b/i, "clothing boutique"],
+  [/\bjoyer[ií]a\b|\banillos?\b|\bcollares?\b/i, "minimalist jewelry"],
+  [/\bflorer[ií]a\b|\bflores\b|\bramos?\b/i, "flower bouquet"],
+  [/\bcosm[eé]tica\b|\bskincare\b|\bcremas?\b|\bjab[oó]n\b/i, "skincare bottle"],
+  [/\bmascotas?\b|\bperros?\b|\bgatos?\b/i, "pet dog"],
+  [/\bferreter[ií]a\b|\bherramientas?\b/i, "hand tools"],
+  [/\bmuebles?\b|\binteriorismo\b/i, "minimalist furniture"],
+  [/\bartesan[ií]as?\b|\bcer[aá]mica\b|\bbarro\b/i, "ceramic pottery"],
+  [/\brestaurante\b|\bcomida\b|\bplatillos?\b/i, "restaurant dish"],
+  [/\blibrer[ií]a\b|\blibros?\b/i, "bookstore books"],
+  [/\bpapeler[ií]a\b|\blibretas?\b/i, "notebook stationery"],
+  [/\belectr[oó]nica\b|\baud[ií]fonos?\b/i, "headphones tech"],
+  [/\bbienestar\b|\bvelas?\b|\bspa\b/i, "scented candle"],
 ];
 
-function enrichPhotoQuery(raw: string): string {
-  let q = raw
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
-  for (const [re, rep] of ES_TO_EN_PHOTO_HINTS) {
-    if (re.test(q)) q = q.replace(re, rep);
+const QUERY_FILLER_RE = /\b(orden|ordenes|de|del|la|las|el|los|con|sin|para|por|en|y|o|un|una|unos|unas|familia|paquete|combo|caja|botella|lata|piezas?|pzas?|chico|mediano|grande|especial|artesanal|casero|fresco|fresca|original|mexico|cdmx|oaxaca|veracruz|ml|lt|l|gr|g|kg|oz)\b/gi;
+
+/**
+ * Builds a concise cascade of 1-4 semantic queries (max ~3 words each) so strict AND-matching
+ * providers (Openverse, Wikimedia) return high-relevance, high-recall commercial photographs.
+ */
+export function buildSemanticPhotoQueries(query: ProductIdentity | { brand?: string; name?: string }): string[] {
+  const brand = String(query.brand || "").trim();
+  const name = String(query.name || "").trim();
+  const raw = `${brand} ${name}`.trim();
+  if (!raw) return [];
+
+  const fold = (s: string) =>
+    s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[()[\]{},.;:!?/\\]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const folded = fold(raw);
+  const stripped = fold(folded.replace(QUERY_FILLER_RE, " ").replace(/\b\d+(?:\.\d+)?\b/g, " "));
+  const words = stripped.split(" ").filter((w) => w.length >= 2);
+  const queries: string[] = [];
+  const push = (q: string) => {
+    const clean = q.replace(/\s+/g, " ").trim();
+    if (!clean || clean.length < 2) return;
+    if (!queries.some((x) => x.toLowerCase() === clean.toLowerCase())) queries.push(clean);
+  };
+
+  // 1. Concise cleaned query (up to 3 meaningful words)
+  if (words.length >= 1 && words.length <= 3) push(words.join(" "));
+  else if (words.length > 3) push(words.slice(0, 3).join(" "));
+
+  // 2. Brand + primary noun (or brand alone for famous consumer goods like "Pepsi")
+  const cleanBrand = fold(brand);
+  if (cleanBrand) push(cleanBrand);
+
+  // 3. Semantic visual concept translation (Spanish/Mexican commerce -> clean visual English)
+  for (const [re, concept] of SEMANTIC_PHOTO_CONCEPTS) {
+    if (re.test(raw) || re.test(folded)) {
+      push(concept);
+      if (queries.length >= 4) break;
+    }
   }
-  const cleaned = q.replace(/\s+/g, " ").trim();
-  return cleaned || raw.trim();
+
+  // 4. Broadest 1-2 word core fallback
+  if (words.length >= 2) push(words.slice(0, 2).join(" "));
+  if (words.length >= 1) push(words[0]!);
+  if (!queries.length) push(folded.slice(0, 40));
+
+  return queries.slice(0, 4);
 }
 
-const WIKIMEDIA_NOISE_RE = /\b(wikimedia|wikiped\w*|tacuba|tacvba|fic\b|concierto|concert|meetup|editat[oó]n|conference|festival|protesta|manifestaci[oó]n)\b/i;
+function semanticRelevanceBoost(queries: string[], title: string, rawInput: string): number {
+  const hay = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const tokens = new Set(
+    [...queries, rawInput]
+      .join(" ")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3),
+  );
+  if (!tokens.size) return 0;
+  let hits = 0;
+  for (const tok of tokens) {
+    if (hay.includes(tok)) hits += 1;
+  }
+  return Math.min(0.25, (hits / Math.max(2, tokens.size)) * 0.25);
+}
+
+const WIKIMEDIA_NOISE_RE = /\b(wikimedia|wikiped\w*|tacuba|tacvba|fic\b|concierto|concert|meetup|editat[oó]n|conference|festival|protesta|manifestaci[oó]n|logo|icon|emblem|coat of arms|flag of|map of|diagram|chart|screenshot|signature)\b/i;
 
 /** Live Openverse commercial photograph provider (aggregates Flickr, WordPress Photo Directory, etc. with verified CC licenses). */
 export class OpenverseAssetProvider implements AssetProvider {
@@ -966,81 +1039,89 @@ export class OpenverseAssetProvider implements AssetProvider {
   }
 
   async search(query: ProductIdentity): Promise<AssetCandidate[]> {
-    const rawQ = `${query.brand} ${query.name}`.trim();
-    if (!rawQ) return [];
-    const q = enrichPhotoQuery(rawQ);
-    const params = new URLSearchParams({
-      q,
-      license_type: "commercial,modification",
-      category: "photograph",
-      mature: "false",
-      page_size: String(this.limit),
-    });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
-    try {
-      const res = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
-        signal: ctrl.signal,
-        headers: { "user-agent": "ISyMarket/1.0 (licensed-asset-search)" },
+    const cascade = buildSemanticPhotoQueries(query);
+    if (!cascade.length) return [];
+    const out: AssetCandidate[] = [];
+    const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
+
+    for (const q of cascade) {
+      if (out.length >= this.limit) break;
+      const needed = Math.max(4, this.limit - out.length + 2);
+      const params = new URLSearchParams({
+        q,
+        license_type: "commercial,modification",
+        category: "photograph",
+        mature: "false",
+        page_size: String(Math.min(12, needed)),
       });
-      if (!res.ok) return [];
-      const data = (await res.json()) as { results?: Array<Record<string, any>> };
-      const out: AssetCandidate[] = [];
-      const seenTitles = new Set<string>();
-      for (const r of data.results ?? []) {
-        const thumb = typeof r.thumbnail === "string" && r.thumbnail.startsWith("https://") ? r.thumbnail : "";
-        const rawUrl = typeof r.url === "string" && r.url.startsWith("https://") ? r.url : "";
-        let sourceUrl = "";
-        try {
-          if (rawUrl && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(rawUrl).hostname.toLowerCase())) {
-            sourceUrl = rawUrl;
-          } else if (thumb && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(thumb).hostname.toLowerCase())) {
-            sourceUrl = thumb;
-          }
-        } catch {
-          continue;
-        }
-        if (!sourceUrl) continue;
-        const title = sanitizeUntrustedText(r.title ?? q, 140) || q;
-        const titleKey = title.toLowerCase();
-        if (seenTitles.has(titleKey)) continue;
-        seenTitles.add(titleKey);
-        const licRaw = String(r.license ?? "").toLowerCase();
-        const licCode =
-          licRaw === "cc0" ? "CC0"
-          : licRaw === "pdm" ? "PUBLIC_DOMAIN"
-          : licRaw === "by-sa" ? "CC_BY_SA"
-          : licRaw === "by" ? "CC_BY"
-          : "UNKNOWN";
-        if (licCode === "UNKNOWN") continue;
-        const author = sanitizeUntrustedText(r.creator ?? "Openverse contributor", 120) || "Openverse contributor";
-        const licUrl = sanitizeUntrustedText(r.license_url ?? "https://creativecommons.org/licenses/by/4.0/", 200);
-        const provUrl = sanitizeUntrustedText(r.foreign_landing_url ?? sourceUrl, 240);
-        out.push({
-          candidate_id: `ov_${String(r.id ?? sha256Hex(sourceUrl)).slice(0, 12)}`,
-          source_kind: "OPENVERSE",
-          source_url: sourceUrl,
-          title,
-          alt_text: title,
-          identity: normalizeProductIdentity({ name: title, region: query.region || "MX", is_artisanal: true }),
-          match_kind: "ILLUSTRATIVE",
-          license_code: licCode,
-          license_url: licUrl,
-          author,
-          attribution_text: `${author} · ${licCode.replace(/_/g, " ")} (${sanitizeUntrustedText(r.source ?? "Openverse", 40)})`,
-          commercial_use: true,
-          modifications_allowed: true,
-          cache_allowed: true,
-          third_party_brand_risk: false,
-          evidence: { provenance_url: provUrl, preview_url: thumb || sourceUrl, openverse_id: r.id ?? null, source: r.source ?? "openverse" },
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const res = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
+          signal: ctrl.signal,
+          headers: { "user-agent": "ISyMarket/1.0 (licensed-asset-search)" },
         });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { results?: Array<Record<string, any>> };
+        for (const r of data.results ?? []) {
+          if (out.length >= this.limit) break;
+          const thumb = typeof r.thumbnail === "string" && r.thumbnail.startsWith("https://") ? r.thumbnail : "";
+          const rawUrl = typeof r.url === "string" && r.url.startsWith("https://") ? r.url : "";
+          let sourceUrl = "";
+          try {
+            if (rawUrl && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(rawUrl).hostname.toLowerCase())) {
+              sourceUrl = rawUrl;
+            } else if (thumb && DEFAULT_ALLOWED_ASSET_HOSTS.has(new URL(thumb).hostname.toLowerCase())) {
+              sourceUrl = thumb;
+            }
+          } catch {
+            continue;
+          }
+          if (!sourceUrl || seenUrls.has(sourceUrl)) continue;
+          const title = sanitizeUntrustedText(r.title ?? q, 140) || q;
+          const titleKey = title.toLowerCase();
+          if (seenTitles.has(titleKey)) continue;
+          if (WIKIMEDIA_NOISE_RE.test(title)) continue;
+          const licRaw = String(r.license ?? "").toLowerCase();
+          const licCode =
+            licRaw === "cc0" ? "CC0"
+            : licRaw === "pdm" ? "PUBLIC_DOMAIN"
+            : licRaw === "by-sa" ? "CC_BY_SA"
+            : licRaw === "by" ? "CC_BY"
+            : "UNKNOWN";
+          if (licCode === "UNKNOWN") continue;
+          seenUrls.add(sourceUrl);
+          seenTitles.add(titleKey);
+          const author = sanitizeUntrustedText(r.creator ?? "Openverse contributor", 120) || "Openverse contributor";
+          const licUrl = sanitizeUntrustedText(r.license_url ?? "https://creativecommons.org/licenses/by/4.0/", 200);
+          const provUrl = sanitizeUntrustedText(r.foreign_landing_url ?? sourceUrl, 240);
+          out.push({
+            candidate_id: `ov_${String(r.id ?? sha256Hex(sourceUrl)).slice(0, 12)}`,
+            source_kind: "OPENVERSE",
+            source_url: sourceUrl,
+            title,
+            alt_text: title,
+            identity: normalizeProductIdentity({ name: title, region: query.region || "MX", is_artisanal: true }),
+            match_kind: "ILLUSTRATIVE",
+            license_code: licCode,
+            license_url: licUrl,
+            author,
+            attribution_text: `${author} · ${licCode.replace(/_/g, " ")} (${sanitizeUntrustedText(r.source ?? "Openverse", 40)})`,
+            commercial_use: true,
+            modifications_allowed: true,
+            cache_allowed: true,
+            third_party_brand_risk: false,
+            evidence: { provenance_url: provUrl, preview_url: sourceUrl, openverse_id: r.id ?? null, source: r.source ?? "openverse", matched_query: q },
+          });
+        }
+      } catch {
+        continue;
+      } finally {
+        clearTimeout(timer);
       }
-      return out;
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timer);
     }
+    return out;
   }
 }
 
@@ -1053,81 +1134,91 @@ export class WikimediaCommonsAssetProvider implements AssetProvider {
   }
 
   async search(query: ProductIdentity): Promise<AssetCandidate[]> {
-    const rawQ = `${query.brand} ${query.name}`.trim();
-    if (!rawQ) return [];
-    const q = enrichPhotoQuery(rawQ);
-    const params = new URLSearchParams({
-      action: "query",
-      format: "json",
-      generator: "search",
-      gsrnamespace: "6",
-      gsrlimit: String(this.limit),
-      gsrsearch: `${q} filetype:bitmap`,
-      prop: "imageinfo",
-      iiprop: "url|extmetadata|mime|size",
-      iiurlwidth: "640",
-    });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
-    try {
-      const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
-        signal: ctrl.signal,
-        headers: { "user-agent": "ISyMarket/1.0 (https://isymarket.local; licensed-asset-search)" },
+    const cascade = buildSemanticPhotoQueries(query);
+    if (!cascade.length) return [];
+    const out: AssetCandidate[] = [];
+    const seenUrls = new Set<string>();
+
+    for (const q of cascade) {
+      if (out.length >= this.limit) break;
+      const params = new URLSearchParams({
+        action: "query",
+        format: "json",
+        generator: "search",
+        gsrnamespace: "6",
+        gsrlimit: String(Math.min(12, Math.max(6, this.limit * 2))),
+        gsrsearch: `${q} filetype:bitmap`,
+        prop: "imageinfo",
+        iiprop: "url|extmetadata|mime|size",
+        iiurlwidth: "640",
       });
-      if (!res.ok) return [];
-      const data = (await res.json()) as { query?: { pages?: Record<string, any> } };
-      const pages = Object.values(data.query?.pages ?? {});
-      const out: AssetCandidate[] = [];
-      for (const pg of pages) {
-        const info = pg?.imageinfo?.[0];
-        if (!info) continue;
-        const mime = String(info.mime ?? "").toLowerCase();
-        if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) continue;
-        const sourceUrl = String(info.url || "");
-        const thumbUrl = String(info.thumburl || sourceUrl);
-        if (!sourceUrl.startsWith("https://upload.wikimedia.org/")) continue;
-        const meta = info.extmetadata ?? {};
-        const licShort = sanitizeUntrustedText(meta.LicenseShortName?.value ?? "", 60);
-        const licUrl = sanitizeUntrustedText(meta.LicenseUrl?.value ?? "", 200);
-        const author = sanitizeUntrustedText(meta.Artist?.value ?? meta.Credit?.value ?? "Wikimedia Commons contributor", 120) || "Wikimedia Commons contributor";
-        const desc = sanitizeUntrustedText(meta.ObjectName?.value ?? meta.ImageDescription?.value ?? String(pg.title ?? "").replace(/^File:/i, ""), 140);
-        if (WIKIMEDIA_NOISE_RE.test(`${pg.title ?? ""} ${desc} ${author}`)) continue;
-        const provenanceUrl = sanitizeUntrustedText(info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(pg.title ?? ""))}`, 240);
-        const mapped = mapWikimediaLicense(licShort, licUrl);
-        const fallbackLicUrl =
-          licUrl ||
-          (mapped.license_code === "CC0"
-            ? "https://creativecommons.org/publicdomain/zero/1.0/"
-            : mapped.license_code === "CC_BY_SA"
-              ? "https://creativecommons.org/licenses/by-sa/4.0/"
-              : mapped.license_code === "CC_BY"
-                ? "https://creativecommons.org/licenses/by/4.0/"
-                : provenanceUrl);
-        out.push({
-          candidate_id: `wm_${pg.pageid ?? sha256Hex(sourceUrl).slice(0, 10)}`,
-          source_kind: "WIKIMEDIA",
-          source_url: sourceUrl,
-          title: desc || q,
-          alt_text: desc || q,
-          identity: normalizeProductIdentity({ name: desc || q, region: query.region || "MX", is_artisanal: true }),
-          match_kind: "ILLUSTRATIVE",
-          license_code: mapped.license_code,
-          license_url: fallbackLicUrl,
-          author,
-          attribution_text: `${author} · ${licShort || mapped.license_code} (Wikimedia Commons)`,
-          commercial_use: mapped.commercial_use,
-          modifications_allowed: mapped.modifications_allowed,
-          cache_allowed: true,
-          third_party_brand_risk: false,
-          evidence: { provenance_url: provenanceUrl, preview_url: thumbUrl, wikimedia_page_id: pg.pageid ?? null, license_short: licShort },
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
+          signal: ctrl.signal,
+          headers: { "user-agent": "ISyMarket/1.0 (https://isymarket.local; licensed-asset-search)" },
         });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { query?: { pages?: Record<string, any> } };
+        const pages = Object.values(data.query?.pages ?? {});
+        for (const pg of pages) {
+          if (out.length >= this.limit) break;
+          const info = pg?.imageinfo?.[0];
+          if (!info) continue;
+          const mime = String(info.mime ?? "").toLowerCase();
+          if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) continue;
+          const w = Number(info.width ?? 0);
+          const h = Number(info.height ?? 0);
+          if ((w && w < 240) || (h && h < 180)) continue;
+          const sourceUrl = String(info.url || "");
+          const thumbUrl = String(info.thumburl || sourceUrl);
+          if (!sourceUrl.startsWith("https://upload.wikimedia.org/") || seenUrls.has(sourceUrl)) continue;
+          const meta = info.extmetadata ?? {};
+          const licShort = sanitizeUntrustedText(meta.LicenseShortName?.value ?? "", 60);
+          const licUrl = sanitizeUntrustedText(meta.LicenseUrl?.value ?? "", 200);
+          const author = sanitizeUntrustedText(meta.Artist?.value ?? meta.Credit?.value ?? "Wikimedia Commons contributor", 120) || "Wikimedia Commons contributor";
+          const desc = sanitizeUntrustedText(meta.ObjectName?.value ?? meta.ImageDescription?.value ?? String(pg.title ?? "").replace(/^File:/i, ""), 140);
+          if (WIKIMEDIA_NOISE_RE.test(`${pg.title ?? ""} ${desc} ${author}`)) continue;
+          const mapped = mapWikimediaLicense(licShort, licUrl);
+          if (!mapped.commercial_use) continue;
+          seenUrls.add(sourceUrl);
+          const provenanceUrl = sanitizeUntrustedText(info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(pg.title ?? ""))}`, 240);
+          const fallbackLicUrl =
+            licUrl ||
+            (mapped.license_code === "CC0"
+              ? "https://creativecommons.org/publicdomain/zero/1.0/"
+              : mapped.license_code === "CC_BY_SA"
+                ? "https://creativecommons.org/licenses/by-sa/4.0/"
+                : mapped.license_code === "CC_BY"
+                  ? "https://creativecommons.org/licenses/by/4.0/"
+                  : provenanceUrl);
+          out.push({
+            candidate_id: `wm_${pg.pageid ?? sha256Hex(sourceUrl).slice(0, 10)}`,
+            source_kind: "WIKIMEDIA",
+            source_url: sourceUrl,
+            title: desc || q,
+            alt_text: desc || q,
+            identity: normalizeProductIdentity({ name: desc || q, region: query.region || "MX", is_artisanal: true }),
+            match_kind: "ILLUSTRATIVE",
+            license_code: mapped.license_code,
+            license_url: fallbackLicUrl,
+            author,
+            attribution_text: `${author} · ${licShort || mapped.license_code} (Wikimedia Commons)`,
+            commercial_use: mapped.commercial_use,
+            modifications_allowed: mapped.modifications_allowed,
+            cache_allowed: true,
+            third_party_brand_risk: false,
+            evidence: { provenance_url: provenanceUrl, preview_url: thumbUrl, wikimedia_page_id: pg.pageid ?? null, license_short: licShort, matched_query: q },
+          });
+        }
+      } catch {
+        continue;
+      } finally {
+        clearTimeout(timer);
       }
-      return out;
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timer);
     }
+    return out;
   }
 }
 
@@ -1138,13 +1229,24 @@ export async function searchAssetCandidates(
 ) {
   const t0 = performance.now();
   const target = normalizeProductIdentity(queryInput);
+  const semanticQueries = buildSemanticPhotoQueries(target);
+  const rawInputStr = `${target.brand} ${target.name}`.trim();
+  const settled = await Promise.allSettled(providers.map((prov) => prov.search(target)));
   const raw: AssetCandidate[] = [];
-  for (const prov of providers) {
-    const found = await prov.search(target);
-    raw.push(...found);
+  const seenSourceUrls = new Set<string>();
+  for (const r of settled) {
+    if (r.status !== "fulfilled") continue;
+    for (const c of r.value) {
+      if (seenSourceUrls.has(c.source_url)) continue;
+      seenSourceUrls.add(c.source_url);
+      raw.push(c);
+    }
   }
   const evaluated: EvaluatedCandidate[] = raw.map((c) => {
     const match = matchCandidate(target, { ...c.identity, match_kind: c.match_kind, source_kind: c.source_kind });
+    const boost = semanticRelevanceBoost(semanticQueries, c.title, rawInputStr);
+    const boostedScore = Number(Math.min(1, match.score + boost).toFixed(3));
+    const boostedMatch = { ...match, score: boostedScore };
     const rights = evaluateRights({
       source_kind: c.source_kind,
       intended_use: c.match_kind,
@@ -1159,7 +1261,7 @@ export async function searchAssetCandidates(
       expires_at: c.expires_at ?? null,
       evidence: c.evidence,
     });
-    const publishable = rights.publishable && (match.status === "EXACT" || match.status === "ILLUSTRATIVE");
+    const publishable = rights.publishable && (boostedMatch.status === "EXACT" || boostedMatch.status === "ILLUSTRATIVE");
     return {
       candidate_id: c.candidate_id,
       source_kind: c.source_kind,
@@ -1175,7 +1277,7 @@ export async function searchAssetCandidates(
       third_party_brand_risk: Boolean(c.third_party_brand_risk),
       evidence: c.evidence ?? {},
       untrusted_data: true,
-      match,
+      match: boostedMatch,
       rights,
       publishable,
       match_kind: c.match_kind,
@@ -1184,7 +1286,7 @@ export async function searchAssetCandidates(
     };
   });
 
-  // Sort: publishable exact first, then publishable illustrative, then review, then blocked/mismatch
+  // Sort: publishable exact first, then publishable illustrative by semantic score, then review, then blocked
   evaluated.sort((a, b) => Number(b.publishable) - Number(a.publishable) || b.match.score - a.match.score);
   const latencyMs = Number((performance.now() - t0).toFixed(2));
   const exactAllowed = evaluated.filter((c) => c.match.status === "EXACT" && c.rights.decision === "ALLOWED").length;
