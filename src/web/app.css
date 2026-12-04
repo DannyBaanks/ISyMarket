@@ -30,6 +30,10 @@
   font-family: var(--font-ui);
 }
 @media (pointer: coarse) { :root { --hit: 44px; } }
+/* A finger is not a mouse: controls that are deliberately compact keep a 44px hit area. */
+@media (pointer: coarse) {
+  .im-btn-link, .brand, .app-header .who button, .back { min-height: var(--hit); }
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #0b120f; --surface: #121c18; --sunken: #080d0b; --ink: #eef4f0; --ink-2: #c6d2cb; --mute: #8ea197;
@@ -45,8 +49,20 @@
 
 /* ---------- base */
 * { box-sizing: border-box; }
+/* Author display rules beat the UA rule for [hidden]; this keeps the attribute honest everywhere. */
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-size: var(--t-md); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+/* Browser surfaces belong to the palette: they ship with defaults otherwise. */
+::selection { background: color-mix(in srgb, var(--acc) 24%, transparent); color: var(--ink); }
+:root { accent-color: var(--acc); caret-color: var(--acc); }
+html { scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border: 3px solid transparent; border-radius: var(--r-pill); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--mute); background-clip: content-box; }
+abbr[title] { text-decoration: underline dotted var(--mute); text-underline-offset: 3px; cursor: help; }
 h1, h2, h3 { line-height: 1.15; margin: 0; }
 h1 { font-family: var(--font-display); font-weight: 600; font-size: var(--t-3xl); letter-spacing: -.015em; }
 h2 { font-family: var(--font-display); font-weight: 600; font-size: var(--t-xl); letter-spacing: -.01em; margin: var(--s-6) 0 var(--s-3); }
@@ -54,7 +70,9 @@ h3 { font-size: var(--t-lg); font-weight: 600; margin: 0 0 var(--s-2); }
 a { color: var(--acc-ink); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.eyebrow { font-size: var(--t-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+/* A section or field label. Not a kicker: it never sits above a heading, and it carries
+   no tracking costume, so it reads as part of the form. */
+.eyebrow { font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
 .meta { color: var(--mute); font-size: var(--t-sm); }
 .money { font-variant-numeric: tabular-nums; font-weight: 600; }
 .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
@@ -85,11 +103,22 @@ nav.main button.on::after { content: ""; position: absolute; left: var(--s-3); r
   .brand { min-height: 56px; }
   .who { margin-left: auto; }
   nav.main { order: 3; flex-basis: 100%; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); border-top: 1px solid var(--line); }
+  /* A fading edge is the only honest signal that a strip scrolls, since its scrollbar is hidden. */
+  nav.main { -webkit-mask-image: linear-gradient(90deg, #000 0 calc(100% - 34px), transparent 100%); mask-image: linear-gradient(90deg, #000 0 calc(100% - 34px), transparent 100%); }
 }
+/* On phones the two product surfaces move into the nav strip: the bar cannot hold five
+   controls and an account picker without clipping one of them. */
+.nav-inline-cta, .nav-inline-studio { display: none; }
 @media (max-width: 640px) {
-  .nav-link-studio { padding-inline: 8px; font-size: .75rem; }
-  .who select { width: 112px; max-width: 112px; }
-  .nav-cta-facil { padding: 7px 12px; font-size: .8rem; }
+  .app-header .bar { gap: 0 var(--s-2); padding: 0 var(--s-3); }
+  .who .nav-link-studio, .who .nav-cta-facil { display: none; }
+  .nav-inline-cta, .nav-inline-studio { display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 var(--s-3); font-size: var(--t-sm); font-weight: 600; white-space: nowrap; flex: none; text-decoration: none; }
+  .nav-inline-cta { color: var(--acc-ink); }
+  .nav-inline-studio { color: var(--ink-2); }
+  nav.main button { padding: 0 var(--s-2); font-size: .82rem; }
+  .who { gap: 6px; }
+  .who select { width: 132px; max-width: 132px; font-size: .78rem; padding: 0 22px 0 10px; text-overflow: ellipsis; }
+  .brand span { font-size: 1.16rem; }
 }
 
 /* ---------- mode banner (payments): always visible, never alarming, never hidden */
@@ -116,7 +145,10 @@ button.ghost:hover, .btn.ghost:hover { background: var(--sunken); color: var(--i
 button.danger { color: var(--danger); }
 button.danger:hover { border-color: var(--danger); background: var(--danger-soft); }
 button.icon-only { padding: 0; width: var(--hit); }
-button:disabled, button[aria-busy="true"] { opacity: .5; cursor: not-allowed; transform: none; }
+/* A disabled control still has to be readable: opacity alone puts a primary button at ~2:1. */
+button:disabled, button[aria-disabled="true"], .btn[aria-disabled="true"] { background: var(--sunken); border-color: var(--line); color: var(--mute); box-shadow: none; cursor: not-allowed; transform: none; }
+button:disabled:hover, button[aria-disabled="true"]:hover { background: var(--sunken); border-color: var(--line); }
+button[aria-busy="true"] { cursor: progress; }
 button[aria-busy="true"]::after { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
@@ -125,7 +157,7 @@ select, input, textarea { font: inherit; color: var(--ink); background: var(--su
 textarea { padding: var(--s-2) var(--s-3); min-height: 84px; resize: vertical; line-height: 1.45; }
 input:focus, input:focus-within, select:focus, textarea:focus { outline: 2px solid transparent; border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
-input::placeholder, textarea::placeholder { color: var(--mute); opacity: .8; }
+input::placeholder, textarea::placeholder { color: var(--mute); opacity: 1; }
 .is-invalid { border-color: var(--danger) !important; box-shadow: 0 0 0 3px var(--danger-soft) !important; }
 .field-error { color: var(--danger); font-size: var(--t-sm); }
 label { display: grid; gap: 6px; font-size: var(--t-sm); font-weight: 500; color: var(--ink-2); }
@@ -207,10 +239,9 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 .im-intent-card:hover { transform: translateY(-2px); border-color: var(--acc); box-shadow: var(--shadow-2); }
 .im-intent-card.primary { background: var(--acc); border-color: var(--acc); color: var(--acc-fg); }
 .im-intent-card.primary:hover { background: var(--acc-strong); border-color: var(--acc-strong); }
-.im-intent-card .im-intent-index { font: 600 var(--t-xs) var(--font-mono); opacity: .72; letter-spacing: .08em; }
 .im-intent-card strong { font: 600 var(--t-lg) var(--font-display); }
-.im-intent-card > span:not(.im-intent-index) { color: var(--ink-2); font-size: var(--t-sm); line-height: 1.45; }
-.im-intent-card.primary > span:not(.im-intent-index) { color: color-mix(in srgb, var(--acc-fg) 82%, transparent); }
+.im-intent-card > span { color: var(--ink-2); font-size: var(--t-sm); line-height: 1.45; }
+.im-intent-card.primary > span { color: color-mix(in srgb, var(--acc-fg) 84%, transparent); }
 .im-intent-card b { margin-top: auto; font-size: var(--t-sm); color: var(--acc-ink); }
 .im-intent-card.primary b { color: var(--acc-fg); }
 @media (max-width: 900px) { .im-intent { grid-template-columns: 1fr; } .im-intent-head p { max-width: 48ch; } }
@@ -451,17 +482,6 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 /* ==========================================================================
    ISyMarket Unified Identity (Original + Consola + Órbita + Cuaderno)
    ========================================================================== */
-.im-eyebrow {
-  font-family: var(--font-mono);
-  font-size: .74rem;
-  font-weight: 600;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--terra);
-  margin-bottom: 12px;
-}
-.im-eyebrow.dark { color: var(--signal); }
-
 /* Hero */
 /* Full-viewport magnetic particle field (Google Antigravity physics, 100vw x 100vh, window pointer tracking) */
 .im-hero {
@@ -480,7 +500,25 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   height: 100vh;
   pointer-events: none;
   z-index: 0;
+  opacity: .78;
+  /* The field is texture, not a light show: it fades out of the reading column and
+     concentrates where the telemetry card sits, so dashes never cross the prose. */
+  -webkit-mask-image: radial-gradient(118% 104% at 78% 14%, #000 0 26%, rgba(0, 0, 0, .5) 55%, transparent 80%);
+  mask-image: radial-gradient(118% 104% at 78% 14%, #000 0 26%, rgba(0, 0, 0, .5) 55%, transparent 80%);
 }
+/* A paper scrim under the hero copy so the h1 and lead sit on clean ground even where the
+   field still reaches them (its ring follows the pointer). */
+.im-hero-copy { position: relative; isolation: isolate; }
+.im-hero-copy::before {
+  content: "";
+  position: absolute;
+  inset: -32px -56px -32px -40px;
+  z-index: -1;
+  background: radial-gradient(120% 96% at 24% 46%, var(--paper) 0 38%, color-mix(in srgb, var(--paper) 70%, transparent) 62%, transparent 84%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) { .im-bg-field { opacity: .5; } }
+@media (prefers-color-scheme: dark) { .im-bg-field { opacity: .9; } }
 .banner, main#view { position: relative; z-index: 1; }
 .skip-link:focus, .skip-link:focus-visible { position: fixed; top: 8px; left: 8px; width: auto; height: auto; clip: auto; overflow: visible; white-space: normal; padding: 8px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); text-decoration: none; font-weight: 600; z-index: 100; border-radius: var(--r-sm); }
 .im-badge-strip {
@@ -501,7 +539,6 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   color: var(--ink-2);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid var(--line-strong);
-  backdrop-filter: blur(8px);
   transition: border-color 180ms var(--ease), transform 180ms var(--ease), color 180ms var(--ease);
 }
 .im-pill-badge:hover { border-color: var(--acc); color: var(--ink); transform: translateY(-1px); }
@@ -680,14 +717,6 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   border-top: 1px solid var(--line-strong);
   padding-top: 16px;
 }
-.im-num {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: .74rem;
-  font-weight: 600;
-  color: var(--terra);
-  margin-bottom: 10px;
-}
 .im-pillar h3 { font-size: 1.02rem; font-weight: 600; margin: 0 0 8px; color: var(--ink); }
 .im-pillar p { margin: 0; font-size: .9rem; line-height: 1.55; color: var(--ink-2); }
 
@@ -848,13 +877,16 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   font-size: 2rem;
   font-weight: 600;
   color: var(--signal);
-  line-height: 1.08;
+  line-height: 1.2;
+  /* Every digit slot is as wide as the widest glyph, so the set must be tabular or
+     "100%" prints with a gap after the 1. */
   font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: baseline;
+  display: inline;
   white-space: normal;
 }
-.dark-stat strong > span[aria-hidden="true"] { display: inline-flex; align-items: baseline; white-space: nowrap; }
+/* inline-block, not flex: a flex container turns the space in "4 pasos" into an
+   anonymous item whose whitespace collapses, printing "4pasos". */
+.dark-stat strong > span[aria-hidden="true"] { display: inline-block; white-space: nowrap; }
 .dark-stat > span { font-size: .84rem; color: var(--console-mute); line-height: 1.48; }
 .im-dark-badges {
   display: flex;
@@ -873,21 +905,27 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 }
 
 /* Cloudex × Nebius scroll-reveal + vertical digit-drum odometer (native scroll, zero scroll-jacking) */
+/* Visible by default: the hidden state only exists once JS has confirmed a working observer,
+   so a failed script or a screenshot of an unrevealed section never shows blank paper. */
 .im-reveal {
-  opacity: 0;
-  transform: translateY(16px);
+  opacity: 1;
+  transform: none;
   transition: opacity 520ms cubic-bezier(.22, 1, .36, 1), transform 520ms cubic-bezier(.22, 1, .36, 1);
   transition-delay: var(--im-delay, 0ms);
 }
-.im-reveal.is-in {
+html.im-scroll-reveal .im-reveal:not(.is-in) {
+  opacity: 0;
+  transform: translateY(16px);
+}
+html.im-scroll-reveal .im-reveal.is-in {
   opacity: 1;
   transform: translateY(0);
 }
 .odo-digit {
   display: inline-block;
   overflow: hidden;
-  height: 1.08em;
-  line-height: 1.08em;
+  height: 1.2em;
+  line-height: 1.2em;
   vertical-align: bottom;
 }
 .odo-strip {
@@ -901,15 +939,15 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 .odo-strip > i {
   font-style: normal;
   display: block;
-  height: 1.08em;
-  line-height: 1.08em;
+  height: 1.2em;
+  line-height: 1.2em;
 }
 .is-in .odo-strip {
-  transform: translateY(calc(var(--odo-val, 0) * -1.08em));
+  transform: translateY(calc(var(--odo-val, 0) * -1.2em));
 }
 @media (prefers-reduced-motion: reduce) {
   .im-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
-  .odo-strip { transform: translateY(calc(var(--odo-val, 0) * -1.08em)) !important; transition: none !important; }
+  .odo-strip { transform: translateY(calc(var(--odo-val, 0) * -1.2em)) !important; transition: none !important; }
 }
 
 /* 04 · Live marketplace header */

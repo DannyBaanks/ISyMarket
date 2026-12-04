@@ -127,6 +127,7 @@ async function route(name = current, arg, opts) {
   current = name;
   const top = { task: "market", contract: "contracts", site: "business" }[name] || name;
   document.querySelectorAll("nav.main button").forEach((b) => { const on = b.dataset.view === top; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  revealActiveNav();
   try {
     await ({ market, publish, contracts, provider, task, contract, business, site })[name](arg, opts);
     document.title = ({ market: "Inicio", publish: "Publicar encargo", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio" }[name] || "ISyMarket") + " — ISyMarket";
@@ -138,7 +139,12 @@ async function route(name = current, arg, opts) {
 const askLeave = () => confirmDialog({ title: "Tienes cambios sin guardar", body: "Si sales ahora, se pierden.", confirm: "Salir sin guardar", danger: true });
 window.addEventListener("beforeunload", (e) => { if (leaveGuard) e.preventDefault(); });
 const page = (...kids) => fill(view, h("div", { class: "enter" }, ...kids));
-const needAccount = () => page(h("div", { class: "empty" }, icon("lock", "lg"), h("b", {}, "Crea o elige una cuenta"), h("span", {}, "Usa «Nueva cuenta» arriba a la derecha.")));
+// A view that needs an account still shows its own heading and a way out of the dead end.
+const needAccount = (title, lead) => page(
+  h("div", { class: "page-head" }, h("h1", {}, title), lead ? h("p", {}, lead) : null),
+  h("div", { class: "empty" }, icon("lock", "lg"), h("b", {}, "Crea o elige una cuenta"),
+    h("span", {}, "La cuenta de demostración no pide datos personales ni correo."),
+    h("button", { class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta de demostración")));
 const goKey = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
 
 // ---------- market ----------
@@ -164,7 +170,6 @@ function buildHeroOrbitalTelemetry() {
   return h("aside", { class: "console-card", "aria-label": "Flujo de cobro CoDi vía Pey sin custodia" },
     h("div", { class: "console-head" },
       h("span", { class: "console-live" }, h("span", { class: "pulse-dot" }), "COBRO DIRECTO · PEY / CODI"),
-      h("span", { class: "console-tag" }, "01 / FLUJO"),
     ),
     h("div", { class: "console-metric-row" },
       h("div", {},
@@ -173,7 +178,7 @@ function buildHeroOrbitalTelemetry() {
       ),
       h("div", { class: "console-pill-stack" },
         h("span", { class: "console-pill" }, "QR CoDi + Push"),
-        h("span", { class: "console-pill subtle" }, "Webhook SHA-256"),
+        h("span", { class: "console-pill subtle" }, "Pago verificado por el banco"),
       ),
     ),
     h("div", { class: "console-viz" }, svg),
@@ -223,8 +228,8 @@ function mountMagneticField() {
   const darkQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
   let isDark = darkQuery?.matches ?? false;
   const onColorScheme = (e) => { isDark = e.matches; };
-  const darkPalette = ["#47e59a", "#3a8ef5", "#a78bfa", "#f5b841", "#fb7185"];
-  const lightPalette = ["#0d5c50", "#3277ff", "#614efa", "#a64b2a", "#1e9b74"];
+  const darkPalette = ["#47e59a", "#3a8ef5", "#f5b841", "#a78bfa", "#fb7185"];
+  const lightPalette = ["#0d5c50", "#1e9b74", "#a64b2a", "#3a6f7d"];
   let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
   let targetX = 0.52, targetY = 0.38, curX = 0.52, curY = 0.38;
   let vx = 0, vy = 0, pointerActive = false;
@@ -258,8 +263,8 @@ function mountMagneticField() {
     const palette = dark ? darkPalette : lightPalette;
 
     if (!pointerActive) {
-      targetX = 0.52 + Math.cos(time * 0.34) * 0.22;
-      targetY = 0.42 + Math.sin(time * 0.26) * 0.16;
+      targetX = 0.70 + Math.cos(time * 0.30) * 0.14;
+      targetY = 0.34 + Math.sin(time * 0.24) * 0.11;
     }
     // Smooth spring-damper physics following cursor across entire viewport
     const ax = (targetX - curX) * 0.12;
@@ -271,9 +276,9 @@ function mountMagneticField() {
 
     const mx = curX * w;
     const my = curY * hgt;
-    const maxR = Math.min(w, hgt) * 0.62;
+    const maxR = Math.min(w, hgt) * 0.44;
     const ringR = maxR * 0.52;
-    const ambientDot = dark ? "rgba(71, 229, 154, 0.08)" : "rgba(13, 92, 80, 0.09)";
+    const ambientDot = dark ? "rgba(71, 229, 154, 0.07)" : "rgba(13, 92, 80, 0.06)";
 
     for (let i = 0; i < pts.length; i += 1) {
       const p = pts[i];
@@ -298,8 +303,8 @@ function mountMagneticField() {
       ctx.save();
       ctx.translate(p.x + Math.cos(angle) * push, p.y + Math.sin(angle) * push);
       ctx.rotate(angle);
-      ctx.globalAlpha = (dark ? 0.09 : 0.07) + strength * (dark ? 0.42 : 0.38);
-      ctx.fillStyle = palette[p.ci];
+      ctx.globalAlpha = (dark ? 0.09 : 0.05) + strength * (dark ? 0.38 : 0.24);
+      ctx.fillStyle = palette[p.ci % palette.length];
       ctx.beginPath();
       ctx.roundRect(-len * 0.5, -thick * 0.5, len, thick, thick * 0.5);
       ctx.fill();
@@ -358,6 +363,7 @@ function attachScrollReveals(root) {
       }
     }
   }, { threshold: 0.12, rootMargin: "0px 0px -24px 0px" });
+  document.documentElement.classList.add("im-scroll-reveal");
   targets.forEach((el) => io.observe(el));
 }
 
@@ -368,6 +374,17 @@ if (appHeader) {
   window.addEventListener("scroll", syncHeader, { passive: true });
   syncHeader();
 }
+// The nav strip scrolls on small screens; keep the current section visible without moving the page.
+const navMain = document.querySelector("nav.main");
+function revealActiveNav() {
+  const on = navMain?.querySelector("button.on");
+  if (!navMain || !on) return;
+  const left = on.offsetLeft, right = left + on.offsetWidth;
+  const viewLeft = navMain.scrollLeft, viewRight = viewLeft + navMain.clientWidth;
+  if (left < viewLeft) navMain.scrollLeft = Math.max(0, left - 12);
+  else if (right > viewRight - 36) navMain.scrollLeft = Math.min(right - navMain.clientWidth + 36, navMain.scrollWidth - navMain.clientWidth);
+}
+revealActiveNav();
 
 async function market() {
   const [tasks, services] = await Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]);
@@ -377,17 +394,17 @@ async function market() {
         h("span", { class: "im-pill-badge" }, h("span", { class: "b-dot" }), "CoDi vía Pey"),
         h("span", { class: "im-pill-badge terra" }, h("span", { class: "b-dot" }), "0% custodia"),
         h("span", { class: "im-pill-badge human" }, h("span", { class: "b-dot" }), "Studio CoDIA"),
-        h("span", { class: "im-pill-badge compute" }, h("span", { class: "b-dot" }), "SHA-256"),
+        h("span", { class: "im-pill-badge compute" }, h("span", { class: "b-dot" }), "Recibo verificable"),
       ),
       h("h1", {}, "Tu tienda lista hoy. Cobros CoDi directos a tu cuenta."),
       h("p", { class: "im-lead" },
         "Digitaliza tu catálogo, inventario y pedidos en minutos con Modo Fácil o con CoDIA. Cada venta se liquida con CoDi vía Pey directo a tu cuenta: ISyMarket nunca retiene ni toca tu dinero."),
       h("div", { class: "im-cta-row" },
-        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda (Modo Fácil) ↗"),
+        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda (Modo Fácil)", icon("arrow")),
         h("a", { class: "btn im-btn-lg", href: "/studio" }, "Abrir Studio con CoDIA"),
       ),
       h("div", { class: "im-hero-sub-row" },
-        h("button", { class: "ghost im-btn-link", onclick: () => route("business") }, "Ir a Mi negocio →"),
+        h("button", { class: "ghost im-btn-link", onclick: () => route("business") }, "Ir a Mi negocio", icon("arrow", "sm")),
         h("div", { class: "im-trust-line" },
           h("span", {}, "Sin código ni comisiones ocultas"),
           h("span", { "aria-hidden": "true" }, "·"),
@@ -405,28 +422,24 @@ async function market() {
     // 00b · INTENT ROUTER: separate the three primary jobs before the live marketplace.
     h("section", { class: "im-intent im-reveal", "aria-labelledby": "intent-title" },
       h("div", { class: "im-intent-head" },
-        h("div", { class: "im-eyebrow" }, "ANTES DE EMPEZAR"),
         h("h2", { id: "intent-title" }, "¿Qué quieres hacer hoy?"),
         h("p", {}, "Elige un camino y te llevamos directo al siguiente paso."),
       ),
       h("div", { class: "im-intent-grid" },
         h("a", { class: "im-intent-card primary", href: "/facil" },
-          h("span", { class: "im-intent-index" }, "01"),
           h("strong", {}, "Vender en línea"),
           h("span", {}, "Crea tu tienda, catálogo y QR en cuatro pasos."),
-          h("b", {}, "Crear mi tienda →"),
+          h("b", {}, "Crear mi tienda", icon("arrow", "sm")),
         ),
         h("button", { type: "button", class: "im-intent-card", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" }) },
-          h("span", { class: "im-intent-index" }, "02"),
           h("strong", {}, "Contratar trabajo"),
           h("span", {}, "Publica un encargo y compara ofertas verificables."),
-          h("b", {}, "Explorar mercado ↓"),
+          h("b", {}, "Ver el mercado", icon("arrow", "sm")),
         ),
         h("button", { type: "button", class: "im-intent-card", onclick: () => route("provider") },
-          h("span", { class: "im-intent-index" }, "03"),
           h("strong", {}, "Ofrecer servicios"),
           h("span", {}, "Publica lo que sabes hacer y recibe oportunidades."),
-          h("b", {}, "Crear perfil →"),
+          h("b", {}, "Crear perfil", icon("arrow", "sm")),
         ),
       ),
     ),
@@ -434,29 +447,24 @@ async function market() {
     // 01 · EDITORIAL 4-PILLAR STRIP (Original cadence + Cuaderno numbered rules)
     h("section", { class: "im-section im-pillars im-reveal" },
       h("div", { class: "im-sec-head" },
-        h("div", { class: "im-eyebrow" }, "01 / DEL MOSTRADOR A TU TIENDA EN LÍNEA"),
         h("h2", {}, "Pensado para comerciantes reales, construido con precisión técnica."),
       ),
       h("div", { class: "im-pillar-grid" },
         h("article", { class: "im-pillar" },
-          h("span", { class: "im-num" }, "01"),
           h("h3", {}, "Modo Fácil en 4 pasos"),
           h("p", {}, "Nombre, estilo con fotos, productos y publicación. Sin tecnicismos, con vista previa en vivo para celular y QR listo para imprimir."),
         ),
         h("article", { class: "im-pillar" },
-          h("span", { class: "im-num" }, "02"),
           h("h3", {}, "Cobro CoDi directo vía Pey"),
-          h("p", {}, "Genera mensajes de cobro QR o push y concilia el pago al recibir el webhook verificado. Cero custodia de fondos en ISyMarket."),
+          h("p", {}, "Genera mensajes de cobro QR o push y concilia el pago cuando el banco confirma. Cero custodia de fondos en ISyMarket."),
         ),
         h("article", { class: "im-pillar" },
-          h("span", { class: "im-num" }, "03"),
           h("h3", {}, "CoDIA + Studio agéntico"),
           h("p", {}, "Pide cambios en español normal, consulta ventas o stock y deja que los agentes propongan borradores; tú decides cuándo publicar."),
         ),
         h("article", { class: "im-pillar" },
-          h("span", { class: "im-num" }, "04"),
           h("h3", {}, "Contratos y catálogo auditables"),
-          h("p", {}, "Versiones inmutables, importación CSV con validación GTIN, derechos de imagen y cadena de auditoría SHA-256."),
+          h("p", {}, "Importa tu catálogo desde una hoja de cálculo, revisa los derechos de tus fotos y conserva un historial que nadie puede reescribir."),
         ),
       ),
     ),
@@ -464,45 +472,44 @@ async function market() {
     // 02 · ECOSISTEMA MODULAR (editorial hairline rows + badges, sin fatiga de cuadros)
     h("section", { class: "im-section im-bento-sec im-reveal" },
       h("div", { class: "im-sec-head" },
-        h("div", { class: "im-eyebrow" }, "02 / ECOSISTEMA MODULAR"),
         h("h2", {}, "Empieza simple hoy, escala a operación completa mañana."),
       ),
       h("div", { class: "im-mod-list" },
         h("a", { class: "im-mod-row", href: "/facil" },
           h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag ochre" }, "01 · SIN CÓDIGO"),
-            h("span", { class: "im-mod-cta" }, "Abrir Modo Fácil ↗"),
+            h("span", { class: "im-mod-tag ochre" }, "Sin código"),
+            h("span", { class: "im-mod-cta" }, "Abrir Modo Fácil", icon("arrow", "sm")),
           ),
           h("h3", {}, "Modo Fácil: tu tienda lista en minutos"),
           h("p", {}, "Asistente guiado paso a paso para fondas, cafeterías, tiendas de barrio y talleres. Sube tus fotos, arma tu menú y comparte tu enlace o QR."),
         ),
         h("a", { class: "im-mod-row", href: "/studio" },
           h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag mint" }, "02 · CODIA + IA"),
-            h("span", { class: "im-mod-cta" }, "Entrar a Studio ↗"),
+            h("span", { class: "im-mod-tag mint" }, "Con CoDIA"),
+            h("span", { class: "im-mod-cta" }, "Entrar a Studio", icon("arrow", "sm")),
           ),
           h("h3", {}, "Studio conversacional"),
           h("p", {}, "Edita diseño, catálogo y plantillas por conversación con vista previa en vivo y aprobación humana obligatoria."),
         ),
         h("button", { type: "button", class: "im-mod-row", onclick: () => route("business") },
           h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag lavender" }, "03 · OPERACIÓN"),
-            h("span", { class: "im-mod-cta" }, "Gestionar negocio →"),
+            h("span", { class: "im-mod-tag lavender" }, "Operación diaria"),
+            h("span", { class: "im-mod-cta" }, "Gestionar negocio", icon("arrow", "sm")),
           ),
           h("h3", {}, "Catálogo, POS y contabilidad"),
           h("p", {}, "Controla inventario, pedidos en mostrador o en línea, recibos y pólizas desde Mi negocio."),
         ),
           h("button", { type: "button", class: "im-mod-row", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" }) },
           h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag blush" }, "04 · MERCADO ABIERTO"),
-            h("span", { class: "im-mod-cta" }, "Explorar encargos ↓"),
+            h("span", { class: "im-mod-tag blush" }, "Avanzado"),
+            h("span", { class: "im-mod-cta" }, "Ver el mercado", icon("arrow", "sm")),
           ),
-          h("h3", {}, "Trabajo de personas, cómputo y agentes"),
-          h("p", {}, "Publica un encargo, compara ofertas, firma los términos exactos y paga con CoDi directo a quien entregó el trabajo."),
+          h("h3", {}, "También puedes encargar trabajo"),
+          h("p", {}, "Si necesitas algo que no vendes tú, publícalo: lo puede tomar otra persona, una máquina o un asistente automático que siempre responde ante una persona responsable. Y si tú sabes hacerlo, puedes ofrecerlo."),
         ),
       ),
       h("div", { class: "im-cap-cloud", "aria-label": "Capacidades incluidas" },
-        ...["QR CoDi + Push", "Importación CSV + GTIN", "POS mostrador", "Webhook SHA-256", "CoDIA en español", "Versiones inmutables", "CSP estricta", "Aprobación humana"].map((label) =>
+        ...["QR CoDi + Push", "Importa tu catálogo (CSV)", "Caja de mostrador", "Pago verificado por el banco", "CoDIA en español", "Historial que no se reescribe", "Contenido aislado", "Aprobación humana"].map((label) =>
           h("span", { class: "im-cap-pill" }, label)),
       ),
     ),
@@ -510,22 +517,21 @@ async function market() {
     // 03 · CONSOLA DARK ARCHITECTURE BAND (open hairline metrics + protocol badges)
     h("section", { class: "im-dark-band im-reveal" },
       h("div", { class: "im-dark-copy" },
-        h("div", { class: "im-eyebrow dark" }, "03 / ARQUITECTURA DE CONFIANZA"),
         h("h2", {}, "ISyMarket amplifica a Pey. Nunca lo sustituye ni retiene tu dinero."),
-        h("p", {}, "Toda la operación comercial vive en un núcleo verificable: DocumentIR compilado con CSP estricta, derechos de activos revisados, cotizaciones autoritativas en servidor y cobros CoDi directos a la cuenta del comercio."),
+        h("p", {}, "Toda tienda publicada sale de un documento que revisas antes de publicar; los derechos de tus fotos se verifican; los precios se calculan en el servidor, no en el navegador; y el cobro CoDi llega directo a la cuenta del comercio."),
         h("div", { class: "im-dark-actions" },
-          h("a", { class: "btn im-btn-signal", href: "/facil" }, "Probar Modo Fácil ahora ↗"),
+          h("a", { class: "btn im-btn-signal", href: "/facil" }, "Probar Modo Fácil ahora", icon("arrow", "sm")),
           h("button", { class: "btn im-btn-dark-ghost", onclick: () => route("publish") }, "Publicar un encargo"),
         ),
         h("div", { class: "im-dark-badges" },
-          ...["DocumentIR", "CSP estricta", "Pey CoDi", "SHA-256"].map((b) => h("span", { class: "im-dark-badge" }, b)),
+          ...["Tu tienda como documento", "Contenido aislado", "CoDi vía Pey", "Recibo verificable"].map((b) => h("span", { class: "im-dark-badge" }, b)),
         ),
       ),
       h("div", { class: "im-dark-stats" },
         h("div", { class: "dark-stat" }, buildOdometer("0%"), h("span", {}, "Custodia de fondos: cobro directo por CoDi vía Pey")),
         h("div", { class: "dark-stat" }, buildOdometer("4 pasos"), h("span", {}, "De cero a tienda publicada con QR en Modo Fácil")),
         h("div", { class: "dark-stat" }, buildOdometer("100%"), h("span", {}, "Aprobación humana explícita antes de publicar o cobrar")),
-        h("div", { class: "dark-stat" }, h("strong", {}, "SHA-256"), h("span", {}, "Integridad en versiones, recibos y bitácora auditable")),
+        h("div", { class: "dark-stat" }, h("strong", {}, "Verificable"), h("span", {}, "Cada versión, recibo y movimiento queda en un historial que no se puede reescribir")),
       ),
     ),
 
@@ -533,7 +539,6 @@ async function market() {
     h("section", { class: "im-section", id: "mercado-vivo" },
       h("div", { class: "im-market-head" },
         h("div", {},
-          h("div", { class: "im-eyebrow" }, "04 / MERCADO EN VIVO"),
           h("h2", {}, "Encargos abiertos y servicios disponibles"),
         ),
         h("div", { class: "row" },
@@ -561,11 +566,10 @@ async function market() {
 
     // 05 · CLOSING EDITORIAL CTA & FOOTER (Cuaderno warmth + Original finish)
     h("section", { class: "im-closing im-reveal" },
-      h("div", { class: "im-eyebrow" }, "SIGUIENTE PASO"),
       h("h2", {}, "Lleva tu negocio a internet hoy, sin perder el control."),
       h("p", {}, "Arma tu tienda paso a paso en Modo Fácil o diseña junto a CoDIA en Studio."),
       h("div", { class: "im-cta-row center" },
-        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda gratis ↗"),
+        h("a", { class: "btn primary im-btn-lg", href: "/facil" }, "Crear mi tienda gratis", icon("arrow")),
         h("a", { class: "btn im-btn-lg", href: "/studio" }, "Explorar Studio IA"),
       ),
     ),
@@ -601,8 +605,8 @@ function publish() {
     h("label", {}, h("span", {}, "Criterios de aceptación ", h("span", { class: "hint" }, "(uno por línea)")), h("textarea", { name: "criteria" })),
     h("label", {}, h("span", {}, "El entregable debe contener ", h("span", { class: "hint" }, "(aceptación híbrida o automática)")), h("input", { name: "contains" })),
     h("label", {}, "Restricciones", h("input", { name: "constraints" })),
-    h("div", {}, h("button", { class: "primary", disabled: !token() }, token() ? "Publicar" : "Crea una cuenta primero")));
-  page(h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Nuevo encargo"), h("h1", {}, "Publicar encargo"), h("p", {}, "Describe qué necesitas y cómo vas a aceptarlo. Las ofertas llegan aquí; tú eliges.")), f);
+    h("div", {}, token() ? h("button", { class: "primary" }, "Publicar") : h("button", { class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta y publicar")));
+  page(h("div", { class: "page-head" }, h("h1", {}, "Publicar encargo"), h("p", {}, "Describe qué necesitas y cómo vas a aceptarlo. Las ofertas llegan aquí; tú eliges.")), f);
 }
 
 async function task(id) {
@@ -638,9 +642,9 @@ async function task(id) {
 }
 
 async function contracts() {
-  if (!token()) return needAccount();
+  if (!token()) return needAccount("Mis contratos", "Aquí aparecen los contratos que firmas como comprador o proveedor.");
   const list = await api("GET", "/v1/contracts");
-  page(h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Contratos"), h("h1", {}, "Mis contratos")),
+  page(h("div", { class: "page-head" }, h("h1", {}, "Mis contratos")),
     list.length ? h("div", { class: "grid" }, list.map((c) => h("div", { class: "card click", role: "link", tabindex: "0", onclick: () => route("contract", c.id), onkeydown: goKey(() => route("contract", c.id)) },
       h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "meta" }, c.task_title || c.title || c.scope?.title || "Contrato de trabajo"), h("div", { class: "hash", style: "margin-top:8px" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "ninguna", " · última ", c.latest_version))))
     : h("div", { class: "empty" }, h("b", {}, "Sin contratos"), h("span", {}, "Aparecen cuando eliges una oferta o te eligen a ti.")));
@@ -687,10 +691,10 @@ async function contract(id) {
 }
 
 async function provider() {
-  if (!token()) return needAccount();
+  if (!token()) return needAccount("Ser proveedor", "Un perfil es tu negocio o tu servicio; un agente o recurso de cómputo siempre queda a tu nombre.");
   const me = await api("GET", "/v1/me");
   page(
-    h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Proveedor"), h("h1", {}, "Ser proveedor"), h("p", {}, "Un perfil es tu negocio o tu servicio. Un agente o recurso de cómputo siempre queda a tu nombre: tú eres la persona responsable.")),
+    h("div", { class: "page-head" }, h("h1", {}, "Ser proveedor"), h("p", {}, "Un perfil es tu negocio o tu servicio. Un agente o recurso de cómputo siempre queda a tu nombre: tú eres la persona responsable.")),
     h("h2", {}, "Mis perfiles de proveedor"),
     me.providers.length ? h("div", { class: "grid" }, me.providers.map((p) => h("div", { class: "card" }, kind(p.kind), h("h3", {}, p.display_name), h("div", { class: "hash" }, p.id)))) : h("div", { class: "empty" }, h("b", {}, "Todavía no ofreces nada"), h("span", {}, "Crea tu primer perfil abajo.")),
     h("h2", {}, "Nuevo perfil"),
@@ -718,10 +722,10 @@ const THEMES = { conversion: "Conversión", "clean-commerce": "Comercio limpio",
 const slugify = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
 async function business() {
-  if (!token()) return needAccount();
+  if (!token()) return needAccount("Mi negocio", "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi.");
   const [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
   const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
-  const head = h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Mi negocio"), h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea"),
+  const head = h("div", { class: "page-head" }, h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea"),
     h("p", {}, "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi. Tú revisas cada versión antes de publicarla."));
   const cards = h("div", { class: "sites" }, sites.map((s) => h("div", { class: "card click site-card", role: "link", tabindex: "0", onclick: () => route("site", s.id), onkeydown: goKey(() => route("site", s.id)) },
     h("div", { class: "spread" }, state(s.status), icon("arrow")),
