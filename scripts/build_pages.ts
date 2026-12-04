@@ -109,7 +109,10 @@ const demoProducts: ProductRow[] = [
   { sku: "AGUA", name: "Agua de horchata", price_cents: 3500, category: "Bebidas", description: "Medio litro con canela", image_url: "" },
 ];
 const doc = migrateSpecToDocument(demoSpec);
-const storeHtml = compileDocumentToHtml(doc, demoSpec, demoProducts, "../../tienda.html?slug=tacos-lupe");
+const storeHtml = compileDocumentToHtml(doc, demoSpec, demoProducts, "../../tienda.html?slug=tacos-lupe").replace(
+  "</head>",
+  '<link rel="icon" href="../../icon.svg" type="image/svg+xml">\n</head>',
+);
 mkdirSync(join(outDir, "s/tacos-lupe"), { recursive: true });
 writeFileSync(join(outDir, "s/tacos-lupe/index.html"), storeHtml);
 

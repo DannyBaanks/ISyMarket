@@ -7,6 +7,7 @@
 **Tiendas sin custodia, Studio conversacional con CoDIA y mercado abierto de personas, cómputo y agentes — con cobros CoDi directos vía Pey.**
 
 <p>
+  <a href="https://dannybaanks.github.io/ISyMarket/"><img alt="Demo en vivo" src="https://img.shields.io/badge/demo_en_vivo-GitHub_Pages-0d5c50?style=flat-square" /></a>
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun_%2B_TypeScript-0d5c50?style=flat-square" />
   <img alt="Pruebas" src="https://img.shields.io/badge/tests-197_pass_%2F_0_fail_(28_files)-1d6f46?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/tsc_--noEmit-0_errors-0d5c50?style=flat-square" />
@@ -16,6 +17,7 @@
 </p>
 
 <p>
+  <a href="#demo-en-vivo"><strong>Demo en vivo</strong></a> ·
   <a href="#capacidades">Capacidades</a> ·
   <a href="#galeria">Galería</a> ·
   <a href="#inicio-rapido">Inicio rápido</a> ·
@@ -37,6 +39,23 @@
   <br />
   <sub><em>Captura directa en Chromium @2x (1440×900, tema oscuro, entorno local <code>PEY_MODE=fixture</code> · 2026-12-03).</em></sub>
 </div>
+
+---
+
+<a id="demo-en-vivo"></a>
+## Demo interactiva en vivo (GitHub Pages)
+
+Prueba todas las superficies directamente en el navegador sin instalar nada en **[https://dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/)**:
+
+| Superficie | URL directa | Qué puedes probar |
+|---|---|---|
+| **Inicio y mercado abierto** | [dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/) | Portada, publicación de encargos, contratos y telemetría de 0% custodia. |
+| **Modo Fácil (4 pasos)** | [dannybaanks.github.io/ISyMarket/facil.html](https://dannybaanks.github.io/ISyMarket/facil.html) | Constructor guiado con vista previa móvil/escritorio en tiempo real y edición en español. |
+| **Studio IA + CoDIA** | [dannybaanks.github.io/ISyMarket/studio.html](https://dannybaanks.github.io/ISyMarket/studio.html) | Editor conversacional sobre DocumentIR, plantillas rápidas y vista previa dividida. |
+| **Tienda publicada (DocumentIR)** | [dannybaanks.github.io/ISyMarket/s/tacos-lupe/](https://dannybaanks.github.io/ISyMarket/s/tacos-lupe/) | Sitio estático compilado por `compileDocumentToHtml` (Tacos Doña Lupe). |
+| **Checkout y QR CoDi (fixture)** | [dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe](https://dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe) | Carrito → pedido → generación de QR CoDi sintético → **Simular pago** → `Pagado` y recibo JSON. |
+
+> **Transparencia de la demo estática:** la versión publicada en GitHub Pages se compila con [`scripts/build_pages.ts`](scripts/build_pages.ts) y ejecuta un shim determinista en navegador ([`scripts/pages_demo_shim.js`](scripts/pages_demo_shim.js)) con estado local en `localStorage` y pagos sintéticos (`fixture`); no realiza cobros reales ni requiere backend.
 
 ---
 
@@ -180,6 +199,7 @@ bun run src/mcp/workbench_stdio.ts
 | Interfaz responsive (escritorio `1440×900` y móvil `390×844`) | `PASS` | Verificado en Chromium sobre `/`, `/facil` y `/studio`: `overflow: false`, `0` errores de consola, `prefers-reduced-motion` respetado. |
 | Seguridad XSS / CSP y auditoría | `PASS` | [evidence/audit_fixes_20261203/RESULT.md](evidence/audit_fixes_20261203/RESULT.md) · `evidence/security/xss/` · `scripts/security_evidence.sh`. |
 | Flujo de cobro CoDi sintético (`PEY_MODE=fixture`) | `PASS` | `scripts/demo_payment_fixture.ts` + capturas en `evidence/phase2_ui/` y `evidence/phase4_ui/`. |
+| Demo interactiva estática en GitHub Pages (`github.io`) | `PASS` | Publicada en [`https://dannybaanks.github.io/ISyMarket/`](https://dannybaanks.github.io/ISyMarket/) vía `.github/workflows/pages.yml`; verificada en Chromium sobre las 5 rutas y flujo completo carrito → QR CoDi → `Pagado` (fixture en navegador). |
 | Liquidación financiera productiva con Pey / Banxico | `NOT_DEMONSTRATED` | No se ha ejecutado un cobro real con dinero productivo; todas las confirmaciones de demo corresponden a `PEY_MODE=fixture`. |
 
 **Documentación técnica completa:**
