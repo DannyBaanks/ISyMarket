@@ -460,7 +460,7 @@ function safeCssColor(hex, fallback = "#0f766e") {
 function safeImgUrl(url) {
   const u = String(url || "").trim();
   if (!u) return "";
-  if (u.startsWith("/media/") || u.startsWith("https://") || u.startsWith("data:image/")) return u;
+  if (u.startsWith("/media/") || /^https?:\/\//i.test(u) || /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(u)) return u;
   return "";
 }
 

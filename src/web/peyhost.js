@@ -15,6 +15,7 @@
   async function req(api, method, path, body, orderId) {
     const base = cleanBase(api);
     const headers = { "content-type": "application/json" };
+    if (method === "POST") headers["idempotency-key"] = `web-${global.crypto?.randomUUID?.() || Date.now().toString(36)}`;
     if (orderId) {
       const tok = getToken(orderId);
       if (tok) headers["x-order-token"] = tok;

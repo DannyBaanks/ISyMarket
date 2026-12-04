@@ -13,6 +13,7 @@
 </head>
 <body>
 <header class="app-header">
+  <a class="sr skip-link" href="#view">Saltar al contenido</a>
   <div class="bar">
     <a class="brand" href="/" aria-label="ISyMarket, inicio">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -24,7 +25,7 @@
       <span>ISy<b>Market</b></span>
     </a>
     <nav class="main" aria-label="Secciones">
-      <button data-view="market" class="on">Inicio</button>
+      <button data-view="market" class="on" aria-current="page">Inicio</button>
       <button data-view="publish">Publicar encargo</button>
       <button data-view="contracts">Mis contratos</button>
       <button data-view="provider">Ser proveedor</button>
@@ -34,13 +35,15 @@
       <a href="/studio" class="nav-link-studio">Studio IA</a>
       <a href="/facil" class="nav-cta-facil">Crear mi tienda</a>
       <select id="account" aria-label="Cuenta activa"></select>
-      <button id="signup" class="ghost" title="Crear una cuenta de demostración">Nueva cuenta</button>
+      <button id="signup" class="ghost" title="Crear una cuenta de demostración" aria-label="Crear nueva cuenta">Nueva cuenta</button>
     </div>
   </div>
 </header>
-<div class="banner" id="mode-banner" role="note">Cargando…</div>
-<main id="view"></main>
-<div id="toast" role="status" aria-live="polite"></div>
+<div class="banner" id="mode-banner" role="region" aria-label="Estado de pagos">Cargando…</div>
+<main id="view" tabindex="-1"></main>
+<div role="region" aria-label="Notificaciones">
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
 <script src="app.js" type="module"></script>
 </body>
 </html>

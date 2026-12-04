@@ -54,8 +54,10 @@ function toast(msg, kind = "") {
   const t = $("#toast");
   t.textContent = msg;
   t.className = "show " + kind;
+  t.setAttribute("role", kind === "error" ? "alert" : "status");
+  t.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.className = kind), kind === "error" ? 6000 : 3200);
+  toastTimer = setTimeout(() => { t.className = kind; t.textContent = ""; }, kind === "error" ? 6000 : 3200);
 }
 
 /** Modal confirmation for outward-facing or destructive actions. Focus starts on Cancel. */
@@ -79,7 +81,7 @@ async function api(method, path, body) {
   if (token()) headers.authorization = "Bearer " + token();
   if (method === "POST") headers["idempotency-key"] = "web-" + crypto.randomUUID();
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json();
+  const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error?.message || r.statusText); e.code = j.error?.code; e.status = r.status; throw e; }
   return j;
 }
@@ -92,7 +94,9 @@ const run = (fn) => async (e) => {
   try { await fn(e); } catch (err) { toast(err.message, "error"); } finally { btn?.removeAttribute("aria-busy"); }
 };
 const formData = (f) => Object.fromEntries(new FormData(f).entries());
-const openPreview = (url) => window.open(url, "_blank", "noopener");
+const safeUrl = (url) => /^https:\/\//i.test(String(url || "")) ? String(url) : null;
+const normalizeQrImage = (value) => /^data:image\/(?:png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/.test(String(value || "")) ? String(value) : /^[A-Za-z0-9+/=]+$/.test(String(value || "")) ? "data:image/png;base64," + value : null;
+const openPreview = (url) => { const safe = safeUrl(url); if (safe) window.open(safe, "_blank", "noopener"); else toast("La vista previa no tiene un enlace válido", "error"); };
 const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${v.n}: abrí su vista previa en otra pestaña` : `Versión ${v.n} lista: se abrió la vista previa en otra pestaña`);
 
 // ---------- accounts ----------
@@ -122,11 +126,13 @@ async function route(name = current, arg, opts) {
   for (const f of cleanup.splice(0)) { try { f(); } catch {} }
   current = name;
   const top = { task: "market", contract: "contracts", site: "business" }[name] || name;
-  document.querySelectorAll("nav.main button").forEach((b) => { b.classList.toggle("on", b.dataset.view === top); b.toggleAttribute("aria-current", b.dataset.view === top); });
+  document.querySelectorAll("nav.main button").forEach((b) => { const on = b.dataset.view === top; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   try {
     await ({ market, publish, contracts, provider, task, contract, business, site })[name](arg, opts);
+    document.title = ({ market: "Inicio", publish: "Publicar encargo", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio" }[name] || "ISyMarket") + " — ISyMarket";
+    if (!opts?.initial) view.focus({ preventScroll: true });
   } catch (err) {
-    fill(view, h("div", { class: "empty enter" }, icon("alert", "lg"), h("b", {}, "No pudimos cargar esta pantalla"), h("span", {}, err.message), h("button", { onclick: () => route(name, arg, opts) }, "Reintentar")));
+    fill(view, h("div", { class: "empty enter" }, icon("alert", "lg"), h("b", {}, "No pudimos cargar esta pantalla"), h("span", {}, err.message), h("button", { onclick: () => route(name, arg, opts ? { ...opts, initial: false } : undefined) }, "Reintentar")));
   }
 }
 const askLeave = () => confirmDialog({ title: "Tienes cambios sin guardar", body: "Si sales ahora, se pierden.", confirm: "Salir sin guardar", danger: true });
@@ -184,7 +190,9 @@ const REDUCED_MOTION = () => window.matchMedia?.("(prefers-reduced-motion: reduc
 let activeFieldCleanup = null;
 
 function buildOdometer(text) {
-  const wrap = h("strong", { "aria-label": text });
+  const wrap = h("strong", {}, h("span", { class: "sr" }, text));
+  const visual = h("span", { "aria-hidden": "true" });
+  wrap.append(visual);
   let digitIdx = 0;
   for (const ch of String(text)) {
     if (ch >= "0" && ch <= "9") {
@@ -193,10 +201,10 @@ function buildOdometer(text) {
       );
       strip.style.setProperty("--odo-val", ch);
       strip.style.setProperty("--odo-delay", `${digitIdx * 65}ms`);
-      wrap.append(h("span", { class: "odo-digit" }, strip));
+      visual.append(h("span", { class: "odo-digit" }, strip));
       digitIdx += 1;
     } else {
-      wrap.append(document.createTextNode(ch));
+      visual.append(document.createTextNode(ch));
     }
   }
   return wrap;
@@ -212,7 +220,9 @@ function mountMagneticField() {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const isDark = () => window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? false;
+  const darkQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
+  let isDark = darkQuery?.matches ?? false;
+  const onColorScheme = (e) => { isDark = e.matches; };
   const darkPalette = ["#47e59a", "#3a8ef5", "#a78bfa", "#f5b841", "#fb7185"];
   const lightPalette = ["#0d5c50", "#3277ff", "#614efa", "#a64b2a", "#1e9b74"];
   let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
@@ -244,7 +254,7 @@ function mountMagneticField() {
   const draw = (t) => {
     ctx.clearRect(0, 0, w, hgt);
     const time = t * 0.001;
-    const dark = isDark();
+    const dark = isDark;
     const palette = dark ? darkPalette : lightPalette;
 
     if (!pointerActive) {
@@ -288,7 +298,7 @@ function mountMagneticField() {
       ctx.save();
       ctx.translate(p.x + Math.cos(angle) * push, p.y + Math.sin(angle) * push);
       ctx.rotate(angle);
-      ctx.globalAlpha = (dark ? 0.14 : 0.12) + strength * (dark ? 0.62 : 0.54);
+      ctx.globalAlpha = (dark ? 0.09 : 0.07) + strength * (dark ? 0.42 : 0.38);
       ctx.fillStyle = palette[p.ci];
       ctx.beginPath();
       ctx.roundRect(-len * 0.5, -thick * 0.5, len, thick, thick * 0.5);
@@ -318,6 +328,7 @@ function mountMagneticField() {
   document.addEventListener("pointerleave", onLeave, { passive: true });
   window.addEventListener("resize", onResize, { passive: true });
   document.addEventListener("visibilitychange", onVis);
+  darkQuery?.addEventListener("change", onColorScheme);
 
   if (REDUCED_MOTION()) draw(0);
   else raf = requestAnimationFrame(loop);
@@ -328,6 +339,7 @@ function mountMagneticField() {
     document.removeEventListener("pointerleave", onLeave);
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVis);
+    darkQuery?.removeEventListener("change", onColorScheme);
   };
 }
 
@@ -451,7 +463,7 @@ async function market() {
           h("h3", {}, "Catálogo, POS y contabilidad"),
           h("p", {}, "Controla inventario, pedidos en mostrador o en línea, recibos y pólizas desde Mi negocio."),
         ),
-        h("button", { type: "button", class: "im-mod-row", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: "smooth" }) },
+          h("button", { type: "button", class: "im-mod-row", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" }) },
           h("div", { class: "im-mod-top" },
             h("span", { class: "im-mod-tag blush" }, "04 · MERCADO ABIERTO"),
             h("span", { class: "im-mod-cta" }, "Explorar encargos ↓"),
@@ -534,6 +546,7 @@ async function market() {
     ),
   );
   mountMagneticField();
+  cleanup.push(() => { activeFieldCleanup?.(); activeFieldCleanup = null; document.getElementById("im-bg-field")?.remove(); });
   attachScrollReveals(document.getElementById("view"));
 }
 
@@ -600,7 +613,7 @@ async function contracts() {
   const list = await api("GET", "/v1/contracts");
   page(h("div", { class: "page-head" }, h("div", { class: "eyebrow" }, "Contratos"), h("h1", {}, "Mis contratos")),
     list.length ? h("div", { class: "grid" }, list.map((c) => h("div", { class: "card click", role: "link", tabindex: "0", onclick: () => route("contract", c.id), onkeydown: goKey(() => route("contract", c.id)) },
-      h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "hash", style: "margin-top:8px" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "ninguna", " · última ", c.latest_version))))
+      h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "meta" }, c.task_title || c.title || c.scope?.title || "Contrato de trabajo"), h("div", { class: "hash", style: "margin-top:8px" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "ninguna", " · última ", c.latest_version))))
     : h("div", { class: "empty" }, h("b", {}, "Sin contratos"), h("span", {}, "Aparecen cuando eliges una oferta o te eligen a ti.")));
 }
 
@@ -702,6 +715,7 @@ async function business() {
 function createSite(me) {
   let proposedProducts = [];
   const form = h("form", { class: "stack", id: "site-form", onsubmit: run(async (e) => { const d = formData(e.target);
+      if (d.accent && !/^#[0-9a-fA-F]{6}$/.test(d.accent)) throw new Error("El color debe tener la forma #rrggbb");
       const r = await api("POST", "/v1/sites", { provider_id: d.provider_id, slug: d.slug, name: d.name, tagline: d.tagline, about: d.about, theme: d.theme, accent: d.accent || null, contact: { whatsapp: d.whatsapp, email: d.email, address: d.address } });
       if (proposedProducts.length) await api("POST", `/v1/sites/${r.id}/products`, { products: proposedProducts });
       toast("Sitio creado como borrador. Siguiente: genera la vista previa."); route("site", r.id); }) },
@@ -776,8 +790,8 @@ async function site(id, opts = {}) {
         h("button", { class: "primary", onclick: generate }, icon("eye"), "Generar vista previa"),
         pending && h("button", { onclick: () => publishVersion(ctx, pending) }, icon("publish"), `Publicar versión ${pending.n}`)),
       h("div", { class: "links" },
-        s.published_version ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : h("span", { class: "meta" }, "Tu sitio y tu página de pedidos aparecen al publicar."),
-        s.published_version && h("a", { href: s.order_url, target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"))),
+        s.published_version && safeUrl(s.url) ? h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : h("span", { class: "meta" }, "Tu sitio y tu página de pedidos aparecen al publicar."),
+        s.published_version && safeUrl(s.order_url) && h("a", { href: safeUrl(s.order_url), target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"))),
     vit.el);
 
   const panel = h("div", { role: "tabpanel", id: "site-panel", tabindex: "-1" });
@@ -892,18 +906,20 @@ function catalogTab(ctx, vit) {
   const dl = h("datalist", { id: "cats" }, categories.map((c) => h("option", { value: c })));
   function rowEl(r) {
     const err = (k) => r.errors?.[k];
+    const errorId = (k) => `product-${Math.max(0, rows.indexOf(r))}-${k}-error`;
     const label = r.name || "producto nuevo";
     let skuEl = null;
     const thumb = h("div", { class: "thumb", "aria-hidden": "true" });
     const paintThumb = () => fill(thumb, /^https:\/\//.test(r.image_url) ? h("img", { src: r.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
     const inp = (k, attrs) => {
-      const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null });
+      const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null, "aria-describedby": err(k) ? errorId(k) : null });
       el.addEventListener("input", () => {
         r[k] = el.value;
         if (k === "name" && !r.skuTouched && skuEl) { r.sku = slugify(el.value).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
         if (k === "sku") r.skuTouched = true;
         if (k === "image_url" || k === "name") paintThumb();
         el.classList.remove("is-invalid");
+        el.removeAttribute("aria-invalid");
         syncBar();
       });
       return el;
@@ -912,16 +928,16 @@ function catalogTab(ctx, vit) {
     skuEl = inp("sku", { class: "sku", "aria-label": `Clave de ${label}`, placeholder: "CLAVE", maxlength: 32, spellcheck: "false", disabled: r.state === "removed" });
     const more = h("div", { class: "more", hidden: !err("image_url") },
       h("label", {}, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
-      h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }), err("image_url") && h("span", { class: "field-error" }, err("image_url"))));
+      h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }), err("image_url") && h("span", { id: errorId("image_url"), class: "field-error" }, err("image_url"))));
     const removed = r.state === "removed";
     return h("div", { class: `prow ${r.state === "added" ? "added" : ""} ${removed ? "removed" : ""}`, onfocusin: () => vit.focus(live().indexOf(r)) },
       thumb,
       h("div", { class: "main" },
         inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80, disabled: removed }),
-        h("div", { class: "sub" }, skuEl, err("sku") && h("span", { class: "field-error" }, err("sku"))),
-        err("name") && h("span", { class: "field-error" }, err("name"))),
+        h("div", { class: "sub" }, skuEl, err("sku") && h("span", { id: errorId("sku"), class: "field-error" }, err("sku"))),
+        err("name") && h("span", { id: errorId("name"), class: "field-error" }, err("name"))),
       h("div", { class: "cat" }, inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40, disabled: removed })),
-      h("div", { class: "price" }, h("div", { class: "input-affix" }, h("span", {}, "$"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00", disabled: removed })), err("price") && h("span", { class: "field-error" }, err("price"))),
+      h("div", { class: "price" }, h("div", { class: "input-affix" }, h("span", {}, "$"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00", disabled: removed })), err("price") && h("span", { id: errorId("price"), class: "field-error" }, err("price"))),
       h("div", { class: "ops" },
         !removed && h("button", { class: "ghost icon-only", "aria-label": `Más detalles de ${label}`, "aria-expanded": String(!more.hidden), onclick: (e) => { more.hidden = !more.hidden; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, icon("more")),
         !removed && h("button", { class: "ghost icon-only danger", "aria-label": `Quitar ${label}`, onclick: () => {
@@ -1189,6 +1205,7 @@ function tillTab(ctx) {
   const lines = h("div", { class: "lines" });
   const total = h("div", { class: "total" }, fmtMoney(0));
   const sale = h("div");
+  const chargeButtons = [];
   const sum = () => [...ticket].reduce((t, [sku, q]) => t + q * (s.products.find((p) => p.sku === sku)?.price_cents || 0), 0);
   const paint = () => {
     fill(lines, [...ticket].map(([sku, q]) => { const p = s.products.find((x) => x.sku === sku); return h("div", {}, h("span", {}, `${q} × ${p.name}`), h("span", { class: "row" }, money(q * p.price_cents), h("button", { class: "ghost icon-only", "aria-label": `Quitar un ${p.name}`, onclick: () => { q > 1 ? ticket.set(sku, q - 1) : ticket.delete(sku); paint(); } }, icon("x", "sm")))); }),
@@ -1198,25 +1215,35 @@ function tillTab(ctx) {
   };
   amount.addEventListener("input", paint);
   const charge = (method) => run(async () => {
-    const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value };
-    if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
-    const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
-    const r = await api("POST", `/v1/orders/${o.order.id}/pay`, method === "PN" ? { method, phone_number: phone.value.replace(/\D/g, "") } : { method });
-    showSale(r);
+    if (method === "PN" && !/^\d{10}$/.test(phone.value.replace(/\D/g, ""))) { toast("Escribe un celular de 10 dígitos", "error"); return; }
+    chargeButtons.forEach((button) => { button.disabled = true; });
+    try {
+      const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value };
+      if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
+      const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
+      const r = await api("POST", `/v1/orders/${o.order.id}/pay`, method === "PN" ? { method, phone_number: phone.value.replace(/\D/g, "") } : { method });
+      showSale(r);
+    } finally { chargeButtons.forEach((button) => { button.disabled = false; }); }
   });
   const showSale = (o) => {
     const p = o.payment || {};
+    const qr = normalizeQrImage(p.qr_image);
     fill(sale, h("div", { class: "ticket", style: "margin-top:16px" },
       h("div", { class: "spread" }, state(o.status), money(o.total_cents)),
-      p.qr_image && o.status === "OPEN" ? h("img", { class: "qr", src: p.qr_image, alt: "QR CoDi" }) : null,
+      qr && o.status === "OPEN" ? h("img", { class: "qr", src: qr, alt: "QR CoDi" }) : null,
       p.method === "PN" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Se envió la solicitud CoDi al celular del cliente.") : null,
       p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Link de pago con tarjeta: ", p.link_url) : null,
       o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey") : h("div", { class: "row" },
         h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, "Consultar a pey"),
-        !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (fixture)"))));
+        !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (modo prueba)"))));
   };
   paint();
   const ORDER = { OPEN: "Pendiente", PAID: "Pagado", CANCELLED: "Cancelado" };
+  const ordersView = orders.length
+    ? h("div", { class: "table-wrap" }, h("table", { class: "orders" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", { style: "text-align:right" }, "Total"))),
+        h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", { class: "num" }, money(o.total_cents)))))))
+    : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página."));
   return h("section", {},
     h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Caja"), h("p", {}, "Cobra en el mostrador con CoDi. El dinero va directo a la cuenta del negocio; un cobro sólo cuenta como pagado cuando pey lo confirma."))),
     off ? h("p", { class: "notice" }, icon("lock"), "Los cobros están apagados en este servidor: puedes preparar el ticket, pero no cobrar.") : !CONFIG.payments_real ? h("p", { class: "fixture" }, "Modo prueba: los cobros son simulados y no se mueve dinero.") : null,
@@ -1225,14 +1252,9 @@ function tillTab(ctx) {
         s.products.length ? h("div", { class: "quick" }, s.products.map((p) => h("button", { "aria-label": `Agregar ${p.name} al ticket`, onclick: () => { ticket.set(p.sku, (ticket.get(p.sku) || 0) + 1); paint(); } }, h("b", {}, p.name), money(p.price_cents)))) : h("p", { class: "meta" }, "Agrega productos en «Catálogo» para cobrarlos con un toque."),
         h("div", { class: "fields" }, h("label", {}, "Monto libre", h("div", { class: "input-affix" }, h("span", {}, "$"), amount)), h("label", {}, "Concepto", concept))),
       h("div", {}, h("div", { class: "ticket" }, h("div", { class: "eyebrow" }, "Ticket"), lines, total,
-        h("div", { class: "pay-methods" },
-          h("button", { class: "primary", disabled: off, onclick: charge("QR") }, icon("qr"), "Cobrar con QR CoDi"),
-          h("div", { class: "row", style: "flex-wrap:nowrap" }, phone, h("button", { disabled: off, onclick: charge("PN"), style: "white-space:nowrap" }, icon("phone"), "Enviar al celular")),
-          h("button", { class: "ghost", disabled: off, onclick: charge("LINK") }, icon("card"), "Link de pago con tarjeta"))), sale)),
-    h("h2", {}, "Pedidos"),
-    orders.length ? h("div", { class: "table-wrap" }, h("table", { class: "orders" }, h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", { style: "text-align:right" }, "Total"))),
-      h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", { class: "num" }, money(o.total_cents)))))))
-      : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página.")));
+      h("div", { class: "pay-methods" },
+          (() => { const qrButton = h("button", { class: "primary", disabled: off, onclick: charge("QR") }, icon("qr"), "Cobrar con QR CoDi"); const pn = h("button", { disabled: off, onclick: charge("PN"), style: "white-space:nowrap" }, icon("phone"), "Enviar al celular"); const link = h("button", { class: "ghost", disabled: off, onclick: charge("LINK") }, icon("card"), "Link de pago con tarjeta"); chargeButtons.push(qrButton, pn, link); return [qrButton, h("div", { class: "row", style: "flex-wrap:nowrap" }, phone, pn), link]; })()), sale))),
+    h("h2", {}, "Pedidos"), ordersView);
 }
 
 // ---- operational ledger & licensed assets (M1-M4)
@@ -1291,7 +1313,7 @@ async function ledgerTab(ctx) {
     h("div", { class: "grid" },
       kpi("Vendido (pedidos)", fmtMoney(m.ordered_cents), "Importe de órdenes registradas"),
       kpi("Cobrado confirmado", fmtMoney(m.collected_confirmed_cents), "Liquidado por pey real", "ok"),
-      kpi("Cobrado simulado", fmtMoney(m.collected_simulated_cents), "Pagos de prueba (fixture)", "warn"),
+      kpi("Cobrado simulado", fmtMoney(m.collected_simulated_cents), "Pagos de prueba", "warn"),
       kpi("Por cobrar", fmtMoney(m.receivable_cents), "Pedidos abiertos pendientes"),
       kpi("Costo de ventas conocido", fmtMoney(m.known_cogs_cents), `Cobertura de costos: ${summary.cost_coverage}`),
       kpi("Utilidad bruta", m.gross_profit_cents === null ? "No estimada" : fmtMoney(m.gross_profit_cents), m.gross_profit_cents === null ? "Faltan costos en uno o más productos" : "Sólo con cobertura completa de costos")),
@@ -1322,7 +1344,7 @@ async function paymentPanel(c) {
   if (CONFIG.payments_mode === "off") return box.append(h("p", { class: "notice" }, "Los cobros no están configurados en este servidor. Aceptado no es lo mismo que pagado.")), box;
   const pays = await api("GET", `/v1/contracts/${c.id}/payments`);
   const open = [...pays].reverse().find((p) => !["FAILED", "EXPIRED"].includes(p.status));
-  if (!CONFIG.payments_real) box.append(h("p", { class: "fixture" }, "MODO FIXTURE · cobros sintéticos · no se mueve dinero"));
+  if (!CONFIG.payments_real) box.append(h("p", { class: "fixture" }, "MODO PRUEBA · cobros sintéticos · no se mueve dinero"));
   if (!open) {
     if (c.your_role !== "BUYER") return box.append(h("p", { class: "meta" }, "Esperando a que el comprador genere el cobro.")), box;
     box.append(h("p", { class: "meta", style: "margin:0" }, "El trabajo fue aceptado. Paga directo a la cuenta del proveedor desde tu app bancaria: ISyMarket no recibe ni guarda el dinero."),
@@ -1332,27 +1354,35 @@ async function paymentPanel(c) {
         h("button", { onclick: run(async () => { await api("POST", `/v1/contracts/${c.id}/payments`, { method: "PN", phone_number: $("#pn-phone").value.trim() }); route("contract", c.id); }) }, icon("phone"), "Enviar cobro a mi celular")));
     return box;
   }
+  const paymentState = h("div", {});
+  box.append(paymentState);
+  let lastStatus = "";
+  const terminal = (status) => ["CONFIRMED", "FAILED", "EXPIRED"].includes(status);
+  const renderPayment = async (p) => {
+    fill(paymentState, h("div", { class: "row" }, state(p.status), money(p.amount_cents), h("span", { class: "meta" }, PAY_LABEL[p.status] || p.status)));
+    const qr = normalizeQrImage(p.qr_image);
+    if (qr && ["REQUESTED", "AWAITING_BANK"].includes(p.status) && c.your_role === "BUYER") paymentState.append(h("img", { class: "qr", src: qr, alt: "QR CoDi para pagar" }), h("p", { class: "meta", style: "margin:0" }, "Escanéalo con la app de tu banco (sección CoDi). Vence ", new Date(p.expires_at).toLocaleTimeString("es-MX")));
+    if (p.method === "PN" && p.status === "REQUESTED") paymentState.append(h("p", { class: "meta" }, "Revisa la notificación CoDi en la app de tu banco y apruébala."));
+    if (!terminal(p.status)) paymentState.append(h("div", { class: "row" }, h("button", { onclick: run(async () => { await api("POST", `/v1/payments/${p.id}/refresh`); renderPayment(await api("GET", `/v1/payments/${p.id}`)); }) }, "Consultar a pey"), !CONFIG.payments_real && c.your_role === "BUYER" && ["REQUESTED", "AWAITING_BANK"].includes(p.status) && h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/dev/fixture/payments/${p.id}/pay`); toast("Modo prueba: webhook firmado entregado"); renderPayment(await api("GET", `/v1/payments/${p.id}`)); }) }, "Simular pago del banco (modo prueba)")));
+    if (p.status === "CONFIRMED") { const r = await api("GET", `/v1/payments/${p.id}/receipt`); paymentState.append(h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey (webhook verificado + consulta de la transacción)."), h("div", { class: "hash" }, "transacción pey ", r.receipt.pey.transaction_id), h("div", { class: "hash" }, "recibo sha256 ", r.receipt_sha256), h("details", {}, h("summary", {}, "Recibo (JSON canónico)"), h("pre", {}, JSON.stringify(r.receipt, null, 2)))); }
+    if (p.anomalies?.length) paymentState.append(h("div", { class: "untrusted" }, h("b", {}, "Anomalías registradas"), h("ul", {}, p.anomalies.map((a) => h("li", {}, `${a.kind}: ${a.detail}`)))));
+  };
+  const poll = async (delay = 5000) => {
+    if (current !== "contract" || document.hidden) return;
+    const next = await api("GET", `/v1/payments/${open.id}`).catch(() => null);
+    if (!next) return;
+    if (next.status !== lastStatus) { lastStatus = next.status; await renderPayment(next); }
+    if (!terminal(next.status)) { const timer = setTimeout(() => poll(Math.min(delay * 1.7, 30000)), delay); cleanup.push(() => clearTimeout(timer)); }
+  };
   const p = await api("GET", "/v1/payments/" + open.id);
-  box.append(h("div", { class: "row" }, state(p.status), money(p.amount_cents), h("span", { class: "meta" }, PAY_LABEL[p.status] || p.status)));
-  if (p.qr_image && ["REQUESTED", "AWAITING_BANK"].includes(p.status) && c.your_role === "BUYER") {
-    const src = p.qr_image.startsWith("data:") ? p.qr_image : "data:image/png;base64," + p.qr_image;
-    box.append(h("img", { class: "qr", src, alt: "QR CoDi para pagar" }), h("p", { class: "meta", style: "margin:0" }, "Escanéalo con la app de tu banco (sección CoDi). Vence ", new Date(p.expires_at).toLocaleTimeString("es-MX")));
+  lastStatus = p.status;
+  await renderPayment(p);
+  if (!terminal(p.status)) {
+    poll();
+    const resume = () => { if (!document.hidden && current === "contract") poll(); };
+    document.addEventListener("visibilitychange", resume);
+    cleanup.push(() => document.removeEventListener("visibilitychange", resume));
   }
-  if (p.method === "PN" && p.status === "REQUESTED") box.append(h("p", { class: "meta" }, "Revisa la notificación CoDi en la app de tu banco y apruébala."));
-  if (p.status !== "CONFIRMED") {
-    box.append(h("div", { class: "row" },
-      h("button", { onclick: run(async () => { await api("POST", `/v1/payments/${p.id}/refresh`); route("contract", c.id); }) }, "Consultar a pey"),
-      !CONFIG.payments_real && c.your_role === "BUYER" && ["REQUESTED", "AWAITING_BANK"].includes(p.status) &&
-        h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/dev/fixture/payments/${p.id}/pay`); toast("Fixture: webhook firmado entregado"); route("contract", c.id); }) }, "Simular pago del banco (fixture)")));
-    const t = setTimeout(() => { if (current === "contract") route("contract", c.id); }, 5000);
-    cleanup.push(() => clearTimeout(t));
-  } else {
-    const r = await api("GET", `/v1/payments/${p.id}/receipt`);
-    box.append(h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey (webhook verificado + consulta de la transacción)."),
-      h("div", { class: "hash" }, "transacción pey ", r.receipt.pey.transaction_id), h("div", { class: "hash" }, "recibo sha256 ", r.receipt_sha256),
-      h("details", {}, h("summary", {}, "Recibo (JSON canónico)"), h("pre", {}, JSON.stringify(r.receipt, null, 2))));
-  }
-  if (p.anomalies.length) box.append(h("div", { class: "untrusted" }, h("b", {}, "Anomalías registradas"), h("ul", {}, p.anomalies.map((a) => h("li", {}, `${a.kind}: ${a.detail}`)))));
   return box;
 }
 
@@ -1361,9 +1391,9 @@ async function boot() {
   const b = $("#mode-banner");
   b.className = "banner " + CONFIG.payments_mode;
   b.textContent = { off: "Contratos, entregas y aceptación funcionan; aceptado no es lo mismo que pagado.",
-    fixture: "MODO FIXTURE: los cobros CoDi son sintéticos y no mueven dinero. Úsalo solo para ensayar.",
+    fixture: "MODO PRUEBA: los cobros CoDi son sintéticos y no mueven dinero. Úsalo solo para ensayar.",
     live: "Cobros reales CoDi vía pey. El dinero va del banco del comprador a la cuenta del proveedor; ISyMarket no lo custodia." }[CONFIG.payments_mode];
   renderAccounts();
-  route();
+  route(current, undefined, { initial: true });
 }
 boot();

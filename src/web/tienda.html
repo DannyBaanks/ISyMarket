@@ -10,13 +10,14 @@
 </head>
 <body class="shop">
 <header class="shop-head">
-  <a id="site-link" class="shop-name" href="#">Tienda</a>
+  <h1 class="shop-title"><a id="site-link" class="shop-name" href="#">Tienda</a></h1>
   <span class="shop-sub" id="shop-sub"></span>
 </header>
-<div class="banner" id="mode-banner" hidden></div>
-<main id="shop"></main>
+<div class="banner" id="mode-banner" role="region" aria-label="Estado de pagos" hidden></div>
+<main id="shop"><p aria-live="polite">Cargando tienda…</p></main>
 <footer class="shop-foot">Pagos con CoDi directo a la cuenta del negocio, verificados con pey. ISyMarket no recibe ni guarda tu dinero.</footer>
 <div id="toast" role="status"></div>
+<noscript><p class="banner">Activa JavaScript para consultar el catálogo y realizar pedidos.</p></noscript>
 <script src="/tienda.js" type="module"></script>
 </body>
 </html>

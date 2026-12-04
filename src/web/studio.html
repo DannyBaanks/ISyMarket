@@ -11,7 +11,8 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 </head>
 <body>
-<div class="shell" id="shell" data-artifact="closed">
+<div class="shell" id="shell" data-artifact="closed" data-rail="open">
+  <div class="rail-backdrop" id="rail-backdrop" hidden></div>
   <aside class="rail" id="rail" aria-label="Tiendas y cuenta">
     <div class="rail-top">
       <a class="brand" href="/studio" aria-label="ISyMarket Studio">
@@ -33,7 +34,7 @@
       <span>Nueva tienda</span>
     </button>
 
-    <div class="rail-section">
+    <div class="rail-section" tabindex="0">
       <div class="rail-heading">Tus tiendas</div>
       <div class="store-list" id="store-list"></div>
     </div>
@@ -57,7 +58,7 @@
     </div>
   </aside>
 
-  <section class="chat-pane" aria-label="Conversación con el agente">
+  <main class="chat-pane" aria-label="Conversación con el agente">
     <canvas class="studio-field" id="studio-field" aria-hidden="true"></canvas>
     <header class="topbar">
       <div class="topbar-left">
@@ -80,6 +81,7 @@
     <div class="composer-wrap">
       <form class="composer" id="composer">
         <div class="attach-strip" id="attach-strip" hidden></div>
+        <label class="sr-only" for="prompt">Mensaje para el agente</label>
         <textarea id="prompt" rows="1" placeholder="Describe la tienda que quieres crear, sube fotos o pide un cambio…" autocomplete="off"></textarea>
         <div class="composer-bar">
           <div class="composer-tools">
@@ -102,16 +104,16 @@
         </div>
       </form>
     </div>
-  </section>
+  </main>
 
-  <section class="artifact-pane" id="artifact-pane" aria-label="Vista previa y publicación">
+  <section class="artifact-pane" id="artifact-pane" aria-label="Vista previa y publicación" inert aria-hidden="true">
     <header class="artifact-head">
-      <div class="seg-tabs" role="tablist">
-        <button role="tab" data-art-tab="preview" class="on">Vista previa</button>
-        <button role="tab" data-art-tab="templates">Plantillas</button>
-        <button role="tab" data-art-tab="editor">Editor</button>
-        <button role="tab" data-art-tab="shop">Tienda y cobro</button>
-        <button role="tab" data-art-tab="details">Detalles</button>
+      <div class="seg-tabs" role="tablist" aria-label="Secciones de la tienda">
+        <button id="tab-preview" role="tab" aria-controls="frame-stage" aria-selected="true" tabindex="0" data-art-tab="preview" class="on">Vista previa</button>
+        <button id="tab-templates" role="tab" aria-controls="templates-view" aria-selected="false" tabindex="-1" data-art-tab="templates">Plantillas</button>
+        <button id="tab-editor" role="tab" aria-controls="editor-view" aria-selected="false" tabindex="-1" data-art-tab="editor">Editor</button>
+        <button id="tab-shop" role="tab" aria-controls="shop-view" aria-selected="false" tabindex="-1" data-art-tab="shop">Tienda y cobro</button>
+        <button id="tab-details" role="tab" aria-controls="details-view" aria-selected="false" tabindex="-1" data-art-tab="details">Detalles</button>
       </div>
       <div class="artifact-controls">
         <div class="viewport-toggle" id="viewport-toggle">
@@ -128,7 +130,7 @@
     </header>
 
     <div class="artifact-body" id="artifact-body">
-      <div class="frame-stage" id="frame-stage" data-vp="desktop">
+      <div class="frame-stage" id="frame-stage" role="region" aria-labelledby="tab-preview" data-vp="desktop">
         <iframe id="preview-frame" title="Vista previa de la tienda" sandbox="allow-scripts allow-forms allow-popups"></iframe>
         <div class="frame-empty" id="frame-empty" hidden></div>
       </div>
@@ -143,6 +145,7 @@
           <aside class="editor-inspector" id="editor-inspector" aria-label="Inspector de documento"></aside>
         </div>
       </div>
+      <div class="shop-view" id="shop-view" role="region" aria-labelledby="tab-shop" hidden></div>
       <div class="details-view" id="details-view" hidden></div>
     </div>
 
@@ -156,6 +159,16 @@
   </section>
 </div>
 
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog" class="confirm-card">
+    <h2 id="confirm-title">Confirmar acción</h2>
+    <p id="confirm-message"></p>
+    <div class="confirm-actions">
+      <button class="ghost-btn" value="cancel">Cancelar</button>
+      <button class="primary-btn" value="confirm" id="confirm-accept">Confirmar</button>
+    </div>
+  </form>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/studio.js" type="module"></script>
 </body>

@@ -132,6 +132,7 @@ const state = {
   threads: {}, // siteId -> [{ role, text, backend, status, steps: [], error }]
   runningSessionId: null,
   pollTimer: null,
+  isSubmitting: false,
 };
 
 function loadSaved() {
@@ -352,7 +353,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
           role: "assistant",
           text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Sesión ${s.status}`),
           backend: s.backend,
-          status: s.status === "RUNNING" ? "running" : "done",
+          status: String(s.status || "UNKNOWN").toUpperCase(),
           steps: [],
         });
       }
@@ -369,6 +370,44 @@ async function loadActiveSite(siteId, openArtifact = false) {
   renderAll();
 }
 
+function isMobileOverlay() { return window.matchMedia?.("(max-width: 1080px)")?.matches ?? false; }
+let railRestoreFocus = null;
+let artifactRestoreFocus = null;
+function syncInert() {
+  const sh = $("#shell");
+  const railClosed = sh.dataset.rail === "closed";
+  const artifactClosed = sh.dataset.artifact !== "open";
+  const rail = $("#rail");
+  const artifact = $("#artifact-pane");
+  rail.inert = railClosed;
+  if (railClosed) rail.setAttribute("aria-hidden", "true");
+  else rail.removeAttribute("aria-hidden");
+  artifact.inert = artifactClosed;
+  if (artifactClosed) artifact.setAttribute("aria-hidden", "true");
+  else artifact.removeAttribute("aria-hidden");
+  $(".chat-pane").inert = isMobileOverlay() && !artifactClosed;
+  $("#rail-backdrop").hidden = !(isMobileOverlay() && !railClosed);
+}
+function setRail(open, restore = true) {
+  const sh = $("#shell");
+  if (open) railRestoreFocus = document.activeElement;
+  sh.dataset.rail = open ? "open" : "closed";
+  syncInert();
+  if (!open && restore && railRestoreFocus?.focus) railRestoreFocus.focus();
+}
+function confirmAction(message) {
+  const dialog = $("#confirm-dialog");
+  $("#confirm-message").textContent = message;
+  if (!dialog?.showModal) return Promise.resolve(window.confirm(message));
+  return new Promise((resolve) => {
+    const accept = $("#confirm-accept");
+    const done = (ok) => { dialog.removeEventListener("close", onClose); resolve(ok); };
+    const onClose = () => done(dialog.returnValue === "confirm");
+    dialog.addEventListener("close", onClose, { once: true });
+    dialog.showModal();
+    accept.focus();
+  });
+}
 function setArtifactOpen(open) {
   const shell = $("#shell");
   shell.dataset.artifact = open ? "open" : "closed";
@@ -376,6 +415,9 @@ function setArtifactOpen(open) {
   const lbl = $("#toggle-artifact-label");
   btn.hidden = !state.activeSite;
   lbl.textContent = open ? "Ocultar vista previa" : "Ver vista previa";
+  if (open) artifactRestoreFocus = document.activeElement;
+  syncInert();
+  if (!open && artifactRestoreFocus?.focus) artifactRestoreFocus.focus();
 }
 
 function renderRail() {
@@ -567,6 +609,7 @@ function renderArtifact() {
   const stage = $("#frame-stage");
   const frame = $("#preview-frame");
   const empty = $("#frame-empty");
+  const shop = $("#shop-view");
   const details = $("#details-view");
   const tplView = $("#templates-view");
   const edView = $("#editor-view");
@@ -576,7 +619,12 @@ function renderArtifact() {
   const ext = $("#open-external");
   const vpToggle = $("#viewport-toggle");
 
-  for (const b of $$("[data-art-tab]")) b.classList.toggle("on", b.dataset.artTab === state.artifactTab);
+  for (const b of $$("[data-art-tab]")) {
+    const selected = b.dataset.artTab === state.artifactTab;
+    b.classList.toggle("on", selected);
+    b.setAttribute("aria-selected", selected ? "true" : "false");
+    b.setAttribute("tabindex", selected ? "0" : "-1");
+  }
   for (const b of $$("[data-vp]")) b.classList.toggle("on", b.dataset.vp === state.viewport);
   stage.dataset.vp = state.viewport;
   const edStage = $("#editor-stage");
@@ -584,6 +632,7 @@ function renderArtifact() {
 
   if (tplView) tplView.hidden = true;
   if (edView) edView.hidden = true;
+  if (shop) shop.hidden = true;
 
   if (!site) {
     stage.hidden = false;
@@ -656,6 +705,16 @@ function renderArtifact() {
     return;
   }
 
+  if (state.artifactTab === "shop") {
+    stage.hidden = true;
+    details.hidden = true;
+    vpToggle.hidden = true;
+    ext.hidden = true;
+    shop.hidden = false;
+    renderShop(site, isPublished);
+    return;
+  }
+
   if (state.artifactTab === "details") {
     stage.hidden = true;
     vpToggle.hidden = true;
@@ -670,16 +729,12 @@ function renderArtifact() {
   stage.hidden = false;
   vpToggle.hidden = false;
 
-  const targetUrl = state.artifactTab === "shop"
-    ? (isPublished ? `/tienda/${site.slug}` : null)
-    : state.previewUrl;
+  const targetUrl = state.previewUrl;
 
   if (!targetUrl) {
     frame.hidden = true;
     empty.hidden = false;
-    empty.textContent = state.artifactTab === "shop"
-      ? "Publica la tienda primero (botón azul abajo) para abrir la caja pública y probar el cobro con Pey."
-      : "Aún no hay una vista previa compilada. Pídele al agente que la compile o haz clic en Recompilar.";
+    empty.textContent = "Aún no hay una vista previa compilada. Pídele al agente que la compile o haz clic en Recompilar.";
     ext.hidden = true;
     return;
   }
@@ -692,6 +747,53 @@ function renderArtifact() {
     frame.dataset.src = targetUrl;
     frame.src = targetUrl;
   }
+}
+
+function renderShop(site, isPublished) {
+  const box = $("#shop-view");
+  if (!box) return;
+  const storeUrl = `/tienda/${encodeURIComponent(String(site.slug || ""))}`;
+  const paymentMode = state.config?.payments_mode === "live" ? "Pagos en vivo" : "Modo demo de cobro";
+  const action = isPublished
+    ? h("a", {
+        class: "shop-open-link",
+        href: storeUrl,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      }, "Abrir tienda y cobro en nueva pestaña ↗")
+    : h("span", { class: "shop-disabled-link" }, "Publica la tienda para habilitar el cobro público.");
+  const copy = isPublished
+    ? h("button", {
+        type: "button",
+        class: "ghost-btn",
+        onclick: async (e) => {
+          try {
+            await navigator.clipboard.writeText(new URL(storeUrl, location.origin).href);
+            e.currentTarget.textContent = "URL copiada";
+            setTimeout(() => { e.currentTarget.textContent = "Copiar URL"; }, 1600);
+          } catch {
+            toast("No se pudo copiar la URL automáticamente.");
+          }
+        },
+      }, "Copiar URL")
+    : null;
+  box.replaceChildren(
+    h("div", { class: "shop-card" },
+      h("div", { class: "shop-card-icon", "aria-hidden": "true" }, "$"),
+      h("div", { class: "shop-card-content" },
+        h("span", { class: "shop-eyebrow" }, "TIENDA PÚBLICA"),
+        h("h2", {}, "Tienda y cobro"),
+        h("p", {}, isPublished
+          ? "La tienda publicada abre fuera de la vista previa aislada para que el carrito y Pey funcionen con normalidad."
+          : "La tienda y el checkout se habilitan al publicar una versión del borrador."),
+        h("div", { class: "shop-meta" },
+          h("span", { class: "pill" }, paymentMode),
+          h("code", {}, storeUrl),
+        ),
+        h("div", { class: "shop-actions" }, action, copy),
+      ),
+    ),
+  );
 }
 
 function renderDetails(site) {
@@ -767,8 +869,9 @@ function renderAll() {
 }
 
 function setRunningUI(running) {
-  $("#send-btn").disabled = running;
+  $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
+  $("#stop-btn").textContent = running ? "Deteniendo…" : "Detener";
 }
 
 function renderAttachStrip() {
@@ -840,7 +943,8 @@ async function uploadPendingFiles(siteId) {
 async function sendPrompt(rawText) {
   const hasPhotos = state.pendingFiles.length > 0;
   const text = rawText.trim() || (hasPhotos ? "Subí estas fotos para usarlas en mi tienda." : "");
-  if (!text || state.runningSessionId) return;
+  if (!text || state.runningSessionId || state.isSubmitting) return;
+  state.isSubmitting = true;
 
   $("#prompt").value = "";
   autoSizePrompt();
@@ -993,7 +1097,8 @@ async function sendPrompt(rawText) {
           clearInterval(state.pollTimer);
           state.pollTimer = null;
           state.runningSessionId = null;
-          agentTurn.status = s.status;
+          state.isSubmitting = false;
+          agentTurn.status = String(s.status || "UNKNOWN").toUpperCase();
           if (s.status === "DONE" || s.status === "SUCCEEDED") {
             if (!agentTurn.text) agentTurn.text = s.result || "Listo, actualicé tu tienda.";
           } else if (s.status === "CANCELLED") {
@@ -1013,6 +1118,7 @@ async function sendPrompt(rawText) {
         clearInterval(state.pollTimer);
         state.pollTimer = null;
         state.runningSessionId = null;
+        state.isSubmitting = false;
         agentTurn.status = "FAILED";
         agentTurn.error = true;
         agentTurn.text = err.message;
@@ -1025,6 +1131,7 @@ async function sendPrompt(rawText) {
     state.pollTimer = setInterval(poll, 700);
     await poll();
   } catch (err) {
+    state.isSubmitting = false;
     setRunningUI(false);
     toast(err.message);
   }
@@ -1032,6 +1139,7 @@ async function sendPrompt(rawText) {
 
 async function publishVersion(versionId) {
   if (!state.activeSiteId) return;
+  if (!await confirmAction("Publicar esta versión hará visible la tienda. ¿Quieres continuar?")) return;
   try {
     const body = versionId ? { version_id: versionId } : {};
     await api("POST", `/v1/sites/${state.activeSiteId}/publish`, body);
@@ -1064,7 +1172,7 @@ function wireEvents() {
   const ta = $("#prompt");
   ta.addEventListener("input", autoSizePrompt);
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       sendPrompt(ta.value);
     }
@@ -1101,8 +1209,9 @@ function wireEvents() {
     renderAll();
     $("#prompt").focus();
   });
-  $("#reset-client-btn").addEventListener("click", () => {
+  $("#reset-client-btn").addEventListener("click", async () => {
     if (state.runningSessionId) return toast("Detén la sesión actual antes de reiniciar.");
+    if (!await confirmAction("Se borrará la sesión local y empezarás como cliente nuevo. ¿Continuar?")) return;
     localStorage.removeItem(STORE_KEY);
     state.account = null;
     state.sites = [];
@@ -1118,10 +1227,11 @@ function wireEvents() {
     toast("Listo: ahora simulas un cliente nuevo desde cero.");
     $("#prompt").focus();
   });
-  $("#close-rail").addEventListener("click", () => { $("#shell").dataset.rail = "closed"; });
+  $("#close-rail").addEventListener("click", () => setRail(false));
+  $("#rail-backdrop").addEventListener("click", () => setRail(false));
   $("#open-rail").addEventListener("click", () => {
     const sh = $("#shell");
-    sh.dataset.rail = sh.dataset.rail === "closed" ? "open" : "closed";
+    setRail(sh.dataset.rail === "closed");
   });
   $("#toggle-artifact").addEventListener("click", () => {
     const open = $("#shell").dataset.artifact !== "open";
@@ -1129,9 +1239,29 @@ function wireEvents() {
     if (open) renderArtifact();
   });
   $("#close-artifact").addEventListener("click", () => setArtifactOpen(false));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (isMobileOverlay() && $("#shell").dataset.artifact === "open") setArtifactOpen(false); else if (isMobileOverlay() && $("#shell").dataset.rail === "open") setRail(false); } });
+  window.matchMedia?.("(max-width: 1080px)")?.addEventListener("change", syncInert);
   for (const b of $$("[data-art-tab]")) {
     b.addEventListener("click", () => {
       state.artifactTab = b.dataset.artTab;
+      renderArtifact();
+    });
+    b.addEventListener("keydown", (e) => {
+      const tabs = $$("[data-art-tab]");
+      const index = tabs.indexOf(b);
+      const next = e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? (index + 1) % tabs.length
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? (index - 1 + tabs.length) % tabs.length
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? tabs.length - 1
+              : -1;
+      if (next < 0) return;
+      e.preventDefault();
+      tabs[next].focus();
+      state.artifactTab = tabs[next].dataset.artTab;
       renderArtifact();
     });
   }
@@ -1447,7 +1577,9 @@ function renderChatGeminiGrid(turn) {
   const cards = turn.geminiCards || [];
   const products = state.activeSite?.products || [];
   const savedCount = cards.filter((c) => c.appliedUrl).length;
-  const geminiUrl = cards[0]?.url || "https://gemini.google.com/app";
+  const rawGeminiUrl = cards[0]?.url;
+  let geminiUrl = "https://gemini.google.com/";
+  try { const u = new URL(rawGeminiUrl || geminiUrl); if (u.protocol === "https:" && u.origin === "https://gemini.google.com") geminiUrl = u.href; } catch {}
 
   const stageFileForCard = (card, file) => {
     if (!file || !state.activeSiteId) return;
@@ -1561,6 +1693,7 @@ function renderChatGeminiGrid(turn) {
       role: "button",
       "aria-label": `Arrastra, pega o sube foto para ${card.title}`,
       onclick: () => fileInput.click(),
+      onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && !e.isComposing) { e.preventDefault(); fileInput.click(); } },
       onpaste: (e) => {
         const img = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
         if (img) {
@@ -1669,6 +1802,7 @@ function renderChatGeminiGrid(turn) {
       h("button", {
         type: "button",
         class: "pill-btn gemini-open-btn",
+        "aria-label": "Abrir Gemini en una pestaña nueva",
         onclick: () => window.open(geminiUrl, "_blank", "noopener"),
       }, "Abrir Gemini ↗"),
     ),
@@ -1879,8 +2013,8 @@ function renderEditorToolbar() {
     ),
     h("div", { class: "ed-row" },
       h("span", { class: "detail-muted", id: "editor-profile-meta", title: profileSpec?.security_envelope?.csp_script_policy || "" }, profileNote ? `rev ${d.revision} · ${profileNote}` : `rev ${d.revision}`),
-      h("button", { class: "subtle-btn", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, "↶"),
-      h("button", { class: "subtle-btn", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, "↷"),
+      h("button", { class: "subtle-btn", "aria-label": "Deshacer", disabled: !d.can_undo, onclick: () => undoRedoEditor("undo"), title: "Deshacer (Ctrl+Z)" }, "↶"),
+      h("button", { class: "subtle-btn", "aria-label": "Rehacer", disabled: !d.can_redo, onclick: () => undoRedoEditor("redo"), title: "Rehacer (Ctrl+Y)" }, "↷"),
       h("button", { class: "primary-btn", onclick: async () => { await rebuildVersion(); toast("Vista previa actualizada desde el editor"); } }, "Compilar borrador"),
     ),
   );
@@ -1921,6 +2055,7 @@ function renderEditorFloatingBar() {
     type: "color",
     class: "efb-color",
     title: "Color de fondo de esta caja",
+    "aria-label": "Color de fondo de esta caja",
     value: /^#[0-9a-fA-F]{6}$/.test(node.style?.bg || "") ? node.style.bg : "#1c1410",
     onchange: (e) => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { bg: e.target.value } }]),
   });
@@ -1929,8 +2064,8 @@ function renderEditorFloatingBar() {
     h("span", { class: "efb-tag", title: "Arrastra la caja en el lienzo o doble clic para editar texto" }, `${node.type} · ${bp}`),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group" },
-      h("button", { class: "efb-btn", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "↑"),
-      h("button", { class: "efb-btn", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "↓"),
+      h("button", { class: "efb-btn", "aria-label": "Subir sección", title: "Subir sección", disabled: !parent || index <= 0, onclick: () => moveEditorNode(node.id, -1) }, "↑"),
+      h("button", { class: "efb-btn", "aria-label": "Bajar sección", title: "Bajar sección", disabled: !parent || index >= (parent.children?.length || 1) - 1, onclick: () => moveEditorNode(node.id, 1) }, "↓"),
     ),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Ancho de la caja" },
@@ -1940,7 +2075,7 @@ function renderEditorFloatingBar() {
         ["wide", "L"],
         ["full", "XL"],
       ].map(([w, lbl]) => h("button", {
-        class: "efb-btn" + (curWidth === w ? " active" : ""),
+        class: "efb-btn" + (curWidth === w ? " active" : ""), "aria-label": `Ancho ${lbl}`, "aria-pressed": curWidth === w,
         onclick: () => applyEditorOp([{ op: "node.resize", node_id: node.id, width: w }]),
       }, lbl)),
     ),
@@ -1951,25 +2086,26 @@ function renderEditorFloatingBar() {
         ["14px", "▢·"],
         ["28px", "◯"],
       ].map(([rad, lbl]) => h("button", {
-        class: "efb-btn" + (curRadius === rad ? " active" : ""),
-        title: `Radio ${rad}`,
+        class: "efb-btn" + (curRadius === rad ? " active" : ""), "aria-pressed": curRadius === rad,
+        "aria-label": `Radio ${rad}`, title: `Radio ${rad}`,
         onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { radius: rad } }]),
       }, lbl)),
     ),
     h("span", { class: "efb-sep" }),
     h("span", { class: "efb-group", title: "Alineación" },
       ...[["left", "⫷"], ["center", "☰"], ["right", "⫸"]].map(([al, lbl]) => h("button", {
-        class: "efb-btn" + (curAlign === al ? " active" : ""),
+        class: "efb-btn" + (curAlign === al ? " active" : ""), "aria-label": `Alinear ${al}`, "aria-pressed": curAlign === al,
         onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { text_align: al } }]),
       }, lbl)),
     ),
     h("span", { class: "efb-sep" }),
-    h("button", { class: "efb-btn" + (curShadow !== "none" ? " active" : ""), title: `Sombra actual: ${curShadow} (clic para cambiar)`, onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: nextShadow } }]) }, `✦ ${curShadow}`),
+    h("button", { class: "efb-btn" + (curShadow !== "none" ? " active" : ""), "aria-label": "Cambiar sombra", "aria-pressed": curShadow !== "none", title: `Sombra actual: ${curShadow} (clic para cambiar)`, onclick: () => applyEditorOp([{ op: "node.set_style", node_id: node.id, style: { shadow: nextShadow } }]) }, `✦ ${curShadow}`),
     bgPicker,
     h("span", { class: "efb-sep" }),
-    h("button", { class: "efb-btn", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, "⧉"),
+    h("button", { class: "efb-btn", "aria-label": "Duplicar bloque", title: "Duplicar bloque", disabled: isProtected, onclick: () => applyEditorOp([{ op: "node.duplicate", node_id: node.id }]) }, "⧉"),
     h("button", {
       class: "efb-btn" + (isHidden ? " active" : ""),
+      "aria-label": isHidden ? `Mostrar en ${bp}` : `Ocultar en ${bp}`, "aria-pressed": isHidden,
       title: isHidden ? `Mostrar en ${bp}` : `Ocultar en ${bp}`,
       disabled: isProtected,
       onclick: () => applyEditorOp([{ op: "node.set_hidden", node_id: node.id, hidden: !isHidden, breakpoint: bp }]),
@@ -1978,6 +2114,7 @@ function renderEditorFloatingBar() {
       ? h("span", { class: "efb-group" },
           h("button", {
             class: "efb-btn danger active",
+            "aria-label": "Confirmar eliminación",
             title: "Confirmar eliminación (reversible con Deshacer)",
             onclick: () => {
               state.editorPendingDeleteId = null;
@@ -1988,6 +2125,7 @@ function renderEditorFloatingBar() {
           }, "Eliminar"),
           h("button", {
             class: "efb-btn",
+            "aria-label": "Cancelar eliminación",
             title: "Cancelar",
             onclick: () => {
               state.editorPendingDeleteId = null;
@@ -1997,6 +2135,7 @@ function renderEditorFloatingBar() {
         )
       : h("button", {
           class: "efb-btn danger",
+          "aria-label": "Eliminar bloque",
           title: "Eliminar bloque",
           disabled: isProtected,
           onclick: () => {
@@ -2298,12 +2437,14 @@ async function boot() {
   if (state.account?.token) {
     await Promise.all([refreshBackends(), refreshSites()]);
     if (state.activeSiteId && state.sites.some((s) => s.id === state.activeSiteId)) {
-      await loadActiveSite(state.activeSiteId, true);
+      await loadActiveSite(state.activeSiteId, !isMobileOverlay());
     } else {
       state.activeSiteId = null;
+      setArtifactOpen(false);
       renderAll();
     }
   } else {
+    setArtifactOpen(false);
     renderBackends();
     renderAll();
   }
@@ -2316,7 +2457,8 @@ function mountStudioMagneticField() {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let reduced = motionQuery?.matches ?? false;
   const palette = ["#47e59a", "#2fd68a", "#52f2a8", "#3a8ef5", "#a78bfa", "#f5b841"];
   let w = 0, hgt = 0, dpr = 1, pts = [], raf = 0;
   let targetX = 0.5, targetY = 0.44, curX = 0.5, curY = 0.44, vx = 0, vy = 0, active = false;
@@ -2397,6 +2539,7 @@ function mountStudioMagneticField() {
     raf = requestAnimationFrame(loop);
   };
 
+  motionQuery?.addEventListener("change", (e) => { reduced = e.matches; if (reduced) { if (raf) cancelAnimationFrame(raf); raf = 0; draw(0); } else if (!document.hidden && !raf) raf = requestAnimationFrame(loop); });
   pane.addEventListener("pointermove", (e) => {
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -2415,4 +2558,8 @@ function mountStudioMagneticField() {
 }
 
 mountStudioMagneticField();
+$("#shell")?.setAttribute("data-rail", isMobileOverlay() ? "closed" : "open");
+$("#shell")?.setAttribute("data-artifact", "closed");
+syncInert();
+window.matchMedia?.("(max-width: 1080px)")?.addEventListener?.("change", () => syncInert());
 boot();

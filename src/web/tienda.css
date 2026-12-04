@@ -1,6 +1,7 @@
 /* Public store (/tienda, /pedido): the merchant's catalog, a ticket, and payment. Built on app.css tokens. */
 body.shop { max-width: 720px; margin: 0 auto; padding: 0 var(--s-4) var(--s-7); }
 .shop-head { display: grid; gap: 4px; padding: var(--s-6) 0 var(--s-4); }
+.shop-title { margin: 0; font-size: inherit; font-weight: inherit; line-height: inherit; }
 .shop-name { font-family: var(--font-display); font-size: var(--t-2xl); font-weight: 600; letter-spacing: -.01em; color: var(--ink); text-decoration: none; }
 .shop-sub { color: var(--ink-2); font-size: var(--t-lg); }
 body.shop .banner { border-radius: var(--r-md); border: 0; margin-bottom: var(--s-2); }
@@ -37,6 +38,26 @@ body.shop .banner { border-radius: var(--r-md); border: 0; margin-bottom: var(--
 .qr-box img { width: min(320px, 90vw); background: #fff; border-radius: var(--r-lg); padding: 10px; border: 1px solid var(--line); }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--r-pill); background: var(--sunken); font-weight: 600; }
 .status-pill.PAID { background: var(--ok-soft); color: var(--ok); }
+.status-pill.CANCELLED { background: #fee2e2; color: #991b1b; }
 .lines { width: 100%; border-collapse: collapse; margin: var(--s-3) 0; }
 .lines td { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
 .lines td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.field-error { color: #b42318; font-size: var(--t-sm); margin: 0; }
+.is-invalid { border-color: #b42318 !important; outline: 2px solid color-mix(in srgb, #b42318 30%, transparent); outline-offset: 1px; }
+.error-card { display: grid; gap: var(--s-3); }
+#toast.error { background: #b42318; color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .status-pill.CANCELLED { background: #4c1d1d; color: #fecaca; }
+  .field-error { color: #ffb4ab; }
+  .cart button.primary:disabled, button.primary:disabled { background: #4b5563; color: #f9fafb; opacity: 1; }
+}
+@media (max-width: 520px) {
+  .pay-options .pn { display: grid; grid-template-columns: 1fr; align-items: stretch; }
+  .pay-options .pn input, .pay-options .pn button { width: 100%; }
+  .prod { grid-template-columns: 56px minmax(0, 1fr); align-items: start; }
+  .prod img, .prod .ph { width: 56px; height: 56px; }
+  .prod .qty { grid-column: 2; justify-content: flex-start; }
+  .cart { flex-wrap: wrap; padding: var(--s-3); }
+  .cart > button { width: 100%; }
+}

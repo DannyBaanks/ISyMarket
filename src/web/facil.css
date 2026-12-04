@@ -39,6 +39,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   outline: 2.5px solid var(--accent);
   outline-offset: 2px;
 }
+h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus {
+  outline: none;
+}
 
 /* Top Bar — clean 3-zone contract */
 .top-bar {
@@ -47,7 +50,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   z-index: 30;
   height: 58px;
   padding: 0 24px;
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -129,7 +132,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .text-action {
   background: transparent;
   border: 0;
-  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 6px;
   color: var(--accent);
   font-size: 12.5px;
   font-weight: 600;
@@ -210,7 +216,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   transition: border-color .15s ease;
 }
 .textarea { min-height: 88px; resize: vertical; line-height: 1.5; }
-.input:focus, .textarea:focus, .select:focus { border-color: var(--accent); outline: none; }
+.input:focus, .textarea:focus, .select:focus { border-color: var(--accent); }
 .input-error { font-size: 13px; color: var(--danger); font-weight: 500; }
 
 .input-with-mic {
@@ -238,7 +244,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   white-space: nowrap;
 }
 .mic-btn:hover { background: var(--surface-subtle); }
-.mic-btn.listening { border-color: var(--danger); color: var(--danger); background: #fef2f2; }
+.mic-btn.listening { border-color: var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
 
 /* Choice Grids */
 .preset-grid {
@@ -505,7 +511,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .btn-secondary:hover:not(:disabled) { background: var(--surface-subtle); }
 .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-danger {
-  background: #fef2f2;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
   color: var(--danger);
   border: 1.5px solid #fecaca;
 }
@@ -526,6 +532,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   justify-content: space-between;
   gap: 10px;
 }
+.step-footer button { white-space: normal; }
 
 /* Right Preview Column */
 .preview-col {
@@ -584,7 +591,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .device-frame {
   width: 100%;
   height: 100%;
-  background: #fff;
+  background: var(--surface);
   border-radius: 20px;
   border: 1px solid var(--border-strong);
   box-shadow: 0 16px 40px rgba(24, 24, 27, 0.08);
@@ -816,19 +823,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .converse-blocked {
   padding: 10px 12px;
   border-radius: 12px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
   color: var(--danger);
   font-size: 13.5px;
 }
 
 /* Mobile-First Reflow (375px - 980px) */
 @media (max-width: 980px) {
+  html { scroll-padding-bottom: 110px; }
   .top-bar { height: 52px; padding: 0 14px; gap: 10px; }
   .step-nav { display: none; }
   .top-cta { min-height: 38px; padding: 0 12px; font-size: 13px; }
   .workspace { grid-template-columns: 1fr; min-height: calc(100dvh - 52px); }
-  .builder-col { padding: 14px 14px 96px; }
+  .builder-col { padding: 14px 14px calc(104px + env(safe-area-inset-bottom)); }
   .preset-grid, .style-grid, .color-grid, .upload-row, .form-two { grid-template-columns: 1fr; }
   .converse-head { flex-wrap: wrap; }
   .converse-form { flex-wrap: wrap; }
@@ -846,12 +854,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
     right: 0;
     bottom: 0;
     z-index: 25;
-    background: rgba(255, 255, 255, 0.96);
+    background: color-mix(in srgb, var(--surface) 96%, transparent);
     backdrop-filter: blur(8px);
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
   }
-  .step-footer button { flex: 1; min-height: 44px; padding: 8px 10px; font-size: 14px; }
+  .step-footer button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 8px; font-size: 14px; }
+  .product-row { flex-wrap: wrap; }
+  .product-info { min-width: calc(100% - 72px); }
+  .product-btns { width: 100%; justify-content: flex-start; }
+  .text-action { min-height: 44px; padding: 10px 6px; }
+  .top-cta, .btn-sm, .seg-btn, .guide-task-btn { min-height: 44px; }
   .preview-col {
     display: none;
     position: fixed;
@@ -865,6 +878,26 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .preview-stage[data-vp="mobile"] .device-frame { max-width: 100%; border-width: 1px; border-radius: 14px; }
 }
 
+@media (pointer: coarse) {
+  .top-cta, .btn-sm, .seg-btn, .guide-task-btn, .text-action { min-height: 44px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b120f; --surface: #121c18; --surface-subtle: #1a2922;
+    --border: #2b4035; --border-strong: #456052; --ink: #f0f3f0;
+    --muted: #aebbb3; --accent: #3fe298; --accent-hover: #72efb4;
+    --accent-soft: #163b2b; --danger: #ff817d; --warn: #f4b45a; --ok: #72e0a2;
+  }
+  .top-bar { background: color-mix(in srgb, var(--surface) 94%, transparent); }
+  .device-frame { background: var(--surface); }
+  .preview-stage[data-vp="mobile"] .device-frame { border-color: #33443b; }
+  .btn-primary { color: #052619; }
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

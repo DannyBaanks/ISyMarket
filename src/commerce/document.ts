@@ -21,7 +21,7 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
 */
 
 // Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
-export const DOCUMENT_COMPILER_VERSION = "2026-12-03.2";
+export const DOCUMENT_COMPILER_VERSION = "2026-12-03.3";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -134,6 +134,27 @@ const SAFE_LEN_RE = /^([0-9]{1,4}(\.[0-9]{1,2})?(px|rem|em|%|vw|vh)|auto|0)$/;
 const SAFE_PADDING_RE = /^(([0-9]{1,3}(\.[0-9]{1,2})?(px|rem|em)|0)(\s+([0-9]{1,3}(\.[0-9]{1,2})?(px|rem|em)|0)){0,3})$/;
 const SAFE_BORDER_RE = /^(none|1px solid (#[0-9a-fA-F]{6}|var\(--[a-z0-9-]{2,40}\)))$/;
 const SAFE_TOKEN_VAL_RE = /^[A-Za-z0-9#.,()'"%\s/_:-]{1,120}$/;
+
+function accessibleAccent(hex: string, surfaces: string[] = ["#ffffff", "#f8f9fa"]): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const parseRgb = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i + 1, i + 3), 16));
+  const rgb = parseRgb(hex);
+  const chan = (n: number) => { const c = n / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = (c: number[]) => 0.2126 * chan(c[0]!) + 0.7152 * chan(c[1]!) + 0.0722 * chan(c[2]!);
+  const surfaceLums = surfaces
+    .filter((s) => /^#[0-9a-f]{6}$/i.test(s))
+    .map((s) => lum(parseRgb(s)))
+    .filter((l) => l > 0.5);
+  const targets = surfaceLums.length ? surfaceLums : [1.0, lum([248, 249, 250])];
+  const minContrast = (color: number[]) => {
+    const fg = lum(color);
+    return Math.min(...targets.map((bg) => (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)));
+  };
+  let factor = 1;
+  while (minContrast(rgb.map((n) => Math.round(n * factor))) < 4.6 && factor > 0.15) factor -= 0.02;
+  if (factor === 1) return hex;
+  return `#${rgb.map((n) => Math.max(0, Math.round(n * factor)).toString(16).padStart(2, "0")).join("")}`;
+}
 
 export function safeHref(v: unknown, field: string): string {
   const s = siteText(v, field, 300);
@@ -409,11 +430,17 @@ function collectIds(node: DocNode, set = new Set<string>()): Set<string> {
 /** Migrate an existing SiteSpec into a clean editable DocumentIR (preserving all commercial bindings). */
 export function migrateSpecToDocument(spec: SiteSpec): DocumentIR {
   const isDark = spec.theme === "dark" || spec.theme === "technical-dark";
+  const bgHex = spec.palette?.bg ?? (isDark ? "#0D0F12" : "#FFFFFF");
+  const surfaceHex = spec.palette?.surface ?? (isDark ? "#171A21" : "#F8F9FA");
+  const lightSurfaces = isDark ? ["#ffffff", "#f8f9fa"] : ["#ffffff", "#f8f9fa", bgHex, surfaceHex];
+  const rawPrimary = spec.palette?.primary ?? spec.accent ?? (isDark ? "#F3F4F6" : "#111827");
+  const rawAccent = spec.palette?.accent ?? spec.accent ?? "#2563EB";
   const tokens: Record<string, string> = {
-    "color-bg": spec.palette?.bg ?? (isDark ? "#0D0F12" : "#FFFFFF"),
-    "color-surface": spec.palette?.surface ?? (isDark ? "#171A21" : "#F8F9FA"),
-    "color-primary": spec.palette?.primary ?? spec.accent ?? (isDark ? "#F3F4F6" : "#111827"),
-    "color-accent": spec.palette?.accent ?? spec.accent ?? "#2563EB",
+    "color-bg": bgHex,
+    "color-surface": surfaceHex,
+    "color-primary": isDark ? rawPrimary : accessibleAccent(rawPrimary, lightSurfaces),
+    "color-accent": accessibleAccent(rawAccent, lightSurfaces),
+    "accent-text": "#FFFFFF",
     "color-text": spec.palette?.text ?? (isDark ? "#E5E7EB" : "#1F2937"),
     "color-muted": isDark ? "#9CA3AF" : "#6B7280",
     "color-border": isDark ? "#2A2F3A" : "#E5E7EB",
@@ -1060,7 +1087,7 @@ function renderNodeHtml(
         .map((prod) => {
           const media = prod.image_url
             ? `<img class="ism-prod-img" src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">`
-            : `<div class="ism-prod-ph" aria-label="Sin foto">${esc(prod.name)}</div>`;
+            : `<div class="ism-prod-ph"><span>Sin foto</span></div>`;
           const varBadges = prod.variants?.length
             ? `<div class="ism-var-list">${prod.variants.map((v) => `<span class="ism-chip">${esc(v.label)}: ${esc(v.options.join(" / "))}</span>`).join("")}</div>`
             : "";
@@ -1081,7 +1108,7 @@ function renderNodeHtml(
       const sku = String(p.sku ?? "");
       const prod = products.find((x) => x.sku === sku) ?? products[0];
       if (!prod) return `<section class="ism-feature" ${attrs}><p class="ism-muted">Producto destacado pendiente.</p></section>`;
-      const media = prod.image_url ? `<img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">` : `<div class="ism-prod-ph">${esc(prod.name)}</div>`;
+      const media = prod.image_url ? `<img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">` : `<div class="ism-prod-ph"><span>Sin foto</span></div>`;
       return `<section class="ism-feature" data-sku="${esc(prod.sku)}" ${attrs}><div class="ism-feature-media">${media}</div><div class="ism-feature-body"><div class="ism-eyebrow">Destacado</div><h2>${esc(prod.name)}</h2><p>${esc(prod.description)}</p><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir ahora</a></div></section>`;
     }
     case "faq": {
@@ -1221,14 +1248,14 @@ img{max-width:100%;display:block}
 .ism-logo{width:38px;height:38px;object-fit:cover;border-radius:10px}
 .ism-logo-mark{width:36px;height:36px;border-radius:10px;background:var(--color-accent,#2563eb);color:#fff;display:grid;place-items:center;font-weight:700}
 .ism-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.ism-nav a{color:var(--color-text,#1f2937);text-decoration:none;font-size:.92rem;font-weight:500}
+.ism-nav a{color:var(--color-text,#1f2937);text-decoration:none;font-size:.92rem;font-weight:500;display:inline-flex;align-items:center;min-height:24px;padding:3px 4px}
 .ism-hero{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);padding:42px 28px;border-radius:var(--radius-card,16px);display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;align-items:center}
 .ism-eyebrow{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--color-accent,#2563eb);font-weight:700;margin-bottom:8px}
 .ism-lead{font-size:1.08rem;color:var(--color-muted,#6b7280);max-width:52ch}
 .ism-hero-media{margin:0;border-radius:var(--radius-card,14px);overflow:hidden}
 .ism-hero-media img{width:100%;aspect-ratio:4/3;object-fit:cover}
 .ism-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.ism-nav a.ism-btn,.ism-btn,.ism-btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 18px);border-radius:var(--btn-radius,10px);background:var(--color-accent,#2563eb);color:#fff;text-decoration:none;font-weight:600;font-size:var(--btn-font-size,.94rem);border:0}
+.ism-nav a.ism-btn,.ism-btn,.ism-btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 18px);border-radius:var(--btn-radius,10px);background:var(--color-accent,#2563eb);color:var(--accent-text,#fff);text-decoration:none;font-weight:600;font-size:var(--btn-font-size,.94rem);border:0}
 .ism-btn-sm{padding:var(--btn-sm-pad,7px 13px);font-size:var(--btn-sm-font-size,.86rem)}
 .ism-btn-ghost{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 16px);border-radius:var(--btn-radius,10px);border:1px solid var(--color-border,#e5e7eb);color:var(--color-text,#1f2937);text-decoration:none;font-weight:500;font-size:var(--btn-font-size,.92rem);background:transparent}
 .ism-grid{display:grid;grid-template-columns:repeat(var(--ism-grid-cols,${doc.breakpoints.desktop.columns}),minmax(0,1fr));gap:18px;margin-top:14px}
@@ -1253,7 +1280,7 @@ img{max-width:100%;display:block}
 .ism-figure figcaption{font-size:.82rem;color:var(--color-muted,#6b7280);margin-top:6px}
 .ism-promo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:22px 26px;border-radius:var(--radius-card,16px);background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb)}
 .ism-promo-copy{flex:1 1 280px}
-.ism-promo-badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;letter-spacing:.08em;background:var(--color-accent,#2563eb);color:#fff;margin-bottom:8px}
+.ism-promo-badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;letter-spacing:.08em;background:var(--color-accent,#2563eb);color:var(--accent-text,#fff);margin-bottom:8px}
 .ism-comp-stack{display:grid;gap:14px}
 .ism-trust-grid,.ism-quotes-grid,.ism-spotlight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
 .ism-trust-card,.ism-quote-card,.ism-spotlight-card{margin:0;padding:18px;border-radius:var(--radius-card,14px);background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb)}

@@ -1,10 +1,12 @@
 /** Serialized into the opaque draft iframe. Keep this function self-contained. */
-export function installEditorBridge(nonce) {
+export function installEditorBridge(nonce, parentOrigin = null) {
   let selected = null;
   let dragId = null;
   let sequence = 0;
   const types = { select: 'isymarket.editor.select', rect: 'isymarket.editor.rect', drop_move: 'isymarket.editor.drop_move', inline_text: 'isymarket.editor.inline_text', history: 'isymarket.editor.history' };
-  const emit = (type, payload = {}) => window.parent.postMessage({ type: types[type], nonce, sequence: ++sequence, ...payload }, '*');
+  const resolvedParentOrigin = parentOrigin || (() => { try { return new URL(document.referrer).origin; } catch { return null; } })();
+  const opaqueTarget = String.fromCharCode(42);
+  const emit = (type, payload = {}) => window.parent.postMessage({ type: types[type], nonce, sequence: ++sequence, parentOrigin: resolvedParentOrigin, ...payload }, resolvedParentOrigin || opaqueTarget);
   const nodeFor = (id) => Array.from(document.querySelectorAll('[data-node-id]')).find(el => el.getAttribute('data-node-id') === id);
   const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
   function emitRect() { const el = nodeFor(selected); if (el) emit('rect', { nodeId: selected, rect: rectOf(el) }); }
@@ -70,7 +72,7 @@ export function installEditorBridge(nonce) {
   });
   window.addEventListener('scroll', emitRect, { passive: true }); window.addEventListener('resize', emitRect);
   window.addEventListener('message', e => {
-    if (e.source !== window.parent || !e.data || e.data.nonce !== nonce) return;
+    if (e.source !== window.parent || !e.data || e.data.nonce !== nonce || (resolvedParentOrigin && e.origin !== resolvedParentOrigin)) return;
     if (e.data.type === 'isymarket.editor.highlight' && typeof e.data.nodeId === 'string') mark(e.data.nodeId);
   });
 }

@@ -24,6 +24,7 @@ const FACIL_GUIDE_KEY = "ism.facil.guide.v1";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const isSafePublishedUrl = (url) => /^https?:\/\//i.test(String(url || ""));
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -54,6 +55,10 @@ const state = {
   editingProductIdx: null, // null = closed, -1 = new, >=0 = edit existing
   pendingDeleteIdx: null,
   productError: "",
+  productDraft: null,
+  publishing: false,
+  publishConfirmOpen: false,
+  publishError: "",
   listeningField: null,
   showTokenConnect: false,
   guideOpen: true,
@@ -82,6 +87,8 @@ const state = {
 };
 
 let toastTimer = null;
+let previewTimer = null;
+let syncQueue = Promise.resolve();
 function toast(msg) {
   const el = $("#toast");
   if (!el) return;
@@ -104,7 +111,7 @@ function loadLocalState() {
       if (draftRaw.siteId && !state.siteId) state.siteId = draftRaw.siteId;
       if (draftRaw.slug) state.slug = draftRaw.slug;
       if (draftRaw.published) state.published = Boolean(draftRaw.published);
-      if (draftRaw.publishedUrl) state.publishedUrl = draftRaw.publishedUrl;
+      if (isSafePublishedUrl(draftRaw.publishedUrl)) state.publishedUrl = draftRaw.publishedUrl;
     }
   } catch {}
 }
@@ -118,7 +125,9 @@ function saveLocalState() {
       published: state.published,
       publishedUrl: state.publishedUrl,
     }));
-  } catch {}
+  } catch (err) {
+    if (err?.name === "QuotaExceededError") toast("El almacenamiento local está lleno. Quita alguna foto o descarga una copia HTML.");
+  }
   try {
     const prev = JSON.parse(localStorage.getItem(STUDIO_STORE_KEY) || "{}") || {};
     localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({
@@ -188,6 +197,11 @@ function updatePreview() {
   if (titleEl) titleEl.textContent = state.draft.name?.trim() ? `Vista previa · ${state.draft.name.trim()}` : "Así se ve tu página";
 }
 
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 180);
+}
+
 function buildServerProductsPayload() {
   const used = [];
   return (state.draft.products || [])
@@ -214,7 +228,7 @@ function buildServerProductsPayload() {
     });
 }
 
-async function syncToServer({ createIfMissing = false } = {}) {
+async function syncToServerNow({ createIfMissing = false } = {}) {
   const name = state.draft.name.trim();
   if (name.length < 2) return null;
   const acc = await ensureServerAccount().catch(() => null);
@@ -308,9 +322,16 @@ async function syncToServer({ createIfMissing = false } = {}) {
 }
 
 let syncTimer = null;
+function syncToServer(options = {}) {
+  clearTimeout(syncTimer);
+  const run = syncQueue.then(() => syncToServerNow(options));
+  syncQueue = run.catch(() => null);
+  return run;
+}
+
 function scheduleServerSync() {
   saveLocalState();
-  updatePreview();
+  schedulePreview();
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncToServer({ createIfMissing: Boolean(state.account?.token || state.config.dev_signup) }).catch(() => {});
@@ -344,10 +365,24 @@ async function handleImageFile(file, role) {
       }
     } catch {}
   }
-  // Instant offline/local fallback via Data URL
+  // Instant offline/local fallback via Data URL, downscaled for localStorage.
   return await new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return resolve("");
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1200 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = () => resolve(reader.result);
+      img.src = reader.result;
+    };
     reader.onerror = () => resolve("");
     reader.readAsDataURL(file);
   });
@@ -432,6 +467,7 @@ function loadSampleProductsForPreset() {
 }
 
 async function publishStoreNow() {
+  if (state.publishing) return;
   const check = computePublishChecklist(state.draft);
   if (!check.canPublish) {
     const firstMissing = check.items.find((i) => i.required && !i.done);
@@ -443,6 +479,16 @@ async function publishStoreNow() {
     return;
   }
 
+  if (!state.publishConfirmOpen) {
+    state.publishConfirmOpen = true;
+    state.publishError = "";
+    renderAll();
+    return;
+  }
+  state.publishing = true;
+  state.publishConfirmOpen = false;
+  state.publishError = "";
+  renderAll();
   const btn = $("#publish-now-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Publicando tu página…"; }
 
@@ -465,10 +511,12 @@ async function publishStoreNow() {
     saveLocalState();
     setSaveStatus("saved", "Publicada");
     renderAll();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     toast("¡Listo! Tu página ya está publicada.");
-  } catch (err) {
-    toast("No se pudo publicar: " + err.message);
+  } catch {
+    state.publishError = "No se pudo publicar ahora. Revisa tu conexión e inténtalo de nuevo.";
+  } finally {
+    state.publishing = false;
     renderAll();
   }
 }
@@ -535,18 +583,20 @@ function renderStep1() {
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
-      h("h1", {}, "Cuéntanos de tu negocio"),
+      h("h1", { tabindex: "-1" }, "Cuéntanos de tu negocio"),
       h("p", {}, "No necesitas saber nada de computadoras ni diseño. Solo escribe o dicta tu nombre y elige a qué te dedicas."),
     ),
 
     h("div", { class: "field" },
-      h("label", { for: "f-name" }, "¿Cómo se llama tu negocio?"),
+      h("label", { for: "f-name" }, "¿Cómo se llama tu negocio? (obligatorio)"),
       h("div", { class: "input-with-mic" },
         h("input", {
           id: "f-name",
           class: "input",
           placeholder: "Ej. Tacos Doña Lupe, Panadería Sol, Estética Rosa",
           value: d.name,
+          "aria-required": "true",
+          "aria-invalid": String(d.name || "").trim().length >= 2 ? "false" : "true",
           oninput: (e) => {
             if (!state.draft.name) pushUndoSnapshot();
             state.draft.name = e.target.value;
@@ -567,7 +617,7 @@ function renderStep1() {
     h("div", { class: "field" },
       h("label", {}, "¿A qué te dedicas?"),
       h("span", { class: "field-help" }, "Al elegir tu giro, preparamos textos, colores y ejemplos listos para editar."),
-      h("div", { class: "preset-grid", role: "radiogroup", "aria-label": "Giro del negocio" },
+      h("div", { class: "preset-grid", role: "group", "aria-label": "Giro del negocio" },
         ...BUSINESS_PRESETS.map((p) =>
           h("button", {
             type: "button",
@@ -645,7 +695,7 @@ function renderStep2() {
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
-      h("h1", {}, "Elige el estilo y tus fotos"),
+      h("h1", { tabindex: "-1" }, "Elige el estilo y tus fotos"),
       h("p", {}, "Toca un estilo y un color para ver cómo cambia tu página al instante. Si aún no tienes fotos, puedes subirlas después."),
     ),
 
@@ -751,21 +801,25 @@ function renderStep2() {
 function renderProductEditorForm() {
   const isNew = state.editingProductIdx === -1;
   const existing = isNew ? null : state.draft.products[state.editingProductIdx];
-  let tempImage = existing?.image_url || "";
+  if (!state.productDraft || state.productDraft.index !== state.editingProductIdx) {
+    state.productDraft = { index: state.editingProductIdx, name: existing?.name || "", price: existing ? String((existing.price_cents / 100).toFixed(existing.price_cents % 100 ? 2 : 0)) : "", category: existing?.category || "", description: existing?.description || "", variants: existing?.variants?.[0]?.options?.join(", ") || "", image: existing?.image_url || "", pickup: existing?.shippable === false };
+  }
+  const pd = state.productDraft;
+  let tempImage = pd.image;
 
-  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. Orden de 4 tacos al pastor", value: existing?.name || "" });
+  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. Orden de 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
   const priceInp = h("input", {
     id: "p-price",
     class: "input",
     inputmode: "decimal",
     placeholder: "Ej. 85",
-    value: existing ? String((existing.price_cents / 100).toFixed(existing.price_cents % 100 ? 2 : 0)) : "",
+    value: pd.price,
+    oninput: (e) => { pd.price = e.target.value; },
   });
-  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas, Ropa", value: existing?.category || "" });
-  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: existing?.description || "" });
-  const existingVars = existing?.variants?.[0]?.options?.join(", ") || "";
-  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande (opcional)", value: existingVars });
-  const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: existing?.shippable === false });
+  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas, Ropa", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
+  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; } });
+  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande (opcional)", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
+  const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
 
   const thumbPreview = h("div", { id: "p-thumb-wrap" },
     tempImage ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" }) : null,
@@ -780,6 +834,7 @@ function renderProductEditorForm() {
       const url = await handleImageFile(f, "product");
       if (url) {
         tempImage = url;
+        pd.image = url;
         thumbPreview.replaceChildren(h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" }));
         toast("Foto lista");
       }
@@ -790,14 +845,18 @@ function renderProductEditorForm() {
     e.preventDefault();
     const cleanName = nameInp.value.trim();
     if (cleanName.length < 2) {
+      Object.assign(pd, { name: nameInp.value, price: priceInp.value, category: catInp.value, description: descInp.value, variants: varsInp.value, image: tempImage, pickup: pickupChk.checked });
       state.productError = "Escribe el nombre del producto (al menos 2 letras).";
       renderStep();
+      requestAnimationFrame(() => $("#p-name")?.focus());
       return;
     }
     const parsedPrice = parsePriceToCents(priceInp.value);
     if (!parsedPrice.ok) {
+      Object.assign(pd, { name: nameInp.value, price: priceInp.value, category: catInp.value, description: descInp.value, variants: varsInp.value, image: tempImage, pickup: pickupChk.checked });
       state.productError = parsedPrice.error;
       renderStep();
+      requestAnimationFrame(() => $("#p-price")?.focus());
       return;
     }
     state.productError = "";
@@ -817,6 +876,7 @@ function renderProductEditorForm() {
     if (isNew) state.draft.products.push(nextItem);
     else state.draft.products[state.editingProductIdx] = nextItem;
     state.editingProductIdx = null;
+    state.productDraft = null;
     scheduleServerSync();
     renderAll();
     toast(isNew ? "Producto agregado" : "Producto actualizado");
@@ -857,7 +917,7 @@ function renderStep3() {
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
-      h("h1", {}, "Agrega lo que vendes"),
+      h("h1", { tabindex: "-1" }, "Agrega lo que vendes"),
       h("p", {}, "Solo pon el nombre y el precio en pesos. Puedes editar, pausar si se agota o subir fotos cuando quieras."),
     ),
 
@@ -968,7 +1028,8 @@ function renderStep4() {
         h("div", { class: "qr-wrap" },
           (() => {
             const qrHost = h("div", { class: "qr-card", id: "store-qr-code" });
-            qrHost.innerHTML = renderQrSvg(state.publishedUrl, { size: 176 });
+            const svgDoc = new DOMParser().parseFromString(renderQrSvg(state.publishedUrl, { size: 176 }), "image/svg+xml");
+            if (svgDoc.documentElement?.nodeName === "svg") qrHost.replaceChildren(svgDoc.documentElement);
             return qrHost;
           })(),
           h("div", { class: "share-actions" },
@@ -991,11 +1052,12 @@ function renderStep4() {
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
-      h("h1", {}, "Contacto y publicar"),
+      h("h1", { tabindex: "-1" }, "Contacto y publicar"),
       h("p", {}, "Pon tu WhatsApp para recibir pedidos, revisa que todo esté completo y publica tu página con un botón."),
     ),
 
     publishedCard,
+    state.publishError ? h("div", { class: "card-box", role: "alert" }, h("strong", {}, state.publishError), h("button", { type: "button", class: "btn-secondary", onclick: publishStoreNow }, "Reintentar")) : null,
 
     h("div", { class: "card-box" },
       h("h2", {}, "¿Cómo te contactan tus clientes?"),
@@ -1040,6 +1102,12 @@ function renderStep4() {
       h("p", { class: "field-help" }, paymentExplain),
     ),
 
+    state.publishConfirmOpen ? h("div", { class: "card-box", role: "dialog", "aria-modal": "true", "aria-labelledby": "publish-confirm-title" },
+      h("h2", { id: "publish-confirm-title" }, "Confirma la publicación"),
+      h("p", {}, "Se hará pública esta información:"),
+      h("ul", {}, h("li", {}, `Negocio: ${d.name || "Sin nombre"}`), h("li", {}, `URL: ${state.publishedUrl || `${location.origin}/s/${slugifyStoreName(d.name || "mi-tienda")}/`}`), h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`)),
+      h("div", { class: "upload-actions" }, h("button", { type: "button", class: "btn-primary", onclick: publishStoreNow }, "Sí, publicar"), h("button", { type: "button", class: "btn-secondary", onclick: () => { state.publishConfirmOpen = false; renderAll(); } }, "Cancelar")),
+    ) : null,
     h("div", { class: "card-box", id: "publish-checklist-box" },
       h("h2", {}, `Lista antes de publicar (${check.requiredDone} de ${check.totalRequired} esenciales)`),
       h("ul", { class: "checklist" },
@@ -1061,9 +1129,9 @@ function renderStep4() {
           type: "button",
           class: "btn-primary",
           id: "publish-now-btn",
-          disabled: !check.canPublish,
+          disabled: !check.canPublish || state.publishing,
           onclick: publishStoreNow,
-        }, state.published ? "Publicar cambios nuevos" : "Publicar mi página"),
+        }, state.publishing ? "Publicando…" : state.published ? "Publicar cambios nuevos" : "Publicar mi página"),
         h("button", { type: "button", class: "btn-secondary", onclick: downloadOfflineHtml }, "Descargar copia HTML"),
       ),
     ),
@@ -1073,7 +1141,7 @@ function renderStep4() {
           h("strong", {}, "Publicación en línea con clave de acceso"),
           h("p", { class: "field-help" }, "Este servidor tiene el registro público desactivado. Ya puedes diseñar y descargar tu página completa aquí, o pegar tu clave de acceso si el administrador te dio una."),
           h("div", { class: "input-with-mic" },
-            tokenInput,
+            h("label", { for: "f-token", class: "sr-only" }, "Clave de acceso"), tokenInput,
             h("button", {
               type: "button",
               class: "btn-secondary",
@@ -1106,8 +1174,10 @@ function updateChecklistBanner() {
     topBtn.textContent = state.published ? "Ver publicada" : "Publicar mi página";
   }
   const pubBtn = $("#publish-now-btn");
-  if (pubBtn) pubBtn.disabled = !check.canPublish;
+  if (pubBtn) pubBtn.disabled = !check.canPublish || state.publishing;
 }
+
+let lastRenderedStep = null;
 
 function renderStep() {
   const container = $("#step-container");
@@ -1118,11 +1188,17 @@ function renderStep() {
   else if (state.step === 3) view = renderStep3();
   else view = renderStep4();
   container.replaceChildren(view);
+  const stepChanged = lastRenderedStep !== null && lastRenderedStep !== state.step;
+  lastRenderedStep = state.step;
+  const heading = container.querySelector("h1");
+  if (stepChanged && heading) requestAnimationFrame(() => heading.focus({ preventScroll: true }));
 }
 
 function renderChrome() {
   const counter = $("#step-counter");
   if (counter) counter.textContent = `Paso ${state.step} de 4`;
+  const announcer = $("#step-announcer");
+  if (announcer) announcer.textContent = `Paso ${state.step} de 4`;
   const fill = $("#progress-fill");
   if (fill) fill.style.width = `${state.step * 25}%`;
 
@@ -1130,6 +1206,8 @@ function renderChrome() {
     const n = Number(b.dataset.step);
     b.classList.toggle("on", n === state.step);
     b.classList.toggle("done", n < state.step);
+    if (n === state.step) b.setAttribute("aria-current", "step");
+    else b.removeAttribute("aria-current");
   }
 
   const prev = $("#prev-btn");
@@ -1144,6 +1222,7 @@ function renderChrome() {
   if (stage) stage.dataset.vp = state.viewport;
   for (const b of $$(".seg-btn")) {
     b.classList.toggle("on", b.dataset.vp === state.viewport);
+    b.setAttribute("aria-pressed", b.dataset.vp === state.viewport ? "true" : "false");
   }
 
   const studioLink = $("#studio-link");
@@ -1215,7 +1294,7 @@ function renderGuideOverlay() {
     }
     const target = $(task.target);
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
       if (typeof target.focus === "function" && (target.tagName === "INPUT" || target.tagName === "BUTTON")) {
         target.focus({ preventScroll: true });
       }
@@ -1453,7 +1532,7 @@ function renderAll() {
   renderConverseBox();
   renderStep();
   applyGuideSpotlight();
-  updatePreview();
+  schedulePreview();
 }
 
 async function hydrateExistingSite(siteId) {
@@ -1500,6 +1579,7 @@ async function boot() {
   try {
     const savedGuide = localStorage.getItem(FACIL_GUIDE_KEY);
     if (savedGuide === "dismissed") state.guideOpen = false;
+    else if (window.matchMedia("(max-width: 980px)").matches && savedGuide !== "open") state.guideOpen = false;
   } catch {}
   if (params.get("autostart") === "1" || params.get("guia") === "0") {
     state.guideOpen = false;
@@ -1529,6 +1609,7 @@ async function boot() {
     if (state.step < 4) { state.step++; renderAll(); }
   });
   $("#top-publish-cta")?.addEventListener("click", () => {
+    if (state.published && state.publishedUrl) { window.open(state.publishedUrl, "_blank", "noopener"); return; }
     state.step = 4;
     renderAll();
   });
@@ -1549,6 +1630,11 @@ async function boot() {
   });
   $("#close-preview-btn")?.addEventListener("click", () => {
     $("#preview-col")?.classList.remove("open");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (state.publishConfirmOpen) { state.publishConfirmOpen = false; renderAll(); }
+    else $("#preview-col")?.classList.remove("open");
   });
 
   renderAll();
