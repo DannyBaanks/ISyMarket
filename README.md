@@ -4,9 +4,12 @@
 
 # ISyMarket
 
+**Proyecto desarrollado para el Hackatón México 2026 · Integración del API de Pey y CoDi**
+
 **Tiendas sin custodia, Studio conversacional con CoDIA y mercado abierto de personas, cómputo y agentes — con cobros CoDi directos vía Pey.**
 
 <p>
+  <a href="docs/HACKATHON.md"><img alt="Hackatón México 2026" src="https://img.shields.io/badge/Hackat%C3%B3n-M%C3%A9xico_2026-0d5c50?style=flat-square" /></a>
   <a href="https://dannybaanks.github.io/ISyMarket/"><img alt="Demo en vivo" src="https://img.shields.io/badge/demo_en_vivo-GitHub_Pages-0d5c50?style=flat-square" /></a>
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun_%2B_TypeScript-0d5c50?style=flat-square" />
   <img alt="Pruebas" src="https://img.shields.io/badge/tests-197_pass_%2F_0_fail_(28_files)-1d6f46?style=flat-square" />
@@ -17,6 +20,7 @@
 </p>
 
 <p>
+  <a href="#hackaton-mexico-2026"><strong>Hackatón México 2026</strong></a> ·
   <a href="#demo-en-vivo"><strong>Demo en vivo</strong></a> ·
   <a href="#capacidades">Capacidades</a> ·
   <a href="#galeria">Galería</a> ·
@@ -39,6 +43,21 @@
   <br />
   <sub><em>Captura directa en Chromium @2x (1440×900, tema oscuro, entorno local <code>PEY_MODE=fixture</code> · 2026-12-03).</em></sub>
 </div>
+
+---
+
+<a id="hackaton-mexico-2026"></a>
+## Hackatón México 2026: origen y propósito
+
+ISyMarket nace como una propuesta para el **Hackatón México 2026**, orientada a impulsar el uso de CoDi mediante el API de Pey. El reto que aborda es la digitalización de pequeños comercios y negocios locales que necesitan vender y cobrar sin conocimientos técnicos ni infraestructura propia.
+
+La propuesta es que cualquier comerciante pueda crear su tienda, gestionar su catálogo e inventario, recibir pedidos y generar cobros CoDi mediante QR o push. El flujo se complementa con CoDIA, un asistente conversacional, y un mercado de personas, cómputo y agentes como extensión del mismo núcleo.
+
+ISyMarket busca generar más oportunidades de cobro mediante Pey/CoDi, no sustituir ni revender el API de Pey. El diseño contempla pagos directos al comercio, sin custodia de fondos por ISyMarket y con autorización humana explícita para las operaciones sensibles.
+
+**Estado para el hackatón:** el prototipo y los recorridos de cobro simulados están demostrados en modo `fixture`. El cobro productivo sigue pendiente de credenciales y autorizaciones correspondientes; no se presenta como una integración financiera validada en producción.
+
+Consulta la [documentación del Hackatón México 2026](docs/HACKATHON.md) para conocer los requisitos, criterios de evaluación, entregables y estado de cumplimiento.
 
 ---
 
@@ -190,7 +209,7 @@ bun run src/mcp/workbench_stdio.ts
 ---
 
 <a id="evidencia-y-rigor"></a>
-## Evidencia y rigor de verificación (Hackatón ISyCo)
+## Evidencia y rigor de verificación (Hackatón México 2026)
 
 | Capacidad / Gate | Estado | Evidencia verificada (2026-12-03) |
 |---|---|---|
@@ -210,7 +229,7 @@ bun run src/mcp/workbench_stdio.ts
 <a id="alcance-y-licencia"></a>
 ## Alcance de la publicación y avisos
 
-- **Aviso de independencia:** ISyMarket es un proyecto independiente; **no tiene afiliación oficial con Pey ni con Banco de México (Banxico)** y **no custodia fondos**.
+- **Aviso de independencia:** ISyMarket es una propuesta independiente desarrollada para el Hackatón México 2026; **no tiene afiliación oficial con Pey ni con Banco de México (Banxico)** y **no custodia fondos**.
 - **Alcance de la demo:** este repositorio permite auditar el código y reproducir los flujos de tienda, Studio, mercado y cobros simulados; no constituye una certificación de operación financiera en producción.
 - **Higiene del repositorio:** `data/`, bases SQLite, archivos `.env`, credenciales y `node_modules/` se excluyen mediante `.gitignore`.
 - **Licencia:** el proyecto conserva `UNLICENSED` en `package.json`; las dependencias y recursos de terceros mantienen sus licencias y atribuciones originales en `vendor/`.
