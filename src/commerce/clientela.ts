@@ -84,7 +84,7 @@ export function getCustomer(db: DB, p: Principal, siteId: string, customerId: st
   const c = db.query("SELECT * FROM customer_accounts WHERE id = ? AND site_id = ?").get(customerId, siteId) as Record<string, any> | null;
   if (!c) throw notFound("customer not found");
   const orders = db
-    .query("SELECT id, channel, concept, total_cents, status, due_at, created_at FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 50")
+    .query("SELECT id, channel, concept, total_cents, paid_cents, status, due_at, created_at FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 50")
     .all(customerId);
   return { ...customerRow(db, customerId), orders };
 }

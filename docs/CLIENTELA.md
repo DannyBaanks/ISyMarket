@@ -3,6 +3,10 @@
 > Para: frontend del panel del comerciante (`/`, vista «Mi negocio»). P0 del compose
 > `mi-clientela-fiado-fidelizacion-v01` (isymem). Backend: rama `feat/fiado-clientela`.
 > Todo el texto de pantalla está ya decidido aquí; no hay que inventarlo.
+>
+> **Estado:** ya está implementado en el panel (pestaña «Mi clientela» en el sitio, fila de
+> libreta en la Caja, tarjeta en el panel del negocio). Esto que sigue es el contrato que esa
+> implementación respeta — pule sobre él, no lo reinventes.
 
 ## La idea en una línea
 

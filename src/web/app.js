@@ -823,7 +823,7 @@ function dashOrders(siteId, orders) {
   );
 }
 
-function dashSide(siteId, site) {
+function dashSide(siteId, site, customers = []) {
   const products = site.products || [];
   const noPhoto = products.filter((p) => !p.image_url).length;
   const noPrice = products.filter((p) => !p.price_cents).length;
@@ -836,6 +836,17 @@ function dashSide(siteId, site) {
       h("h2", {}, next.title),
       h("p", {}, next.body),
       h("button", { class: "primary", onclick: next.go }, next.action)),
+    (() => {
+      const owing = customers.filter((c) => c.outstanding_cents > 0);
+      const total = owing.reduce((t, c) => t + c.outstanding_cents, 0);
+      return h("section", { class: "dash-card" },
+        h("div", { class: "dash-card-head" },
+          h("h2", {}, "Mi clientela"),
+          h("button", { class: "ghost", onclick: () => route("site", siteId, { tab: "clientela" }) }, "Abrir", icon("arrow", "sm"))),
+        h("p", { class: "dash-count" }, h("b", {}, String(owing.length)), owing.length === 1 ? " clienta te debe " : " clientas te deben ",
+          h("b", { class: "money" }, fmtMoney(total))),
+        customers.length === 0 && h("p", { class: "dash-hint" }, "La libreta del fiado: anota a quién le fiaste y cobra por CoDi cuando pague."));
+    })(),
     h("section", { class: "dash-card" },
       h("div", { class: "dash-card-head" },
         h("h2", {}, "Catálogo"),
@@ -851,7 +862,7 @@ function dashboard(sites) {
   const site = sites.find((s) => s.id === wanted) || sites[0];
   localStorage.setItem(dashSiteKey, site.id);
   const numbersHost = h("div", { class: "dash-lead" });
-  const pending = { orders: api("GET", `/v1/sites/${site.id}/orders`).catch(() => []) };
+  const pending = { orders: api("GET", `/v1/sites/${site.id}/orders`).catch(() => []), customers: api("GET", `/v1/sites/${site.id}/customers`).then((r) => r.customers || []).catch(() => []) };
   dashNumbers(site.id, numbersHost);
   const rangeBar = h("div", { class: "dash-range", role: "group", "aria-label": "Periodo de los números" },
     DASH_RANGES.map(([key, label]) => h("button", {
@@ -876,11 +887,11 @@ function dashboard(sites) {
   page(head, h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
     numbersHost,
     h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })));
-  pending.orders.then((orders) => {
+  Promise.all([pending.orders, pending.customers]).then(([orders, customers]) => {
     const [left, right] = document.querySelectorAll(".dash-body .dash-col");
     if (!left || !right) return;
     left.append(dashOrders(site.id, orders));
-    right.append(dashSide(site.id, site));
+    right.append(dashSide(site.id, site, customers));
   });
 }
 
@@ -967,7 +978,7 @@ async function site(id, opts = {}) {
     vit.el);
 
   const panel = h("div", { role: "tabpanel", id: "site-panel", tabindex: "-1" });
-  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null], ["ledger", "Libro y derechos"]];
+  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null], ["clientela", "Mi clientela"], ["ledger", "Libro y derechos"]];
   const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Secciones del sitio" });
   const showTab = async (key, focus = false) => {
     if (key !== siteTab && leaveGuard && !(await leaveGuard())) return;
@@ -976,7 +987,7 @@ async function site(id, opts = {}) {
     for (const b of tablist.children) { const on = b.dataset.tab === key; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
     panel.setAttribute("aria-labelledby", "tab-" + key);
     vit.focus(-1);
-    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab, ledger: ledgerTab }[key];
+    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab, clientela: clientelaTab, ledger: ledgerTab }[key];
     fill(panel, h("div", { class: "enter" }, await fn(ctx, vit)));
   };
   for (const [key, label, count] of TABS) tablist.append(h("button", { role: "tab", id: "tab-" + key, "data-tab": key, "aria-controls": "site-panel", onclick: () => showTab(key) }, label, count != null && h("span", { class: "count" }, count)));
@@ -1374,6 +1385,39 @@ function tillTab(ctx) {
   const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "0.00", inputmode: "decimal", "aria-label": "Monto libre en pesos" });
   const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto", maxlength: 30 });
   const phone = h("input", { placeholder: "Celular a 10 dígitos", inputmode: "numeric", maxlength: 10, "aria-label": "Celular del cliente" });
+  // Libreta: la venta puede ir a una clienta (historial y, si no se cobra, fiado con fecha)
+  const clientSel = h("select", { "aria-label": "¿A quién le anotas la venta?" });
+  const dueDate = h("input", { type: "date", "aria-label": "Fecha prometida para pagar (opcional)" });
+  const fiadoRow = h("div", { class: "till-fiado", hidden: "" },
+    h("label", {}, "Fecha prometida", dueDate),
+    h("button", { class: "cajanota", onclick: run(async () => {
+      if (!clientSel.value) { toast("Elige a la clienta de la lista", "error"); return; }
+      const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value, customer_id: clientSel.value, ...(dueDate.value ? { due_at: dueDate.value } : {}) }
+        : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value, customer_id: clientSel.value, ...(dueDate.value ? { due_at: dueDate.value } : {}) };
+      if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
+      const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
+      toast(`Anotado en la libreta de ${clientSel.selectedOptions[0].textContent}. Nada se cobró.`);
+      clearTicket();
+      showNote(o.order);
+    }) }, icon("pen", "sm"), "Anotar en su cuenta"));
+  const chargeNow = (o) => run(async () => showSale(await api("POST", `/v1/orders/${o.id}/pay`, { method: "QR" })))();
+  const showNote = (o) => fill(sale, h("div", { class: "ticket" },
+    h("div", { class: "spread" }, state(o.status), money(o.balance_cents)),
+    h("p", { class: "meta" }, "Ya está en su libreta. Nada se cobró."),
+    h("div", { class: "row" },
+      h("button", { onclick: () => route("site", id, { tab: "clientela" }) }, "Ver su libreta"),
+      h("button", { class: "ghost", onclick: () => chargeNow(o) }, icon("qr", "sm"), "Cobrar ahora"))));
+  const clearTicket = () => { ticket.clear(); amount.value = ""; paint(); };
+  clientSel.append(h("option", { value: "" }, "Sin clienta — venta de mostrador"));
+  api("GET", `/v1/sites/${id}/customers`).then((r) => r.customers || []).then((cs) => {
+    for (const c of cs) clientSel.append(h("option", { value: c.id }, c.display_name));
+    clientSel.append(h("option", { value: "__new" }, "+ Nueva clienta…"));
+  }).catch(() => {});
+  clientSel.addEventListener("change", () => {
+    if (clientSel.value === "__new") { route("site", id, { tab: "clientela" }); return; }
+    fiadoRow.hidden = !clientSel.value;
+    paint();
+  });
   const lines = h("div", { class: "lines" });
   const total = h("div", { class: "total" }, fmtMoney(0));
   const sale = h("div");
@@ -1390,7 +1434,9 @@ function tillTab(ctx) {
     if (method === "PN" && !/^\d{10}$/.test(phone.value.replace(/\D/g, ""))) { toast("Escribe un celular de 10 dígitos", "error"); return; }
     chargeButtons.forEach((button) => { button.disabled = true; });
     try {
-      const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value };
+      const fiado = clientSel.value ? { customer_id: clientSel.value, ...(dueDate.value ? { due_at: dueDate.value } : {}) } : {};
+      const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value, ...fiado } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value, ...fiado };
+      clearTicket();
       if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
       const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
       const r = await api("POST", `/v1/orders/${o.order.id}/pay`, method === "PN" ? { method, phone_number: phone.value.replace(/\D/g, "") } : { method });
@@ -1412,7 +1458,7 @@ function tillTab(ctx) {
   paint();
   const ORDER = { OPEN: "Pendiente", PAID: "Pagado", CANCELLED: "Cancelado" };
   const ordersView = orders.length
-    ? h("div", { class: "table-wrap" }, h("table", { class: "orders" },
+    ? h("div", { class: "table-wrap", role: "region", "aria-label": "Pedidos de la tienda", tabindex: "0" }, h("table", { class: "orders" },
         h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", { style: "text-align:right" }, "Total"))),
         h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", { class: "num" }, money(o.total_cents)))))))
     : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página."));
@@ -1424,9 +1470,140 @@ function tillTab(ctx) {
         s.products.length ? h("div", { class: "quick" }, s.products.map((p) => h("button", { "aria-label": `Agregar ${p.name} al ticket`, onclick: () => { ticket.set(p.sku, (ticket.get(p.sku) || 0) + 1); paint(); } }, h("b", {}, p.name), money(p.price_cents)))) : h("p", { class: "meta" }, "Agrega productos en «Catálogo» para cobrarlos con un toque."),
         h("div", { class: "fields" }, h("label", {}, "Monto libre", h("div", { class: "input-affix" }, h("span", {}, "$"), amount)), h("label", {}, "Concepto", concept))),
       h("div", {}, h("div", { class: "ticket" }, h("div", { class: "eyebrow" }, "Ticket"), lines, total,
+      h("label", { class: "till-cl" }, "¿A quién le anotas la venta?", clientSel), fiadoRow,
       h("div", { class: "pay-methods" },
           (() => { const qrButton = h("button", { class: "primary", disabled: off, onclick: charge("QR") }, icon("qr"), "Cobrar con QR CoDi"); const pn = h("button", { disabled: off, onclick: charge("PN"), style: "white-space:nowrap" }, icon("phone"), "Enviar al celular"); const link = h("button", { class: "ghost", disabled: off, onclick: charge("LINK") }, icon("card"), "Link de pago con tarjeta"); chargeButtons.push(qrButton, pn, link); return [qrButton, h("div", { class: "row", style: "flex-wrap:nowrap" }, phone, pn), link]; })()), sale))),
     h("h2", {}, "Pedidos"), ordersView);
+}
+
+
+// ---- Mi clientela: la libreta del fiado (compose mi-clientela-fiado-fidelizacion-v01, P0+FASE 4)
+// El saldo siempre llega del servidor (deriva de pedidos OPEN); aquí no se calcula ni se escribe nada.
+// Las copys de pantalla son las pactadas en docs/CLIENTELA.md.
+async function clientelaTab(ctx) {
+  const { id } = ctx;
+  const off = CONFIG.payments_mode === "off";
+  const list = (await api("GET", `/v1/sites/${id}/customers`).catch(() => ({ customers: [] }))).customers;
+  const host = h("div");
+
+  // ---------- alta de clienta (details plegado: dar de alta es lo menos frecuente) ----------
+  const nameIn = h("input", { placeholder: "Ej. Chonita", maxlength: 80, "aria-label": "Nombre o apodo de la clienta" });
+  const contactIn = h("input", { placeholder: "Celular o howl, opcional", maxlength: 60, "aria-label": "Contacto de la clienta" });
+  const noteIn = h("input", { placeholder: "Nota, opcional (ej. vecina de la 5)", maxlength: 200, "aria-label": "Nota sobre la clienta" });
+  const addForm = h("form", { class: "stack", onsubmit: run(async (e) => {
+    if (!nameIn.value.trim()) { toast("Escribe el nombre o apodo", "error"); return; }
+    await api("POST", `/v1/sites/${id}/customers`, { display_name: nameIn.value.trim(), contact: contactIn.value.trim(), note: noteIn.value.trim() });
+    toast("Clienta anotada en tu libreta");
+    route("site", id, { tab: "clientela" });
+  }) },
+    h("div", { class: "fields" },
+      h("label", {}, "Nombre o apodo", nameIn),
+      h("label", {}, "Contacto", contactIn),
+      h("label", {}, "Nota", noteIn)),
+    h("div", {}, h("button", { class: "primary" }, "Guardar clienta")));
+
+  // ---------- el panel de un cobro: pedido → QR → confirmación (mismos estados que la caja) ----------
+  const chargePanel = (order, onDone) => {
+    const box = h("div", { class: "cl-charge" });
+    const paint = (o) => {
+      const p = o.payment;
+      const qr = p && normalizeQrImage(p.qr_image);
+      const done = o.status === "PAID";
+      const expired = p && p.status === "EXPIRED";
+      fill(box,
+        h("div", { class: "spread" }, done ? state("PAID") : expired ? h("span", { class: "chip warn" }, "Código vencido") : p ? state(p.status === "REQUESTED" ? "PENDING" : p.status) : null,
+          h("b", { class: "money" }, fmtMoney(o.balance_cents))),
+        h("p", { class: "meta" }, done ? "Confirmado por el banco. Nada se cobró de más." : expired
+          ? "Venció el código, no la deuda: puedes generar otro por lo que aún debe."
+          : "El dinero va directo a tu cuenta; el saldo baja cuando el banco confirma."),
+        qr && !done && !expired ? h("img", { class: "qr", src: qr, alt: "QR CoDi para el cobro" }) : null,
+        h("div", { class: "row" },
+          done ? null : expired
+            ? h("button", { class: "primary", onclick: run(async () => paint(await api("POST", `/v1/orders/${o.id}/pay`, { method: "QR" }))) }, "Generar código nuevo")
+            : h("button", { onclick: run(async () => paint(await api("POST", `/v1/orders/${o.id}/refresh`))), disabled: off }, "Consultar a pey"),
+          !off && !done && !expired ? h("button", { class: "ghost", onclick: run(async () => paint((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (modo prueba)") : null,
+          done ? h("button", { class: "ghost", onclick: onDone }, "Volver a la libreta") : null));
+      if (done) onDone();
+    };
+    paint(order);
+    return box;
+  };
+
+  // ---------- pedir un cobro (o abono) sobre UNA anotación abierta ----------
+  const askAbono = (order, onPaid, onBack) => {
+    const amount = h("input", { type: "number", step: "0.01", min: "0.01", inputmode: "decimal", value: (order.balance_cents / 100).toFixed(2), "aria-label": "Cuánto le vas a cobrar a la clienta" });
+    return h("div", { class: "cl-ask" },
+      h("label", { class: "cl-amount" }, "Cobrar a esta anotación", h("div", { class: "input-affix" }, h("span", {}, "$"), amount),
+        h("span", { class: "hint" }, `Debe ${fmtMoney(order.balance_cents)} de este fiado; cámbialo si te abona menos.`)),
+      h("div", { class: "row" },
+        h("button", { class: "primary", disabled: off, onclick: run(async () => {
+          const cents = Math.round(Number(amount.value || 0) * 100);
+          if (!cents || cents < 1) { toast("Escribe cuánto le cobras", "error"); return; }
+          const r = await api("POST", `/v1/orders/${order.id}/pay`, { method: "QR", ...(cents >= order.balance_cents ? {} : { amount_cents: cents }) });
+          swap(chargePanel(r, onPaid));
+        }) }, icon("qr", "sm"), order.balance_cents === order.total_cents ? "Cobrar" : "Pedir abono"),
+        h("button", { class: "ghost", onclick: onBack }, "Volver")));
+  };
+
+  const swap = (node) => { fill(host, node); };
+
+  // ---------- la libreta: lista con los tercios pactados ----------
+  const today = new Date().toISOString().slice(0, 10);
+  const dueToday = (c) => c.next_due_at && c.next_due_at.slice(0, 10) <= today;
+  const renderList = (filter = "all") => {
+    const inGroup = (c) => filter === "all" || (filter === "owe" && c.outstanding_cents > 0) || (filter === "today" && dueToday(c)) || (filter === "ok" && c.outstanding_cents === 0);
+    const rows = list.filter(inGroup);
+    const counts = { all: list.length, owe: list.filter((c) => c.outstanding_cents > 0).length, today: list.filter(dueToday).length, ok: list.filter((c) => c.outstanding_cents === 0).length };
+    const seg = h("div", { class: "cl-seg", role: "group", "aria-label": "Filtrar la libreta" },
+      [["all", "Todas"], ["owe", "Me deben"], ["today", "Por cobrar hoy"], ["ok", "Al corriente"]].map(([k, label]) =>
+        h("button", { type: "button", "aria-pressed": String(filter === k), onclick: () => renderList(k) }, label, h("span", { class: "count" }, counts[k]))));
+    fill(host, seg,
+      rows.length ? h("div", { class: "cl-list" }, rows.map((c) => h("button", { type: "button", class: "cl-row", onclick: () => renderCustomer(c.id) },
+          h("span", { class: "cl-and" }, h("b", {}, c.display_name), h("span", { class: "meta" }, c.open_orders === 0 ? "Al corriente" : `${c.open_orders} ${c.open_orders === 1 ? "anotación" : "anotaciones"}`)),
+          dueToday(c) ? h("span", { class: "chip warn" }, "Por cobrar hoy") : c.outstanding_cents === 0 ? h("span", { class: "chip ok" }, "Al corriente") : null,
+          h("span", { class: "cl-balance money" }, c.outstanding_cents ? fmtMoney(c.outstanding_cents) : "—"),
+          icon("chev", "sm"))))
+        : h("div", { class: "empty" }, icon("store", "lg"), h("b", {}, filter === "all" ? "Tu libreta está vacía" : "Nadie en este grupo"),
+          h("span", {}, filter === "all" ? "Anota la primera venta a fiado desde «Caja y pedidos»: elige a la clienta y usa «Anotar en su cuenta»." : "Cambia el filtro para ver al resto."),
+          filter === "all" ? h("button", { onclick: () => route("site", id, { tab: "till" }) }, "Ir a la caja") : null));
+  };
+
+  // ---------- ficha de una clienta ----------
+  const renderCustomer = (customerId) => {
+    api("GET", `/v1/sites/${id}/customers/${customerId}`).then((c) => {
+      const open = c.orders.filter((o) => o.status === "OPEN");
+      const balanceOf = (o) => (o.status === "OPEN" ? o.total_cents - (o.paid_cents || 0) : 0);
+      const swapAsk = (o) => { const b = { ...o, balance_cents: balanceOf(o) }; fill(host, askAbono(b, () => renderCustomer(customerId), () => renderCustomer(customerId))); };
+      const openRow = (o) => h("div", { class: "cl-fiado" },
+        h("div", { class: "cl-fiado-main" },
+          h("b", {}, o.concept || "Fiado"),
+          h("span", { class: "meta" }, (o.paid_cents ? `Le faltan ${fmtMoney(balanceOf(o))} de ` : "Se lo anotaste ") + `${fmtMoney(o.total_cents)} · ${when(o.created_at)}`)),
+        h("span", { class: "cl-balance money" }, fmtMoney(balanceOf(o))),
+        h("button", { class: "primary", disabled: off, onclick: () => swapAsk(o) }, balanceOf(o) < o.total_cents ? "Pedir abono" : "Cobrar"));
+      fill(host,
+        h("button", { class: "back", onclick: () => renderList("all") }, icon("back", "sm"), "Mi clientela"),
+        h("div", { class: "cl-customer" },
+          h("h2", {}, c.display_name),
+          h("p", { class: "meta" }, [c.contact, c.note].filter(Boolean).join(" · ") || "Sin contacto ni nota"),
+          h("div", { class: "cl-totals" },
+            h("div", {}, h("span", { class: "eyebrow" }, c.outstanding_cents > 0 ? "Le faltan" : "Estado"), h("p", { class: "cl-total money" }, c.outstanding_cents > 0 ? fmtMoney(c.outstanding_cents) : "Al corriente")),
+            h("div", {}, h("span", { class: "eyebrow" }, "Anotaciones abiertas"), h("p", { class: "cl-total" }, String(c.open_orders))),
+            c.next_due_at ? h("div", {}, h("span", { class: "eyebrow" }, "Prometió pagar"), h("p", { class: "cl-total" }, new Date(c.next_due_at).toLocaleDateString("es-MX", { day: "numeric", month: "long" }))) : null),
+          h("h3", {}, "Por cobrar"),
+          open.length ? h("div", { class: "cl-list" }, open.map(openRow)) : h("p", { class: "meta" }, "Nada pendiente: está al corriente."),
+          c.orders.length > open.length ? h("details", { class: "cl-history" }, h("summary", {}, "Historial completo"), h("div", { class: "cl-list" }, c.orders.filter((o) => o.status !== "OPEN").map((o) =>
+            h("div", { class: "cl-fiado cl-fiado-done" },
+              h("div", { class: "cl-fiado-main" }, h("b", {}, o.concept || "Fiado"), h("span", { class: "meta" }, `Pagó ${fmtMoney(o.paid_cents || o.total_cents)} · ${when(o.created_at)}`)),
+              state(o.status), h("span", { class: "cl-balance money" }, fmtMoney(o.total_cents)))))) : null));
+    }).catch(() => renderList("all"));
+  };
+
+  renderList("all");
+  return h("section", {},
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Mi clientela"),
+      h("p", {}, "La libreta del fiado: lo que te deben, anotado a cada clienta. Fiado no es cobrado — el saldo baja cuando el banco confirma."))),
+    h("details", { class: "cl-add" }, h("summary", {}, icon("plus"), "Nueva clienta"), h("div", { class: "cl-add-body" }, addForm)),
+    host);
 }
 
 // ---- operational ledger & licensed assets (M1-M4)
@@ -1491,7 +1668,7 @@ async function ledgerTab(ctx) {
       kpi("Utilidad bruta", m.gross_profit_cents === null ? "No estimada" : fmtMoney(m.gross_profit_cents), m.gross_profit_cents === null ? "Faltan costos en uno o más productos" : "Sólo con cobertura completa de costos")),
     h("h2", {}, "Asientos recientes"),
     entriesRes.entries.length
-      ? h("div", { class: "table-wrap" }, h("table", { class: "orders" },
+      ? h("div", { class: "table-wrap", role: "region", "aria-label": "Pedidos de la tienda", tabindex: "0" }, h("table", { class: "orders" },
           h("thead", {}, h("tr", {}, h("th", {}, "Fecha"), h("th", {}, "Tipo"), h("th", {}, "Origen"), h("th", {}, "Detalle"), h("th", { style: "text-align:right" }, "Monto"))),
           h("tbody", {}, entriesRes.entries.map((e) => h("tr", {},
             h("td", {}, when(e.occurred_at)),
