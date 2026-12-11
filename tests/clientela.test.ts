@@ -246,12 +246,22 @@ test("liquidación: el resto (sin monto) cierra a Pagado, libreta 0 y recibo", a
   const o = await fiado(s.merchant, s.siteId, chonita, 21000);
 
   const p1 = await s.merchant.call("POST", `/v1/orders/${o.id}/pay`, { method: "QR", amount_cents: 5000 });
-  await postHook(env, env.pey.payQr(qrOf(env, p1.json.payment.id), SECRET));
+  const first = env.pey.payQr(qrOf(env, p1.json.payment.id), SECRET);
+  await postHook(env, first);
 
   // sin monto explícito, el servidor cobra exactamente lo que queda: no se puede pasarse
   const p2 = await s.merchant.call("POST", `/v1/orders/${o.id}/pay`, { method: "QR" });
   expect(p2.json.payment.amount_cents).toBe(16000);
-  await postHook(env, env.pey.payQr(qrOf(env, p2.json.payment.id), SECRET));
+  const final = env.pey.payQr(qrOf(env, p2.json.payment.id), SECRET);
+  await postHook(env, final);
+
+  const receipt = await s.merchant.call("GET", `/v1/orders/${o.id}/receipt`);
+  expect(receipt.status).toBe(200);
+  expect(receipt.json.receipt.pey.transaction_id).toBe(final.transactionId);
+  expect(receipt.json.receipt.settlements).toEqual([
+    expect.objectContaining({ transaction_id: first.transactionId, amount_cents: 5000 }),
+    expect.objectContaining({ transaction_id: final.transactionId, amount_cents: 16000 }),
+  ]);
 
   const ord = await s.merchant.call("GET", `/v1/orders/${o.id}`);
   expect(ord.json.status).toBe("PAID");
@@ -352,6 +362,49 @@ test("un fiado con abonos asentados no se cancela a lo tonto", async () => {
   expect(cancel.status).toBe(409);
   const detail = await s.merchant.call("GET", `/v1/sites/${s.siteId}/customers/${chonita}`);
   expect(detail.json.outstanding_cents).toBe(16000); // la libreta quedó intacta
+});
+
+test("la confirmación tardía del QR original emite el recibo aunque ya se haya renovado", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await fiado(s.merchant, s.siteId, null, 21000);
+  const path = `/v1/orders/${o.id}`;
+  const original = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  const id = original.json.payment.id;
+  const delayed = env.pey.payQr(qrOf(env, id), SECRET);
+  env.h.db.query("UPDATE order_payments SET expires_at = ? WHERE id = ?").run(future(-1), id);
+  const renewed = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  expect(renewed.json.payment.id).not.toBe(id);
+  await postHook(env, delayed);
+  const view = await s.merchant.call("GET", path);
+  expect(view.json.status).toBe("PAID");
+  expect(view.json.payment.id).toBe(id);
+  expect(view.json.payment.settlement.transaction_id).toBe(delayed.transactionId);
+  const receipt = await s.merchant.call("GET", path + "/receipt");
+  expect(receipt.status).toBe(200);
+  expect(receipt.json.receipt.pey.transaction_id).toBe(delayed.transactionId);
+  expect(receipt.json.receipt.settlements).toBeUndefined(); // single-payment v1 shape and hash
+  await postHook(env, env.pey.payQr(qrOf(env, renewed.json.payment.id), SECRET));
+  expect((await s.merchant.call("GET", path + "/receipt")).json).toEqual(receipt.json);
+});
+
+test("un ingreso en revisión conserva la deuda y permite renovar el QR vencido del mostrador", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await fiado(s.merchant, s.siteId, null, 21000);
+  const path = `/v1/orders/${o.id}`;
+  const original = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  const id = original.json.payment.id;
+  const mismatch = env.pey.payQr(qrOf(env, id), SECRET, { amountCents: 5000 });
+  await postHook(env, mismatch);
+  env.h.db.query("UPDATE order_payments SET expires_at = ? WHERE id = ?").run(future(-1), id);
+  const renewed = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  expect(renewed.json.payment.id).not.toBe(id);
+  expect(renewed.json.balance_cents).toBe(21000);
+  expect(renewed.json.payment.amount_cents).toBe(21000);
+  expect(env.h.db.query("SELECT status FROM order_payments WHERE id = ?").get(id)).toEqual({ status: "EXPIRED" });
+  expect(env.h.db.query("SELECT role FROM order_transactions WHERE transaction_id = ?").get(mismatch.transactionId)).toEqual({ role: "EXTRA" });
+  expect(env.h.db.query("SELECT kind FROM order_anomalies WHERE order_payment_id = ?").get(id)).toEqual({ kind: "AMOUNT_MISMATCH" });
 });
 
 test("dos abonos en el mismo milisegundo: publicView, refreshOrder y listSiteOrders desempatan por rowid", async () => {

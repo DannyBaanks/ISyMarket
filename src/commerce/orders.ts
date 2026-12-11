@@ -83,8 +83,13 @@ function publicView(db: DB, o: Record<string, any>) {
   const ver = o.site_version_id ? (db.query("SELECT n, spec FROM site_versions WHERE id = ?").get(o.site_version_id) as { n: number; spec: string } | null) : null;
   const storeName = (JSON.parse(ver?.spec ?? site.spec) as { name: string }).name;
   const pay = db
-    .query("SELECT id, method, status, amount_cents, qr_string, qr_image, link_url, expires_at, live, payout_route FROM order_payments WHERE order_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
-    .get(o.id) as Record<string, any> | null;
+    .query(
+      `SELECT p.id, p.method, p.status, p.amount_cents, p.qr_string, p.qr_image, p.link_url, p.expires_at, p.live, p.payout_route
+       FROM order_payments p
+       LEFT JOIN order_transactions t ON t.order_payment_id = p.id AND t.role = 'SETTLEMENT' AND ? = 'PAID'
+       WHERE p.order_id = ? ORDER BY t.rowid DESC, p.created_at DESC, p.rowid DESC LIMIT 1`,
+    )
+    .get(o.status, o.id) as Record<string, any> | null;
   const tx = pay ? (db.query("SELECT transaction_id, payment_method, amount_cents, date_paid FROM order_transactions WHERE order_payment_id = ? AND role = 'SETTLEMENT'").get(pay.id) as Record<string, any> | null) : null;
   return {
     id: o.id,
@@ -453,7 +458,7 @@ function expireStaleOrderPaymentRowsInTx(db: DB, orderId: string, now: string) {
   const stale = db
     .query(
       `SELECT id FROM order_payments WHERE order_id = ? AND status IN ('REQUESTED','AWAITING_BANK','UNKNOWN','CREATING') AND expires_at < ?
-       AND NOT EXISTS (SELECT 1 FROM order_transactions t WHERE t.order_payment_id = order_payments.id)`,
+       AND NOT EXISTS (SELECT 1 FROM order_transactions t WHERE t.order_payment_id = order_payments.id AND t.role = 'SETTLEMENT')`,
     )
     .all(orderId, now) as Array<{ id: string }>;
   for (const s of stale) {
@@ -1008,14 +1013,9 @@ export function setOrderFulfillment(db: DB, p: Principal, orderId: string, body:
     if (canSee(db, o, { principal: p }) !== "MERCHANT") throw notFound("order not found");
     if (o.status !== "PAID") throw conflict("sólo los pedidos con pago confirmado se preparan o entregan", "INVALID_STATE");
     const cur = db.query("SELECT status FROM order_fulfillment WHERE order_id = ?").get(orderId) as { status: string } | null;
-    if (cur) {
-      if (cur.status === status) return { order_id: orderId, status, unchanged: true }; // idempotente
-      if (cur.status === "DELIVERED") throw conflict("el pedido ya fue entregado", "INVALID_STATE");
-      if (status === "DELIVERED" && cur.status !== "READY") throw conflict("marca el pedido como LISTO antes de entregarlo", "INVALID_STATE");
-      if (status === "READY" && cur.status !== "PREPARING") throw conflict("el pedido ya está listo", "INVALID_STATE");
-    } else if (status !== "PREPARING") {
-      throw conflict("empieza la preparación antes de marcar el pedido", "INVALID_STATE");
-    }
+    if (cur?.status === status) return { order_id: orderId, status, unchanged: true };
+    const previousStatus = { PREPARING: null, READY: "PREPARING", DELIVERED: "READY" }[status];
+    if ((cur?.status ?? null) !== previousStatus) throw conflict("el estado de entrega debe avanzar de preparación a listo y después a entregado", "INVALID_STATE");
     const now = nowIso();
     db.query(
       `INSERT INTO order_fulfillment (order_id, status, set_by, updated_at) VALUES (?, ?, ?, ?)
@@ -1030,6 +1030,11 @@ export function setOrderFulfillment(db: DB, p: Principal, orderId: string, body:
 export function orderReceipt(db: DB, orderId: string, who: { token?: string | null; principal?: Principal | null }) {
   const v = getOrder(db, orderId, who) as ReturnType<typeof publicView> & { payment: Record<string, any> | null };
   if (v.status !== "PAID" || !v.payment?.settlement) throw conflict("receipts exist only for paid orders", "INVALID_STATE");
+  const settlements = db.query(
+    `SELECT t.transaction_id, t.amount_cents, t.payment_method, t.date_paid, p.method, p.payout_route
+     FROM order_payments p JOIN order_transactions t ON t.order_payment_id = p.id
+     WHERE p.order_id = ? AND t.role = 'SETTLEMENT' ORDER BY t.rowid`,
+  ).all(orderId);
   const receipt = {
     schema: "isymarket.order-receipt/v1",
     live: v.payment.live,
@@ -1041,6 +1046,8 @@ export function orderReceipt(db: DB, orderId: string, who: { token?: string | nu
     method: v.payment.method,
     payout_route: v.payment.payout_route,
     pey: { transaction_id: v.payment.settlement.transaction_id, payment_method: v.payment.settlement.payment_method, date_paid: v.payment.settlement.date_paid },
+    // Existing single-payment receipts keep the same canonical content and digest.
+    ...(settlements.length > 1 ? { settlements } : {}),
   };
   return { receipt, receipt_sha256: sha256Hex(canonical(receipt)) };
 }
