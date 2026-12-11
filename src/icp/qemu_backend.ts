@@ -9,6 +9,9 @@ import type { InferenceBroker } from "./broker";
 import type { BackendCapabilities, GenerateRequest, RunOutcome, SandboxBackend, SandboxSpec } from "./sandbox";
 import { ID_RE } from "./schema";
 
+export const PERSONALITIES = ["linux-minimal", "win-compat"] as const;
+export type Personality = (typeof PERSONALITIES)[number];
+
 export interface QemuBackendOptions {
   guestDir: string; // contains vmlinuz + initramfs.cpio.gz
   runDir: string; // per-job dirs are created here (should be under $XDG_RUNTIME_DIR)
@@ -24,6 +27,10 @@ export interface QemuBackendOptions {
   qemuBin?: string;
   /** SB3: logical inference device. If set, the guest gets `icp.dev=broker` and may send typed INFER requests. */
   broker?: InferenceBroker;
+  /** SB4 (EXPERIMENTAL, needs initrd "initramfs-personality.cpio.gz" from sbx/build_personality.sh): OS personality
+   * the guest runs its FIXED probe under. Chosen by the operator, never by a buyer; it is NOT a security boundary
+   * and grants nothing: the boundary is still KVM + QEMU + the scope. */
+  personality?: Personality;
   /** Max INFER lines a guest may send per job before the job is failed (flood guard). Default 4. */
   maxInferLines?: number;
 }
@@ -127,6 +134,7 @@ export class QemuBackend implements SandboxBackend {
   async prepare(spec: SandboxSpec): Promise<string> {
     if (spec.network_policy !== "deny" || spec.channel_policy !== "broker-only") throw new Error("policy");
     if (!ID_RE.test(spec.job_id) || !ID_RE.test(spec.model_id)) throw new Error("bad id");
+    if (this.o.personality !== undefined && !PERSONALITIES.includes(this.o.personality)) throw new Error("personality");
     if (!this.o.caps.models.some((m) => m.model_id === spec.model_id && m.model_digest === spec.model_digest))
       throw new Error("model not allowlisted");
     const handle = `icp-${process.pid}-${++this.seq}-${spec.job_id.slice(0, 32)}`.replace(/[^a-z0-9-]/g, "-");
@@ -143,6 +151,7 @@ export class QemuBackend implements SandboxBackend {
       `icp.model=${spec.model_id}`,
       ...(this.o.guestMode ? [`icp.mode=${this.o.guestMode}`] : []),
       ...(this.o.broker ? ["icp.dev=broker"] : []),
+      ...(this.o.personality ? [`icp.personality=${this.o.personality}`] : []),
     ].join(" ");
     const t0 = performance.now();
     // systemd-run --scope execs QEMU in place: proc.pid is QEMU's pid, and stopping the unit kills it.
