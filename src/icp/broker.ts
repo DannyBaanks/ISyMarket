@@ -65,7 +65,9 @@ export type BrokerDenyReason =
   | "cancelled"
   | "runtime_error"
   | "broker_unavailable"
-  | "reconciliation_required"; // journal: the call may have reached the runtime; never re-executed automatically
+  | "reconciliation_required" // journal: the call may have reached the runtime; never re-executed automatically
+  | "rate_limited" // recovery monitor: this tenant has used its reconnect budget
+  | "recovery_exhausted"; // recovery monitor: attempts or window ran out; the outcome is still whatever the broker holds
 
 export type BrokerDeny = { ok: false; reason: BrokerDenyReason };
 export type BrokerOk = {
@@ -77,6 +79,15 @@ export type BrokerOk = {
   replayed: boolean;
 };
 export type BrokerReply = BrokerOk | BrokerDeny;
+
+/** What a recovering client may learn before retrying. Never implies execution. */
+export type LeaseStatus = "NEW" | "FINISHED" | "IN_FLIGHT" | "UNKNOWN" | "NOT_FOUND" | "MISMATCH" | "BAD_REQUEST";
+
+export type ReconcileVerdict =
+  | { kind: "not_executed" }
+  | { kind: "executed"; text: string; input_tokens: number; output_tokens: number; cache_hit_tokens: number };
+
+const NO_LIMIT = { max_input_bytes: Number.MAX_SAFE_INTEGER, max_output_tokens: Number.MAX_SAFE_INTEGER };
 
 export interface Usage {
   input_tokens: number;
@@ -298,13 +309,76 @@ export class InferenceBroker {
       | { digest: string; state: string; reply: string | null }
       | null;
     if (!row) return deny("lease_unknown");
-    const req = this.parse(raw, { max_input_bytes: Number.MAX_SAFE_INTEGER, max_output_tokens: Number.MAX_SAFE_INTEGER });
+    const req = this.parse(raw, NO_LIMIT);
     if ("ok" in req) return req;
     const d = hexSha256(`${req.max_output_tokens}\u0000${req.input}`);
     if (row.digest !== d) return deny("lease_exhausted");
     if (row.state === "DONE" && row.reply) return { ...(JSON.parse(row.reply) as BrokerOk), replayed: true };
     if (row.state === "DENIED" && row.reply) return JSON.parse(row.reply) as BrokerDeny;
     return deny("reconciliation_required");
+  }
+
+  /**
+   * Read-only: what the broker knows about (lease, request). Used by the recovery monitor to decide, WITHOUT
+   * running anything, whether a retry is a safe replay, a wait, or a stop.
+   */
+  async status(leaseId: string, raw: unknown): Promise<LeaseStatus> {
+    const req = this.parse(raw, NO_LIMIT);
+    if ("ok" in req) return "BAD_REQUEST";
+    const d = hexSha256(`${req.max_output_tokens}\u0000${req.input}`);
+    const s = this.leases.get(leaseId);
+    if (s) {
+      if (s.lease.epoch !== this.epoch || !s.active) return "NOT_FOUND";
+      if (s.done) return s.done.digest === d ? "FINISHED" : "MISMATCH";
+      if (s.inflight) return s.inflight.digest === d ? "IN_FLIGHT" : "MISMATCH";
+      return "NEW"; // leased, never spent (e.g. busy): a plain call is safe
+    }
+    if (!this.db || this.db.query("SELECT 1 FROM closed WHERE lease_id=?").get(leaseId)) return "NOT_FOUND";
+    const row = this.db.query("SELECT digest, state FROM ops WHERE lease_id=?").get(leaseId) as
+      | { digest: string; state: string }
+      | null;
+    if (!row) return "NOT_FOUND";
+    if (row.digest !== d) return "MISMATCH";
+    return row.state === "DONE" || row.state === "DENIED" ? "FINISHED" : "UNKNOWN";
+  }
+
+  /**
+   * OPERATOR ONLY (never the guest or the client). Resolves an UNKNOWN outcome after someone checked the provider.
+   * "not_executed": the provider never ran it => terminal denial; a new operation needs a new lease (new charge decision).
+   * "executed": the provider's recorded answer is supplied => stored as DONE and metered once.
+   */
+  reconcile(leaseId: string, verdict: ReconcileVerdict): void {
+    if (!this.db) throw new Error("reconcile: no journal");
+    const row = this.db.query("SELECT state, usage FROM ops WHERE lease_id=?").get(leaseId) as
+      | { state: string; usage: string | null }
+      | null;
+    if (!row || row.state !== "UNKNOWN") throw new Error("reconcile: not UNKNOWN");
+    const usage: Usage = row.usage ? (JSON.parse(row.usage) as Usage) : { input_tokens: 0, output_tokens: 0, runtime_calls: 0 };
+    if (verdict.kind === "not_executed") {
+      this.db.run("UPDATE ops SET state='DENIED', reply=? WHERE lease_id=?", [
+        JSON.stringify({ ok: false, reason: "broker_unavailable" }),
+        leaseId,
+      ]);
+      return;
+    }
+    if (!validResult({ text: verdict.text, input_tokens: verdict.input_tokens, output_tokens: verdict.output_tokens, cache_hit_tokens: verdict.cache_hit_tokens } as RuntimeResult, Number.MAX_SAFE_INTEGER))
+      throw new Error("reconcile: invalid answer");
+    usage.input_tokens += verdict.input_tokens;
+    usage.output_tokens += verdict.output_tokens;
+    usage.runtime_calls = Math.max(usage.runtime_calls, 1); // the attempt was already counted when it started
+    const reply: BrokerOk = {
+      ok: true,
+      text: verdict.text,
+      input_tokens: verdict.input_tokens,
+      output_tokens: verdict.output_tokens,
+      cache_hit_tokens: verdict.cache_hit_tokens,
+      replayed: false,
+    };
+    this.db.run("UPDATE ops SET state='DONE', reply=?, usage=? WHERE lease_id=?", [
+      JSON.stringify(reply),
+      JSON.stringify(usage),
+      leaseId,
+    ]);
   }
 
   /** Written BEFORE the answer leaves the broker. "busy" leaves no trace (the lease was never spent). */
