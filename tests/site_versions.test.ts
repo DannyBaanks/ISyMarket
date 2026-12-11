@@ -5,7 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/core/db";
+import { authenticate, mintToken } from "../src/core/auth";
 import { verifyChain } from "../src/core/audit";
+import { createOnlineOrder, quoteOnlineOrder } from "../src/commerce/orders";
+import { publicCatalog, publishSite, rollbackSite, setProducts, updateSite } from "../src/commerce/sites";
 import { NetlifyMockHosting } from "../src/commerce/hosting";
 import { sandboxAvailable } from "../src/worker/sandbox";
 import { harness } from "./helpers";
@@ -180,7 +183,7 @@ test.skipIf(!HAS_SANDBOX)("hosting provider failure is atomic: the live version 
   expect((await m.u.call("GET", `/v1/sites/${m.siteId}/deploys`)).json.every((d: any) => d.mock === 1)).toBe(true);
 });
 
-test("a database from before versions: published site_files become version 1 on open (copied, not moved)", () => {
+test("a pre-version store keeps its published files and prices only products the owner republishes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "isym-mig-"));
   try {
     const path = join(dir, "old.sqlite");
@@ -198,7 +201,26 @@ test("a database from before versions: published site_files become version 1 on 
     expect(db2.query("SELECT count(*) AS n FROM site_files").get()).toEqual({ n: 1 });
     expect(db2.query("SELECT action FROM site_deploys").get()).toEqual({ action: "MIGRATED" });
     db2.close();
-    expect(openDb(path).query("SELECT count(*) AS n FROM site_versions").get()).toEqual({ n: 1 }); // idempotent
+    const reopened = openDb(path);
+    try {
+      expect(reopened.query("SELECT count(*) AS n FROM site_versions").get()).toEqual({ n: 1 }); // idempotent
+      const siteId = "sit_00000000000000000000000000";
+      const session = mintToken(reopened, "usr_00000000000000000000000000", ["site:read", "site:write", "site:publish"], null, "legacy owner");
+      const owner = authenticate(reopened, "Bearer " + session.token);
+      updateSite(reopened, owner, siteId, { ...SPEC, name: "Old" });
+      setProducts(reopened, owner, siteId, { products: [{ sku: "A", name: "Producto", price_cents: 2500 }] });
+      const cart = { items: [{ sku: "A", qty: 1 }] };
+      expect(publicCatalog(reopened, "old-shop").products).toEqual([]);
+      expect(() => quoteOnlineOrder(reopened, "old-shop", cart)).toThrow("product A is not available");
+      expect(() => createOnlineOrder(reopened, "old-shop", cart)).toThrow("product A is not available");
+
+      await publishSite(reopened, owner, siteId);
+      expect(quoteOnlineOrder(reopened, "old-shop", cart).total_cents).toBe(2500);
+      await rollbackSite(reopened, owner, siteId, { version_id: s.published_version_id });
+      expect(publicCatalog(reopened, "old-shop").products).toEqual([]);
+    } finally {
+      reopened.close();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

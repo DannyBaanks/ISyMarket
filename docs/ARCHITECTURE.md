@@ -103,6 +103,8 @@ No hay adaptador real de Netlify. Un candado por sitio serializa publish/rollbac
 varios procesos sobre la misma base podrían desordenar el proveedor externo frente al puntero (límite
 documentado, irrelevante con `local`).
 
-Nota de precios: la versión publicada es una vista; el importe que se cobra sale siempre de
-`site_products` al crear el pedido y se muestra en `/tienda/<slug>` antes de pagar. Un rollback no
-revierte precios.
+El catálogo público, la cotización y los pedidos en línea usan los productos y precios guardados
+en la versión publicada. Al restaurar una versión, los nuevos pedidos usan sus precios. Los pedidos
+ya creados conservan los suyos. Las tiendas migradas desde una base anterior al versionado conservan
+su página histórica. Su catálogo en línea queda vacío hasta que el comerciante publica el borrador,
+ya que esas versiones antiguas carecen de un registro fiable de productos y precios.
