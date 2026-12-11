@@ -10,7 +10,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SB1=${ISYMARKET_SBX_DIR:-$HOME/.local/share/isymarket-sbx/sb1}
 OUT=${ISYMARKET_SBX4_DIR:-$HOME/.local/share/isymarket-sbx/sb4}
 WINS=${WINS_REPO:-$HOME/Development/ISyCo Git/WINS}
-WINS_COMMIT=${WINS_COMMIT:-a0e77650e729081b789fd755c7b8ebf4ff863059}
+WINS_COMMIT=${WINS_COMMIT:-0d56719c5365f15ca0e621932c2411f0b7a00593}  # SB6: DRM-free (a0e7765 had the SteamDRM byte patch, H-02)
 ZIG=${ZIG:-zig}
 mkdir -p "$OUT"
 # 1. kernel: same bytes as SB1
