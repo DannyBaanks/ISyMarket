@@ -1,6 +1,6 @@
 # ADR 0006: recuperación idempotente de sesiones en el broker ICP
 
-Estado: **ACEPTADO por Danny (2026-12-11)**. Fase 1 implementada (`journal` en `src/icp/broker.ts`, SQLite). Fases 2-4 y reconexión: pendientes.
+Estado: **ACEPTADO por Danny (2026-12-11).** Fases 1-3 implementadas; ver sección "Estado de implementación".
 Fecha: 2026-12-11. Base: `docs/icp-g0-20261211` @ `fdcd3b1` (SB5 committed).
 
 ## Contexto
@@ -47,3 +47,21 @@ Danny pidió un monitor que reconecte sesiones caídas sin repetir operaciones, 
 - Crash durante la llamada: estado `UNKNOWN`, sin reejecución automática.
 - Lease de epoch anterior: `lease_unknown`.
 - Ráfaga de reconexiones: número de ejecuciones y de mediciones igual al de operaciones únicas.
+
+## Estado de implementación (2026-12-11)
+
+| Fase | Qué | Dónde | Prueba |
+|---|---|---|---|
+| 1 | Resultados durables (SQLite), replay tras reinicio, RUNNING huérfano => UNKNOWN, epoch persistido, release cerrado | `src/icp/broker.ts` (`journal`) | `tests/icp_sb6_journal.test.ts` (7) |
+| 2 | `status()` solo lectura; monitor de recuperación: verificar antes de reintentar, backoff con jitter, ventana, bucket por tenant | `src/icp/broker.ts`, `src/icp/recovery.ts` | `tests/icp_sb6_recovery.test.ts` (17) incl. tormenta de 200 clientes |
+| 3 | `reconcile()` solo operador: `not_executed` => denegación terminal; `executed` => respuesta del proveedor medida una vez | `src/icp/broker.ts` | `tests/icp_sb6_recovery.test.ts` |
+| 4 | Límite por tenant en el cliente (bucket). El broker no tiene límite propio por tenant todavía | `src/icp/recovery.ts` | prueba de bucket |
+
+Cierre de hallazgos SB5:
+- **H-01** (cancelar durante `prepare()`): arreglado en `src/icp/qemu_backend.ts` con `cancelJob(job_id)`. Prueba VM real: `tests/icp_sb6_cancel_prepare.test.ts` (opt-in `ICP_SB6_VM=1`).
+- **H-02** (parche SteamDRM en WINS): retirado en WINS `0d56719`. SB4 reconstruida con ese pin: 0 cadenas SteamDRM (antes 2), pruebas VM 7/7. Evidencia: `evidence/icp_sb6_drmfix_20261211/`.
+
+Fuera de alcance de este ADR (sin cambios):
+- El journal no está conectado a `src/api`. ICP sigue siendo experimental y local.
+- `reconcile()` es una API para operador, no una herramienta de línea de comandos.
+- Ninguna reconexión toca la sesión Steam de WINS.
