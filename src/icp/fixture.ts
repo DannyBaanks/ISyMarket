@@ -3,27 +3,33 @@
 import { signingKeyFromSeed, sha256Hex, textDigest, type SigningKey } from "./crypto";
 import { KeyRegistry, signEnvelope } from "./envelope";
 import type { Envelope } from "./schema";
-import { FakeBackend } from "./sandbox";
+import { FakeBackend, type BackendCapabilities, type SandboxBackend } from "./sandbox";
 import { IcpProvider } from "./provider";
 
 export const FIXTURE_T0 = Date.UTC(2026, 11, 11, 16, 0, 0); // 2026-12-11T16:00:00Z
 
 const seed = async (label: string) => Buffer.from(await sha256Hex(`isymarket.icp/v0 fixture seed ${label}`), "hex");
 
-export interface FixtureWorld {
+export interface FixtureWorld<B extends SandboxBackend = FakeBackend> {
   now: { t: number };
   issuer: SigningKey;
   provider: SigningKey;
   buyerA: SigningKey;
   buyerB: SigningKey;
   registry: KeyRegistry;
-  backend: FakeBackend;
+  backend: B;
   gateway: IcpProvider;
   model: { model_id: string; model_digest: string };
   policyDigest: string;
 }
 
-export async function fixtureWorld(): Promise<FixtureWorld> {
+export async function fixtureWorld(): Promise<FixtureWorld>;
+export async function fixtureWorld<B extends SandboxBackend>(
+  makeBackend: (caps: BackendCapabilities) => B,
+): Promise<FixtureWorld<B>>;
+export async function fixtureWorld(
+  makeBackend?: (caps: BackendCapabilities) => SandboxBackend,
+): Promise<FixtureWorld<SandboxBackend>> {
   const now = { t: FIXTURE_T0 };
   const issuer = await signingKeyFromSeed("key.isymarket.issuer.1", "isymarket", await seed("issuer"));
   const provider = await signingKeyFromSeed("key.prov-demo.1", "prov-demo", await seed("provider"));
@@ -34,13 +40,14 @@ export async function fixtureWorld(): Promise<FixtureWorld> {
   for (const b of [buyerA, buyerB])
     registry.add({ keyId: b.keyId, ownerId: b.ownerId, publicRaw: b.publicRaw, types: ["submit", "cancel"] });
   const model = { model_id: "fake-tiny-1", model_digest: await textDigest("fake-tiny-1 weights (fixture)") };
-  const backend = new FakeBackend({
+  const fakeCaps: BackendCapabilities = {
     backend_id: "fake.v0",
     isolation: "none-fixture",
     operations: ["inference.generate"],
     models: [model],
     runtime_digest: await textDigest("fake-backend runtime v0"),
-  });
+  };
+  const backend = makeBackend ? makeBackend(fakeCaps) : new FakeBackend(fakeCaps);
   const policyDigest = await textDigest("prov-demo local policy v0: deny-by-default, inference.generate only");
   const gateway = new IcpProvider({
     providerId: "prov-demo",
@@ -61,7 +68,7 @@ export async function fixtureNonce(label?: string): Promise<string> {
 }
 
 export async function makeGrant(
-  w: FixtureWorld,
+  w: FixtureWorld<SandboxBackend>,
   over: Partial<Record<string, string | number>> = {},
   key: SigningKey = w.issuer,
 ): Promise<Envelope> {
@@ -96,7 +103,7 @@ export async function makeGrant(
 }
 
 export async function makeSubmit(
-  w: FixtureWorld,
+  w: FixtureWorld<SandboxBackend>,
   grant: Envelope,
   over: Partial<Record<string, string | number>> = {},
   key: SigningKey = w.buyerA,
@@ -126,7 +133,7 @@ export async function makeSubmit(
 }
 
 export async function makeCancel(
-  w: FixtureWorld,
+  w: FixtureWorld<SandboxBackend>,
   jobId: string,
   over: Partial<Record<string, string | number>> = {},
   key: SigningKey = w.buyerA,
@@ -146,7 +153,7 @@ export async function makeCancel(
   );
 }
 
-export async function makeRevoke(w: FixtureWorld, grantId: string, key: SigningKey = w.issuer): Promise<Envelope> {
+export async function makeRevoke(w: FixtureWorld<SandboxBackend>, grantId: string, key: SigningKey = w.issuer): Promise<Envelope> {
   return signEnvelope(
     "revoke",
     { grant_id: grantId, issuer_id: key.ownerId, reason: "buyer_request", issued_at: w.now.t },

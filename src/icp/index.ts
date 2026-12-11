@@ -6,3 +6,4 @@ export * from "./envelope";
 export * from "./sandbox";
 export * from "./provider";
 export * from "./fixture";
+export * from "./qemu_backend";
