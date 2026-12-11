@@ -407,6 +407,37 @@ test("un ingreso en revisión conserva la deuda y permite renovar el QR vencido 
   expect(env.h.db.query("SELECT kind FROM order_anomalies WHERE order_payment_id = ?").get(id)).toEqual({ kind: "AMOUNT_MISMATCH" });
 });
 
+test("la consulta manual concilia un QR anterior del pedido cuando se pierde su notificación", async () => {
+  const env = setup();
+  const s = await store(env);
+  const o = await fiado(s.merchant, s.siteId, null, 21000);
+  const path = `/v1/orders/${o.id}`;
+  const original = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  const id = original.json.payment.id;
+  const payment = env.pey.payQr(qrOf(env, id), SECRET); // webhook not delivered
+  env.h.db.query("UPDATE order_payments SET expires_at = ? WHERE id = ?").run(future(-1), id);
+  const renewed = await s.merchant.call("POST", path + "/pay", { method: "QR" });
+  const ordinary = await s.merchant.call("POST", path + "/refresh");
+  expect(ordinary.json.payment.id).toBe(renewed.json.payment.id);
+  expect(ordinary.json.status).toBe("OPEN");
+  const other = await fiado(s.merchant, s.siteId, null, 1000);
+  const wrongOrder = await s.merchant.call("POST", `/v1/orders/${other.id}/refresh`, { order_payment_id: id });
+  expect(wrongOrder.status).toBe(404);
+  env.pey.failNext = "UNKNOWN_OUTCOME";
+  const unknown = await s.merchant.call("POST", `/v1/orders/${other.id}/pay`, { method: "QR" });
+  expect(unknown.json.payment.status).toBe("UNKNOWN");
+  const noReference = await s.merchant.call("POST", `/v1/orders/${other.id}/refresh`, { order_payment_id: unknown.json.payment.id });
+  expect(noReference.status).toBe(409);
+  expect(noReference.json.error.code).toBe("PAYMENT_REFERENCE_UNAVAILABLE");
+  const recovered = await s.merchant.call("POST", path + "/refresh", { order_payment_id: id });
+  expect(recovered.status).toBe(201);
+  expect(recovered.json.status).toBe("PAID");
+  expect(recovered.json.payment.settlement.transaction_id).toBe(payment.transactionId);
+  const repeat = await s.merchant.call("POST", path + "/refresh", { order_payment_id: id });
+  expect(repeat.json.paid_cents).toBe(21000);
+  expect(env.h.db.query("SELECT COUNT(*) AS n FROM order_transactions WHERE order_payment_id = ?").get(id)).toEqual({ n: 1 });
+});
+
 test("dos abonos en el mismo milisegundo: publicView, refreshOrder y listSiteOrders desempatan por rowid", async () => {
   const env = setup();
   const s = await store(env);

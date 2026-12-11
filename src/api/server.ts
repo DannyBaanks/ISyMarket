@@ -319,7 +319,7 @@ routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/qu
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/orders$`), handler: ({ db, params, body }) => createOnlineOrder(db, params[0]!, body), auth: false });
 r("GET", "/v1/orders/:id", ({ db, req, principal, params }) => getOrder(db, params[0]!, buyer(req, principal)), false);
 r("POST", "/v1/orders/:id/pay", ({ db, pay, opts, req, principal, params, body }) => payOrder(db, pay, { publicBaseUrl: opts.publicUrl ?? null }, params[0]!, buyer(req, principal), body), false);
-r("POST", "/v1/orders/:id/refresh", ({ db, pay, req, principal, params }) => refreshOrder(db, pay, params[0]!, buyer(req, principal)), false);
+r("POST", "/v1/orders/:id/refresh", ({ db, pay, req, principal, params, body }) => refreshOrder(db, pay, params[0]!, buyer(req, principal), body.order_payment_id), false);
 r("GET", "/v1/orders/:id/receipt", ({ db, req, principal, params }) => orderReceipt(db, params[0]!, buyer(req, principal)), false);
 r("POST", "/v1/orders/:id/cancel", ({ db, principal, params }) => cancelOrder(db, principal(), params[0]!));
 // ---- Hackatón §6: negociación de tiempo (Pide. Acuerda. Paga. Recoge.)

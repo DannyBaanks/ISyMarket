@@ -98,7 +98,30 @@ test("§10: vacío cuenta como 0; negativos, decimales de centavo y topes se rec
   // por encima del tope por pedido
   const huge = await env.h.anon.call("POST", `/v1/public/stores/${s.slug}/orders`, { items: [{ sku: "POLLO", qty: 1 }], tip_cents: 5_000_001 });
   expect(huge.status).toBe(400);
+  expect(huge.json.error.message).toContain("5000000");
   expect(verifyChain(env.h.db).ok).toBe(true);
+});
+
+test("la cotización y el pedido aplican el mismo tope al total con envío y chesco", async () => {
+  const env = setup();
+  const s = await store(env);
+  const sitePath = `/v1/sites/${s.siteId}`;
+  const edit = await s.merchant.call("POST", sitePath + "/spec", { ...SPEC, shipping: { pickup_enabled: true, delivery_enabled: true, flat_fee_cents: 1000 } });
+  expect(edit.status).toBe(201);
+  expect((await s.merchant.call("POST", sitePath + "/publish")).status).toBe(201);
+  const path = `/v1/public/stores/${s.slug}`;
+  const body = { items: [{ sku: "POLLO", qty: 1 }], delivery: { mode: "DELIVERY", address: "Calle 15" }, tip_cents: 4_987_000 };
+  const quote = await env.h.anon.call("POST", path + "/quote", body);
+  expect(quote.json.shipping_cents).toBe(1000);
+  expect(quote.json.total_cents).toBe(5_000_000);
+  const created = await env.h.anon.call("POST", path + "/orders", body);
+  expect(created.json.order.total_cents).toBe(quote.json.total_cents);
+  const over = { ...body, tip_cents: body.tip_cents + 1 };
+  const rejectedQuote = await env.h.anon.call("POST", path + "/quote", over);
+  const rejectedOrder = await env.h.anon.call("POST", path + "/orders", over);
+  expect(rejectedQuote.status).toBe(400);
+  expect(rejectedOrder.status).toBe(400);
+  expect(rejectedQuote.json.error).toEqual(rejectedOrder.json.error);
 });
 
 test("§10: el chesco NO condiciona el servicio — la negociación corre igual con y sin propina", async () => {
