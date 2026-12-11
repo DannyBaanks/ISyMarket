@@ -44,7 +44,7 @@
     const bidId = "bid_demolupe00000000000001";
     const ctrId = "ctr_demoluna00000000000001";
     const th = "sha256:demo9cd80c3a4f1b2e078c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f";
-    return {
+    const state = {
       users: {
         lupe_tacos: { id: lupeId, handle: "lupe_tacos", token: "ism_demo_lupe_tacos" },
         cafeteria_luna: { id: buyerId, handle: "cafeteria_luna", token: "ism_demo_cafeteria_luna" },
@@ -101,7 +101,29 @@
       orders: {},
       sessions: {},
     };
+    const demo = state.sites[0];
+    demo.published_catalog = { spec: demo.spec, products: demo.products };
+    return state;
   }
+
+  function publishedStore(state, slug) {
+    const site = state.sites.find((s) => s.slug === slug && s.status === "PUBLISHED");
+    if (!site) return null;
+    let catalog = site.published_catalog;
+    // Older browser data did not keep published snapshots. Only the original demo is reconstructible.
+    if (!catalog) {
+      const demo = initialState().sites[0];
+      if (site.id !== demo.id || site.live_version !== 1) return null;
+      catalog = demo.published_catalog;
+    }
+    return { id: site.id, slug, spec: catalog.spec, products: catalog.products, url: publicStoreUrl(slug) };
+  }
+
+  function publicStoreUrl(slug) {
+    return slug === "tacos-lupe" ? u("s/tacos-lupe/") : u("tienda.html?slug=" + encodeURIComponent(slug));
+  }
+
+  window.isymarketDemoStoreUrl = publicStoreUrl;
 
   function load() {
     try {
@@ -290,8 +312,9 @@
     if (p === "/v1/sites" && method === "GET") return jsonRes(state.sites);
     if (p === "/v1/sites" && method === "POST") {
       const slug = (body.slug || "mi-tienda-" + Math.floor(Math.random() * 900 + 100)).toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      if (state.sites.some((s) => s.slug === slug)) return jsonRes({ error: "slug_taken" }, 409);
       const id = rnd("sit");
-      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: u("s/tacos-lupe/"), order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], created_at: nowIso() };
+      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], created_at: nowIso() };
       state.sites.unshift(site); save(state); return jsonRes(site, 201);
     }
     if (p === "/v1/studio/templates" && method === "GET") {
@@ -327,7 +350,8 @@
       if (!s) return jsonRes({ error: "not_found" }, 404);
       s.status = "PUBLISHED";
       s.live_version = (s.live_version || 0) + 1;
-      s.url = u("s/tacos-lupe/");
+      s.published_catalog = { spec: s.spec, products: s.products };
+      s.url = publicStoreUrl(s.slug);
       s.order_url = u("tienda.html?slug=" + encodeURIComponent(s.slug));
       save(state);
       return jsonRes({ status: "PUBLISHED", version: s.live_version, url: s.url, order_url: s.order_url, build_sha256: "9cd80c3demo" }, 201);
@@ -399,23 +423,28 @@
     // Public Storefront Checkout (/tienda & /pedido)
     if ((m = /^\/v1\/public\/stores\/([^/]+)$/.exec(p)) && method === "GET") {
       const slug = decodeURIComponent(m[1]);
-      const s = state.sites.find((x) => x.slug === slug) || state.sites[0];
+      const s = publishedStore(state, slug);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
       return jsonRes({
         slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
-        site_url: u("s/tacos-lupe/"),
+        site_url: s.url,
         delivery: { pickup: true, delivery: true, fee_cents: 2500 },
         products: (s.products || []).filter((x) => x.active !== false),
       });
     }
     if ((m = /^\/v1\/public\/stores\/([^/]+)\/orders$/.exec(p)) && method === "POST") {
       const slug = decodeURIComponent(m[1]);
-      const s = state.sites.find((x) => x.slug === slug) || state.sites[0];
-      const items = (body.items || []).map((it) => {
-        const prod = (s.products || []).find((pr) => pr.sku === it.sku);
-        const qty = Math.max(1, Number(it.qty || 1));
-        const unit = prod ? prod.price_cents : 2500;
-        return { sku: it.sku, name: prod?.name || it.sku, variant: it.variant || null, qty, unit_price_cents: unit, line_cents: unit * qty, line_total_cents: unit * qty };
-      });
+      const s = publishedStore(state, slug);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      if (!Array.isArray(body.items) || !body.items.length || body.items.length > 30) return jsonRes({ error: "invalid_cart" }, 400);
+      const items = [];
+      for (const it of body.items) {
+        const prod = s.products.find((pr) => pr.sku === it?.sku && pr.active !== false);
+        const qty = it?.qty;
+        if (!prod || !Number.isSafeInteger(qty) || qty < 1 || qty > 99) return jsonRes({ error: "invalid_item" }, 400);
+        const line = prod.price_cents * qty;
+        items.push({ sku: prod.sku, name: prod.name, variant: it.variant || null, qty, unit_price_cents: prod.price_cents, line_cents: line, line_total_cents: line });
+      }
       const subtotal = items.reduce((a, b) => a + b.line_cents, 0);
       const isDel = body.delivery?.mode === "DELIVERY" || body.fulfillment === "DELIVERY";
       const shipping = isDel ? 2500 : 0;
@@ -429,7 +458,7 @@
         id: oid, site_id: s.id, status: "OPEN", currency: "MXN",
         delivery: { mode: isDel ? "DELIVERY" : "PICKUP", address: body.delivery?.address || body.address || "", pickup_address: s.spec.contact?.address || "" },
         subtotal_cents: subtotal, shipping_cents: shipping, tip_cents: tip, total_cents: total,
-        items, store: { slug: s.slug, name: s.spec.name, site_url: u("s/tacos-lupe/") },
+        items, store: { slug: s.slug, name: s.spec.name, site_url: s.url },
         payment: null, created_at: nowIso(),
       };
       state.orders[oid] = order; save(state);
@@ -442,6 +471,8 @@
     if ((m = /^\/v1\/orders\/([^/]+)\/pay$/.exec(p)) && method === "POST") {
       const o = state.orders[decodeURIComponent(m[1])];
       if (!o) return jsonRes({ error: "not_found" }, 404);
+      if (o.status !== "OPEN") return jsonRes({ error: "order_closed" }, 409);
+      if (o.payment && Date.parse(o.payment.expires_at) > Date.now()) return jsonRes(o.payment);
       const pid = rnd("pay");
       o.payment = {
         id: pid, method: body.method || "QR", status: "AWAITING_BANK", live: false,
@@ -456,11 +487,11 @@
     if ((m = /^\/v1\/dev\/fixture\/orders\/([^/]+)\/pay$/.exec(p)) && method === "POST") {
       const o = state.orders[decodeURIComponent(m[1])];
       if (!o) return jsonRes({ error: "not_found" }, 404);
+      if (!o.payment) return jsonRes({ error: "charge_required" }, 409);
+      if (o.status === "PAID") return jsonRes(o);
       o.status = "PAID";
-      if (o.payment) {
-        o.payment.status = "CONFIRMED";
-        o.payment.settlement = { payment_method: o.payment.method === "LINK" ? "CARD" : "CODI", transaction_id: "pey_demo_" + o.id.slice(-8) };
-      }
+      o.payment.status = "CONFIRMED";
+      o.payment.settlement = { payment_method: o.payment.method === "LINK" ? "CARD" : "CODI", transaction_id: "pey_demo_" + o.id.slice(-8) };
       o.paid_at = nowIso();
       save(state); return jsonRes(o);
     }
@@ -471,7 +502,8 @@
     if ((m = /^\/v1\/orders\/([^/]+)\/receipt$/.exec(p)) && method === "GET") {
       const o = state.orders[decodeURIComponent(m[1])];
       if (!o) return jsonRes({ error: "not_found" }, 404);
-      return jsonRes({ receipt_version: 1, mode: "fixture_pages_demo", order: o, verified_by: "pey_fixture_webhook", sha256: "demo9cd80c3" });
+      if (o.status !== "PAID" || !o.payment?.settlement) return jsonRes({ error: "unpaid_order" }, 409);
+      return jsonRes({ receipt_version: 1, mode: "fixture_pages_demo", order: o, verified_by: "browser_simulation" });
     }
 
     // Studio demo agent fallback

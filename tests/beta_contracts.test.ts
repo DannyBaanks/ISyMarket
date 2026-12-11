@@ -79,7 +79,7 @@ test("an unsupported embedded player is omitted from config and the framing poli
   }
 });
 
-test("GitHub Pages keeps the checkout tip in the order and its simulated charge", async () => {
+async function pagesClient() {
   const state = new Map<string, string>();
   const location = new URL("https://example.test/ISyMarket/");
   const window = { fetch: async (_url: string, _init?: RequestInit) => new Response(null, { status: 404 }) };
@@ -88,12 +88,46 @@ test("GitHub Pages keeps the checkout tip in the order and its simulated charge"
     window, location, document: { baseURI: location.href }, URL, Headers, Response, btoa,
     localStorage: { getItem: state.get.bind(state), setItem: state.set.bind(state) },
   });
+  return window;
+}
+
+test("GitHub Pages keeps the checkout tip in the order and its simulated charge", async () => {
+  const window = await pagesClient();
   const response = await window.fetch("/v1/public/stores/tacos-lupe/orders", {
     method: "POST", body: JSON.stringify({ items: [{ sku: "PASTOR", qty: 1 }], tip_cents: 250 }),
   });
   expect(response.status).toBe(201);
   const { order } = await response.json();
   expect(order).toMatchObject({ subtotal_cents: 2500, tip_cents: 250, total_cents: 2750 });
+  const receipt = () => window.fetch(`/v1/orders/${order.id}/receipt`);
+  expect((await receipt()).status).toBe(409);
+  const simulate = () => window.fetch(`/v1/dev/fixture/orders/${order.id}/pay`, { method: "POST" });
+  expect((await simulate()).status).toBe(409);
   const payment = await window.fetch(`/v1/orders/${order.id}/pay`, { method: "POST", body: JSON.stringify({ method: "QR" }) });
   expect(await payment.json()).toMatchObject({ amount_cents: 2750, live: false });
+  expect((await simulate()).status).toBe(200);
+  expect((await receipt()).status).toBe(200);
+});
+
+test("Pages checkout uses the explicitly published catalog for the requested store", async () => {
+  const page = await pagesClient();
+  const post = (url: string, data: unknown) => page.fetch(url, { method: "POST", body: JSON.stringify(data) });
+  const catalog = "/v1/public/stores/quesos";
+  const cart = { items: [{ sku: "FRESCO", qty: 1 }] };
+  const shop = await (await post("/v1/sites", { slug: "quesos", name: "Quesos" })).json();
+  const base = "/v1/sites/" + shop.id;
+  const price = (cents: number) => post(base + "/products", { products: [{ sku: "FRESCO", name: "Fresco", price_cents: cents }] });
+  await price(2500);
+  expect((await page.fetch(catalog)).status).toBe(404);
+  expect((await post(catalog + "/orders", cart)).status).toBe(404);
+  expect((await page.fetch(catalog + "-otro")).status).toBe(404);
+  const published = await (await post(base + "/publish", {})).json();
+  expect(published.url).toBe("/ISyMarket/tienda.html?slug=quesos");
+  await price(3500);
+  expect((await (await page.fetch(catalog)).json()).products[0].price_cents).toBe(2500);
+  const order = await (await post(catalog + "/orders", cart)).json();
+  expect(order.order.total_cents).toBe(2500);
+  expect((await post(catalog + "/orders", { items: [{ sku: "OTRO", qty: 1 }] })).status).toBe(400);
+  await post(base + "/publish", {});
+  expect((await (await page.fetch(catalog)).json()).products[0].price_cents).toBe(3500);
 });
