@@ -1,6 +1,6 @@
 # ADR 0006: recuperación idempotente de sesiones en el broker ICP
 
-Estado: **PROPUESTO** (requiere aprobación de Danny; no implementado).
+Estado: **ACEPTADO por Danny (2026-12-11)**. Fase 1 implementada (`journal` en `src/icp/broker.ts`, SQLite). Fases 2-4 y reconexión: pendientes.
 Fecha: 2026-12-11. Base: `docs/icp-g0-20261211` @ `fdcd3b1` (SB5 committed).
 
 ## Contexto

@@ -4,6 +4,7 @@
 // Identity = the lease the supervisor issued for that channel (job + tenant + model pinned by digest); nothing the
 // guest declares is used for authorization. The broker sees the prompt IN CLEAR (no confidential-compute claim).
 import type { SandboxSpec } from "./sandbox";
+import { Database } from "bun:sqlite";
 
 export interface ModelRef {
   model_id: string;
@@ -63,7 +64,8 @@ export type BrokerDenyReason =
   | "timeout"
   | "cancelled"
   | "runtime_error"
-  | "broker_unavailable";
+  | "broker_unavailable"
+  | "reconciliation_required"; // journal: the call may have reached the runtime; never re-executed automatically
 
 export type BrokerDeny = { ok: false; reason: BrokerDenyReason };
 export type BrokerOk = {
@@ -91,6 +93,8 @@ export interface BrokerOptions {
   cacheTtlMs?: number;
   cacheMaxEntriesPerTenant?: number;
   maxOutputTokens?: number; // broker-wide ceiling, on top of each lease
+  /** SQLite file for durable outcomes (ADR 0006). Omitted => memory only, as before. */
+  journal?: string;
 }
 
 const deny = (reason: BrokerDenyReason): BrokerDeny => ({ ok: false, reason });
@@ -159,6 +163,7 @@ interface LeaseState {
   usage: Usage;
   done?: { digest: string; reply: BrokerReply };
   inflight?: { digest: string; promise: Promise<BrokerReply>; abort: AbortController };
+  started?: boolean; // runtime was (or may have been) reached: an unfinished outcome is ambiguous
 }
 
 const REQ_KEYS = ["input", "max_output_tokens", "op"];
@@ -173,9 +178,24 @@ export class InferenceBroker {
   /** Counters for tests/evidence. */
   readonly stats = { calls: 0, runtime_calls: 0, busy: 0, max_in_flight: 0, crashes: 0 };
 
+  private db?: Database;
+
   constructor(private readonly o: BrokerOptions) {
     this.clock = o.clock ?? Date.now;
     this.cache = new TenantPrefixCache(o.cacheTtlMs ?? 5 * 60_000, o.cacheMaxEntriesPerTenant ?? 32, this.clock);
+    if (o.journal) {
+      const db = new Database(o.journal, { create: true });
+      db.run("PRAGMA journal_mode=WAL");
+      db.run("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER NOT NULL)");
+      db.run("CREATE TABLE IF NOT EXISTS ops(lease_id TEXT PRIMARY KEY, digest TEXT NOT NULL, state TEXT NOT NULL, reply TEXT, usage TEXT)");
+      db.run("CREATE TABLE IF NOT EXISTS closed(lease_id TEXT PRIMARY KEY)");
+      const prev = db.query("SELECT v FROM meta WHERE k='epoch'").get() as { v: number } | null;
+      // A new process is a new epoch: anything left RUNNING by the previous one is ambiguous, never re-run.
+      this.epoch = (prev?.v ?? 0) + 1;
+      db.run("INSERT OR REPLACE INTO meta(k,v) VALUES('epoch',?)", [this.epoch]);
+      db.run("UPDATE ops SET state='UNKNOWN' WHERE state='RUNNING'");
+      this.db = db;
+    }
   }
 
   get runtime(): InferenceRuntime {
@@ -212,11 +232,17 @@ export class InferenceBroker {
 
   /** Authoritative usage for a lease (what the provider may bill), never the guest's self-report. */
   usage(leaseId: string): Usage {
-    return { ...(this.leases.get(leaseId)?.usage ?? { input_tokens: 0, output_tokens: 0, runtime_calls: 0 }) };
+    const s = this.leases.get(leaseId);
+    if (s) return { ...s.usage };
+    const row = this.db?.query("SELECT usage FROM ops WHERE lease_id=?").get(leaseId) as { usage: string | null } | null;
+    return row?.usage ? (JSON.parse(row.usage) as Usage) : { input_tokens: 0, output_tokens: 0, runtime_calls: 0 };
   }
 
   /** Validate a raw guest request. Only {op:"generate", input, max_output_tokens}; no model, flag, path or URL. */
-  private parse(raw: unknown, l: Lease): { input: string; max_output_tokens: number } | BrokerDeny {
+  private parse(
+    raw: unknown,
+    l: Pick<Lease, "max_input_bytes" | "max_output_tokens">,
+  ): { input: string; max_output_tokens: number } | BrokerDeny {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return deny("bad_request");
     const r = raw as Record<string, unknown>;
     const keys = Object.keys(r).sort();
@@ -233,7 +259,8 @@ export class InferenceBroker {
   async call(leaseId: string, raw: unknown): Promise<BrokerReply> {
     this.stats.calls++;
     const s = this.leases.get(leaseId);
-    if (!s || s.lease.epoch !== this.epoch) return deny("lease_unknown");
+    if (!s) return this.callFromJournal(leaseId, raw);
+    if (s.lease.epoch !== this.epoch) return deny("lease_unknown");
     if (!s.active) return deny("lease_unknown");
     if (this.clock() >= s.lease.deadline) return deny("lease_expired");
     const req = this.parse(raw, s.lease);
@@ -249,14 +276,49 @@ export class InferenceBroker {
       return s.inflight.promise.then((r) => (r.ok ? { ...r, replayed: true } : r));
     }
     const abort = new AbortController();
-    const promise = this.execute(s, req, abort);
+    const promise = this.execute(s, req, abort, d);
     s.inflight = { digest: d, promise, abort };
     const reply = await promise;
     s.inflight = undefined;
     // "busy" is back-pressure, not an attempt: the lease stays usable. Anything else spends it.
     const retryable = !reply.ok && reply.reason === "busy";
     if (s.active && s.lease.epoch === this.epoch && !retryable) s.done = { digest: d, reply };
+    if (!retryable) this.journalOutcome(s, d, reply);
     return reply;
+  }
+
+  /**
+   * Lease not in memory (broker restarted, or released). Only a durable outcome can answer, and never by running
+   * anything: DONE replays its stored answer, DENIED replays its stored denial, UNKNOWN/RUNNING => reconciliation.
+   */
+  private async callFromJournal(leaseId: string, raw: unknown): Promise<BrokerReply> {
+    if (!this.db) return deny("lease_unknown");
+    if (this.db.query("SELECT 1 FROM closed WHERE lease_id=?").get(leaseId)) return deny("lease_unknown");
+    const row = this.db.query("SELECT digest, state, reply FROM ops WHERE lease_id=?").get(leaseId) as
+      | { digest: string; state: string; reply: string | null }
+      | null;
+    if (!row) return deny("lease_unknown");
+    const req = this.parse(raw, { max_input_bytes: Number.MAX_SAFE_INTEGER, max_output_tokens: Number.MAX_SAFE_INTEGER });
+    if ("ok" in req) return req;
+    const d = hexSha256(`${req.max_output_tokens}\u0000${req.input}`);
+    if (row.digest !== d) return deny("lease_exhausted");
+    if (row.state === "DONE" && row.reply) return { ...(JSON.parse(row.reply) as BrokerOk), replayed: true };
+    if (row.state === "DENIED" && row.reply) return JSON.parse(row.reply) as BrokerDeny;
+    return deny("reconciliation_required");
+  }
+
+  /** Written BEFORE the answer leaves the broker. "busy" leaves no trace (the lease was never spent). */
+  private journalOutcome(s: LeaseState, digest: string, reply: BrokerReply): void {
+    if (!this.db || (!reply.ok && reply.reason === "busy")) return;
+    const state = reply.ok ? "DONE" : s.started ? "UNKNOWN" : "DENIED";
+    const stored = reply.ok ? { ...reply, replayed: false } : reply;
+    this.db.run("INSERT OR REPLACE INTO ops(lease_id, digest, state, reply, usage) VALUES(?,?,?,?,?)", [
+      s.lease.lease_id,
+      digest,
+      state,
+      JSON.stringify(stored),
+      JSON.stringify(s.usage),
+    ]);
   }
 
   private async acquire(signal: AbortSignal): Promise<boolean> {
@@ -289,6 +351,7 @@ export class InferenceBroker {
     s: LeaseState,
     req: { input: string; max_output_tokens: number },
     abort: AbortController,
+    digest: string,
   ): Promise<BrokerReply> {
     const epoch = this.epoch;
     const remaining = s.lease.deadline - this.clock();
@@ -306,6 +369,12 @@ export class InferenceBroker {
         this.cache.sweep();
         this.stats.runtime_calls++;
         s.usage.runtime_calls++;
+        s.started = true;
+        // Durable BEFORE the runtime is touched: if the process dies now, the next start sees RUNNING => UNKNOWN.
+        this.db?.run("INSERT OR REPLACE INTO ops(lease_id, digest, state, reply, usage) VALUES(?,?,'RUNNING',NULL,NULL)", [
+          s.lease.lease_id,
+          digest,
+        ]);
         const r = await raceAbort(
           this.o.runtime.generate({
             tenant_id: s.lease.tenant_id,
@@ -346,6 +415,7 @@ export class InferenceBroker {
     s.active = false;
     s.inflight?.abort.abort();
     this.leases.delete(leaseId);
+    this.db?.run("INSERT OR IGNORE INTO closed(lease_id) VALUES(?)", [leaseId]);
     return { ...s.usage };
   }
 
