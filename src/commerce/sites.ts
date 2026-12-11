@@ -635,8 +635,9 @@ export function publishedSnapshot(db: DB, siteId: string, publishedVersionId: st
     | null;
   if (!live) throw notFound("store not found");
   const parsedProducts = JSON.parse(live.products) as unknown;
-  // Legacy migrated rows from pre-versioned DBs recorded '"unknown: migrated"'; real versions always store an array.
-  const prods = Array.isArray(parsedProducts) ? (parsedProducts as ProductRow[]) : products(db, siteId);
+  // Pre-version migrations recorded "unknown: migrated". Those files have no authoritative
+  // SKU/price snapshot. The owner can publish the draft to make its products available.
+  const prods = Array.isArray(parsedProducts) ? (parsedProducts as ProductRow[]) : [];
   return { versionId: live.id, n: live.n, spec: JSON.parse(live.spec) as SiteSpec, products: prods };
 }
 
