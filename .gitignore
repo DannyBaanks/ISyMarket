@@ -7,3 +7,4 @@ dist-pages/
 .env
 .env.*
 secrets/
+/.isymcp-duet
