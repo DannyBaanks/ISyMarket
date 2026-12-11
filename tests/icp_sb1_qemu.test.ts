@@ -11,7 +11,7 @@ const GUEST = process.env.ISYMARKET_SBX_DIR ?? `${process.env.HOME}/.local/share
 const RUN = `${process.env.XDG_RUNTIME_DIR ?? "/tmp"}/isymarket-sbx`;
 const enabled = process.env.ICP_SB1 === "1" && existsSync(`${GUEST}/vmlinuz`) && existsSync("/dev/kvm");
 
-async function qemuWorld(mode: "ok" | "hang" = "ok"): Promise<FixtureWorld<QemuBackend>> {
+async function qemuWorld(mode?: "hang"): Promise<FixtureWorld<QemuBackend>> {
   const manifest = readFileSync(`${GUEST}/MANIFEST.sha256`, "utf8");
   const runtime_digest = await textDigest(manifest);
   return fixtureWorld(
@@ -20,7 +20,7 @@ async function qemuWorld(mode: "ok" | "hang" = "ok"): Promise<FixtureWorld<QemuB
         guestDir: GUEST,
         runDir: RUN,
         caps: { ...caps, backend_id: "qemu-kvm.sb1", isolation: "vm", runtime_digest },
-        guestMode: mode,
+        ...(mode ? { initrd: "initramfs-hostile.cpio.gz", guestMode: mode } : {}),
       }),
   );
 }

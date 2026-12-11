@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# SB2 TEST-ONLY guest: misbehaves on purpose. Built into initramfs-hostile.cpio.gz, never the production image.
+# icp.mode is chosen by the operator's test supervisor, never by a buyer.
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+arg() { sed -n "s/.*$1=\([A-Za-z0-9._:-]*\).*/\1/p" /proc/cmdline; }
+JOB=$(arg icp.job); MODEL=$(arg icp.model); MODE=$(arg icp.mode)
+CH=/dev/hvc0
+i=0; while [ ! -c $CH ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+exec 3<>$CH
+stty raw -echo -onlcr <&3 2>/dev/null || stty -F $CH raw -echo -onlcr
+echo "ICP1 READY $JOB net=$(ls /sys/class/net | tr '\n' ',') blk=none kernel=$(uname -r)" >&3
+reply() { echo "ICP1 OK $JOB 1 1 $(printf '%s' "$1" | base64 -w0)" >&3; }
+while read -r magic op job maxout b64 <&3; do
+  case "$MODE" in
+    hang) while :; do :; done ;;
+    spin2) (while :; do :; done) & (while :; do :; done) & while :; do :; done ;;
+    flood) while :; do printf 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' >&3; done ;;
+    liar) echo "ICP1 OK job-someone-else 1 1 eA==" >&3 ;;
+    bigout) reply "$(head -c 40000 /dev/zero | tr '\0' x)" ;;
+    crash) echo c > /proc/sysrq-trigger; poweroff -f ;;
+    oom) mkdir -p /m; mount -t tmpfs -o size=4g none /m; dd if=/dev/zero of=/m/fill bs=1M count=4096 2>/dev/null; reply "survived" ;;
+    forkbomb) b() { b | b & }; b; sleep 600 ;;
+    echo) reply "$(echo "$b64" | base64 -d)" ;;
+    probe)
+      # What can a hostile guest see? Report it; the host test asserts on it.
+      nets=$(ls /sys/class/net | tr '\n' ',')
+      virtio=$(cat /sys/bus/virtio/devices/*/device 2>/dev/null | tr '\n' ',')
+      pci=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | sort | uniq -c | tr -s ' \n' '_,')
+      blk=$(ls /sys/block | tr '\n' ',')
+      mnt=$(cut -d' ' -f1-3 /proc/mounts | tr ' \n' ':,')
+      can=$(grep -rl ICPHOSTCANARY / --exclude-dir=proc --exclude-dir=sys 2>/dev/null | grep -v '^/init$' | wc -l)
+      cmd=$(grep -c ICPHOSTCANARY /proc/cmdline)
+      ip link set lo up 2>/dev/null
+      wget -q -T 2 -O /dev/null http://10.0.2.2/ 2>/dev/null && w=reach || w=noreach
+      [ -n "$b64" ] && echo "$b64" | base64 -d > /tenant_marker 2>/dev/null
+      seen=$(cat /tenant_marker_other 2>/dev/null || echo none)
+      reply "net=$nets;virtio=$virtio;pci=$pci;blk=$blk;mounts=$mnt;canary_files=$can;canary_cmdline=$cmd;wget=$w;other_tenant=$seen;marker=$(cat /tenant_marker 2>/dev/null)" ;;
+    *) echo "ICP1 ERR $JOB bad_mode" >&3 ;;
+  esac
+done
+poweroff -f

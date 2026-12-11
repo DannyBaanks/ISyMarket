@@ -15,8 +15,11 @@ export interface QemuBackendOptions {
   bootTimeoutMs?: number;
   guestMemMiB?: number;
   cgroupMemoryMax?: string; // systemd MemoryMax for QEMU + guest RAM, e.g. "512M"
-  /** TEST ONLY: "hang" makes the guest agent spin forever instead of answering. Set by the operator, never by a buyer. */
-  guestMode?: "ok" | "hang";
+  cpuQuotaPercent?: number; // default 100 per vCPU
+  /** initramfs file name inside guestDir (default production image "initramfs.cpio.gz"). */
+  initrd?: string;
+  /** TEST ONLY (needs initrd "initramfs-hostile.cpio.gz"): misbehaviour mode. Set by the operator, never by a buyer. */
+  guestMode?: string;
   qemuBin?: string;
 }
 
@@ -28,6 +31,10 @@ export interface VmMetrics {
   cleanup_ms?: number;
   qemu_vmhwm_kb?: number;
   guest_report: string;
+  exit_code?: number | null;
+  exited_before_kill?: boolean; // best effort only (process reaping can lag); use scope_result as the authority
+  scope_result?: string; // systemd's verdict for the scope before we stop it: "success", "oom-kill", ...
+  exit_signal?: string | null;
 }
 
 const MAX_LINE = 64 * 1024;
@@ -35,7 +42,7 @@ const MAX_LINE = 64 * 1024;
 class LineSocket {
   private buf = "";
   private waiters: ((l: string | null) => void)[] = [];
-  private closed = false;
+  closed = false;
   overflow = false;
   constructor(public sock: { write(d: string): number; end(): void }) {}
   push(chunk: string) {
@@ -119,7 +126,7 @@ export class QemuBackend implements SandboxBackend {
       "max_loop=0",
       `icp.job=${spec.job_id}`,
       `icp.model=${spec.model_id}`,
-      `icp.mode=${this.o.guestMode ?? "ok"}`,
+      ...(this.o.guestMode ? [`icp.mode=${this.o.guestMode}`] : []),
     ].join(" ");
     const t0 = performance.now();
     // systemd-run --scope execs QEMU in place: proc.pid is QEMU's pid, and stopping the unit kills it.
@@ -127,11 +134,11 @@ export class QemuBackend implements SandboxBackend {
       [
         "systemd-run", "--user", "--scope", "--quiet", "--unit", handle,
         "-p", `MemoryMax=${this.o.cgroupMemoryMax ?? "512M"}`, "-p", "MemorySwapMax=0",
-        "-p", "TasksMax=64", "-p", `CPUQuota=${100 * Math.max(1, spec.vcpu)}%`,
+        "-p", "TasksMax=64", "-p", `CPUQuota=${this.o.cpuQuotaPercent ?? 100 * Math.max(1, spec.vcpu)}%`,
         this.o.qemuBin ?? "qemu-system-x86_64",
         "-name", handle, "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", String(Math.max(1, spec.vcpu)),
         "-m", `${mem}M`, "-nodefaults", "-no-user-config", "-display", "none", "-no-reboot", "-nic", "none",
-        "-kernel", join(this.o.guestDir, "vmlinuz"), "-initrd", join(this.o.guestDir, "initramfs.cpio.gz"),
+        "-kernel", join(this.o.guestDir, "vmlinuz"), "-initrd", join(this.o.guestDir, this.o.initrd ?? "initramfs.cpio.gz"),
         "-append", append,
         "-serial", `file:${join(dir, "console.log")}`,
         "-device", "virtio-serial-pci",
@@ -191,6 +198,7 @@ export class QemuBackend implements SandboxBackend {
     if (st.outcome) return; // cancelled meanwhile
     if (line === null) {
       if (st.ch.overflow) st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "output_limit" };
+      else if (st.ch.closed) st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "crash" };
       return; // no outcome => provider sees timeout and expires the job
     }
     const m = /^ICP1 OK (\S+) (\d+) (\d+) ([A-Za-z0-9+/=]*)$/.exec(line);
@@ -221,12 +229,27 @@ export class QemuBackend implements SandboxBackend {
   }
 
   private async kill(st: VmState): Promise<void> {
-    if (st.metrics.qemu_vmhwm_kb === undefined) st.metrics.qemu_vmhwm_kb = vmHwm(st.proc.pid);
+    // Channel already closed => the VM is probably dying on its own (panic, OOM kill): let it finish so the
+    // scope verdict below reflects what happened, bounded to 2 s.
+    const selfClosed = st.ch?.closed && !st.ch.overflow; // overflow = WE cut the channel; the VM is still alive
+    if (selfClosed && st.proc.exitCode === null && st.proc.signalCode === null)
+      await Promise.race([st.proc.exited, Bun.sleep(2000)]);
+    if (selfClosed) await Bun.sleep(50); // let systemd record the unit result
+    const dead = st.proc.exitCode !== null || st.proc.signalCode !== null;
+    if (st.metrics.exited_before_kill === undefined) st.metrics.exited_before_kill = dead;
+    if (!dead && st.metrics.qemu_vmhwm_kb === undefined) st.metrics.qemu_vmhwm_kb = vmHwm(st.proc.pid);
     st.ch?.close();
-    // Stop only the unit this backend created (by its exact name).
+    if (st.metrics.scope_result === undefined)
+      st.metrics.scope_result = (await sh(["systemctl", "--user", "show", "-p", "Result", "--value", `${st.unit}.scope`])).out.trim();
+    // Stop only the unit this backend created (by its exact name); clear its failed state so it does not linger.
     await sh(["systemctl", "--user", "stop", `${st.unit}.scope`]);
-    if (st.proc.exitCode === null) st.proc.kill("SIGKILL");
+    await sh(["systemctl", "--user", "reset-failed", `${st.unit}.scope`]);
+    if (st.proc.exitCode === null && st.proc.signalCode === null) st.proc.kill("SIGKILL");
     await st.proc.exited;
+    if (st.metrics.exit_code === undefined) {
+      st.metrics.exit_code = st.proc.exitCode;
+      st.metrics.exit_signal = st.proc.signalCode === null ? null : String(st.proc.signalCode);
+    }
   }
 
   async destroy(handle: string): Promise<void> {
@@ -252,6 +275,12 @@ export class QemuBackend implements SandboxBackend {
       if (name?.endsWith(".scope")) found.add(name.slice(0, -6));
     }
     return [...found];
+  }
+
+  /** Observe a live VM (tests): QEMU pid, and whether its process has already exited. */
+  vm(handle: string): { pid: number; exited: boolean; exitCode: number | null; signal: string | null } | undefined {
+    const st = this.vms.get(handle);
+    return st && { pid: st.proc.pid, exited: st.proc.exitCode !== null || st.proc.signalCode !== null, exitCode: st.proc.exitCode, signal: st.proc.signalCode === null ? null : String(st.proc.signalCode) };
   }
 
   /** Read a live property of a VM's scope (for tests): e.g. MemoryMax. */

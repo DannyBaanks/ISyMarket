@@ -14,14 +14,19 @@ GOT=$(sha256sum "$DEB" | cut -d' ' -f1)
 [ "$WANT" = "$GOT" ] || { echo "kernel .deb sha256 mismatch: $GOT != $WANT" >&2; exit 1; }
 rm -rf "$OUT/x" && mkdir -p "$OUT/x" && dpkg-deb -x "$DEB" "$OUT/x"
 cp "$OUT"/x/boot/vmlinuz-* "$OUT/vmlinuz"
-R=$(mktemp -d "$OUT/rootfs.XXXX")
-mkdir -p "$R"/{bin,dev,proc,sys,tmp}
-cp "$(command -v busybox)" "$R/bin/busybox"
-install -m 0755 "$HERE/guest/init" "$R/init"
-# Reproducible-ish archive: fixed mtimes, sorted names, numeric owner 0.
-find "$R" -exec touch -h -d @0 {} +
-(cd "$R" && find . -print0 | LC_ALL=C sort -z | cpio --null -o -H newc -R 0:0 --reproducible 2>/dev/null | gzip -n -9 > "$OUT/initramfs.cpio.gz")
-rm -rf "$R" "$OUT/x"
+build_initrd() { # $1 = agent script, $2 = output name
+  local R; R=$(mktemp -d "$OUT/rootfs.XXXX")
+  mkdir -p "$R"/{bin,dev,proc,sys,tmp}
+  cp "$(command -v busybox)" "$R/bin/busybox"
+  install -m 0755 "$1" "$R/init"
+  # Reproducible-ish archive: fixed mtimes, sorted names, numeric owner 0.
+  find "$R" -exec touch -h -d @0 {} +
+  (cd "$R" && find . -print0 | LC_ALL=C sort -z | cpio --null -o -H newc -R 0:0 --reproducible 2>/dev/null | gzip -n -9 > "$OUT/$2")
+  rm -rf "$R"
+}
+build_initrd "$HERE/guest/init" initramfs.cpio.gz
+build_initrd "$HERE/guest/init_hostile" initramfs-hostile.cpio.gz   # SB2 tests only
+rm -rf "$OUT/x"
 cd "$OUT"
-sha256sum vmlinuz initramfs.cpio.gz "dl/$DEB" | tee MANIFEST.sha256
+sha256sum vmlinuz initramfs.cpio.gz initramfs-hostile.cpio.gz "dl/$DEB" | tee MANIFEST.sha256
 { echo "busybox $(busybox | head -1)"; echo "kernel_deb_sha256_apt=$WANT"; } > MANIFEST.txt
