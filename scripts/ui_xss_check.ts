@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
+import { acceptDemoNotice } from "./ui_accept_demo_notice";
 
 const out = process.argv[2] ?? join(import.meta.dir, "../evidence/security/xss");
 mkdirSync(out, { recursive: true });
@@ -58,6 +59,7 @@ try {
     localStorage.setItem("ism.current", "buyer_xss");
   }, [buyer.token, buyer.user.id]);
   await page.reload();
+  await acceptDemoNotice(page);
   await page.locator(".card.click").first().waitFor({ timeout: 8000 });
   await page.screenshot({ path: join(out, "1_market.png"), fullPage: true });
   const marketText = await page.locator("#view").innerText();

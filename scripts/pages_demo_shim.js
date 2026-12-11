@@ -158,6 +158,9 @@
       return jsonRes({
         dev_signup: true,
         payments_mode: "fixture",
+        demo_store: "tacos-lupe",
+        video_url: null,
+        video_embed: false,
         payments_live: false,
         payments_ready: true,
         payments_banner: "DEMO EN NAVEGADOR (GitHub Pages · MODO PRUEBA): cobros CoDi sintéticos sin mover dinero real.",
@@ -328,6 +331,15 @@
       s.order_url = u("tienda.html?slug=" + encodeURIComponent(s.slug));
       save(state);
       return jsonRes({ status: "PUBLISHED", version: s.live_version, url: s.url, order_url: s.order_url, build_sha256: "9cd80c3demo" }, 201);
+    }
+    // La campana del panel consulta notificaciones cada 10 s. La demo no genera avisos
+    // (sus pedidos se crean desde la tienda y se ven en la lista de pedidos), así que
+    // responde vacío en la misma forma que el servidor: sin esto el panel truena.
+    if ((m = /^\/v1\/sites\/([^/]+)\/notifications$/.exec(p)) && method === "GET") {
+      return jsonRes({ notifications: [], pending_requests: 0, unread: 0 });
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/notifications\/([^/]+)\/read$/.exec(p)) && method === "POST") {
+      return jsonRes({ id: m[2], read: true, status: "READ" });
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/orders$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);

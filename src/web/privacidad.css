@@ -33,8 +33,6 @@ html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: v
 .pv-main a { color: var(--accent); text-underline-offset: 3px; }
 .pv-meta { color: var(--muted); margin: 0 0 24px; }
 
-.pv-summary { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin: 24px 0; }
-.pv-summary h2 { margin-top: 0; }
 
 .pv-table-wrap { overflow-x: auto; margin: 12px 0; }
 .pv-table { width: 100%; border-collapse: collapse; font-size: .95rem; }

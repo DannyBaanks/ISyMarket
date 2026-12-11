@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
+import { acceptDemoNotice } from "./ui_accept_demo_notice";
 
 const out = process.argv[2] ?? join(import.meta.dir, "../evidence/codia-compose002/inventory_approval");
 mkdirSync(out, { recursive: true });
@@ -56,6 +57,7 @@ try {
   await page.goto(base);
   await page.evaluate((t) => { localStorage.setItem("ism.accounts", JSON.stringify({ lupe_inv: { token: t } })); localStorage.setItem("ism.current", "lupe_inv"); }, u.token);
   await page.reload();
+  await acceptDemoNotice(page);
   await page.click('button[data-view="business"]');
   await page.click("text=Abrir editor");
   await page.click('button[role="tab"][data-tab="agent"]');
