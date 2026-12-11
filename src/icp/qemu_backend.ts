@@ -5,6 +5,7 @@
 // What this does NOT prove: absence of QEMU/KVM escapes, side-channel isolation, honest provider accounting.
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { InferenceBroker } from "./broker";
 import type { BackendCapabilities, GenerateRequest, RunOutcome, SandboxBackend, SandboxSpec } from "./sandbox";
 import { ID_RE } from "./schema";
 
@@ -21,6 +22,10 @@ export interface QemuBackendOptions {
   /** TEST ONLY (needs initrd "initramfs-hostile.cpio.gz"): misbehaviour mode. Set by the operator, never by a buyer. */
   guestMode?: string;
   qemuBin?: string;
+  /** SB3: logical inference device. If set, the guest gets `icp.dev=broker` and may send typed INFER requests. */
+  broker?: InferenceBroker;
+  /** Max INFER lines a guest may send per job before the job is failed (flood guard). Default 4. */
+  maxInferLines?: number;
 }
 
 export interface VmMetrics {
@@ -38,9 +43,11 @@ export interface VmMetrics {
 }
 
 const MAX_LINE = 64 * 1024;
+const MAX_QUEUED_LINES = 16; // lines received while nobody is reading (e.g. during a broker call)
 
 class LineSocket {
   private buf = "";
+  private lines: string[] = [];
   private waiters: ((l: string | null) => void)[] = [];
   closed = false;
   overflow = false;
@@ -58,6 +65,12 @@ class LineSocket {
       this.buf = this.buf.slice(i + 1);
       const w = this.waiters.shift();
       if (w) w(line);
+      else if (this.lines.push(line) > MAX_QUEUED_LINES) {
+        // Too many unread frames: treat like an oversized frame (the guest is flooding the channel).
+        this.overflow = true;
+        this.close();
+        return;
+      }
     }
   }
   close() {
@@ -65,6 +78,7 @@ class LineSocket {
     for (const w of this.waiters.splice(0)) w(null);
   }
   next(timeoutMs: number): Promise<string | null> {
+    if (this.lines.length) return Promise.resolve(this.lines.shift()!);
     if (this.closed) return Promise.resolve(null);
     return new Promise((resolve) => {
       const t = setTimeout(() => {
@@ -89,6 +103,7 @@ interface VmState {
   ch?: LineSocket;
   outcome?: RunOutcome;
   metrics: VmMetrics;
+  lease?: string; // broker lease bound to THIS channel by the supervisor; the guest never sees it
 }
 
 async function sh(cmd: string[]): Promise<{ code: number; out: string }> {
@@ -127,6 +142,7 @@ export class QemuBackend implements SandboxBackend {
       `icp.job=${spec.job_id}`,
       `icp.model=${spec.model_id}`,
       ...(this.o.guestMode ? [`icp.mode=${this.o.guestMode}`] : []),
+      ...(this.o.broker ? ["icp.dev=broker"] : []),
     ].join(" ");
     const t0 = performance.now();
     // systemd-run --scope execs QEMU in place: proc.pid is QEMU's pid, and stopping the unit kills it.
@@ -190,29 +206,60 @@ export class QemuBackend implements SandboxBackend {
     const st = this.vms.get(handle);
     if (!st || !st.ch) throw new Error("unknown handle");
     if (req.operation !== "inference.generate") throw new Error("operation");
+    const broker = this.o.broker;
+    if (broker && !st.lease)
+      st.lease = broker.issueLease(st.spec, {
+        max_input_bytes: Math.max(1, Buffer.byteLength(req.input, "utf8")),
+        max_output_tokens: req.max_output_tokens,
+      }).lease_id;
     const t0 = performance.now();
+    const deadline = Date.now() + st.spec.walltime_ms;
+    const fail = (error: RunOutcome["error"]) =>
+      (st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error });
     const b64 = Buffer.from(req.input, "utf8").toString("base64");
     st.ch.sock.write(`ICP1 GEN ${st.spec.job_id} ${req.max_output_tokens} ${b64}\n`);
-    const line = await st.ch.next(st.spec.walltime_ms);
-    st.metrics.run_ms = Math.round(performance.now() - t0);
-    if (st.outcome) return; // cancelled meanwhile
-    if (line === null) {
-      if (st.ch.overflow) st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "output_limit" };
-      else if (st.ch.closed) st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "crash" };
-      return; // no outcome => provider sees timeout and expires the job
-    }
-    const m = /^ICP1 OK (\S+) (\d+) (\d+) ([A-Za-z0-9+/=]*)$/.exec(line);
-    if (!m || m[1] !== st.spec.job_id) {
-      st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "crash" };
+    let inferLines = 0;
+    for (;;) {
+      const line = await st.ch.next(Math.max(1, deadline - Date.now()));
+      st.metrics.run_ms = Math.round(performance.now() - t0);
+      if (st.outcome) return; // cancelled meanwhile
+      if (line === null) {
+        if (st.ch.overflow) fail("output_limit");
+        else if (st.ch.closed) fail("crash");
+        return; // no outcome => provider sees timeout and expires the job
+      }
+      if (line.startsWith("ICP1 INFER ")) {
+        // Typed device request from the guest. Its identity is the lease bound to this channel, not its words.
+        if (!broker || !st.lease || ++inferLines > (this.o.maxInferLines ?? 4)) return void fail("crash");
+        const im = /^ICP1 INFER (\S+) (\d{1,7}) ([A-Za-z0-9+/]*={0,2})$/.exec(line);
+        const input = im ? strictB64Utf8(im[3]!) : null;
+        if (!im || im[1] !== st.spec.job_id || input === null) {
+          st.ch.sock.write(`ICP1 INFERERR ${st.spec.job_id} bad_request\n`);
+          continue;
+        }
+        const r = await broker.call(st.lease, { op: "generate", input, max_output_tokens: Number(im[2]) });
+        if (st.outcome) return;
+        st.ch.sock.write(
+          r.ok
+            ? `ICP1 INFERRED ${st.spec.job_id} ${Buffer.from(r.text, "utf8").toString("base64")}\n`
+            : `ICP1 INFERERR ${st.spec.job_id} ${r.reason}\n`,
+        );
+        continue;
+      }
+      const m = /^ICP1 OK (\S+) (\d+) (\d+) ([A-Za-z0-9+/=]*)$/.exec(line);
+      if (!m || m[1] !== st.spec.job_id) return void fail("crash");
+      const output = Buffer.from(m[4]!, "base64").toString("utf8");
+      if (Buffer.byteLength(output) > st.spec.output_bytes) return void fail("output_limit");
+      if (broker && st.lease) {
+        // Metering comes from the broker (what really ran), never from the guest's self-report.
+        const u = broker.usage(st.lease);
+        st.outcome = { ok: true, output, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
+      } else {
+        const outTok = Math.min(Number(m[3]), req.max_output_tokens);
+        st.outcome = { ok: true, output, input_tokens: Number(m[2]), output_tokens: outTok };
+      }
       return;
     }
-    const output = Buffer.from(m[4]!, "base64").toString("utf8");
-    if (Buffer.byteLength(output) > st.spec.output_bytes) {
-      st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "output_limit" };
-      return;
-    }
-    const outTok = Math.min(Number(m[3]), req.max_output_tokens);
-    st.outcome = { ok: true, output, input_tokens: Number(m[2]), output_tokens: outTok };
   }
 
   async cancel(handle: string): Promise<void> {
@@ -239,6 +286,7 @@ export class QemuBackend implements SandboxBackend {
     if (st.metrics.exited_before_kill === undefined) st.metrics.exited_before_kill = dead;
     if (!dead && st.metrics.qemu_vmhwm_kb === undefined) st.metrics.qemu_vmhwm_kb = vmHwm(st.proc.pid);
     st.ch?.close();
+    if (st.lease) this.o.broker?.release(st.lease); // aborts any in-flight device call; lease unusable after
     if (st.metrics.scope_result === undefined)
       st.metrics.scope_result = (await sh(["systemctl", "--user", "show", "-p", "Result", "--value", `${st.unit}.scope`])).out.trim();
     // Stop only the unit this backend created (by its exact name); clear its failed state so it does not linger.
@@ -295,6 +343,17 @@ function exists(p: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Canonical base64 of well-formed UTF-8, or null. Rejects non-canonical padding and invalid UTF-8. */
+function strictB64Utf8(b64: string): string | null {
+  const buf = Buffer.from(b64, "base64");
+  if (buf.toString("base64") !== b64) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return null;
   }
 }
 

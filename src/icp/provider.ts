@@ -241,7 +241,8 @@ export class IcpProvider {
     for (const j of this.jobs.values()) {
       if ((j.state === "QUEUED" || j.state === "RUNNING") && now >= j.deadline) {
         if (j.handle) await this.cfg.backend.cancel(j.handle);
-        await this.transition(j, "EXPIRED");
+        // The backend call yields: runNext() may have closed the job meanwhile. Never transition twice.
+        if (!TERMINAL.includes(j.state)) await this.transition(j, "EXPIRED");
       }
     }
   }
@@ -298,7 +299,8 @@ export class IcpProvider {
     if (!seen) this.nonces.set(nonceKey, { digest, expires_at: b.expires_at as number });
     if (!TERMINAL.includes(j.state)) {
       if (j.handle) await this.cfg.backend.cancel(j.handle);
-      await this.transition(j, "CANCELLED");
+      if (!TERMINAL.includes(j.state)) await this.transition(j, "CANCELLED"); // runNext may have won the race
+
     }
     return { ok: true, state: j.state, receipt: j.receipt };
   }
