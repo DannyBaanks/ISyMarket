@@ -266,15 +266,19 @@ function resumeAfterConsent() {
 // ---------- video del comercial: fuente propia o insertable, sin prometer vistas ----------
 function videoSeen() { try { return localStorage.getItem("ism.videoSeen:" + (CONFIG.video_url || "")) === "1"; } catch { return false; } }
 function markVideoSeen() { try { localStorage.setItem("ism.videoSeen:" + (CONFIG.video_url || ""), "1"); } catch {} }
-function canAutoVideo() { return !!CONFIG.video_url && !videoSeen() && (!CONFIG.video_embed || readCookies().media); }
+function videoNeedsConsent() {
+  try { return CONFIG.video_embed || new URL(CONFIG.video_url, location.href).origin !== location.origin; }
+  catch { return true; }
+}
+function canAutoVideo() { return !!CONFIG.video_url && !videoSeen() && (!videoNeedsConsent() || readCookies().media); }
 function openVideo(dest) {
-  if (!CONFIG.video_url || $("#video-modal")) return;
+  if (!CONFIG.video_url || $("#video-modal") || (videoNeedsConsent() && !readCookies().media)) return;
   let done = false;
   let onKey = null;
   const finish = () => {
     if (done) return;
     done = true;
-    try { video.pause(); } catch {}
+    if (!CONFIG.video_embed) video.pause();
     document.removeEventListener("keydown", onKey);
     markVideoSeen();
     modal.remove();
@@ -282,16 +286,18 @@ function openVideo(dest) {
   };
   const closeBtn = h("button", { type: "button", class: "video-close", "aria-label": "Cerrar video", onclick: () => finish() }, icon("x"));
   const sound = h("button", { type: "button", class: "primary video-sound", onclick: async () => { video.muted = false; try { await video.play(); sound.remove(); } catch { toast("El navegador sigue bloqueando el audio: usa los controles del video", "error"); } } }, "Reproducir con sonido");
-  const video = h("video", { class: "video-media", src: CONFIG.video_url, controls: true, playsinline: true, preload: "metadata" });
+  const video = CONFIG.video_embed
+    ? h("iframe", { class: "video-media", title: "Video de ISyMarket", src: CONFIG.video_url, referrerpolicy: "strict-origin", allowfullscreen: true, style: "aspect-ratio:16/9;border:0" })
+    : h("video", { class: "video-media", src: CONFIG.video_url, controls: true, playsinline: true, preload: "metadata" });
   const modal = h("div", { class: "video-modal", id: "video-modal", role: "dialog", "aria-modal": "true", "aria-label": "Video: cómo funciona ISyMarket" },
     h("div", { class: "video-box" }, closeBtn, h("div", { class: "video-frame" }, video),
-      h("p", { class: "video-hint" }, "El video se abre aquí. Al cerrarlo o terminar sigues a donde ibas.")));
-  video.addEventListener("ended", () => finish());
-  video.addEventListener("error", () => { toast("El video no cargó; puedes continuar", "error"); finish(); });
+      h("p", { class: "video-hint" }, "Cierra el video para continuar.")));
   document.body.append(modal);
-  video.muted = false;
-  const p = video.play();
-  if (p && p.catch) p.catch(() => { if (!modal.contains(sound)) modal.querySelector(".video-box").append(sound); });
+  if (!CONFIG.video_embed) {
+    video.addEventListener("ended", finish);
+    video.addEventListener("error", () => { toast("El video no cargó; puedes continuar", "error"); finish(); });
+    video.play().catch(() => { if (!modal.contains(sound)) modal.querySelector(".video-box").append(sound); });
+  }
   closeBtn.focus();
   onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); finish(); } };
   document.addEventListener("keydown", onKey);
@@ -690,7 +696,7 @@ async function market() {
           h("summary", {}, "¿Qué es CoDIA?", h("span", { class: "chip-plus", "aria-hidden": "true" }, "¿?")),
           h("p", {}, "CoDIA es el asistente que arma tu tienda a partir de lo que vendes: le cuentas y la construye contigo.")),
         CONFIG.video_url
-          ? h("button", { type: "button", class: "im-video-slot", onclick: () => { if (CONFIG.video_embed && !readCookies().media) { toast("Activa «Opcionales: video» en Preferencias de privacidad"); openLegal("cookies"); return; } openVideo(null); } }, icon("eye"), h("span", {}, "Ver cómo funciona"))
+          ? h("button", { type: "button", class: "im-video-slot", onclick: () => { if (videoNeedsConsent() && !readCookies().media) { toast("Activa «Opcionales: video» en Preferencias de privacidad"); openLegal("cookies"); return; } openVideo(null); } }, icon("eye"), h("span", {}, "Ver cómo funciona"))
           : h("p", { class: "im-video-note" }, h("b", {}, "Ver cómo funciona: "), "el video del comercial aparecerá aquí cuando esté listo.")),
     ),
   );

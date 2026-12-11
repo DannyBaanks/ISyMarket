@@ -37,6 +37,7 @@ const commonAssetRewrites = (s: string) =>
     .replaceAll('src="/studio.js"', 'src="./studio.js"')
     .replaceAll('src="/tienda.js"', 'src="./tienda.js"')
     .replaceAll('href="/facil"', 'href="./facil.html"')
+    .replaceAll('href="/descubre"', 'href="./descubre.html"')
     .replaceAll('href="/studio"', 'href="./studio.html"')
     .replaceAll('href="/privacidad"', 'href="./privacidad.html"')
     .replaceAll('href="/privacidad.css"', 'href="./privacidad.css"')
@@ -87,29 +88,36 @@ rewriteFile("descubre.js", (s) =>
 
 rewriteFile("facil.js", (s) =>
   s
+    .replaceAll('`${location.origin}/s/${slug}/`', 'new URL(window.isymarketDemoStoreUrl(slug), location.href).href')
+    .replaceAll('`${location.origin}/s/${s.slug}/`', 'new URL(window.isymarketDemoStoreUrl(s.slug), location.href).href')
     .replaceAll('`/studio`', '`./studio.html`')
     .replaceAll('"/studio"', '"./studio.html"'),
 );
 
 rewriteFile("studio.js", (s) =>
   s
+    .replaceAll('`/s/${site.slug}/?v=${encodeURIComponent(site.published_version_id || Date.now())}`', 'window.isymarketDemoStoreUrl(site.slug)')
+    .replaceAll('`/s/${site.slug}/`', 'window.isymarketDemoStoreUrl(site.slug)')
     .replaceAll('from "/studio_md.js"', 'from "./studio_md.js"')
     .replaceAll('`/facil?site=${encodeURIComponent(state.activeSiteId)}`', '`./facil.html?site=${encodeURIComponent(state.activeSiteId)}`')
     .replaceAll('"/facil"', '"./facil.html"')
     .replaceAll('`/tienda/${encodeURIComponent(slug)}`', '`./tienda.html?slug=${encodeURIComponent(slug)}`')
-    .replaceAll('`/s/${encodeURIComponent(slug)}/`', '`./s/tacos-lupe/`'),
+    .replaceAll('`/s/${encodeURIComponent(slug)}/`', 'window.isymarketDemoStoreUrl(slug)'),
 );
 
 // 4. tienda.js: support ?slug= and ?order= query parameters on GitHub Pages
 rewriteFile("tienda.js", (s) =>
   s
+    .replaceAll('`/s/${encodeURIComponent(m[2])}/`', 'window.isymarketDemoStoreUrl(m[2])')
+    .replaceAll('href: "/"', 'href: "./"')
+    .replaceAll('`/tienda/${encodeURIComponent(o.store.slug)}`', '`./tienda.html?slug=${encodeURIComponent(o.store.slug)}`')
     .replace(
       'location.assign("/pedido/" + encodeURIComponent(r.order.id))',
       'location.assign("./tienda.html?order=" + encodeURIComponent(r.order.id))',
     )
     .replace(
       '`/s/${encodeURIComponent(o.store.slug)}/`',
-      '`./s/tacos-lupe/`',
+      'window.isymarketDemoStoreUrl(o.store.slug)',
     )
     .replace(
       'const m = location.pathname.match(/^\\/(tienda|pedido)\\/([A-Za-z0-9_-]+)$/);',

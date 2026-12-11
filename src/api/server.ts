@@ -430,14 +430,29 @@ export function parseFrameAncestors(raw?: string | null, opts: { allowAiStudioPr
   return [...list];
 }
 
+/** An embedded video is an official HTTPS player URL. Only its canonical origin enters frame-src. */
+function coverEmbedUrl(raw?: string | null): URL | null {
+  if (!raw || !URL.canParse(raw)) return null;
+  const u = new URL(raw);
+  if (u.username || u.password) return null;
+  if (["https://www.youtube.com", "https://www.youtube-nocookie.com"].includes(u.origin)
+    && /^\/embed\/[A-Za-z0-9_-]{11}$/.test(u.pathname)) {
+    return new URL(u.pathname, "https://www.youtube-nocookie.com");
+  }
+  if (u.origin === "https://player.vimeo.com" && /^\/video\/[0-9]+$/.test(u.pathname)) return u;
+  return null;
+}
+
 /** Builds strict CSP for ISyMarket's own pages without weakening script/object/frame isolation. */
-export function buildWebCsp(frameAncestors?: string[]): string {
+export function buildWebCsp(frameAncestors?: string[], coverPlayerUrl?: string | null): string {
   const valid = new Set<string>(["'self'"]);
   for (const a of frameAncestors ?? []) {
     const t = String(a ?? "").trim();
     if (t === "'self'" || SAFE_FRAME_ANCESTOR_RE.test(t)) valid.add(t);
   }
-  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
+  const coverPlayer = coverEmbedUrl(coverPlayerUrl);
+  const frameSrc = coverPlayer ? "'self' " + coverPlayer.origin : "'self'";
+  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; frame-src ${frameSrc}; frame-ancestors ${[...valid].join(" ")}`;
 }
 
 const json = (status: number, data: unknown) =>
@@ -491,7 +506,9 @@ async function readBodyBytes(req: Request, maxBytes: number): Promise<Uint8Array
 const readBodyText = async (req: Request, maxBytes: number) => new TextDecoder().decode(await readBodyBytes(req, maxBytes));
 
 export function createApp(db: DB, opts: AppOptions) {
-  const webCsp = buildWebCsp(opts.frameAncestors);
+  const coverPlayer = opts.videoEmbed ? coverEmbedUrl(opts.videoUrl) : null;
+  if (opts.videoEmbed) opts = { ...opts, videoUrl: coverPlayer?.href ?? null, videoEmbed: !!coverPlayer };
+  const webCsp = buildWebCsp(opts.frameAncestors, coverPlayer?.href);
   const pay = opts.payments ?? PAYMENTS_OFF;
   const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) });
   const tooMany = (retry: number) =>
