@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 
@@ -52,6 +53,7 @@ try {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   const resp = await page.goto(base + "/");
+  await acceptFirstVisitNotice(page);
   report.csp = resp?.headers()["content-security-policy"] ?? null;
   await page.evaluate(([t, id]) => {
     localStorage.setItem("ism.accounts", JSON.stringify({ buyer_xss: { token: t, id } }));

@@ -6,6 +6,10 @@
 // Los QR presenciales codifican URLs REALES de la tienda publicada; el QR CoDi con importe
 // lo genera Pey por operación cuando el cliente paga. Ningún QR marca pagos por escaneo.
 import { encodeQR } from "./qr.js";
+// Primera visita, términos y cookies: compartidos con las entradas directas de la demo (first_visit.js).
+// El Aviso de privacidad es la página real /privacidad (PR #23); nunca el borrador local.
+import { hasConsent, openLegal, readCookies, showConsent } from "./avisos.js";
+import { internalDestination } from "./destino.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -16,6 +20,77 @@ const store = {
   set current(v) { localStorage.setItem("ism.current", v); },
 };
 const token = () => store.accounts[store.current]?.token;
+
+// ---------- cuentas de demostración: adopción de Studio/CoDIA y etiquetas de tienda ----------
+// CoDIA, Modo Fácil y Studio guardan su acceso válido en «ism.studio.v1» (mismo origen);
+// la portada usa «ism.accounts». Se adopta esa cuenta de forma aditiva — nunca se borra
+// una cuenta ni se cambia la cuenta elegida — y el selector se etiqueta con el nombre de
+// la tienda principal de cada cuenta, leído con SU propia sesión.
+const META_KEY = "ism.accountMeta";
+const META_TTL_MS = 10 * 60_000;
+const accountMeta = () => { try { return JSON.parse(localStorage.getItem(META_KEY) || "{}") || {}; } catch { return {}; } };
+const saveAccountMeta = (m) => { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {} };
+
+function adoptStudioAccounts() {
+  let acc = null;
+  try { acc = JSON.parse(localStorage.getItem("ism.studio.v1") || "null")?.account || null; } catch {}
+  if (!acc?.token || !acc?.handle) return;
+  const accounts = store.accounts;
+  const meta = accountMeta();
+  let changed = false;
+  if (!accounts[acc.handle]) { accounts[acc.handle] = { token: acc.token, id: acc.providerId || "" }; changed = true; }
+  if (acc.name && !(meta[acc.handle] || {}).providerName) { meta[acc.handle] = { ...(meta[acc.handle] || {}), providerName: acc.name }; changed = true; }
+  if (changed) { store.accounts = accounts; saveAccountMeta(meta); }
+}
+
+/** Etiqueta del selector: tienda principal (o perfil de CoDIA); @usuario si no hay;
+ *  si dos etiquetas empatan, el @ distingue. */
+function accountLabels() {
+  const meta = accountMeta();
+  const handles = Object.keys(store.accounts);
+  const labels = {};
+  for (const hd of handles) {
+    const m = meta[hd] || {};
+    labels[hd] = m.siteName || m.providerName || "@" + hd;
+  }
+  const counts = {};
+  for (const hd of handles) counts[labels[hd]] = (counts[labels[hd]] || 0) + 1;
+  for (const hd of handles) {
+    if (counts[labels[hd]] > 1 && !labels[hd].startsWith("@")) labels[hd] = `${labels[hd]} (@${hd})`;
+  }
+  return labels;
+}
+
+/** Refresca el nombre de la tienda principal de cada cuenta con SU sesión (aditivo,
+ *  sin cambiar la cuenta activa). 401 marca sesión no válida; fallo de red reintenta después. */
+async function refreshAccountMeta() {
+  const accounts = store.accounts;
+  const meta = accountMeta();
+  let changed = false;
+  for (const [handle, acc] of Object.entries(accounts)) {
+    if (!acc?.token) continue;
+    const m = meta[handle] || {};
+    if (m.checkedAt && Date.now() - new Date(m.checkedAt).getTime() < META_TTL_MS) continue;
+    try {
+      const res = await fetch("/v1/sites", { headers: { authorization: "Bearer " + acc.token } });
+      if (res.status === 401) { meta[handle] = { ...m, expired: true, checkedAt: new Date().toISOString() }; changed = true; continue; }
+      const sites = res.ok ? await res.json().catch(() => []) : [];
+      const main = Array.isArray(sites) ? sites[0] : null;
+      meta[handle] = { ...m, siteId: main?.id ?? null, siteName: main?.name ?? null, expired: false, checkedAt: new Date().toISOString() };
+      changed = true;
+    } catch { /* sin red: se reintenta en el siguiente arranque */ }
+  }
+  if (changed) { saveAccountMeta(meta); renderAccounts(); }
+}
+
+/** Cuentas de este navegador con tienda conocida (abierta con su sesión; nunca por nombre). */
+function accountsWithStores() {
+  const meta = accountMeta();
+  return Object.keys(store.accounts)
+    .map((handle) => ({ handle, m: meta[handle] || {} }))
+    .filter((x) => x.m.siteId && x.m.siteName && !x.m.expired)
+    .map((x) => ({ handle: x.handle, siteId: x.m.siteId, siteName: x.m.siteName }));
+}
 
 const keep = (k) => k != null && k !== false && k !== "";
 function h(tag, attrs = {}, ...kids) {
@@ -163,7 +238,8 @@ function renderAccounts() {
   const sel = $("#account"); fill(sel);
   const accs = store.accounts;
   if (!Object.keys(accs).length) sel.append(h("option", { value: "" }, "Sin cuenta"));
-  for (const handle of Object.keys(accs)) sel.append(h("option", { value: handle, selected: handle === store.current }, "@" + handle));
+  const labels = accountLabels();
+  for (const handle of Object.keys(accs)) sel.append(h("option", { value: handle, selected: handle === store.current }, labels[handle]));
 }
 $("#account").addEventListener("change", (e) => { store.current = e.target.value; route(); });
 $("#signup").addEventListener("click", run(async () => {
@@ -175,6 +251,37 @@ $("#signup").addEventListener("click", run(async () => {
 }));
 
 // ---------- routing ----------
+// Encabezado compacto: en móvil sólo logo y «Menú»; las rutas y la cuenta viven en el panel.
+function setMenu(open) {
+  const header = document.querySelector(".app-header");
+  if (!header) return;
+  header.dataset.menu = open ? "open" : "closed";
+  $("#menu-toggle")?.setAttribute("aria-expanded", String(!!open));
+  document.documentElement.classList.toggle("menu-open", !!open);
+}
+function wireMenu() {
+  const toggle = $("#menu-toggle");
+  const header = document.querySelector(".app-header");
+  if (!toggle || !header) return;
+  toggle.addEventListener("click", () => setMenu(header.dataset.menu !== "open"));
+  $("#privacy-prefs")?.addEventListener("click", () => { setMenu(false); openLegal("cookies"); });
+  document.querySelectorAll("#app-menu a").forEach((a) => a.addEventListener("click", () => setMenu(false)));
+  document.querySelectorAll('#app-menu a[href="#descargar"]').forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    setMenu(false);
+    const go = () => document.getElementById("descargar")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" });
+    if (current === "market") go();
+    else route("market").then(() => setTimeout(go, 300));
+  }));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && header.dataset.menu === "open") { setMenu(false); toggle.focus(); }
+  });
+  document.addEventListener("click", (e) => {
+    if (header.dataset.menu === "open" && !header.contains(e.target)) setMenu(false);
+  });
+}
+wireMenu();
+
 let current = "market";
 let leaveGuard = null;       // set by editors with unsaved changes
 const cleanup = [];          // timers, 3D scene: disposed on every route change
@@ -182,14 +289,22 @@ document.querySelectorAll("nav.main button").forEach((b) => b.addEventListener("
 async function route(name = current, arg, opts) {
   if (leaveGuard && !(await leaveGuard())) return;
   leaveGuard = null;
+  setMenu(false);
   for (const f of cleanup.splice(0)) { try { f(); } catch {} }
+  const isBrand = name === "brand" && (arg === "pey" || arg === "codi" || arg === "pey-codi");
+  if (isBrand) {
+    if (location.hash !== "#" + arg) history.replaceState(null, "", location.pathname + location.search + "#" + arg);
+  } else if (location.hash === "#pey" || location.hash === "#codi" || location.hash === "#pey-codi") {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   current = name;
   const top = { task: "market", contract: "contracts", site: "business" }[name] || name;
   document.querySelectorAll("nav.main button").forEach((b) => { const on = b.dataset.view === top; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   revealActiveNav();
   try {
-    await ({ market, publish, contracts, provider, task, contract, business, site })[name](arg, opts);
-    document.title = ({ market: "Inicio", publish: "Publicar encargo", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio" }[name] || "ISyMarket") + " — ISyMarket";
+    await ({ market, publish, contracts, provider, task, contract, business, site, brand })[name](arg, opts);
+    const titles = { market: "Inicio", publish: "Publicar encargo", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio", brand: arg === "codi" ? "CoDi" : arg === "pey-codi" ? "Pey + CoDi" : "Pey" };
+    document.title = (titles[name] || "ISyMarket") + " — ISyMarket";
     if (!opts?.initial) view.focus({ preventScroll: true });
   } catch (err) {
     fill(view, h("div", { class: "empty enter" }, icon("alert", "lg"), h("b", {}, "No pudimos cargar esta pantalla"), h("span", {}, err.message), h("button", { onclick: () => route(name, arg, opts ? { ...opts, initial: false } : undefined) }, "Reintentar")));
@@ -205,6 +320,171 @@ const needAccount = (title, lead) => page(
     h("span", {}, "La cuenta de demostración no pide datos personales ni correo."),
     h("button", { class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta de demostración")));
 const goKey = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
+
+// Un solo punto para el destino tras el aviso: URL parseada, mismo origen y ruta interna
+// válida (destino.js). Vacío o rechazado -> null y la portada se queda en el inicio.
+function pendingDestination() {
+  const u = new URL(location.href);
+  const next = internalDestination(u.searchParams.get("next") || "");
+  if (next) return next;
+  if (u.pathname !== "/" && u.pathname !== "/index.html") return u.pathname + u.search + u.hash;
+  return null;
+}
+function resumeAfterConsent() {
+  const dest = pendingDestination();
+  if (canAutoVideo()) { openVideo(dest); return; }
+  if (dest && dest !== location.pathname + location.search && dest !== location.pathname + location.search + location.hash) location.assign(dest);
+  else window.scrollTo({ top: 0 });
+}
+
+
+// ---------- video del comercial: fuente propia o insertable, sin prometer vistas ----------
+function videoSeen() { try { return localStorage.getItem("ism.videoSeen:" + (CONFIG.video_url || "")) === "1"; } catch { return false; } }
+function markVideoSeen() { try { localStorage.setItem("ism.videoSeen:" + (CONFIG.video_url || ""), "1"); } catch {} }
+function canAutoVideo() { return !!CONFIG.video_url && !videoSeen() && (!CONFIG.video_embed || readCookies().media); }
+function openVideo(dest) {
+  if (!CONFIG.video_url || $("#video-modal")) return;
+  let done = false;
+  let onKey = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    try { video.pause(); } catch {}
+    document.removeEventListener("keydown", onKey);
+    markVideoSeen();
+    modal.remove();
+    // Misma regla que tras el aviso: sólo se navega a un destino interno validado;
+    // vacío o rechazado deja al usuario en el inicio de la app.
+    const safeDest = internalDestination(dest);
+    if (safeDest && safeDest !== location.pathname + location.search + location.hash) location.assign(safeDest);
+  };
+  const closeBtn = h("button", { type: "button", class: "video-close", "aria-label": "Cerrar video", onclick: () => finish() }, icon("x"));
+  const sound = h("button", { type: "button", class: "primary video-sound", onclick: async () => { video.muted = false; try { await video.play(); sound.remove(); } catch { toast("El navegador sigue bloqueando el audio: usa los controles del video", "error"); } } }, "Reproducir con sonido");
+  const video = h("video", { class: "video-media", src: CONFIG.video_url, controls: true, playsinline: true, preload: "metadata" });
+  const modal = h("div", { class: "video-modal", id: "video-modal", role: "dialog", "aria-modal": "true", "aria-label": "Video: cómo funciona ISyMarket" },
+    h("div", { class: "video-box" }, closeBtn, h("div", { class: "video-frame" }, video),
+      h("p", { class: "video-hint" }, "El video se abre aquí. Al cerrarlo o terminar sigues a donde ibas.")));
+  video.addEventListener("ended", () => finish());
+  video.addEventListener("error", () => { toast("El video no cargó; puedes continuar", "error"); finish(); });
+  document.body.append(modal);
+  video.muted = false;
+  const p = video.play();
+  if (p && p.catch) p.catch(() => { if (!modal.contains(sound)) modal.querySelector(".video-box").append(sound); });
+  closeBtn.focus();
+  onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); finish(); } };
+  document.addEventListener("keydown", onKey);
+}
+
+// ---------- espacios de marca: Pey, CoDi y Pey + CoDi, cada uno con su ficha ----------
+const BRANDS = {
+  pey: {
+    name: "Pey", theme: "pey",
+    lead: "La conexión de ISyMarket con los cobros CoDi.",
+    what: "Pey es el servicio que genera los cobros CoDi y avisa cuando el banco confirma el pago.",
+    does: "Dentro de ISyMarket crea el cobro y el QR de cada venta; tu tienda muestra el estado sin tocar el dinero.",
+    charge: "El cliente paga desde la app de su banco. Pey confirma el resultado y el comercio lo ve en sus pedidos.",
+    links: [["Conoce Pey", "https://pey.mx/"], ["Documentación CoDi de Pey (técnica)", "https://docs.pey.mx/docs/api/codi-api/"]],
+  },
+  codi: {
+    name: "CoDi", theme: "codi",
+    lead: "Paga desde la app de tu banco, sin comisiones.",
+    what: "CoDi es la plataforma de Banco de México para cobrar y pagar desde el celular con transferencias, sin comisiones.",
+    does: "En ISyMarket el comprador elige CoDi al pagar: escanea el QR de la venta o abre el cobro desde la app de su banco.",
+    charge: "El dinero va directo del banco del cliente a la cuenta del comercio; ISyMarket muestra cuándo Pey confirma el cobro.",
+    links: [["Conoce CoDi", "https://www.codi.org.mx/"], ["Cómo pagar con CoDi", "https://www.codi.org.mx/secundarias/pagar.html"]],
+  },
+  "pey-codi": {
+    name: "Pey + CoDi", theme: "pey",
+    lead: "Cómo trabaja Pey con CoDi dentro de ISyMarket.",
+    steps: [
+      ["Pey genera el cobro CoDi", "Al confirmar el pedido, Pey crea el cobro con su QR y su referencia."],
+      ["El cliente autoriza desde su banco", "Escanea el QR o abre el cobro en la app de su banco y aprueba el pago."],
+      ["Pey notifica la confirmación", "Pey avisa que el banco confirmó y ISyMarket actualiza el pedido como pagado."],
+    ],
+    links: [["Conoce Pey", "https://pey.mx/"], ["Conoce CoDi", "https://www.codi.org.mx/"]],
+  },
+};
+// Logos oficiales, sin modificar: Pey (blanco), CoDi (codi.org.mx) y el combinado
+// «Pey | CoDi (inverse)» de docs.pey.mx/brand-assets para fondo oscuro.
+const BRAND_MARKS = {
+  pey: () => h("span", { class: "brand-marks" },
+    h("img", { src: "/pey-logo-blanco.svg", alt: "Pey", class: "brand-space-logo" }),
+    h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "brand-space-logo combo" })),
+  codi: () => h("img", { src: "/codi-logo-oficial.png", alt: "CoDi", class: "brand-space-logo codi" }),
+  "pey-codi": () => h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "brand-space-logo combo" }),
+};
+function brandSpace(key) {
+  const b = BRANDS[key] || BRANDS.pey;
+  const steps = b.steps
+    ? h("ol", { class: "brand-steps" }, b.steps.map(([t, d], i) => h("li", {},
+        h("span", { class: "brand-step-num", "aria-hidden": "true" }, String(i + 1)),
+        h("div", {}, h("b", {}, t), h("p", {}, d)))))
+    : null;
+  const sections = steps ? null : h("div", { class: "brand-space-grid" },
+    h("section", {}, h("h2", {}, "Qué es"), h("p", {}, b.what)),
+    h("section", {}, h("h2", {}, "Qué hace en ISyMarket"), h("p", {}, b.does)),
+    h("section", {}, h("h2", {}, key === "codi" ? "Cómo se confirma el cobro" : "Cómo interviene en un cobro"), h("p", {}, b.charge)));
+  return page(h("article", { class: `brand-space brand-space--${b.theme}` },
+    h("div", { class: "brand-space-inner" },
+      h("button", { type: "button", class: "ghost brand-back", onclick: () => { history.pushState(null, "", location.pathname + location.search); route("market"); } }, icon("back", "sm"), "Volver a la portada"),
+      h("header", { class: "brand-space-head" }, BRAND_MARKS[key]?.() ?? "", h("h1", {}, b.name), h("p", { class: "brand-space-lead" }, b.lead)),
+      steps,
+      sections,
+      h("div", { class: "brand-space-links" }, b.links.map(([label, url], i) => h("a", { class: i === 0 ? "brand-link is-primary" : "brand-link", href: url, target: "_blank", rel: "noopener" }, label, icon("ext", "sm")))),
+      h("p", { class: "brand-space-note" }, "ISyMarket es independiente: no tiene afiliación oficial con Pey ni con Banco de México."))));
+}
+
+// ---------- instalación desde el navegador y descargas nativas ----------
+let webInstallPrompt = null;
+const installWebAppButton = h("button", {
+  type: "button", class: "primary", hidden: true, onclick: async () => {
+    const prompt = webInstallPrompt;
+    if (!prompt) return;
+    webInstallPrompt = null;
+    installWebAppButton.hidden = true;
+    $(".dl-install-help summary")?.focus();
+    try {
+      await prompt.prompt();
+    } catch {
+      toast("Sigue los pasos de tu navegador para instalar ISyMarket.", "error");
+    }
+  },
+}, "Instalar versión web");
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  webInstallPrompt = event;
+  installWebAppButton.hidden = false;
+});
+window.addEventListener("appinstalled", () => {
+  webInstallPrompt = null;
+  installWebAppButton.hidden = true;
+});
+
+function downloadsSection() {
+  const d = CONFIG.downloads || {};
+  const webHome = new URL("./", location.href).href;
+  const row = (label, state, note, action) => h("li", { class: "dl-item" + (action ? "" : " off") },
+    h("div", {}, h("b", {}, label), h("span", {}, note)), action || h("span", { class: "dl-off" }, state));
+  const linkFor = (key) => { const u = appPath(d[key]) || safeUrl(d[key]); return u ? h("a", { class: "primary", href: u, ...(safeUrl(d[key]) ? { target: "_blank", rel: "noopener" } : {}) }, "Descargar") : null; };
+  return h("section", { class: "im-downloads", id: "descargar", "aria-labelledby": "dl-title" },
+    h("h2", { id: "dl-title" }, "Descargar la app"),
+    h("p", { class: "im-downloads-lead" }, "Puedes instalar ISyMarket como app web desde tu navegador."),
+    h("div", { class: "dl-web-install" },
+      installWebAppButton,
+      h("details", { class: "dl-install-help" },
+        h("summary", {}, "Cómo instalar la versión web"),
+        h("ul", {},
+          h("li", {}, h("b", {}, "Android"), " · En Chrome, toca Más → Instalar y crear acceso directo → Instalar."),
+          h("li", {}, h("b", {}, "iPhone"), " · En Safari, toca Compartir → Agregar a pantalla de inicio. Activa Abrir como app web y toca Agregar."),
+          h("li", {}, h("b", {}, "PC"), " · En Chrome, abre Más → Transmitir, guardar y compartir → Instalar página como app.")))),
+    h("ul", { class: "dl-list" },
+      row("Android", "No disponible", "Descarga nativa.", linkFor("android")),
+      row("iOS", "No disponible", "Descarga nativa.", linkFor("ios")),
+      row("PC", "No disponible", "Instalador nativo.", linkFor("pc")),
+      row("Versión web", "", "Funciona en este navegador.", h("a", { class: "ghost", href: webHome }, "Usar la versión web"))));
+}
+
+async function brand(key) { brandSpace(key); }
 
 // ---------- market ----------
 function svgEl(tag, attrs = {}, kids = []) {
@@ -455,206 +735,111 @@ function explainChip(label, text) {
 
 async function market() {
   const [tasks, services] = await Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]);
-  const heroSec = h("section", { class: "im-hero im-hero-plain" },
-    h("div", { class: "im-hero-copy" },
-      h("div", { class: "im-badge-strip" },
-        explainChip("¿A dónde va el dinero?",
-          "Tu cliente paga con CoDi desde la app de su banco y Pey procesa el cobro. Hoy, los cobros reales llegan a la cuenta Pey de quien opera la tienda. ISyMarket no guarda el dinero."),
-        explainChip("¿Qué es CoDi?",
-          "CoDi es cobro por celular. Tu cliente escanea el código con la app de su banco, confirma el pago y el banco hace la transferencia: sin efectivo y sin tarjeta."),
-        explainChip("¿Qué es Pey?",
-          "Pey es la plataforma que procesa el cobro CoDi. Cuando el pago se confirma, Pey nos avisa con un mensaje firmado, y sólo entonces el pedido se marca como pagado."),
-        explainChip("Recibo verificable",
-          "Cada pago confirmado deja un comprobante que cualquiera puede verificar. Si un día hay una duda, ahí está la prueba."),
+  // Portada del hackatón (Entrega A, 10.12.2026): móvil primero, fondo petróleo mate, sin confeti.
+  // Logos oficiales de Pey/CoDi (docs.pey.mx/brand-assets) con ayuda independiente por marca.
+  document.body.classList.add("home-cover");
+  cleanup.push(() => document.body.classList.remove("home-cover"));
+  const demoStore = CONFIG.demo_store;
+  const goMarket = () => {
+    // Demo: «Comprar» abre el catálogo público sembrado (sin tocar autenticación).
+    if (demoStore) { location.assign(`/tienda/${encodeURIComponent(demoStore)}`); return; }
+    const target = document.getElementById("mercado-vivo");
+    if (!target) return;
+    target.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" });
+  };
+  const brandChip = (key, summary, help) => h("details", { class: "im-brand-chip im-brand-" + key },
+    h("summary", {}, summary),
+    h("div", { class: "im-brand-help" },
+      h("p", {}, help),
+      h("button", { type: "button", class: "im-brand-more", onclick: () => { location.hash = key; } }, "Más sobre " + BRANDS[key].name, icon("arrow", "sm"))));
+
+  const cover = h("section", { class: "im-cover", "aria-labelledby": "cover-title" },
+    h("div", { class: "im-cover-inner" },
+      h("div", { class: "im-cover-brands", "aria-label": "Pagos con Pey y CoDi" },
+        h("span", { class: "im-brands-label" }, "Pagos con"),
+        brandChip("pey", h("img", { src: "/pey-logo-blanco.svg", alt: "Pey", class: "im-brand-logo", decoding: "async" }),
+          "Pey genera los cobros CoDi de ISyMarket."),
+        brandChip("codi", h("img", { src: "/codi-logo-oficial.png", alt: "CoDi", class: "im-brand-logo codi", decoding: "async" }),
+          "CoDi permite pagar desde la app de un banco compatible, por ejemplo al escanear un QR."),
+        brandChip("pey-codi", h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "im-brand-logo combo", decoding: "async" }),
+          "Pey genera el cobro CoDi; tu banco lo autoriza y Pey avisa cuando quedó pagado.")),
+      h("h1", { id: "cover-title", class: "im-cover-title" }, "Compra cerca. Crea tu tienda."),
+      h("div", { class: "im-cover-actions" },
+        h("button", { type: "button", class: "im-access", onclick: goMarket },
+          h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("box")),
+          h("span", { class: "im-access-copy" },
+            h("strong", {}, "Comprar"),
+            h("span", {}, demoStore ? "Catálogo de prueba" : "Encuentra productos y servicios de comercios cercanos")),
+          icon("arrow", "sm")),
+        h("button", { type: "button", class: "im-access", onclick: () => route("business") },
+          h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("store")),
+          h("span", { class: "im-access-copy" },
+            h("strong", {}, "Mi negocio"),
+            h("span", {}, "Tu tienda y tus pedidos")),
+          icon("arrow", "sm")),
+        h("a", { class: "im-access is-create", href: "/descubre" },
+          h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("bot")),
+          h("span", { class: "im-access-copy" },
+            h("strong", {}, "Crea tu tienda en línea desde 3 minutos"),
+            h("span", {}, "Cuéntale a CoDIA qué vendes")),
+          icon("arrow", "sm")),
       ),
-      h("h1", {}, "Tu tienda, en 3 minutos."),
-      h("p", { class: "im-lead" },
-        "Habla con CoDIA y ella la arma: ella pregunta, tú contestas, ella construye. Tu cliente paga con CoDi y tú ves el pago confirmado."),
-      h("div", { class: "im-cta-row" },
-        h("a", { class: "btn primary im-btn-lg", href: "/descubre" }, "🎙 Crear mi tienda", icon("arrow")),
+      h("div", { class: "im-cover-foot" },
+        h("details", { class: "im-cover-chip" },
+          h("summary", {}, "¿Qué es CoDIA?", h("span", { class: "chip-plus", "aria-hidden": "true" }, "¿?")),
+          h("p", {}, "CoDIA es el asistente que arma tu tienda a partir de lo que vendes: le cuentas y la construye contigo.")),
+        CONFIG.video_url
+          ? h("button", { type: "button", class: "im-video-slot", onclick: () => { if (CONFIG.video_embed && !readCookies().media) { toast("Activa «Opcionales: video» en Preferencias de privacidad"); openLegal("cookies"); return; } openVideo(null); } }, icon("eye"), h("span", {}, "Ver cómo funciona"))
+          : h("p", { class: "im-video-note" }, h("b", {}, "Ver cómo funciona: "), "el video del comercial aparecerá aquí cuando esté listo.")),
+    ),
+  );
+
+  const liveMarket = h("section", { class: "im-section", id: "mercado-vivo" },
+    h("div", { class: "im-market-head" },
+      h("div", {},
+        h("h2", {}, "Encargos abiertos y servicios disponibles"),
+        h("p", { class: "im-scope-note" }, "Catálogo de la demo: encargos y servicios reales de esta base de prueba."),
       ),
-      h("div", { class: "im-hero-sub-row" },
-        h("button", { class: "ghost im-btn-link", onclick: () => route("business") }, "Ir a Mi negocio", icon("arrow", "sm")),
-        h("div", { class: "im-trust-line" },
-          h("span", {}, "Pago confirmado antes de marcarse"),
-          h("span", { "aria-hidden": "true" }, "·"),
-          h("span", {}, "Publicación siempre aprobada por ti"),
-        ),
+      h("div", { class: "row" },
+        h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
+        h("button", { onclick: () => route("provider") }, "Ser proveedor"),
       ),
     ),
+    h("div", { class: "kinds im-kinds" },
+      h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
+      h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
+      h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
+    ),
+    h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
+    tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
+      h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
+      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
+      : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
+    h("h3", { class: "im-sub-h" }, "Servicios"),
+    services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
+      h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
+      h("p", {}, s.description),
+      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
+      : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
   );
 
   page(
-    // 00 · HERO (Cuaderno editorial warmth + Consola live precision + Antigravity full-screen magnetic field)
-    heroSec,
-
-    // 00b · INTENT ROUTER: separate the three primary jobs before the live marketplace.
-    h("section", { class: "im-intent im-reveal", "aria-labelledby": "intent-title" },
-      h("div", { class: "im-intent-head" },
-        h("h2", { id: "intent-title" }, "¿Qué quieres hacer hoy?"),
-        h("p", {}, "Elige un camino y te llevamos directo al siguiente paso."),
+    cover,
+    h("div", { class: "im-afterground" },
+      liveMarket,
+      downloadsSection(),
+      h("footer", { class: "im-footer" },
+        h("div", {}, h("strong", {}, "ISyMarket"), " · Plataforma abierta de comercio y mercado con cobro CoDi vía Pey."),
+        h("div", { class: "im-footer-note" }, "ISyMarket es un proyecto independiente; no tiene afiliación oficial con Pey ni con Banxico y no custodia fondos."),
+        h("div", { class: "im-footer-links" },
+          h("button", { type: "button", onclick: () => openLegal("terms") }, "Términos"),
+          h("a", { class: "im-footer-link", href: "/privacidad" }, "Aviso de privacidad"),
+          h("button", { type: "button", onclick: () => openLegal("cookies") }, "Preferencias de privacidad")),
       ),
-      h("div", { class: "im-intent-grid" },
-        h("a", { class: "im-intent-card primary", href: "/facil" },
-          h("strong", {}, "Vender en línea"),
-          h("span", {}, "Crea tu tienda, catálogo y QR en cuatro pasos."),
-          h("b", {}, "Crear mi tienda", icon("arrow", "sm")),
-        ),
-        h("button", { type: "button", class: "im-intent-card", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" }) },
-          h("strong", {}, "Contratar trabajo"),
-          h("span", {}, "Publica un encargo y compara ofertas verificables."),
-          h("b", {}, "Ver el mercado", icon("arrow", "sm")),
-        ),
-        h("button", { type: "button", class: "im-intent-card", onclick: () => route("provider") },
-          h("strong", {}, "Ofrecer servicios"),
-          h("span", {}, "Publica lo que sabes hacer y recibe oportunidades."),
-          h("b", {}, "Crear perfil", icon("arrow", "sm")),
-        ),
-      ),
-    ),
-
-    // 01 · EDITORIAL 4-PILLAR STRIP (Original cadence + Cuaderno numbered rules)
-    h("section", { class: "im-section im-pillars im-reveal" },
-      h("div", { class: "im-sec-head" },
-        h("h2", {}, "Pensado para comerciantes reales, construido con precisión técnica."),
-      ),
-      h("div", { class: "im-pillar-grid" },
-        h("article", { class: "im-pillar" },
-          h("h3", {}, "Modo Fácil en 4 pasos"),
-          h("p", {}, "Nombre, estilo con fotos, productos y publicación. Sin tecnicismos, con vista previa en vivo para celular y QR listo para imprimir."),
-        ),
-        h("article", { class: "im-pillar" },
-          h("h3", {}, "Cobro CoDi vía Pey"),
-          h("p", {}, "Genera mensajes de cobro QR o push y concilia el pago cuando Pey lo confirma. Cero custodia de fondos en ISyMarket."),
-        ),
-        h("article", { class: "im-pillar" },
-          h("h3", {}, "CoDIA + Studio agéntico"),
-          h("p", {}, "Pide cambios en español normal, consulta ventas o stock y deja que los agentes propongan borradores; tú decides cuándo publicar."),
-        ),
-        h("article", { class: "im-pillar" },
-          h("h3", {}, "Contratos y catálogo auditables"),
-          h("p", {}, "Importa tu catálogo desde una hoja de cálculo, revisa los derechos de tus fotos y conserva un historial que nadie puede reescribir."),
-        ),
-      ),
-    ),
-
-    // 02 · ECOSISTEMA MODULAR (editorial hairline rows + badges, sin fatiga de cuadros)
-    h("section", { class: "im-section im-bento-sec im-reveal" },
-      h("div", { class: "im-sec-head" },
-        h("h2", {}, "Empieza simple hoy, escala a operación completa mañana."),
-      ),
-      h("div", { class: "im-mod-list" },
-        h("a", { class: "im-mod-row", href: "/facil" },
-          h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag ochre" }, "Sin código"),
-            h("span", { class: "im-mod-cta" }, "Abrir Modo Fácil", icon("arrow", "sm")),
-          ),
-          h("h3", {}, "Modo Fácil: tu tienda lista en minutos"),
-          h("p", {}, "Asistente guiado paso a paso para fondas, cafeterías, tiendas de barrio y talleres. Sube tus fotos, arma tu menú y comparte tu enlace o QR."),
-        ),
-        h("a", { class: "im-mod-row", href: "/studio" },
-          h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag mint" }, "Con CoDIA"),
-            h("span", { class: "im-mod-cta" }, "Entrar a Studio", icon("arrow", "sm")),
-          ),
-          h("h3", {}, "Studio conversacional"),
-          h("p", {}, "Edita diseño, catálogo y plantillas por conversación con vista previa en vivo y aprobación humana obligatoria."),
-        ),
-        h("button", { type: "button", class: "im-mod-row", onclick: () => route("business") },
-          h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag lavender" }, "Operación diaria"),
-            h("span", { class: "im-mod-cta" }, "Gestionar negocio", icon("arrow", "sm")),
-          ),
-          h("h3", {}, "Catálogo, POS y contabilidad"),
-          h("p", {}, "Controla inventario, pedidos en mostrador o en línea, recibos y pólizas desde Mi negocio."),
-        ),
-          h("button", { type: "button", class: "im-mod-row", onclick: () => document.getElementById("mercado-vivo")?.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" }) },
-          h("div", { class: "im-mod-top" },
-            h("span", { class: "im-mod-tag blush" }, "Avanzado"),
-            h("span", { class: "im-mod-cta" }, "Ver el mercado", icon("arrow", "sm")),
-          ),
-          h("h3", {}, "También puedes encargar trabajo"),
-          h("p", {}, "Si necesitas algo que no vendes tú, publícalo: lo puede tomar otra persona, una máquina o un asistente automático que siempre responde ante una persona responsable. Y si tú sabes hacerlo, puedes ofrecerlo."),
-        ),
-      ),
-      h("div", { class: "im-cap-cloud", "aria-label": "Capacidades incluidas" },
-        ...["QR CoDi + Push", "Importa tu catálogo (CSV)", "Caja de mostrador", "Pago confirmado por Pey", "CoDIA en español", "Historial que no se reescribe", "Contenido aislado", "Aprobación humana"].map((label) =>
-          h("span", { class: "im-cap-pill" }, label)),
-      ),
-    ),
-
-    // 03 · CONSOLA DARK ARCHITECTURE BAND (open hairline metrics + protocol badges)
-    h("section", { class: "im-dark-band im-reveal" },
-      h("div", { class: "im-dark-copy" },
-        h("h2", {}, "ISyMarket amplifica a Pey. Nunca lo sustituye ni retiene tu dinero."),
-        h("p", {}, "Toda tienda publicada sale de un documento que revisas antes de publicar; los derechos de tus fotos se verifican; los precios se calculan en el servidor, no en el navegador; y un cobro sólo cuenta como pagado cuando Pey lo confirma."),
-        h("div", { class: "im-dark-actions" },
-          h("a", { class: "btn im-btn-signal", href: "/facil" }, "Probar Modo Fácil ahora", icon("arrow", "sm")),
-          h("button", { class: "btn im-btn-dark-ghost", onclick: () => route("publish") }, "Publicar un encargo"),
-        ),
-        h("div", { class: "im-dark-badges" },
-          ...["Tu tienda como documento", "Contenido aislado", "CoDi vía Pey", "Recibo verificable"].map((b) => h("span", { class: "im-dark-badge" }, b)),
-        ),
-      ),
-      h("div", { class: "im-dark-stats" },
-        h("div", { class: "dark-stat" }, buildOdometer("0%"), h("span", {}, "Custodia de fondos: ISyMarket no retiene el dinero")),
-        h("div", { class: "dark-stat" }, buildOdometer("4 pasos"), h("span", {}, "De cero a tienda publicada con QR en Modo Fácil")),
-        h("div", { class: "dark-stat" }, buildOdometer("100%"), h("span", {}, "Aprobación humana explícita antes de publicar o cobrar")),
-        h("div", { class: "dark-stat" }, h("strong", {}, "Verificable"), h("span", {}, "Cada versión, recibo y movimiento queda en un historial que no se puede reescribir")),
-      ),
-    ),
-
-    // 04 · LIVE MARKETPLACE (Preserves 100% of live tasks & services functionality)
-    h("section", { class: "im-section", id: "mercado-vivo" },
-      h("div", { class: "im-market-head" },
-        h("div", {},
-          h("h2", {}, "Encargos abiertos y servicios disponibles"),
-        ),
-        h("div", { class: "row" },
-          h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
-          h("button", { onclick: () => route("provider") }, "Ser proveedor"),
-        ),
-      ),
-      h("div", { class: "kinds im-kinds" },
-        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
-        h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
-        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
-      ),
-      h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
-      tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
-        h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
-        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
-        : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
-      h("h3", { class: "im-sub-h" }, "Servicios"),
-      services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
-        h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
-        h("p", {}, s.description),
-        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
-        : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
-    ),
-
-    // 05 · CLOSING EDITORIAL CTA & FOOTER (Cuaderno warmth + Original finish)
-    h("section", { class: "im-closing im-reveal" },
-      h("h2", {}, "Lleva tu negocio a internet hoy, sin perder el control."),
-      h("p", {}, "Arma tu tienda paso a paso en Modo Fácil o diseña junto a CoDIA en Studio."),
-      h("div", { class: "im-cta-row center" },
-        h("a", { class: "btn primary im-btn-lg", href: "/descubre" }, "¿Y si armamos tu tienda?", icon("arrow")),
-        h("a", { class: "btn im-btn-lg", href: "/studio" }, "Explorar Studio IA"),
-      ),
-    ),
-    h("footer", { class: "im-footer" },
-      h("div", {}, h("strong", {}, "ISyMarket"), " · Plataforma abierta de comercio y mercado con cobro CoDi vía Pey."),
-      h("div", { class: "im-footer-note" }, "ISyMarket es un proyecto independiente; no tiene afiliación oficial con Pey ni con Banxico y no custodia fondos."),
-      h("div", {}, h("a", { class: "im-footer-link", href: "/privacidad" }, "Aviso de privacidad")),
     ),
   );
-  // El campo magnético («confeti» de guiones siguiendo el cursor) se retira de la
-  // portada: el focus es la tarea, no el adorno. mountMagneticField() se conserva
-  // sin uso por si el dueño decide revivirla en otra pantalla (pedir «sí, bórrala» para eliminarla).
   cleanup.push(() => { activeFieldCleanup?.(); activeFieldCleanup = null; document.getElementById("im-bg-field")?.remove(); });
-  attachScrollReveals(document.getElementById("view"));
 }
-
 function publish() {
   const f = h("form", { class: "stack", onsubmit: run(async (e) => {
     const d = formData(e.target);
@@ -793,25 +978,78 @@ async function provider() {
 const THEMES = { conversion: "Conversión", "clean-commerce": "Comercio limpio", minimal: "Mínimo", dark: "Oscuro", "editorial-luxury": "Editorial", "industrial-retail": "Industrial", "technical-dark": "Técnico" };
 const slugify = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
+// ---------- Mi negocio: panel, retomar una tienda del navegador o crear con CoDIA ----------
+/** Estado vacío centrado (caso de las capturas): el mismo mensaje de la portada y el
+ *  mismo recorrido de CoDIA. Sin el paso «Ir a Ser proveedor» — el alta del perfil lo
+ *  resuelve el recorrido de creación; cambiar de cuenta y el alta de demostración
+ *  quedan como acciones separadas. */
+function businessEmpty(opts = {}) {
+  return page(h("div", { class: "business-empty" },
+    icon("store", "lg"),
+    h("h1", {}, "Crea tu tienda en línea desde 3 minutos"),
+    h("p", { class: "business-empty-lead" }, opts.otroEntorno
+      ? "Esta cuenta no tiene tienda en este entorno de ISyMarket: si la abriste en otro servidor, sigue ahí. Aquí puedes empezar una nueva."
+      : "Cuéntale a CoDIA qué vendes y revisa tu tienda antes de publicarla."),
+    h("a", { class: "primary business-empty-cta", href: "/descubre" }, "Crear mi tienda con CoDIA"),
+    h("p", { class: "business-empty-sep" }, "o, por separado:"),
+    h("button", { type: "button", class: "ghost", onclick: () => $("#signup").click() }, "Crear cuenta de demostración"),
+    opts.avanzado ? h("details", { class: "business-empty-advanced" }, h("summary", {}, "Prefiero armarla paso a paso"), opts.avanzado) : null));
+}
+
+/** Elección entre tiendas ya existentes en este navegador (por nombre, abiertas con la
+ *  sesión de SU cuenta; nunca se accede a una tienda por el nombre). */
+function businessRetake(others) {
+  return page(h("div", { class: "page-head" }, h("h1", {}, "Mi negocio"),
+      h("p", {}, "La cuenta activa todavía no tiene tienda.")),
+    h("div", { class: "business-retake" },
+      h("h2", {}, "Retomar mi negocio"),
+      h("p", { class: "business-retake-lead" }, "En este navegador hay tiendas de otras cuentas de demostración:"),
+      h("ul", { class: "business-retake-list" }, others.map((o) => h("li", {},
+        h("button", { type: "button", class: "business-retake-item", onclick: () => { store.current = o.handle; renderAccounts(); toast("Cuenta @" + o.handle + " seleccionada"); route("business"); } },
+          h("span", { class: "business-retake-main" }, h("b", {}, o.siteName), h("span", {}, "Abrir su panel y pedidos"), icon("arrow", "sm")),
+          h("span", { class: "meta" }, "@" + o.handle))))),
+      h("div", { class: "business-retake-alt" },
+        h("a", { class: "primary business-empty-cta", href: "/descubre" }, "Crear mi tienda con CoDIA"),
+        h("button", { type: "button", class: "ghost", onclick: () => $("#signup").click() }, "Crear cuenta de demostración"))));
+}
+
+/** La llave de la cuenta no es válida aquí: caducada o de otro entorno. Nunca se
+ *  intenta abrir una tienda por el nombre. */
+function businessSessionInvalid() {
+  const meta = accountMeta()[store.current] || {};
+  return page(h("div", { class: "page-head" }, h("h1", {}, "Mi negocio")),
+    h("div", { class: "business-empty" },
+      icon("lock", "lg"),
+      h("h1", {}, "No pudimos abrir tu sesión aquí"),
+      h("p", { class: "business-empty-lead" }, meta.siteName
+        ? `La llave de esta cuenta no es válida en este servidor: puede estar caducada o venir de otro entorno de ISyMarket (la tienda que le conocemos: ${meta.siteName}). Entra de nuevo o cambia de cuenta.`
+        : "La llave de esta cuenta no es válida en este servidor: puede estar caducada o venir de otro entorno de ISyMarket. Entra de nuevo o cambia de cuenta."),
+      h("button", { type: "button", class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta de demostración")));
+}
+
 async function business() {
-  if (!token()) return needAccount("Mi negocio", "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi.");
-  const [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
-  const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
-  if (!me.providers.length) {
-    return page(h("div", { class: "page-head" }, h("h1", {}, sites.length ? "Tu negocio en línea" : "Pon tu negocio en línea")),
-      h("div", { class: "empty" }, icon("store", "lg"), h("b", {}, "Primero crea el perfil de tu negocio"), h("span", {}, "Ese perfil es quien cobra y quien firma."), h("button", { class: "primary", onclick: () => route("provider") }, "Ir a «Ser proveedor»")));
+  if (!token()) {
+    await refreshAccountMeta();
+    const others = accountsWithStores();
+    if (others.length) return businessRetake(others);
+    return businessEmpty();
   }
-  if (sites.length) return dashboard(sites, me);
-  const head = h("div", { class: "page-head" }, h("h1", {}, "Pon tu negocio en línea"),
-    h("p", {}, "Un sitio con tu catálogo, pedidos en línea y cobro en mostrador con CoDi. Tú revisas cada versión antes de publicarla."));
-  const create = createSite(me);
-  page(head,
-    h("div", {}, h("h2", {}, "Tu primer sitio"),
-      h("div", { class: "steps-intro" },
-      h("div", {}, h("b", {}, "Cuéntanos de tu negocio"), "Un asistente propone textos y productos; tú decides."),
-      h("div", {}, h("b", {}, "Revisa la vista previa"), "Cada cambio genera una versión privada."),
-      h("div", {}, h("b", {}, "Publica cuando quieras"), "Y vuelve a una versión anterior si algo no te gusta."))),
-    h("h2", {}, "Crear sitio"), create);
+  let me, list;
+  try {
+    [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
+  } catch (err) {
+    if (err?.status === 401) return businessSessionInvalid();
+    throw err;
+  }
+  if (list.length) {
+    const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
+    return dashboard(sites, me);
+  }
+  await refreshAccountMeta();
+  const others = accountsWithStores().filter((x) => x.handle !== store.current);
+  if (others.length) return businessRetake(others);
+  const meta = accountMeta()[store.current] || {};
+  return businessEmpty({ otroEntorno: Boolean(meta.siteId), avanzado: me.providers.length ? createSite(me) : null });
 }
 
 // ---------- dashboard: the landing of Mi negocio once a store exists ----------
@@ -1998,9 +2236,20 @@ async function boot() {
   const b = $("#mode-banner");
   b.className = "banner " + CONFIG.payments_mode;
   b.textContent = { off: "Contratos, entregas y aceptación funcionan; aceptado no es lo mismo que pagado.",
-    fixture: "MODO PRUEBA: los cobros CoDi son sintéticos y no mueven dinero. Úsalo solo para ensayar.",
+    fixture: "Modo prueba: cobros CoDi sintéticos, no mueven dinero. Solo para ensayar.",
     live: "Cobros reales CoDi vía pey. El dinero va del banco del comprador a la cuenta del proveedor; ISyMarket no lo custodia." }[CONFIG.payments_mode];
+  adoptStudioAccounts();
   renderAccounts();
-  route(current, undefined, { initial: true });
+  const hashBrand = { "#pey": "pey", "#codi": "codi", "#pey-codi": "pey-codi" }[location.hash] || null;
+  if (hashBrand) current = "brand";
+  await route(current, hashBrand, { initial: true });
+  if (!hasConsent()) showConsent(resumeAfterConsent, CONFIG.payments_mode);
+  else if (canAutoVideo()) openVideo(pendingDestination());
+  refreshAccountMeta(); // etiquetas de tienda en segundo plano; no cambia la cuenta activa
 }
+window.addEventListener("hashchange", () => {
+  const k = { "#pey": "pey", "#codi": "codi", "#pey-codi": "pey-codi" }[location.hash] || null;
+  if (k) route("brand", k);
+  else if (current === "brand") route("market");
+});
 boot();

@@ -6,14 +6,22 @@ import {
   applyProposedActionsToDraft,
   buildWhatsAppShareUrl,
   cleanWhatsAppDigits,
+  clampPhotoFraming,
   computeOnboardingTasks,
   computePublishChecklist,
+  conditionLabel,
+  defaultPhotoFraming,
+  FIXTURE_PAYOUT,
   formatMxn,
   generateSku,
   getPresetById,
+  isHeicFile,
+  normalizeOfferKind,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
+  parseStockAmount,
   parseVariantsLine,
+  PRODUCT_CONDITIONS,
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
@@ -65,6 +73,10 @@ const state = {
   showTokenConnect: false,
   guideOpen: true,
   guideSelectedTaskId: null,
+  editMode: false,
+  editSection: "fotos",
+  photoGuideOpen: false,
+  newOfferKind: "product",
   presetTouched: false,
   styleTouched: false,
   converseInput: "",
@@ -73,6 +85,7 @@ const state = {
   converseResult: null, // { reply, engine, actions, insights, blocked_reason }
   payoutSummary: null, // { configured, clabe_last4, pey_bank_account_id, holder_name, codi_status }
   payoutInput: { clabe: "", peyAccountId: "", holderName: "" },
+  fixturePayoutPrefilled: false,
   draft: {
     presetId: "comida",
     name: "",
@@ -85,6 +98,10 @@ const state = {
     logo_url: "",
     cover_url: "",
     contact: { whatsapp: "", address: "", hours: "", email: "" },
+    framing: {
+      logo: { zoom: 1, x: 50, y: 50 },
+      cover: { zoom: 1, x: 50, y: 50 },
+    },
     faq: [],
     products: [],
   },
@@ -111,7 +128,7 @@ function loadLocalState() {
   try {
     const draftRaw = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
     if (draftRaw && typeof draftRaw === "object") {
-      if (draftRaw.draft) state.draft = { ...state.draft, ...draftRaw.draft, contact: { ...state.draft.contact, ...(draftRaw.draft.contact || {}) } };
+      if (draftRaw.draft) state.draft = { ...state.draft, ...draftRaw.draft, contact: { ...state.draft.contact, ...(draftRaw.draft.contact || {}) }, framing: { ...state.draft.framing, ...(draftRaw.draft.framing || {}) } };
       if (draftRaw.siteId && !state.siteId) state.siteId = draftRaw.siteId;
       if (draftRaw.slug) state.slug = draftRaw.slug;
       if (draftRaw.published) state.published = Boolean(draftRaw.published);
@@ -233,6 +250,13 @@ function buildServerProductsPayload() {
       if (Array.isArray(p.variants) && p.variants.length) {
         item.variants = p.variants;
       }
+      // Metadatos del editor posterior: el servidor los persiste en site_products y
+      // reutiliza el inventario ya rastreado en merchant_offers (nunca lo reemplaza).
+      item.kind = normalizeOfferKind(p.kind) === "service" ? "SERVICE" : "PRODUCT";
+      if (item.kind === "PRODUCT") {
+        item.stock_qty = Number.isInteger(p.stock_qty) && p.stock_qty >= 0 ? p.stock_qty : null;
+        item.condition = p.condition === "usado" ? "USED" : "NEW";
+      }
       return item;
     });
 }
@@ -288,7 +312,19 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
 
     const products = buildServerProductsPayload();
     if (products.length) {
-      await api("POST", `/v1/sites/${state.siteId}/products`, { products });
+      const saved = await api("POST", `/v1/sites/${state.siteId}/products`, { products });
+      // El servidor es la fuente de verdad del inventario (merchant_offers) y de los
+      // metadatos existentes: refleja en el borrador lo que quedó guardado, sin
+      // reescribir la ficha que la persona tiene abierta.
+      const server = Array.isArray(saved?.products) ? saved.products : [];
+      for (const sp of server) {
+        if (!sp?.sku) continue;
+        const local = state.draft.products.find((p) => p.sku === sp.sku);
+        if (!local || state.editingProductIdx !== null && state.draft.products[state.editingProductIdx] === local) continue;
+        local.stock_qty = Number.isInteger(sp.stock_qty) ? sp.stock_qty : null;
+        local.condition = sp.condition === "usado" ? "usado" : "nuevo";
+        local.kind = normalizeOfferKind(sp.kind || local.kind);
+      }
     }
 
     // Sync DocumentIR (single source of truth): cover image, button size tokens, promo eyebrow
@@ -320,8 +356,9 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       }
     } catch {}
 
-    // Sync optional merchant payout account (CLABE / Pey) without storing full 18-digit CLABE in SiteSpec or localStorage
-    await syncPayoutAccountIfNeeded(acc, { strict: false });
+    // Sync optional merchant payout account (CLABE / Pey) without storing full 18-digit CLABE in SiteSpec or localStorage.
+    // En el editor posterior sólo se guarda al presionar «Guardar» en Cobro.
+    if (!state.editMode) await syncPayoutAccountIfNeeded(acc, { strict: false });
 
     saveLocalState();
     setSaveStatus("saved", "Guardado");
@@ -356,7 +393,9 @@ async function handleImageFile(file, role) {
     toast("La foto es muy pesada (máximo 5 MB).");
     return "";
   }
-  // If we have a live site (or can create one), upload directly to /v1/sites/:id/media
+  const heic = isHeicFile(file);
+  // If we have a live site (or can create one), upload directly to /v1/sites/:id/media.
+  // El servidor convierte HEIC/HEIF real a JPEG antes de guardarla.
   let siteId = state.siteId;
   if (!siteId && state.draft.name.trim().length >= 2 && (state.account?.token || state.config.dev_signup)) {
     siteId = await syncToServer({ createIfMissing: true });
@@ -376,6 +415,29 @@ async function handleImageFile(file, role) {
         if (j?.url) return j.url;
       }
     } catch {}
+  }
+  if (heic) {
+    // Sin cuenta no hay servidor que convierta: intenta el decodificador nativo del navegador.
+    const native = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const bitmap = await createImageBitmap(file);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.min(1600, bitmap.width));
+          canvas.height = Math.max(1, Math.round((bitmap.height || 1) * (canvas.width / (bitmap.width || 1))));
+          canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.86));
+        } catch {
+          resolve("");
+        }
+      };
+      reader.onerror = () => resolve("");
+      reader.readAsArrayBuffer(file);
+    });
+    if (native) return native;
+    toast("Esta foto HEIC no se pudo convertir aquí. Conecta tu cuenta para convertirla al guardarla.");
+    return "";
   }
   // Instant offline/local fallback via Data URL, downscaled for localStorage.
   return await new Promise((resolve) => {
@@ -535,7 +597,9 @@ async function refreshPayoutAccountStatus() {
     state.payoutSummary = res;
     saveLocalState();
     renderStep();
-    toast(res?.codi_status === "ACTIVE" ? "Cuenta verificada y activa en Pey." : `Estado en Pey: ${res?.codi_status || "PENDING"}`);
+    toast(state.config.payments_mode === "fixture"
+      ? "Estado de la cuenta sintética actualizado en modo prueba."
+      : res?.codi_status === "ACTIVE" ? "Cuenta verificada y activa en Pey." : `Estado en Pey: ${res?.codi_status || "PENDING"}`);
   } catch (err) {
     toast(err?.message || "No se pudo consultar el estado en Pey.");
   }
@@ -543,30 +607,31 @@ async function refreshPayoutAccountStatus() {
 
 async function publishStoreNow() {
   if (state.publishing) return;
-  const clabeCheck = validateClabe(state.payoutInput.clabe);
-  if (!clabeCheck.empty && !clabeCheck.valid) {
-    state.step = 4;
-    renderAll();
-    toast(`Revisa tu CLABE antes de publicar: ${clabeCheck.error}`);
-    $("#f-clabe")?.focus();
-    return;
-  }
-  const check = computePublishChecklist(state.draft);
-  if (!check.canPublish) {
-    const firstMissing = check.items.find((i) => i.required && !i.done);
-    if (firstMissing) {
-      state.step = firstMissing.step;
+  if (!state.editMode) {
+    const clabeCheck = validateClabe(state.payoutInput.clabe);
+    if (!clabeCheck.empty && !clabeCheck.valid) {
+      state.step = 4;
       renderAll();
-      toast(`Antes de publicar falta: ${firstMissing.label}`);
+      toast(`Revisa tu CLABE antes de publicar: ${clabeCheck.error}`);
+      $("#f-clabe")?.focus();
+      return;
     }
-    return;
-  }
-
-  if (!state.publishConfirmOpen) {
-    state.publishConfirmOpen = true;
-    state.publishError = "";
-    renderAll();
-    return;
+    const check = computePublishChecklist(state.draft);
+    if (!check.canPublish) {
+      const firstMissing = check.items.find((i) => i.required && !i.done);
+      if (firstMissing) {
+        state.step = firstMissing.step;
+        renderAll();
+        toast(`Antes de publicar falta: ${firstMissing.label}`);
+      }
+      return;
+    }
+    if (!state.publishConfirmOpen) {
+      state.publishConfirmOpen = true;
+      state.publishError = "";
+      renderAll();
+      return;
+    }
   }
   state.publishing = true;
   state.publishConfirmOpen = false;
@@ -576,8 +641,9 @@ async function publishStoreNow() {
   if (btn) { btn.disabled = true; btn.textContent = "Publicando tu página…"; }
 
   try {
-    const siteId = await syncToServer({ createIfMissing: true });
+    const siteId = await syncToServer({ createIfMissing: !state.editMode });
     if (!siteId || !state.account?.token) {
+      if (state.editMode) throw new Error("No se pudieron guardar los cambios de tu tienda.");
       // Server doesn't allow anonymous signup and user hasn't entered a token yet
       state.published = false;
       state.showTokenConnect = true;
@@ -587,7 +653,7 @@ async function publishStoreNow() {
     }
 
     const res = await api("POST", `/v1/sites/${siteId}/publish`, {});
-    if (state.account) {
+    if (state.account && !state.editMode) {
       await syncPayoutAccountIfNeeded(state.account, { strict: true }).catch((err) => {
         toast(err?.message || "Tienda publicada, pero revisa tu CLABE en Paso 4.");
       });
@@ -600,9 +666,10 @@ async function publishStoreNow() {
     setSaveStatus("saved", "Publicada");
     renderAll();
     window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    toast("¡Listo! Tu página ya está publicada.");
+    toast(state.editMode ? "¡Listo! Tu vitrina ya muestra los cambios." : "¡Listo! Tu página ya está publicada.");
   } catch {
     state.publishError = "No se pudo publicar ahora. Revisa tu conexión e inténtalo de nuevo.";
+    if (state.editMode) toast(state.publishError);
   } finally {
     state.publishing = false;
     renderAll();
@@ -744,11 +811,190 @@ function renderStep1() {
   );
 }
 
+function getDraftFrame(role) {
+  return clampPhotoFraming(state.draft.framing?.[role]);
+}
+
+function applyFrameToImage(img, role) {
+  if (!img) return;
+  const f = getDraftFrame(role);
+  img.style.objectPosition = `${f.x}% ${f.y}%`;
+  img.style.transform = `scale(${f.zoom})`;
+  img.style.transformOrigin = `${f.x}% ${f.y}%`;
+}
+
+function setDraftFrame(role, patch, { rerender = false } = {}) {
+  const next = clampPhotoFraming({ ...getDraftFrame(role), ...patch });
+  state.draft.framing = { ...(state.draft.framing || {}), [role]: next };
+  const img = $(`[data-frame-img="${role}"]`);
+  applyFrameToImage(img, role);
+  for (const [axis, value] of [["zoom", next.zoom], ["x", next.x], ["y", next.y]]) {
+    const input = $(`#frame-${axis}-${role}`);
+    if (input) input.value = String(value);
+  }
+  if (rerender) renderStep();
+  else {
+    saveLocalState();
+    schedulePreview();
+  }
+}
+
+function wireFrameDrag(stage, role) {
+  if (!stage) return;
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+  let originX = 50;
+  let originY = 50;
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, input, a")) return;
+    dragging = true;
+    stage.setPointerCapture?.(e.pointerId);
+    startX = e.clientX;
+    startY = e.clientY;
+    const f = getDraftFrame(role);
+    originX = f.x;
+    originY = f.y;
+    stage.classList.add("dragging");
+  });
+  const move = (e) => {
+    if (!dragging) return;
+    const rect = stage.getBoundingClientRect();
+    const dx = ((e.clientX - startX) / Math.max(1, rect.width)) * 100;
+    const dy = ((e.clientY - startY) / Math.max(1, rect.height)) * 100;
+    setDraftFrame(role, { x: originX - dx, y: originY - dy });
+  };
+  stage.addEventListener("pointermove", move);
+  const stop = () => { dragging = false; stage.classList.remove("dragging"); };
+  stage.addEventListener("pointerup", stop);
+  stage.addEventListener("pointercancel", stop);
+}
+
+function renderPhotoGuideCard() {
+  if (!state.photoGuideOpen) return null;
+  return h("section", { class: "photo-guide", role: "dialog", "aria-modal": "true", "aria-labelledby": "photo-guide-title" },
+    h("div", { class: "photo-guide-head" },
+      h("h2", { id: "photo-guide-title" }, "Guía para fotos"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.photoGuideOpen = false; renderStep(); } }, "Cerrar"),
+    ),
+    h("p", {}, "Formatos: JPG, PNG, WebP y HEIC/HEIF (se convierten a un formato web). Límite: 5 MB por foto."),
+    h("ul", {},
+      h("li", {}, "Portada: 1600 × 900 (horizontal). Perfil: 512 × 512 (cuadrada). Producto: 1200 × 1200."),
+      h("li", {}, "Usa luz natural, fondo limpio y enfoca el centro de la imagen."),
+      h("li", {}, "Deja margen alrededor de lo importante: así el encuadre y el zoom quedan bien en celular y computadora."),
+      h("li", {}, "La foto de perfil es el logo o retrato del negocio. La portada es tu local o el producto estrella."),
+    ),
+  );
+}
+
+function renderPhotoFrameCard({ role, title, help, url, roleForUpload, square }) {
+  const frame = getDraftFrame(role);
+  const input = h("input", {
+    type: "file",
+    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
+    hidden: true,
+    onchange: async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      pushUndoSnapshot();
+      const uploaded = await handleImageFile(f, roleForUpload);
+      if (uploaded) {
+        if (role === "logo") state.draft.logo_url = uploaded;
+        else state.draft.cover_url = uploaded;
+        state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
+        scheduleServerSync();
+        renderStep();
+        toast(role === "logo" ? "Foto de perfil guardada" : "Foto de portada guardada");
+      }
+    },
+  });
+  const img = url
+    ? h("img", { src: url, alt: `${title} de tu tienda`, "data-frame-img": role, draggable: "false" })
+    : null;
+  if (img) applyFrameToImage(img, role);
+  const stage = h("div", {
+    class: `photo-frame ${role}${url ? " has-image" : ""}${square ? " square" : ""}`,
+    "data-frame-stage": role,
+  }, img || h("span", { class: "photo-empty" }, square ? "Aún no hay foto de perfil" : "Aún no hay foto de portada"));
+  wireFrameDrag(stage, role);
+
+  return h("div", { class: "upload-card photo-card" },
+    h("div", { class: "photo-card-head" },
+      h("strong", {}, title),
+      h("span", { class: "field-help" }, help),
+    ),
+    stage,
+    input,
+    h("div", { class: "upload-actions" },
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => input.click() }, url ? "Cambiar foto" : "Subir foto"),
+      url ? h("button", {
+        type: "button",
+        class: "btn-danger btn-sm",
+        onclick: () => {
+          pushUndoSnapshot();
+          if (role === "logo") state.draft.logo_url = "";
+          else state.draft.cover_url = "";
+          state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
+          scheduleServerSync();
+          renderStep();
+        },
+      }, "Quitar") : null,
+    ),
+    url ? h("div", { class: "frame-controls" },
+      h("label", { for: `frame-zoom-${role}` }, "Zoom"),
+      h("input", { id: `frame-zoom-${role}`, type: "range", min: "1", max: "2.5", step: "0.05", value: String(frame.zoom), oninput: (e) => setDraftFrame(role, { zoom: e.target.value }) }),
+      h("label", { for: `frame-x-${role}` }, "Mover a los lados"),
+      h("input", { id: `frame-x-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.x), oninput: (e) => setDraftFrame(role, { x: e.target.value }) }),
+      h("label", { for: `frame-y-${role}` }, "Mover arriba / abajo"),
+      h("input", { id: `frame-y-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.y), oninput: (e) => setDraftFrame(role, { y: e.target.value }) }),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => setDraftFrame(role, defaultPhotoFraming(), { rerender: true }) }, "Restablecer encuadre"),
+    ) : null,
+  );
+}
+
+function renderEditPhotos() {
+  return h("div", { class: "step-container edit-panel" },
+    h("div", { class: "step-head" },
+      h("h1", { tabindex: "-1" }, "Fotos de tu tienda"),
+      h("p", {}, "Perfil y portada son independientes. Sube una foto y ajusta el encuadre: acerca, aleja y mueve la imagen hasta que se vea bien en celular."),
+    ),
+    h("div", { class: "edit-toolbar" },
+      h("button", {
+        type: "button",
+        class: "btn-secondary",
+        "aria-expanded": state.photoGuideOpen ? "true" : "false",
+        onclick: () => { state.photoGuideOpen = !state.photoGuideOpen; renderStep(); },
+      }, state.photoGuideOpen ? "Ocultar guía para fotos" : "Guía para fotos"),
+    ),
+    renderPhotoGuideCard(),
+    h("div", { class: "upload-row photo-row" },
+      renderPhotoFrameCard({
+        role: "logo",
+        title: "Foto de perfil",
+        help: "512 × 512 · logo o retrato del negocio",
+        url: state.draft.logo_url,
+        roleForUpload: "logo",
+        square: true,
+      }),
+      renderPhotoFrameCard({
+        role: "cover",
+        title: "Foto de portada",
+        help: "1600 × 900 · tu local o producto estrella",
+        url: state.draft.cover_url,
+        roleForUpload: "hero",
+        square: false,
+      }),
+    ),
+    h("p", { class: "field-help" }, "JPG, PNG, WebP y HEIC/HEIF. Tamaño máximo: 5 MB. El encuadre se guarda con tu borrador."),
+  );
+}
+
+
 function renderStep2() {
   const d = state.draft;
   const logoInput = h("input", {
     type: "file",
-    accept: "image/png,image/jpeg,image/webp",
+    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
     hidden: true,
     onchange: async (e) => {
       const f = e.target.files?.[0];
@@ -765,7 +1011,7 @@ function renderStep2() {
   });
   const coverInput = h("input", {
     type: "file",
-    accept: "image/png,image/jpeg,image/webp",
+    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
     hidden: true,
     onchange: async (e) => {
       const f = e.target.files?.[0];
@@ -889,10 +1135,24 @@ function renderStep2() {
 function renderProductEditorForm() {
   const isNew = state.editingProductIdx === -1;
   const existing = isNew ? null : state.draft.products[state.editingProductIdx];
+  const initialKind = normalizeOfferKind(existing?.kind || state.newOfferKind || "product");
   if (!state.productDraft || state.productDraft.index !== state.editingProductIdx) {
-    state.productDraft = { index: state.editingProductIdx, name: existing?.name || "", price: existing ? String((existing.price_cents / 100).toFixed(existing.price_cents % 100 ? 2 : 0)) : "", category: existing?.category || "", description: existing?.description || "", variants: existing?.variants?.[0]?.options?.join(", ") || "", image: existing?.image_url || "", pickup: existing?.shippable === false };
+    state.productDraft = {
+      index: state.editingProductIdx,
+      kind: initialKind,
+      name: existing?.name || "",
+      price: existing ? String((existing.price_cents / 100).toFixed(existing.price_cents % 100 ? 2 : 0)) : "",
+      category: existing?.category || "",
+      description: existing?.description || "",
+      variants: existing?.variants?.[0]?.options?.join(", ") || "",
+      image: existing?.image_url || "",
+      pickup: existing?.shippable === false,
+      stock: Number.isInteger(existing?.stock_qty) ? String(existing.stock_qty) : "",
+      condition: existing?.condition === "usado" ? "usado" : "nuevo",
+    };
   }
   const pd = state.productDraft;
+  const editMode = state.editMode;
   let tempImage = pd.image;
 
   const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
@@ -909,6 +1169,53 @@ function renderProductEditorForm() {
   const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
 
+  const stockInp = h("input", {
+    id: "p-stock",
+    class: "input",
+    inputmode: "numeric",
+    placeholder: "Ej. 12 (vacío = sin límite)",
+    value: pd.stock,
+    oninput: (e) => { pd.stock = e.target.value; },
+  });
+  const conditionSel = h("select", { id: "p-condition", class: "input", value: pd.condition, onchange: (e) => { pd.condition = e.target.value; } },
+    ...PRODUCT_CONDITIONS.map((c) => h("option", { value: c.id, selected: pd.condition === c.id }, c.label)),
+  );
+  const stockConditionHost = h("div", { class: "form-two stock-condition", id: "p-stock-condition", hidden: pd.kind === "service" },
+    h("div", { class: "field" }, h("label", { for: "p-stock" }, "Stock disponible (opcional)"), stockInp),
+    h("div", { class: "field" }, h("label", { for: "p-condition" }, "Condición"), conditionSel),
+  );
+  const pickupHost = h("label", { class: "check-line", hidden: pd.kind === "service" }, pickupChk, h("span", {}, "Solo para recoger en tienda o consumo en local"));
+  const kindRadios = h("div", { class: "kind-choice", role: "radiogroup", "aria-label": "Tipo de ficha" },
+    h("label", { class: "check-line" }, h("input", {
+      type: "radio",
+      name: "p-kind",
+      value: "product",
+      checked: pd.kind !== "service",
+      onchange: () => {
+        pd.kind = "product";
+        state.newOfferKind = "product";
+        stockConditionHost.hidden = false;
+        pickupHost.hidden = false;
+      },
+    }), h("span", {}, "Producto (lleva stock y condición)")),
+    h("label", { class: "check-line" }, h("input", {
+      type: "radio",
+      name: "p-kind",
+      value: "service",
+      checked: pd.kind === "service",
+      onchange: () => {
+        pd.kind = "service";
+        state.newOfferKind = "service";
+        pd.stock = "";
+        pd.condition = "nuevo";
+        stockInp.value = "";
+        conditionSel.value = "nuevo";
+        stockConditionHost.hidden = true;
+        pickupHost.hidden = true;
+      },
+    }), h("span", {}, "Servicio (sin stock ni condición)")),
+  );
+
   const syncDraftFields = () => {
     Object.assign(pd, {
       name: nameInp.value,
@@ -918,12 +1225,15 @@ function renderProductEditorForm() {
       variants: varsInp.value,
       image: tempImage,
       pickup: pickupChk.checked,
+      kind: pd.kind,
+      stock: pd.stock,
+      condition: pd.condition,
     });
   };
 
   const photoFile = h("input", {
     type: "file",
-    accept: "image/png,image/jpeg,image/webp",
+    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
     hidden: true,
     onchange: async (e) => {
       const f = e.target.files?.[0];
@@ -962,20 +1272,41 @@ function renderProductEditorForm() {
 
   const saveProduct = (e) => {
     e.preventDefault();
+    const kind = normalizeOfferKind(pd.kind);
+    const keepDraft = () => Object.assign(pd, {
+      name: nameInp.value,
+      price: priceInp.value,
+      category: catInp.value,
+      description: descInp.value,
+      variants: varsInp.value,
+      image: tempImage,
+      pickup: pickupChk.checked,
+      kind,
+      stock: stockInp.value,
+      condition: conditionSel.value,
+    });
     const cleanName = nameInp.value.trim();
     if (cleanName.length < 2) {
-      Object.assign(pd, { name: nameInp.value, price: priceInp.value, category: catInp.value, description: descInp.value, variants: varsInp.value, image: tempImage, pickup: pickupChk.checked });
-      state.productError = "Escribe el nombre del producto (al menos 2 letras).";
+      keepDraft();
+      state.productError = "Escribe el nombre del producto o servicio (al menos 2 letras).";
       renderStep();
       requestAnimationFrame(() => $("#p-name")?.focus());
       return;
     }
     const parsedPrice = parsePriceToCents(priceInp.value);
     if (!parsedPrice.ok) {
-      Object.assign(pd, { name: nameInp.value, price: priceInp.value, category: catInp.value, description: descInp.value, variants: varsInp.value, image: tempImage, pickup: pickupChk.checked });
+      keepDraft();
       state.productError = parsedPrice.error;
       renderStep();
       requestAnimationFrame(() => $("#p-price")?.focus());
+      return;
+    }
+    const stockCheck = parseStockAmount(kind === "service" ? "" : stockInp.value);
+    if (!stockCheck.ok) {
+      keepDraft();
+      state.productError = stockCheck.error;
+      renderStep();
+      requestAnimationFrame(() => $("#p-stock")?.focus());
       return;
     }
     state.productError = "";
@@ -988,17 +1319,23 @@ function renderProductEditorForm() {
       category: catInp.value.trim().slice(0, 40) || "General",
       description: descInp.value.trim().slice(0, 240),
       variants: parseVariantsLine(varsInp.value, "Opciones"),
-      shippable: !pickupChk.checked,
+      shippable: kind === "service" ? false : !pickupChk.checked,
       image_url: tempImage,
       active: existing ? existing.active !== false : true,
+      kind,
     };
+    if (kind === "product") {
+      if (stockCheck.amount !== null) nextItem.stock_qty = stockCheck.amount;
+      nextItem.condition = conditionSel.value === "usado" ? "usado" : "nuevo";
+    }
     if (isNew) state.draft.products.push(nextItem);
     else state.draft.products[state.editingProductIdx] = nextItem;
     state.editingProductIdx = null;
     state.productDraft = null;
+    state.newOfferKind = "product";
     scheduleServerSync();
     renderAll();
-    toast(isNew ? "Producto agregado" : "Producto actualizado");
+    toast(isNew ? (kind === "service" ? "Servicio agregado" : "Producto agregado") : "Ficha actualizada");
   };
 
   const offQueryInp = h("input", {
@@ -1065,9 +1402,13 @@ function renderProductEditorForm() {
   }, "Buscar");
 
   return h("form", { class: "product-form", onsubmit: saveProduct },
-    h("strong", {}, isNew ? "Nuevo producto o servicio" : `Editando: ${existing?.name || "Producto"}`),
+    h("strong", {}, isNew ? (pd.kind === "service" ? "Nuevo servicio" : "Nuevo producto") : `Editando: ${existing?.name || "Producto"}`),
     state.productError ? h("div", { class: "input-error", role: "alert" }, state.productError) : null,
-    h("div", { class: "field off-box" },
+    h("div", { class: "field" },
+      h("label", {}, "¿Qué vas a guardar?"),
+      kindRadios,
+    ),
+    editMode ? null : h("div", { class: "field off-box" },
       h("label", { for: "p-off-query" }, "Autocompletar con Open Food Facts (abarrotes / código de barras · opcional)"),
       h("div", { class: "off-row" }, offQueryInp, offSearchBtn),
       offStatus,
@@ -1082,13 +1423,14 @@ function renderProductEditorForm() {
       h("div", { class: "field" }, h("label", { for: "p-vars" }, "Tallas o sabores (opcional)"), varsInp),
     ),
     h("div", { class: "field" }, h("label", { for: "p-desc" }, "Descripción corta (opcional)"), descInp),
+    stockConditionHost,
     h("div", { class: "field" },
-      h("label", {}, "Foto del producto (opcional)"),
+      h("label", {}, pd.kind === "service" ? "Foto del servicio (opcional)" : "Foto del producto (opcional)"),
       h("div", { class: "upload-card" },
         h("div", { id: "p-thumb-wrap" },
           tempImage
-            ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto del producto" })
-            : h("span", { class: "field-help" }, "Sube una foto o pega un enlace para lucir este producto."),
+            ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto de la ficha" })
+            : h("span", { class: "field-help" }, editMode ? "Sube una foto desde tu dispositivo; también puedes guardar sin foto." : "Sube una foto o pega un enlace para lucir este producto."),
         ),
         photoFile,
         h("div", { class: "upload-actions" },
@@ -1103,13 +1445,13 @@ function renderProductEditorForm() {
             },
           }, "Quitar") : null,
         ),
-        imgUrlInp,
+        editMode ? h("span", { class: "field-help" }, "JPG, PNG, WebP o HEIC/HEIF · máximo 5 MB.") : imgUrlInp,
       ),
     ),
-    h("label", { class: "check-line" }, pickupChk, h("span", {}, "Solo para recoger en tienda o consumo en local")),
+    pickupHost,
     h("div", { class: "upload-actions" },
-      h("button", { type: "submit", class: "btn-primary" }, isNew ? "Guardar producto" : "Guardar cambios"),
-      h("button", { type: "button", class: "btn-secondary", onclick: () => { state.editingProductIdx = null; state.productError = ""; renderStep(); } }, "Cancelar"),
+      h("button", { type: "submit", class: "btn-primary" }, isNew ? (pd.kind === "service" ? "Guardar servicio" : "Guardar producto") : "Guardar cambios"),
+      h("button", { type: "button", class: "btn-secondary", onclick: () => { state.editingProductIdx = null; state.productError = ""; state.newOfferKind = "product"; renderStep(); } }, "Cancelar"),
     ),
   );
 }
@@ -1160,7 +1502,7 @@ function renderStep3() {
             ].filter(Boolean);
             const rowPhotoInput = h("input", {
               type: "file",
-              accept: "image/png,image/jpeg,image/webp",
+              accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
               hidden: true,
               onchange: async (e) => {
                 const f = e.target.files?.[0];
@@ -1231,6 +1573,197 @@ function renderStep3() {
             );
           }),
         ),
+  );
+}
+
+function renderEditProducts() {
+  const products = state.draft.products || [];
+  const editing = state.editingProductIdx !== null;
+  return h("div", { class: "step-container edit-panel" },
+    h("div", { class: "step-head" },
+      h("h1", { tabindex: "-1" }, "Productos y servicios"),
+      h("p", {}, "Edita una ficha a la vez. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
+    ),
+    h("div", { class: "product-toolbar" },
+      h("button", {
+        type: "button",
+        class: "btn-primary",
+        id: "add-product-btn",
+        onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "product"; state.productDraft = null; state.productError = ""; renderStep(); },
+      }, "Agregar producto"),
+      h("button", {
+        type: "button",
+        class: "btn-secondary",
+        id: "add-service-btn",
+        onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "service"; state.productDraft = null; state.productError = ""; renderStep(); },
+      }, "Agregar servicio"),
+      h("span", { class: "field-help" }, `${products.length} ficha${products.length === 1 ? "" : "s"} en tu catálogo`),
+    ),
+    editing ? renderProductEditorForm() : null,
+    products.length === 0 && !editing
+      ? h("div", { class: "card-box" },
+          h("strong", {}, "Tu catálogo todavía está vacío"),
+          h("span", { class: "field-help" }, "Presiona “Agregar producto” o “Agregar servicio” para escribir tu primera ficha."),
+        )
+      : h("div", { class: "product-list" },
+          ...products.map((p, idx) => {
+            const isPaused = p.active === false;
+            const kind = normalizeOfferKind(p.kind);
+            const confirmingDel = state.pendingDeleteIdx === idx;
+            const metaParts = [
+              `${formatMxn(p.price_cents)} MXN`,
+              p.category || "General",
+              kind === "service" ? "Servicio" : conditionLabel(p.condition),
+              kind === "service" ? null : (Number.isInteger(p.stock_qty) ? `${p.stock_qty} en stock` : "Sin límite de stock"),
+              isPaused ? "Agotado" : "Disponible",
+              p.shippable === false && kind === "product" ? "Solo en tienda" : null,
+            ].filter(Boolean);
+            return h("div", { class: "product-row" + (isPaused ? " paused" : "") },
+              p.image_url
+                ? h("img", { class: "product-thumb", src: p.image_url, alt: p.name })
+                : h("div", { class: "product-thumb", "aria-hidden": "true" }, (p.name || "P").slice(0, 1).toUpperCase()),
+              h("div", { class: "product-info" },
+                h("strong", {}, p.name),
+                h("div", { class: "product-meta" }, metaParts.join(" · ")),
+              ),
+              h("div", { class: "product-btns" },
+                h("button", {
+                  type: "button",
+                  class: "btn-secondary btn-sm",
+                  "aria-label": `Editar ${p.name}`,
+                  onclick: () => { state.editingProductIdx = idx; state.productDraft = null; state.productError = ""; renderStep(); },
+                }, "Editar"),
+                h("button", {
+                  type: "button",
+                  class: "btn-secondary btn-sm",
+                  "aria-label": isPaused ? `Activar ${p.name}` : `Marcar agotado ${p.name}`,
+                  onclick: () => {
+                    pushUndoSnapshot();
+                    state.draft.products[idx].active = isPaused;
+                    scheduleServerSync();
+                    renderAll();
+                  },
+                }, isPaused ? "Activar" : "Agotado"),
+                confirmingDel
+                  ? h("button", {
+                      type: "button",
+                      class: "btn-danger btn-sm",
+                      onclick: () => {
+                        pushUndoSnapshot();
+                        state.draft.products.splice(idx, 1);
+                        state.pendingDeleteIdx = null;
+                        scheduleServerSync();
+                        renderAll();
+                        toast("Ficha eliminada");
+                      },
+                    }, "Confirmar")
+                  : h("button", {
+                      type: "button",
+                      class: "btn-danger btn-sm",
+                      "aria-label": `Quitar ${p.name}`,
+                      onclick: () => { state.pendingDeleteIdx = idx; renderStep(); },
+                    }, "Quitar"),
+              ),
+            );
+          }),
+        ),
+  );
+}
+
+function renderEditPayment() {
+  const fixture = state.config.payments_mode === "fixture";
+  const summary = state.payoutSummary;
+  if (fixture && !state.fixturePayoutPrefilled) {
+    state.fixturePayoutPrefilled = true;
+    if (!summary?.configured && !state.payoutInput.clabe && !state.payoutInput.peyAccountId) {
+      state.payoutInput.clabe = FIXTURE_PAYOUT.clabe;
+      state.payoutInput.holderName = FIXTURE_PAYOUT.holder;
+    }
+  }
+  const accountStatus = summary?.codi_status === "ACTIVE"
+    ? fixture ? "Lista en modo prueba" : "Activa en Pey"
+    : "Pendiente de validación";
+  const clabeStatus = validateClabe(state.payoutInput.clabe);
+  const hint = h("p", { id: "f-clabe-hint", class: "field-help" },
+    !clabeStatus.empty
+      ? (clabeStatus.valid ? `CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
+      : summary?.configured
+        ? `Cuenta guardada: ${summary.clabe_last4 && summary.clabe_last4 !== "••••" ? `CLABE ••••${summary.clabe_last4}` : `Cuenta Pey ${summary.pey_bank_account_id}`}${summary.holder_name ? ` · ${summary.holder_name}` : ""} · ${accountStatus}`
+        : fixture
+          ? "Modo demostración: puedes usar la cuenta sintética para probar sin dinero real."
+          : "Opcional: configura tu cuenta para cobrar con CoDi vía Pey.",
+  );
+
+  const clabeInp = h("input", {
+    id: "f-clabe",
+    class: "input",
+    type: "text",
+    inputmode: "numeric",
+    maxlength: "22",
+    autocomplete: "off",
+    placeholder: summary?.clabe_last4 && summary.clabe_last4 !== "••••" ? `Guardada ••••${summary.clabe_last4}` : "18 dígitos",
+    value: state.payoutInput.clabe,
+    oninput: (e) => {
+      state.payoutInput.clabe = e.target.value;
+      const c = validateClabe(e.target.value);
+      hint.textContent = !c.empty ? (c.valid ? `CLABE válida (terminación ••••${c.last4})` : c.error) : "Escribe tu CLABE o usa la cuenta sintética de demostración.";
+    },
+  });
+  const holderInp = h("input", {
+    id: "f-holder",
+    class: "input",
+    maxlength: "120",
+    placeholder: "Titular de la cuenta",
+    value: state.payoutInput.holderName || summary?.holder_name || "",
+    oninput: (e) => { state.payoutInput.holderName = e.target.value; },
+  });
+  const peyInp = h("input", {
+    id: "f-pey-id",
+    class: "input",
+    maxlength: "64",
+    placeholder: summary?.pey_bank_account_id ? "Guardada" : "ID de cuenta Pey (opcional)",
+    value: state.payoutInput.peyAccountId,
+    oninput: (e) => { state.payoutInput.peyAccountId = e.target.value; },
+  });
+
+  const useFixture = () => {
+    if (!fixture) return;
+    state.payoutInput.clabe = FIXTURE_PAYOUT.clabe;
+    state.payoutInput.holderName = FIXTURE_PAYOUT.holder;
+    clabeInp.value = FIXTURE_PAYOUT.clabe;
+    holderInp.value = FIXTURE_PAYOUT.holder;
+    hint.textContent = `${FIXTURE_PAYOUT.label}. Presiona Guardar para usarla en la demostración.`;
+  };
+
+  return h("div", { class: "step-container edit-panel" },
+    h("div", { class: "step-head" },
+      h("h1", { tabindex: "-1" }, "Cobro"),
+      h("p", {}, "Configura la cuenta destino de CoDi vía Pey. ISyMarket no retiene tu dinero y no realiza cargos desde esta pantalla."),
+    ),
+    h("div", { class: "card-box" },
+      h("h2", {}, "Cuenta destino del cobro"),
+      h("p", { class: "field-help" }, fixture
+        ? "Estás en modo demostración (fixture). La cuenta sintética está marcada y no produce operaciones bancarias."
+        : "El flujo real conserva tu configuración y validación propias."),
+      summary?.configured
+        ? h("div", { class: "published-box" },
+            h("strong", {}, "Cuenta configurada"),
+            h("p", { class: "field-help" }, `Terminación: ${summary.clabe_last4 && summary.clabe_last4 !== "••••" ? `••••${summary.clabe_last4}` : summary.pey_bank_account_id}${summary.holder_name ? ` · ${summary.holder_name}` : ""}`),
+          )
+        : null,
+      h("div", { class: "form-two" },
+        h("div", { class: "field" }, h("label", { for: "f-clabe" }, "CLABE interbancaria (18 dígitos)"), clabeInp),
+        h("div", { class: "field" }, h("label", { for: "f-holder" }, "Titular (opcional)"), holderInp),
+      ),
+      h("div", { class: "field" }, h("label", { for: "f-pey-id" }, "ID de tu cuenta Pey (opcional)"), peyInp),
+      hint,
+      h("div", { class: "upload-actions" },
+        fixture ? h("button", { type: "button", class: "btn-secondary", id: "use-fixture-payout-btn", onclick: useFixture }, "Usar cuenta sintética (demo)") : null,
+        h("button", { type: "button", class: "btn-primary", id: "save-payout-btn", onclick: savePayoutAccountFromStep4 }, summary?.configured ? "Guardar cambios" : "Guardar"),
+        summary?.configured ? h("button", { type: "button", class: "btn-secondary", id: "refresh-payout-btn", onclick: refreshPayoutAccountStatus }, "Verificar estado con Pey") : null,
+      ),
+      h("p", { class: "field-help" }, "La CLABE completa no se guarda en el navegador; sólo la terminación y el estado que devuelve Pey."),
+    ),
   );
 }
 
@@ -1466,7 +1999,7 @@ function updateChecklistBanner() {
   const check = computePublishChecklist(state.draft);
   const topBtn = $("#top-publish-cta");
   if (topBtn) {
-    topBtn.textContent = state.published ? "Ver publicada" : "Publicar mi página";
+    topBtn.textContent = state.editMode ? "Ver mi tienda" : state.published ? "Ver publicada" : "Publicar mi página";
   }
   const pubBtn = $("#publish-now-btn");
   if (pubBtn) pubBtn.disabled = !check.canPublish || state.publishing;
@@ -1477,6 +2010,18 @@ let lastRenderedStep = null;
 function renderStep() {
   const container = $("#step-container");
   if (!container) return;
+  if (state.editMode) {
+    const view = state.editSection === "productos"
+      ? renderEditProducts()
+      : state.editSection === "cobro"
+        ? renderEditPayment()
+        : renderEditPhotos();
+    container.replaceChildren(view);
+    lastRenderedStep = state.editSection;
+    const heading = container.querySelector("h1");
+    if (heading) requestAnimationFrame(() => heading.focus({ preventScroll: true }));
+    return;
+  }
   let view;
   if (state.step === 1) view = renderStep1();
   else if (state.step === 2) view = renderStep2();
@@ -1491,29 +2036,66 @@ function renderStep() {
 
 function renderChrome() {
   const counter = $("#step-counter");
-  if (counter) counter.textContent = `Paso ${state.step} de 4`;
   const announcer = $("#step-announcer");
-  if (announcer) announcer.textContent = `Paso ${state.step} de 4`;
   const fill = $("#progress-fill");
-  if (fill) fill.style.width = `${state.step * 25}%`;
-
-  for (const b of $$("#step-nav .step-link")) {
-    const n = Number(b.dataset.step);
-    b.classList.toggle("on", n === state.step);
-    b.classList.toggle("done", n < state.step);
-    if (n === state.step) b.setAttribute("aria-current", "step");
-    else b.removeAttribute("aria-current");
+  const nav = $("#step-nav");
+  const publishEdits = $("#edit-publish-btn");
+  if (publishEdits) {
+    publishEdits.hidden = !state.editMode;
+    publishEdits.disabled = state.publishing;
+    publishEdits.textContent = state.publishing ? "Publicando…" : "Publicar cambios";
   }
 
-  const prev = $("#prev-btn");
-  const next = $("#next-btn");
-  if (prev) {
-    prev.hidden = state.step <= 1;
-    prev.disabled = false;
-  }
-  if (next) {
-    next.hidden = state.step >= 4;
-    next.textContent = state.step === 3 ? "Ir a publicar" : "Siguiente paso";
+  if (state.editMode) {
+    const sections = [
+      { id: "fotos", label: "Fotos" },
+      { id: "productos", label: "Productos" },
+      { id: "cobro", label: "Cobro" },
+    ];
+    if (counter) counter.textContent = "Editando tu tienda";
+    if (announcer) announcer.textContent = "Editor de tu tienda: Fotos, Productos y Cobro";
+    if (fill) fill.style.width = "100%";
+    if (nav) {
+      nav.replaceChildren(...sections.map((s) => h("button", {
+        type: "button",
+        class: "step-link" + (state.editSection === s.id ? " on" : ""),
+        "data-edit-section": s.id,
+        "aria-current": state.editSection === s.id ? "page" : null,
+      }, h("span", { class: "step-t" }, s.label))));
+    }
+    const prev = $("#prev-btn");
+    const next = $("#next-btn");
+    if (prev) prev.hidden = true;
+    if (next) next.hidden = true;
+    const topBtn = $("#top-publish-cta");
+    if (topBtn) topBtn.textContent = "Ver mi tienda";
+    const guideBtn = $("#guide-toggle-btn");
+    if (guideBtn) guideBtn.hidden = true;
+  } else {
+    if (counter) counter.textContent = `Paso ${state.step} de 4`;
+    if (announcer) announcer.textContent = `Paso ${state.step} de 4`;
+    if (fill) fill.style.width = `${state.step * 25}%`;
+
+    for (const b of $$("#step-nav .step-link")) {
+      const n = Number(b.dataset.step);
+      b.classList.toggle("on", n === state.step);
+      b.classList.toggle("done", n < state.step);
+      if (n === state.step) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
+    }
+
+    const prev = $("#prev-btn");
+    const next = $("#next-btn");
+    if (prev) {
+      prev.hidden = state.step <= 1;
+      prev.disabled = false;
+    }
+    if (next) {
+      next.hidden = state.step >= 4;
+      next.textContent = state.step === 3 ? "Ir a publicar" : "Siguiente paso";
+    }
+    const guideBtn = $("#guide-toggle-btn");
+    if (guideBtn) guideBtn.hidden = false;
   }
 
   const stage = $("#preview-stage");
@@ -1532,6 +2114,7 @@ function renderChrome() {
 }
 
 function setGuideOpen(open) {
+  if (state.editMode) return;
   state.guideOpen = Boolean(open);
   try {
     localStorage.setItem(FACIL_GUIDE_KEY, state.guideOpen ? "open" : "dismissed");
@@ -1546,7 +2129,7 @@ function clearGuideSpotlight() {
 
 function applyGuideSpotlight() {
   clearGuideSpotlight();
-  if (!state.guideOpen) return;
+  if (!state.guideOpen || state.editMode) return;
   const info = computeOnboardingTasks(state.draft, {
     presetTouched: state.presetTouched,
     styleTouched: state.styleTouched,
@@ -1561,6 +2144,11 @@ function applyGuideSpotlight() {
 function renderGuideOverlay() {
   const host = $("#guide-overlay-host");
   const toggleBtn = $("#guide-toggle-btn");
+  if (state.editMode) {
+    if (toggleBtn) toggleBtn.hidden = true;
+    if (host) host.replaceChildren();
+    return;
+  }
   const info = computeOnboardingTasks(state.draft, {
     presetTouched: state.presetTouched,
     styleTouched: state.styleTouched,
@@ -1721,6 +2309,10 @@ function applyConverseProposal() {
 function renderConverseBox() {
   const host = $("#converse-host");
   if (!host) return;
+  if (state.editMode) {
+    host.replaceChildren();
+    return;
+  }
   const listeningChat = state.listeningField === "converse";
   const aiLabel = state.config?.ai_editor?.configured
     ? "Asistente conversacional con IA"
@@ -1863,7 +2455,18 @@ async function hydrateExistingSite(siteId) {
         email: sp.contact?.email || "",
       },
       faq: Array.isArray(sp.faq) ? sp.faq : [],
-      products: Array.isArray(s.products) ? s.products.map((p) => ({ ...p, active: true })) : [],
+      products: Array.isArray(s.products) ? s.products.map((p) => {
+        const kind = p.kind === "SERVICE" ? "service" : "product";
+        return {
+          ...p,
+          active: true,
+          kind,
+          ...(kind === "product" ? {
+            stock_qty: p.stock_qty ?? null,
+            condition: p.condition === "USED" ? "usado" : "nuevo",
+          } : {}),
+        };
+      }) : [],
     };
     if (state.account?.providerId) {
       const pa = await api("GET", `/v1/providers/${state.account.providerId}/payout-account`).catch(() => null);
@@ -1881,6 +2484,10 @@ async function boot() {
   if (paramStep >= 1 && paramStep <= 4) state.step = paramStep;
   const paramSite = params.get("site");
   if (paramSite) state.siteId = paramSite;
+  state.editMode = params.get("editar") === "1";
+  const paramSection = params.get("seccion");
+  if (["fotos", "productos", "cobro"].includes(String(paramSection))) state.editSection = String(paramSection);
+  if (state.editMode) state.guideOpen = false;
 
   // Getting started overlay: open by default for brand-new users unless dismissed or ?autostart=1 / ?guia=0
   try {
@@ -1890,7 +2497,7 @@ async function boot() {
   } catch {}
   if (params.get("autostart") === "1" || params.get("guia") === "0") {
     state.guideOpen = false;
-  } else if (params.get("guia") === "1") {
+  } else if (params.get("guia") === "1" && !state.editMode) {
     state.guideOpen = true;
   }
 
@@ -1900,26 +2507,45 @@ async function boot() {
 
   if (state.siteId && state.account?.token) {
     await hydrateExistingSite(state.siteId);
+  } else if (state.editMode && state.siteId && !state.account?.token) {
+    toast("Abre la edición desde tu tienda para cargar sus datos.");
   }
 
   // Wire navigation events
-  for (const b of $$("#step-nav .step-link")) {
-    b.addEventListener("click", () => {
-      state.step = Number(b.dataset.step);
+  $("#step-nav")?.addEventListener("click", (e) => {
+    const editBtn = e.target.closest("[data-edit-section]");
+    if (editBtn && state.editMode) {
+      state.editSection = editBtn.dataset.editSection;
+      state.editingProductIdx = null;
+      state.productDraft = null;
+      state.productError = "";
+      state.photoGuideOpen = false;
       renderAll();
-    });
-  }
+      return;
+    }
+    const stepBtn = e.target.closest(".step-link");
+    if (stepBtn && !state.editMode && stepBtn.dataset.step) {
+      state.step = Number(stepBtn.dataset.step);
+      renderAll();
+    }
+  });
   $("#prev-btn")?.addEventListener("click", () => {
-    if (state.step > 1) { state.step--; renderAll(); }
+    if (!state.editMode && state.step > 1) { state.step--; renderAll(); }
   });
   $("#next-btn")?.addEventListener("click", () => {
-    if (state.step < 4) { state.step++; renderAll(); }
+    if (!state.editMode && state.step < 4) { state.step++; renderAll(); }
   });
   $("#top-publish-cta")?.addEventListener("click", () => {
+    if (state.editMode) {
+      const target = state.publishedUrl || (state.slug ? `/tienda/${state.slug}` : "/");
+      window.open(target, "_blank", "noopener");
+      return;
+    }
     if (state.published && state.publishedUrl) { window.open(state.publishedUrl, "_blank", "noopener"); return; }
     state.step = 4;
     renderAll();
   });
+  $("#edit-publish-btn")?.addEventListener("click", publishStoreNow);
   $("#guide-toggle-btn")?.addEventListener("click", () => {
     setGuideOpen(!state.guideOpen);
   });

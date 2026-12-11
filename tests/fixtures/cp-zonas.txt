@@ -1,0 +1,3 @@
+01000|Álvaro Obregón|09
+06000|Cuauhtémoc|09
+28000|Colima|06

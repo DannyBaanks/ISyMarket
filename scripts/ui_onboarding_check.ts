@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixtureSiteModel } from "../src/commerce/assistant";
@@ -48,7 +49,9 @@ try {
   };
   watch(page);
   await page.goto(base + "/");
+  await acceptFirstVisitNotice(page);
   await page.locator("nav.main").getByRole("button", { name: "Mi negocio" }).click();
+  await page.getByText("Prefiero armarla paso a paso", { exact: true }).click();
 
   // 1. describe -> proposal fills the form
   await page.getByLabel("Describe tu negocio").fill(DESC);

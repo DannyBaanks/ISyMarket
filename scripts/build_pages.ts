@@ -37,9 +37,13 @@ const commonAssetRewrites = (s: string) =>
     .replaceAll('src="/studio.js"', 'src="./studio.js"')
     .replaceAll('src="/tienda.js"', 'src="./tienda.js"')
     .replaceAll('href="/facil"', 'href="./facil.html"')
+    .replaceAll('href="/descubre"', 'href="./descubre.html"')
     .replaceAll('href="/studio"', 'href="./studio.html"')
     .replaceAll('href="/privacidad"', 'href="./privacidad.html"')
     .replaceAll('href="/privacidad.css"', 'href="./privacidad.css"')
+    .replaceAll('href="/avisos.css"', 'href="./avisos.css"')
+    .replaceAll('src="/first_visit.js"', 'src="./first_visit.js"')
+    .replaceAll('src="/codi-logo-oficial.png"', 'src="./codi-logo-oficial.png"')
     .replaceAll('href="/"', 'href="./"');
 
 // 1. HTML shells: rewrite paths + inject pages_demo_shim.js before module script
@@ -55,7 +59,7 @@ for (const html of ["index.html", "facil.html", "studio.html", "tienda.html", "d
 }
 
 // 2. CSS files: rewrite @font-face paths
-for (const css of ["app.css", "facil.css", "studio.css", "tienda.css", "descubre.css", "privacidad.css"]) {
+for (const css of ["app.css", "facil.css", "studio.css", "tienda.css", "descubre.css", "privacidad.css", "avisos.css"]) {
   rewriteFile(css, commonAssetRewrites);
 }
 
@@ -66,8 +70,16 @@ rewriteFile("app.js", (s) =>
     .replaceAll('href: "/descubre"', 'href: "./descubre.html"')
     .replaceAll('href: "/studio"', 'href: "./studio.html"')
     .replaceAll('href: "/privacidad"', 'href: "./privacidad.html"')
+    .replaceAll('src: "/pey-logo-blanco.svg"', 'src: "./pey-logo-blanco.svg"')
+    .replaceAll('src: "/codi-logo-oficial.png"', 'src: "./codi-logo-oficial.png"')
+    .replaceAll('src: "/pey_codi_dark.svg"', 'src: "./pey_codi_dark.svg"')
+    .replaceAll('`/tienda/${encodeURIComponent(demoStore)}`', '`./tienda.html?slug=${encodeURIComponent(demoStore)}`')
     .replaceAll('import("/showcase.js")', 'import("./showcase.js")'),
 );
+
+// avisos.js (primera visita compartida) y first_visit.js usan rutas relativas entre sí;
+// sólo el enlace a la página de privacidad necesita reescritura en subruta.
+rewriteFile("avisos.js", (s) => s.replaceAll('href: "/privacidad"', 'href: "./privacidad.html"'));
 
 rewriteFile("descubre.js", (s) =>
   s.replaceAll('href: "/facil"', 'href: "./facil.html"')

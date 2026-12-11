@@ -55,10 +55,19 @@ function parseVariants(raw: unknown): ProductVariantGroup[] {
   }
 }
 
+/** Inventario ya rastreado en merchant_offers: es la fuente de verdad y nunca se duplica. */
+function trackedStockBySku(db: DB, siteId: string): Map<string, number> {
+  const rows = db
+    .query<{ sku: string; stock_qty: number }, [string]>("SELECT sku, stock_qty FROM merchant_offers WHERE site_id = ? AND track_inventory = 1")
+    .all(siteId);
+  return new Map(rows.map((row) => [row.sku, row.stock_qty]));
+}
+
 function products(db: DB, siteId: string, onlyActive = true): ProductRow[] {
   const rows = db
-    .query(`SELECT sku, name, description, category, price_cents, image_url, variants, shippable, kind, condition FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
+    .query(`SELECT sku, name, description, category, price_cents, image_url, variants, shippable, kind, stock_qty, condition FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
     .all(siteId) as Array<Record<string, any>>;
+  const tracked = trackedStockBySku(db, siteId);
   return rows.map((r) => {
     const v = parseVariants(r.variants);
     const out: ProductRow = {
@@ -71,8 +80,13 @@ function products(db: DB, siteId: string, onlyActive = true): ProductRow[] {
     };
     if (v.length) out.variants = v;
     if (r.shippable === 0) out.shippable = false;
-    if (r.kind === "SERVICE") out.kind = "SERVICE";
-    if (r.condition === "USED") out.condition = "USED";
+    if (r.kind === "SERVICE") {
+      out.kind = "SERVICE";
+    } else {
+      if (r.condition === "USED") out.condition = "USED";
+      const stock = tracked.get(r.sku) ?? r.stock_qty;
+      if (Number.isInteger(stock) && stock >= 0) out.stock_qty = stock;
+    }
     return out;
   });
 }
@@ -155,7 +169,7 @@ export function setSiteVecinito(db: DB, p: Principal, id: string, body: Record<s
 }
 
 /** Validate a merchant (or model-proposed) product list. Throws 400 on the first bad field. */
-export function validateProducts(list: unknown) {
+export function validateProducts(list: unknown, preserveOmittedMetadata = false) {
   if (!Array.isArray(list) || list.length > MAX_PRODUCTS) throw invalid(`products must be a list of at most ${MAX_PRODUCTS}`);
   const seen = new Set<string>();
   return list.map((raw, i) => {
@@ -195,6 +209,13 @@ export function validateProducts(list: unknown) {
     if (kindRaw === "SERVICE" && condRaw !== null) throw invalid(`products[${i}].condition: a service has no condition (new/used applies only to products)`);
     const kind = kindRaw as "PRODUCT" | "SERVICE";
     const condition = kind === "PRODUCT" && condRaw === "USED" ? "USED" : null;
+    let stockQty: number | null = null;
+    if (kind === "PRODUCT" && o.stock_qty !== undefined && o.stock_qty !== null && o.stock_qty !== "") {
+      if (typeof o.stock_qty !== "number" || !Number.isInteger(o.stock_qty) || o.stock_qty < 0 || o.stock_qty > 999_999) {
+        throw invalid(`products[${i}].stock_qty must be null or an integer 0..999999`);
+      }
+      stockQty = o.stock_qty;
+    }
     const name = t(o.name, "name", 80, 1);
     const description = t(o.description, "description", 600);
     const category = t(o.category, "category", 40);
@@ -208,8 +229,9 @@ export function validateProducts(list: unknown) {
       image_url: safeImageUrl(o.image_url, `products[${i}].image_url`),
       variants,
       shippable,
-      kind,
-      condition,
+      kind: preserveOmittedMetadata && o.kind === undefined ? undefined : kind,
+      stock_qty: preserveOmittedMetadata && o.stock_qty === undefined ? undefined : stockQty,
+      condition: preserveOmittedMetadata && o.condition === undefined ? undefined : condition,
     };
   });
 }
@@ -217,21 +239,38 @@ export function validateProducts(list: unknown) {
 /** Replace the whole product list (upsert by sku; skus not listed are deactivated, never deleted: orders reference them). */
 export function setProducts(db: DB, p: Principal, id: string, body: Record<string, unknown>) {
   requireScope(p, "site:write");
-  const rows = validateProducts(body.products);
+  const rows = validateProducts(body.products, true);
   return db.transaction(() => {
     const s = loadSite(db, id);
     requireOwner(db, p, s);
     const now = nowIso();
+    const previous = new Map(db.query<
+      { sku: string; kind: "PRODUCT" | "SERVICE"; stock_qty: number | null; condition: "USED" | null },
+      [string]
+    >("SELECT sku, kind, stock_qty, condition FROM site_products WHERE site_id = ?").all(id).map((row) => [row.sku, row]));
+    const tracked = trackedStockBySku(db, id);
     db.query("UPDATE site_products SET active = 0, updated_at = ? WHERE site_id = ?").run(now, id);
     for (const [pos, r] of rows.entries()) {
+      const old = previous.get(r.sku);
+      const kind = r.kind ?? old?.kind ?? "PRODUCT";
+      // Inventario rastreado existente manda: el editor nunca lo reemplaza ni lo duplica.
+      const trackedStock = tracked.get(r.sku);
+      const stock = kind === "SERVICE"
+        ? null
+        : trackedStock !== undefined
+          ? trackedStock
+          : r.stock_qty === undefined
+            ? old?.stock_qty ?? null
+            : r.stock_qty;
+      const condition = kind === "SERVICE" ? null : r.condition === undefined ? old?.condition ?? null : r.condition;
       db.query(
-        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, kind, condition, active, position, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)
+        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, kind, stock_qty, condition, active, position, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)
          ON CONFLICT (site_id, sku) DO UPDATE SET name = excluded.name, description = excluded.description, category = excluded.category,
            price_cents = excluded.price_cents, image_url = excluded.image_url, variants = excluded.variants, shippable = excluded.shippable,
-           kind = excluded.kind, condition = excluded.condition,
+           kind = excluded.kind, stock_qty = excluded.stock_qty, condition = excluded.condition,
            active = 1, position = excluded.position, updated_at = excluded.updated_at`,
-      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, r.kind, r.condition, pos, now, now);
+      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, kind, stock, condition, pos, now, now);
       // Keep existing merchant_offers synchronized bidirectionally without wiping inventory or COGS history.
       db.query(
         `UPDATE merchant_offers SET name = ?, description = ?, category = ?, price_cents = ?, image_url = ?, available = 1, revision = revision + 1, updated_at = ?
@@ -587,13 +626,40 @@ function fileResponse(f: { mime: string; content: Uint8Array; sha256: string }, 
   });
 }
 
+/**
+ * Vitrinas publicadas antes de que existiera el enlace «Comprar en ISyMarket»
+ * conservan su HTML inmutable. Al servir el index.html se inserta el enlace
+ * visible en la cabecera sin republish, sin tocar el snapshot y sin alterar el
+ * diseño (reutiliza las variables y clases existentes de la vitrina).
+ */
+function injectStoreBuyLink(html: string, slug: string): string {
+  if (/Comprar en ISyMarket/.test(html)) return html;
+  const href = `/tienda/${slug}`;
+  const link = `<a class="ism-buy" href="${href}" target="_top" style="color:var(--color-accent,#2563eb);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:3px 8px;border-radius:8px">Comprar en ISyMarket</a>`;
+  const nav = /<nav\b[^>]*class="[^"]*\bism-nav\b[^"]*"[^>]*>/i.exec(html) || /<nav\b[^>]*>/i.exec(html);
+  if (nav) {
+    const at = nav.index + nav[0].length;
+    return html.slice(0, at) + link + html.slice(at);
+  }
+  const header = /<header\b[^>]*>/i.exec(html);
+  if (header) {
+    const at = header.index + header[0].length;
+    return html.slice(0, at) + link + html.slice(at);
+  }
+  return html;
+}
+
 export function servePublicFile(db: DB, slug: string, path: string): Response | null {
   const s = db.query("SELECT id, status, published_version_id FROM sites WHERE slug = ?").get(slug) as { id: string; status: string; published_version_id: string | null } | null;
   if (!s || s.status !== "PUBLISHED" || !s.published_version_id) return null;
   const f = db.query("SELECT mime, content, sha256 FROM site_version_files WHERE version_id = ? AND path = ?").get(s.published_version_id, path || "index.html") as
     | { mime: string; content: Uint8Array; sha256: string }
     | null;
-  return f ? fileResponse(f) : null;
+  if (!f) return null;
+  if (!/text\/html/i.test(f.mime)) return fileResponse(f);
+  const html = injectStoreBuyLink(new TextDecoder().decode(f.content), slug);
+  const bytes = new TextEncoder().encode(html);
+  return fileResponse({ mime: f.mime, content: bytes, sha256: sha256Hex(bytes) });
 }
 
 /** /preview/<version>/<token>/<path>: unlisted, short-lived, never indexed, never cached. */

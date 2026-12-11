@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
@@ -41,6 +42,7 @@ try {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
   await page.goto(base + "/");
+  await acceptFirstVisitNotice(page);
   await page.evaluate(([t, id]) => {
     localStorage.setItem("ism.accounts", JSON.stringify({ cafeteria_luna: { token: t, id } }));
     localStorage.setItem("ism.current", "cafeteria_luna");

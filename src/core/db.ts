@@ -427,6 +427,7 @@ CREATE TABLE IF NOT EXISTS site_products (
   -- PRODUCT (default) or SERVICE; condition only applies to products (NULL = new / not stated).
   kind        TEXT NOT NULL DEFAULT 'PRODUCT' CHECK (kind IN ('PRODUCT','SERVICE')),
   condition   TEXT CHECK (condition IS NULL OR condition IN ('NEW','USED')),
+  stock_qty   INTEGER CHECK (stock_qty IS NULL OR stock_qty >= 0),
   active      INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   position    INTEGER NOT NULL DEFAULT 0,             -- order the merchant listed them in
   created_at  TEXT NOT NULL,
@@ -868,6 +869,25 @@ CREATE TABLE IF NOT EXISTS offer_assets (
   assigned_at TEXT NOT NULL,
   PRIMARY KEY (site_id, sku)
 );
+
+-- Cola interna de giros sin clasificación automática clara (decisión de despi):
+-- el giro declarado es la palabra del negocio; la categoría/subcategoría sólo existe
+-- cuando el equipo la asigna o aprueba. Agrupadas por giro_norm (una revisión por giro).
+CREATE TABLE IF NOT EXISTS giro_requests (
+  id             TEXT PRIMARY KEY,
+  site_id        TEXT NOT NULL REFERENCES sites(id),
+  giro           TEXT NOT NULL,
+  giro_norm      TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (status IN ('PENDIENTE','RESUELTA')),
+  category_id    TEXT,
+  subcategory_id TEXT,
+  new_label      TEXT,
+  decided_by     TEXT REFERENCES users(id),
+  created_at     TEXT NOT NULL,
+  decided_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS giro_requests_norm ON giro_requests(giro_norm, status);
+CREATE INDEX IF NOT EXISTS giro_requests_site ON giro_requests(site_id, created_at);
 `;
 
 export type DB = Database;
@@ -910,6 +930,8 @@ function migrate(db: DB) {
   if (siteCols.length && !siteCols.includes("vecinito_capacity")) db.exec("ALTER TABLE sites ADD COLUMN vecinito_capacity INTEGER CHECK (vecinito_capacity IS NULL OR (vecinito_capacity >= 1 AND vecinito_capacity <= 100))");
   if (siteCols.length && !siteCols.includes("vecinito_prep_minutes")) db.exec("ALTER TABLE sites ADD COLUMN vecinito_prep_minutes INTEGER CHECK (vecinito_prep_minutes IS NULL OR (vecinito_prep_minutes >= 10 AND vecinito_prep_minutes <= 240))");
   if (siteCols.length && !siteCols.includes("vecinito_hours")) db.exec("ALTER TABLE sites ADD COLUMN vecinito_hours TEXT");
+  const productCols = (db.query("SELECT name FROM pragma_table_info('site_products')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (productCols.length && !productCols.includes("stock_qty")) db.exec("ALTER TABLE site_products ADD COLUMN stock_qty INTEGER CHECK (stock_qty IS NULL OR stock_qty >= 0)");
   const orderCols = (db.query("SELECT name FROM pragma_table_info('orders')").all() as Array<{ name: string }>).map((c) => c.name);
   if (orderCols.length) {
     if (!orderCols.includes("site_version_id")) db.exec("ALTER TABLE orders ADD COLUMN site_version_id TEXT REFERENCES site_versions(id)");

@@ -18,6 +18,7 @@ import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "
 import type { FixturePeyClient } from "../payments/fixture_pey";
 import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, setSiteNegotiation, setSiteVecinito, updateSite, uploadSiteMedia } from "../commerce/sites";
 import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
+import { convertHeicToJpeg, isHeicUpload } from "../commerce/image_convert";
 import { FRAMEWORK_REGISTRY } from "../commerce/design_engine";
 import { applyTemplateToSite, getTemplateDetails, listTemplates, previewTemplateForSite, serveTemplatePreview, serveTemplateThumbnail } from "../commerce/templates";
 import { LocalHosting, type HostingProvider } from "../commerce/hosting";
@@ -35,6 +36,8 @@ import { getPayment, getProviderPayoutAccount, handlePeyWebhook, listContractPay
 import { buildDeploymentCapabilities } from "../core/capabilities";
 import { ComponentRegistry } from "../framework/components";
 import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
+import { listZonas, lookupCp } from "../market/cp";
+import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
@@ -53,6 +56,12 @@ export interface AppOptions {
   publicUrl?: string | null;
   /** PeyHost CORS allowlist for public storefront/order checkout routes ONLY (e.g. https://shop.netlify.app or https://*.netlify.app). */
   corsOrigins?: string[];
+  /** Demo only: slug of the published storefront that «Comprar» opens from the cover. Unset = the live market. */
+  demoStoreSlug?: string | null;
+  /** Demo/cover video: URL of the commercial or an official embeddable player. Unset = no button. */
+  videoUrl?: string | null;
+  /** True when videoUrl points to a third-party player (YouTube/Vimeo): needs the optional media cookie. */
+  videoEmbed?: boolean;
   /** Where published site versions are deployed (default: served by ISyMarket itself). */
   hosting?: HostingProvider;
   /** Site assistant (D2): proposes a site spec from a description. null/undefined = disabled. */
@@ -172,7 +181,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock } }), false);
+r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -225,6 +234,19 @@ r("GET", "/v1/sites/:id/notifications", ({ db, principal, params }) => listSiteN
 r("POST", "/v1/sites/:id/notifications/:id/read", ({ db, principal, params }) => markSiteNotificationRead(db, principal(), params[0]!, params[1]!));
 // Hackatón §9 «De vecinito»: el comerciante declara cobertura, horario, capacidad y tiempo.
 r("POST", "/v1/sites/:id/vecinito", ({ db, principal, params, body }) => setSiteVecinito(db, principal(), params[0]!, body), true, true);
+// Zona por código postal: catálogo oficial de Correos de México (Sepomex) congelado en
+// src/data. Zona = municipio/estado; jamás una dirección exacta. CP no resuelto => 404
+// honesto: el recorrido pide corrección u ofrece elegir estado y municipio.
+routes.push({ method: "GET", pattern: /^\/v1\/cp\/(\d{5})$/, auth: false, handler: ({ params }) => lookupCp(params[0]!) });
+routes.push({ method: "GET", pattern: /^\/v1\/cp\/zonas$/, auth: false, handler: () => ({ estados: listZonas() }) });
+// Cola de giros sin clasificación clara: la persona confirma su giro declarado, el caso
+// queda asociado a la tienda y el equipo lo resuelve una vez por giro normalizado.
+r("POST", "/v1/sites/:id/giro-request", ({ db, principal, params, body }) => requestGiroReview(db, principal(), params[0]!, body), true, true);
+r("GET", "/v1/sites/:id/giro-request", ({ db, principal, params }) => getSiteGiroRequest(db, principal(), params[0]!));
+r("GET", "/v1/giro-requests", ({ db, principal, url }) => listGiroRequests(db, principal(), url.searchParams.get("status") ?? undefined));
+r("POST", "/v1/giro-requests/decision", ({ db, principal, body }) => decideGiro(db, principal(), body));
+// Decisión reutilizable para un giro (la consulta el resumen de futuros borradores): lectura pública.
+routes.push({ method: "GET", pattern: /^\/v1\/giro-resoluciones$/, auth: false, handler: ({ db, url }) => lookupGiroDecision(db, url.searchParams.get("giro") ?? "") });
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/media", ({ db, principal, params }) => ({ media: listSiteMedia(db, principal(), params[0]!) }));
 // ---- Template Library v1 & Visual Document Engine
@@ -431,7 +453,7 @@ export function buildWebCsp(frameAncestors?: string[]): string {
     const t = String(a ?? "").trim();
     if (t === "'self'" || SAFE_FRAME_ANCESTOR_RE.test(t)) valid.add(t);
   }
-  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
+  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
 }
 
 const json = (status: number, data: unknown) =>
@@ -613,6 +635,16 @@ export function createApp(db: DB, opts: AppOptions) {
           if (typeof parsed.mime === "string" && parsed.mime) declaredMime = parsed.mime;
           if (typeof parsed.role === "string" && parsed.role) role = parsed.role;
         }
+        if (bytes.byteLength > MAX_IMAGE_BYTES) throw invalid("image exceeds 5 MB limit");
+        if (isHeicUpload(bytes, declaredMime, filename)) {
+          try {
+            bytes = await convertHeicToJpeg(bytes);
+            declaredMime = "image/jpeg";
+            filename = filename.replace(/\.(heic|heif)$/i, ".jpg");
+          } catch {
+            throw invalid("No pudimos convertir esta foto HEIC/HEIF. Intenta con JPG, PNG o WebP.");
+          }
+        }
         return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime, role }));
       }
       const isGetOrHead = req.method === "GET" || req.method === "HEAD";
@@ -651,7 +683,10 @@ export function createApp(db: DB, opts: AppOptions) {
       }
       if (isGetOrHead && opts.webDir && !url.pathname.startsWith("/v1/")) {
         const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-        if (/^[a-z0-9_.-]+$/i.test(name)) {
+        // Un nivel de subcarpeta para assets propios (/voz/*.wav). Sin «.» ni «..»:
+        // nada de recorrer fuera de webDir.
+        const safe = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?$/i.test(name) && !name.split("/").some((seg) => seg === "." || seg === "..");
+        if (safe) {
           const f = Bun.file(`${opts.webDir}/${name}`);
           if (await f.exists()) {
             const acceptEnc = req.headers.get("accept-encoding") ?? "";

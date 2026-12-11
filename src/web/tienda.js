@@ -57,18 +57,62 @@ const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?
 let config = { payments_mode: "off" };
 const PROMISE = "Pagas desde tu banco y Pey confirma el pago. ISyMarket no recibe ni guarda tu dinero.";
 
+/* ---------- borrador del carrito (por negocio) ------------------------------------------
+   Volver de /pedido a /tienda para corregir debe encontrar la selección intacta: productos,
+   cantidades, variante y chesco. Guardar o restaurar el borrador NUNCA crea un pedido ni un
+   cobro: eso sigue siendo exclusivo del botón «Pedir y pagar». El borrador se limpia cuando
+   el pedido ya no está abierto (pagado o cancelado): un pedido confirmado no se re-edita. */
+const cartDraftKey = (slug) => "ism.cart." + slug;
+const lastOrderKey = (slug) => "ism.lastOrder." + slug;
+function loadCartDraft(slug) {
+  try {
+    const d = JSON.parse(localStorage.getItem(cartDraftKey(slug)) || "null");
+    return d && typeof d === "object" ? d : null;
+  } catch { return null; }
+}
+function saveCartDraft(slug, d) { try { localStorage.setItem(cartDraftKey(slug), JSON.stringify(d)); } catch {} }
+function clearCartDraft(slug) {
+  try { localStorage.removeItem(cartDraftKey(slug)); } catch {}
+  try { sessionStorage.removeItem(lastOrderKey(slug)); } catch {}
+}
+
 /* ---------- shared chrome ---------------------------------------------------------------- */
 
 function setBack(href, label, iconName) {
   const a = $("#back-link");
   if (!a) return;
-  if (!href) { a.hidden = true; return; }
+  const menu = $("#menu-link");
+  if (menu) menu.hidden = href === "/"; // «Atrás» ya lleva a la portada: no duplicar el menú
+  if (!href) { a.hidden = true; if (menu) menu.hidden = false; return; }
   a.hidden = false;
   a.href = href;
+  a.title = label;
   const i = a.querySelector(".i");
   if (i) i.className = "i i-" + iconName;
   const l = $("#back-label");
   if (l) l.textContent = label;
+}
+
+/* «Atrás» sigue el recorrido del comprador: si llegó navegando dentro del sitio regresa al
+   paso anterior con el historial; si abrió un enlace directo (sin referidor interno) usa el
+   destino interno útil que quedó en href. «Volver al menú» (#menu-link) es un enlace normal
+   a la portada: siempre visible, sin historial. */
+const cameFromInside = (() => {
+  try { return Boolean(document.referrer) && new URL(document.referrer).origin === location.origin; }
+  catch { return false; }
+})();
+/** En /pedido el paso anterior es siempre la tienda (se llega a ella desde ella), así que el
+ *  historial es el camino corto. En /tienda el destino se fija por href: la vitrina por
+ *  defecto, o el pedido en curso de esta pestaña mientras está abierto (bucle de corrección). */
+function wireBack(interceptHistory) {
+  const a = $("#back-link");
+  if (!a || a.dataset.wired) return;
+  a.dataset.wired = "1";
+  a.addEventListener("click", (e) => {
+    if (!interceptHistory || !cameFromInside || history.length <= 1) return; // enlace directo: usa el href
+    e.preventDefault();
+    history.back();
+  });
 }
 
 function setTitle(el, text) {
@@ -171,7 +215,13 @@ async function store(slug) {
   const siteUrl = validSiteUrl(cat.site_url);
   document.title = cat.name + " · Pedido";
   setTitle(siteUrl || null, cat.name);
-  if (siteUrl) setBack(siteUrl, "Ver la tienda publicada", "ext");
+  // Paso anterior del recorrido: la vitrina pública de este negocio. Si esta pestaña tiene un
+  // pedido en curso (creado con «Pedir y pagar»), «Atrás» lleva a corregir ese pedido.
+  try {
+    const lastOrder = sessionStorage.getItem(lastOrderKey(slug));
+    if (lastOrder) setBack("/pedido/" + encodeURIComponent(lastOrder), "Volver al pedido", "back");
+    else setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back");
+  } catch { setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back"); }
   const sub = $("#shop-sub");
   if (sub) sub.textContent = cat.tagline || "Haz tu pedido y paga con CoDi";
 
@@ -179,9 +229,27 @@ async function store(slug) {
   const cart = new Map();
   const bySku = new Map(products.map((p) => [p.sku, p]));
   const defaultVariant = (p) => { if (!p.variants?.length) return undefined; const v = {}; for (const g of p.variants) v[g.label] = g.options[0]; return v; };
-  if (want && bySku.has(want)) { const p = bySku.get(want); const v = defaultVariant(p); cart.set(variantKey(p.sku, v), { sku: p.sku, product: p, qty: 1, ...(v ? { variant: v } : {}) }); }
+
+  // Restaurar el borrador de este negocio: sólo lo que sigue en el catálogo, cantidades
+  // válidas y variantes vigentes; los precios siempre son los actuales, nunca los guardados.
+  const draft = loadCartDraft(slug);
+  if (draft && Array.isArray(draft.items)) {
+    for (const it of draft.items) {
+      const p = bySku.get(String(it?.sku || ""));
+      const qty = Math.floor(Number(it?.qty));
+      if (!p || !Number.isFinite(qty) || qty < 1) continue;
+      let variant = defaultVariant(p);
+      if (it.variant && typeof it.variant === "object" && p.variants?.length) {
+        const v = {};
+        for (const g of p.variants) { const val = String(it.variant[g.label] ?? ""); if (g.options.includes(val)) v[g.label] = val; }
+        variant = Object.keys(v).length ? v : variant;
+      }
+      cart.set(variantKey(p.sku, variant), { sku: p.sku, product: p, qty: Math.min(99, qty), ...(variant ? { variant: { ...variant } } : {}) });
+    }
+  }
+  if (want && bySku.has(want)) { const p = bySku.get(want); const v = defaultVariant(p); const k = variantKey(p.sku, v); const cur = cart.get(k); cart.set(k, { sku: p.sku, product: p, qty: Math.min(99, (cur?.qty || 0) + 1), ...(v ? { variant: { ...v } } : {}) }); }
   const shipping = cat.shipping || null;
-  let deliveryMode = "PICKUP";
+  let deliveryMode = shipping?.delivery_enabled && draft?.delivery?.mode === "DELIVERY" ? "DELIVERY" : "PICKUP";
 
   const addrInput = h("input", { type: "text", placeholder: "Calle, número, colonia y referencias", maxlength: "240", autocomplete: "street-address", id: "delivery-address" });
   const deliveryWarn = h("p", { class: "delivery-note", hidden: true });
@@ -213,8 +281,18 @@ async function store(slug) {
     return Math.round(Number(raw) * 100);
   };
   const tipOk = () => { const c = tipCentsNow(); return Number.isInteger(c) && c >= 0; };
-  tipYes.addEventListener("change", () => { if (tipYes.checked) { tipHowWrap.hidden = false; tipField.disabled = false; tipField.focus(); } refresh(); });
-  tipNo.addEventListener("change", () => { if (tipNo.checked) { tipHowWrap.hidden = true; tipField.disabled = true; refresh(); } });
+  // Borrador al día tras cada cambio del comprador (carrito, chesco, entrega).
+  const saveDraftNow = () => {
+    const d = {
+      items: [...cart.values()].map((it) => ({ sku: it.sku, qty: it.qty, ...(it.variant ? { variant: { ...it.variant } } : {}) })),
+      tip: { enabled: tipYes.checked, cents: tipOk() ? tipCentsNow() : 0 },
+      savedAt: Date.now(),
+    };
+    if (shipping?.delivery_enabled) d.delivery = { mode: deliveryMode, address: addrInput.value.slice(0, 240) };
+    saveCartDraft(slug, d);
+  };
+  tipYes.addEventListener("change", () => { if (tipYes.checked) { tipHowWrap.hidden = false; tipField.disabled = false; tipField.focus(); } saveDraftNow(); refresh(); });
+  tipNo.addEventListener("change", () => { if (tipNo.checked) { tipHowWrap.hidden = true; tipField.disabled = true; } saveDraftNow(); refresh(); });
 
   const deliveryLabel = (shipCents) => {
     if (!shipping?.delivery_enabled || deliveryMode !== "DELIVERY") return "Recoger en tienda";
@@ -240,20 +318,26 @@ async function store(slug) {
       : "Elige un producto del catálogo para pagar.";
     go.disabled = subtotal === 0 || !tipOk();
   };
-  tipField.addEventListener("input", refresh);
-  pickupBtn.addEventListener("click", () => { deliveryMode = "PICKUP"; refresh(); });
-  deliveryBtn.addEventListener("click", () => { if (!deliveryBtn.disabled) { deliveryMode = "DELIVERY"; refresh(); } });
+  tipField.addEventListener("input", () => { saveDraftNow(); refresh(); });
+  addrInput.addEventListener("input", saveDraftNow);
+  pickupBtn.addEventListener("click", () => { deliveryMode = "PICKUP"; saveDraftNow(); refresh(); });
+  deliveryBtn.addEventListener("click", () => { if (!deliveryBtn.disabled) { deliveryMode = "DELIVERY"; saveDraftNow(); refresh(); } });
 
   const rows = products.map((p) => {
-    const selected = defaultVariant(p);
+    const restored = [...cart.values()].find((it) => it.sku === p.sku);
+    const selected = restored?.variant ? { ...restored.variant } : defaultVariant(p);
     const currentKey = () => variantKey(p.sku, selected);
     const out = h("output", {}, String(cart.get(currentKey())?.qty || 0));
     const sync = () => { const qty = cart.get(currentKey())?.qty || 0; out.textContent = String(qty); minus.disabled = qty <= 0; plus.disabled = qty >= 99; };
-    const set = (d) => { const k = currentKey(), cur = cart.get(k)?.qty || 0, n = Math.max(0, Math.min(99, cur + d)); if (n) cart.set(k, { sku: p.sku, product: p, qty: n, ...(selected ? { variant: { ...selected } } : {}) }); else cart.delete(k); sync(); refresh(); };
+    const set = (d) => { const k = currentKey(), cur = cart.get(k)?.qty || 0, n = Math.max(0, Math.min(99, cur + d)); if (n) cart.set(k, { sku: p.sku, product: p, qty: n, ...(selected ? { variant: { ...selected } } : {}) }); else cart.delete(k); sync(); refresh(); saveDraftNow(); };
     const img = validRemoteImage(p.image_url) ? h("img", { src: validRemoteImage(p.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
     const meta = [h("b", {}, p.name), p.description || p.category ? h("small", {}, p.description || p.category) : null, h("span", {}, mxn(p.price_cents))];
     if (p.shippable === false) meta.push(h("span", { class: "badge-pickup" }, "Solo en tienda"));
-    if (p.variants?.length) meta.push(h("div", { class: "variants" }, ...p.variants.map((g) => h("label", {}, g.label, h("select", { "aria-label": `${p.name}, ${g.label}`, onchange: (e) => { selected[g.label] = e.target.value; sync(); refresh(); } }, ...g.options.map((opt) => h("option", { value: opt }, opt)))))));
+    if (p.variants?.length) meta.push(h("div", { class: "variants" }, ...p.variants.map((g) => {
+      const sel = h("select", { "aria-label": `${p.name}, ${g.label}`, onchange: (e) => { selected[g.label] = e.target.value; sync(); refresh(); saveDraftNow(); } }, ...g.options.map((opt) => h("option", { value: opt }, opt)));
+      if (selected[g.label] && g.options.includes(selected[g.label])) sel.value = selected[g.label];
+      return h("label", {}, g.label, sel);
+    })));
     const minus = h("button", { type: "button", class: "icon-only", onclick: () => set(-1), "aria-label": "Quitar " + p.name }, icon("minus"));
     const plus = h("button", { type: "button", class: "icon-only", onclick: () => set(1), "aria-label": "Agregar " + p.name }, icon("plus"));
     sync();
@@ -276,6 +360,7 @@ async function store(slug) {
     try {
       const r = await api("POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
       saveToken(r.order.id, r.order_token);
+      try { sessionStorage.setItem(lastOrderKey(slug), r.order.id); } catch {}
       location.assign("/pedido/" + encodeURIComponent(r.order.id));
     } finally { setBusy(go, false); }
   }));
@@ -299,6 +384,16 @@ async function store(slug) {
     h("p", { class: "delivery-note" }, `Cobertura: ${vecinitoRadiusKm(cat)} · Capacidad: ${cat.vecinito.capacity} pedidos al mismo tiempo · Tiempo prometido: ${cat.vecinito.prep_minutes} minutos${cat.vecinito.hours ? ` · Horario: ${cat.vecinito.hours}` : ""}`),
     h("p", { class: "delivery-note" }, "Sin cargo obligatorio por pedirle a tu vecino. Si quieres, le dejas un chesco abajo; es voluntario y no cambia tu lugar en la fila.")));
   if (products.length) sections.push(h("div", { class: "cart" }, h("div", { class: "cart-summary" }, h("span", { class: "cart-label" }, "Total"), total), chesco, go, subLine));
+  // Restaurar chesco y dirección del borrador (tras crear los controles, antes del primer refresh).
+  if (draft?.tip?.enabled) {
+    tipYes.checked = true;
+    tipNo.checked = false;
+    tipHowWrap.hidden = false;
+    tipField.disabled = false;
+    const c = Math.round(Number(draft.tip.cents));
+    if (Number.isInteger(c) && c > 0 && c <= 9999999) tipField.value = c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2);
+  }
+  if (shipping?.delivery_enabled && typeof draft?.delivery?.address === "string") addrInput.value = draft.delivery.address.slice(0, 240);
   main.replaceChildren(...sections);
   refresh();
   finish();
@@ -342,9 +437,16 @@ function schedulePoll() {
     } catch { pollDelay = Math.min(10000, pollDelay + 2000); schedulePoll(); }
   }, pollDelay);
 }
+function orderStatusText(order) {
+  if (order.status === "PAID") {
+    return order.payment?.live ? "Pagado · confirmado por Pey" : "Pago simulado · modo prueba";
+  }
+  return ({ OPEN: "Pendiente de pago", CANCELLED: "Cancelado" }[order.status] || order.status);
+}
+
 function updateOrderLive(o) {
   const pill = $("#order-status");
-  if (pill) { pill.className = "status-pill " + o.status; pill.textContent = ({ OPEN: "Pendiente de pago", PAID: "Pagado · confirmado por pey", CANCELLED: "Cancelado" }[o.status] || o.status); }
+  if (pill) { pill.className = "status-pill " + o.status; pill.textContent = orderStatusText(o); }
   const expiry = $("#qr-expiry");
   if (expiry) {
     const e = expiryText(o.payment?.expires_at);
@@ -372,6 +474,7 @@ function wrapCanvasText(ctx, text, maxWidth) {
 }
 
 async function renderReceiptPng(order, receiptData) {
+  const simulated = order.payment?.live !== true;
   const scale = 2;
   const width = 420;
   const pad = 28;
@@ -407,7 +510,7 @@ async function renderReceiptPng(order, receiptData) {
   ctx.fillRect(0, 0, width, 98);
   ctx.fillStyle = "#34d399";
   ctx.font = "600 11px Inter, system-ui, sans-serif";
-  ctx.fillText("COMPROBANTE DE PAGO VERIFICADO", pad, 34);
+  ctx.fillText(simulated ? "COMPROBANTE DE PAGO SIMULADO" : "COMPROBANTE DE PAGO VERIFICADO", pad, 34);
   ctx.fillStyle = "#ffffff";
   ctx.font = "700 22px Inter, system-ui, sans-serif";
   ctx.fillText(String(order.store?.name || "ISyMarket").slice(0, 28), pad, 64);
@@ -425,7 +528,7 @@ async function renderReceiptPng(order, receiptData) {
   ctx.lineJoin = "round";
   ctx.beginPath(); ctx.moveTo(pad + 12, y + 3); ctx.lineTo(pad + 16, y + 7); ctx.lineTo(pad + 23, y - 3); ctx.stroke();
   ctx.font = "600 12px Inter, system-ui, sans-serif";
-  ctx.fillText("Pago confirmado por pey · directo al comercio", pad + 30, y + 5);
+  ctx.fillText(simulated ? "Modo prueba · sin movimiento de dinero" : "Pago confirmado por Pey · directo al comercio", pad + 30, y + 5);
 
   y += 42;
   ctx.fillStyle = "#64748b";
@@ -478,7 +581,7 @@ async function renderReceiptPng(order, receiptData) {
   y += 28;
   ctx.fillStyle = "#0f172a";
   ctx.font = "700 16px Inter, system-ui, sans-serif";
-  ctx.fillText("Total pagado", pad, y);
+  ctx.fillText(simulated ? "Total simulado" : "Total pagado", pad, y);
   ctx.textAlign = "right";
   ctx.font = "700 20px Inter, system-ui, sans-serif";
   ctx.fillText(mxn(order.total_cents), width - pad, y);
@@ -502,7 +605,8 @@ function receiptShareText(order, receiptData) {
   const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 12);
   const items = (order.items || []).map((it) => `- ${it.qty} × ${it.name} (${mxn(it.line_cents)})`).join("\n");
   return [
-    `Comprobante de pago · ${order.store?.name || "ISyMarket"}`,
+    `${order.payment?.live ? "Comprobante de pago" : "Comprobante de pago simulado"} · ${order.store?.name || "ISyMarket"}`,
+    order.payment?.live ? "" : "Modo prueba · sin movimiento de dinero",
     `Folio: ${folio(order.id)}`,
     `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : "CoDi / Pey"})`,
     order.tip_cents > 0 ? `Chesco 😊: ${mxn(order.tip_cents)}` : "",
@@ -547,10 +651,14 @@ async function orderPage(id, latest) {
   displayedNegotiation = negotiationState(o);
   currentStatus = o.status;
   currentHasOpenPayment = Boolean(o.status === "OPEN" && o.payment && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(o.payment.status));
+  // Un pedido pagado o cancelado no se re-edita: al volver a la tienda el carrito empieza
+  // limpio y nada vuelve a presentar ese pedido como borrador. Si el QR sigue abierto el
+  // borrador se conserva, pero navegar no reactiva cobro alguno.
+  if (o.status !== "OPEN") clearCartDraft(o.store.slug);
 
   document.title = o.store.name + " · Pedido";
   setTitle(`/s/${encodeURIComponent(o.store.slug)}/`, o.store.name);
-  setBack(`/tienda/${encodeURIComponent(o.store.slug)}`, "Volver a la tienda", "back");
+  setBack(`/tienda/${encodeURIComponent(o.store.slug)}`, "Atrás", "back");
   const sub = $("#shop-sub");
   if (sub) sub.replaceChildren(h("span", {}, "Pedido ", h("span", { class: "folio" }, folio(o.id))));
 
@@ -563,8 +671,7 @@ async function orderPage(id, latest) {
       o.tip_cents > 0 ? h("tr", { class: "tip-row" }, h("td", {}, "Chesco 😊"), h("td", {}, mxn(o.tip_cents))) : null,
       h("tr", {}, h("td", {}, h("b", {}, "Total")), h("td", {}, h("b", {}, mxn(o.total_cents))))));
 
-  const statusText = { OPEN: "Pendiente de pago", PAID: "Pagado · confirmado por pey", CANCELLED: "Cancelado" }[o.status] || o.status;
-  const pill = h("span", { id: "order-status", class: "status-pill " + o.status, "aria-live": "polite" }, statusText);
+  const pill = h("span", { id: "order-status", class: "status-pill " + o.status, "aria-live": "polite" }, orderStatusText(o));
   const parts = [h("p", {}, pill)];
 
   if (o.delivery?.mode === "DELIVERY" && o.delivery.address) parts.push(h("p", { class: "delivery-note" }, `Entrega en: ${o.delivery.address}`));
@@ -582,7 +689,9 @@ async function orderPage(id, latest) {
 
   if (o.status === "PAID") {
     const s = o.payment?.settlement;
-    parts.push(h("p", { class: "settle" }, `Pago ${s?.payment_method === "CARD" ? "con tarjeta" : "con CoDi"} verificado por pey. Transacción `, h("span", { class: "folio" }, s?.transaction_id || "sin registrar"), "."));
+    const method = s?.payment_method === "CARD" ? "con tarjeta" : "con CoDi";
+    const verification = o.payment?.live ? `Pago ${method} verificado por Pey. Transacción ` : `Pago simulado ${method}. Folio de prueba `;
+    parts.push(h("p", { class: "settle" }, verification, h("span", { class: "folio" }, s?.transaction_id || "sin registrar"), "."));
     const slug = (o.store?.slug || "tienda").replace(/[^a-z0-9-]/gi, "");
     const file = `comprobante-${slug}-${folio(o.id)}.png`;
     const getReceipt = () => api("GET", `/v1/orders/${encodeURIComponent(id)}/receipt`, null, id).catch(() => null);
@@ -742,9 +851,13 @@ let isOrderPage = false;
   if (!m) { notFoundState(); return; }
   if (isOrderPage) {
     main.replaceChildren(orderSkeleton());
+    // Respaldo interno hasta conocer la tienda del pedido: la portada. orderPage la
+    // sustituye por /tienda/<slug> en cuanto el pedido carga.
+    setBack("/", "Atrás", "back");
   } else {
-    setBack(`/s/${encodeURIComponent(m[2])}/`, "Ver la tienda publicada", "ext");
+    setBack(`/s/${encodeURIComponent(m[2])}/`, "Atrás", "back");
   }
+  wireBack(isOrderPage);
   try { config = await api("GET", "/v1/config"); } catch {}
   applyMode();
   try {

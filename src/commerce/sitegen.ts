@@ -68,6 +68,7 @@ export interface ProductRow {
   kind?: "SERVICE";
   /** Absent = new / not stated. Only products can be USED. */
   condition?: "USED";
+  stock_qty?: number;
 }
 
 /**

@@ -9,16 +9,21 @@
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/tienda.css">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/avisos.css">
+<script src="/first_visit.js" type="module"></script>
 </head>
 <body class="shop">
 <a class="skip" href="#shop">Saltar al contenido</a>
 
 <header class="shop-head">
-  <div class="shop-nav">
+  <nav class="shop-nav" aria-label="Navegación de compra">
     <a class="back" id="back-link" href="/" hidden>
-      <span class="i i-back" aria-hidden="true"></span><span id="back-label">Volver a la tienda</span>
+      <span class="i i-back" aria-hidden="true"></span><span id="back-label">Atrás</span>
     </a>
-  </div>
+    <a class="back menu-link" id="menu-link" href="/">
+      <span class="i i-store" aria-hidden="true"></span><span>Volver al menú</span>
+    </a>
+  </nav>
   <h1 class="shop-title"><a id="site-link" class="shop-name" href="#">Tienda</a></h1>
   <p class="shop-sub" id="shop-sub"><span class="skel sub-skel" aria-hidden="true"></span><span class="sr">Cargando la tienda…</span></p>
   <div class="mode-slot">

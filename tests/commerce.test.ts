@@ -124,6 +124,28 @@ test("an agent bound to the store may edit products but can never hold site:publ
   expect((await s.merchant.call("GET", `/v1/orders/${order.json.order.id}`)).json.status).toBe("OPEN");
 });
 
+test("product updates preserve omitted editor metadata and respect an explicitly cleared stock", async () => {
+  const s = await store(setup(), { publish: false });
+  const path = `/v1/sites/${s.siteId}/products`;
+  const base = PRODUCTS[0]!;
+  const service = PRODUCTS[1]!;
+  const update = (products: Array<Record<string, unknown>>) => s.merchant.call("POST", path, { products });
+  const saved = async () => (await s.merchant.call("GET", `/v1/sites/${s.siteId}`)).json.products;
+
+  expect((await update([{ ...base, kind: "PRODUCT", stock_qty: 4, condition: "USED" }, { ...service, kind: "SERVICE" }])).status).toBe(201);
+  expect((await update([{ ...base, price_cents: 2600 }, service])).status).toBe(201);
+  const [product, savedService] = await saved();
+  expect(product).toMatchObject({ price_cents: 2600, stock_qty: 4, condition: "USED" });
+  expect(savedService).toMatchObject({ kind: "SERVICE" });
+  expect(savedService).not.toHaveProperty("stock_qty");
+  expect(savedService).not.toHaveProperty("condition");
+
+  expect((await update([{ ...base, stock_qty: null, condition: "NEW" }, service])).status).toBe(201);
+  const [cleared] = await saved();
+  expect(cleared).not.toHaveProperty("stock_qty");
+  expect(cleared).not.toHaveProperty("condition");
+});
+
 test("online order: anonymous, prices from the server, token required to see it", async () => {
   const env = setup();
   const s = await store(env);
