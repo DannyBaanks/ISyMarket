@@ -121,6 +121,8 @@ async function sh(cmd: string[]): Promise<{ code: number; out: string }> {
 
 export class QemuBackend implements SandboxBackend {
   private vms = new Map<string, VmState>();
+  /** Per-job cancellation, keyed by job_id: works BEFORE prepare() returns a handle (SB5 H-01). */
+  private jobs = new Map<string, { cancelled: boolean; handle?: string }>();
   public readonly metrics: VmMetrics[] = [];
   private seq = 0;
   constructor(private readonly o: QemuBackendOptions) {
@@ -139,6 +141,7 @@ export class QemuBackend implements SandboxBackend {
       throw new Error("model not allowlisted");
     const handle = `icp-${process.pid}-${++this.seq}-${spec.job_id.slice(0, 32)}`.replace(/[^a-z0-9-]/g, "-");
     const dir = join(this.o.runDir, handle);
+    this.jobs.set(spec.job_id, { cancelled: false, handle });
     mkdirSync(dir, { mode: 0o700 });
     const sockPath = join(dir, "icp.sock");
     const mem = this.o.guestMemMiB ?? 256;
@@ -184,6 +187,7 @@ export class QemuBackend implements SandboxBackend {
     try {
       const deadline = Date.now() + (this.o.bootTimeoutMs ?? 15_000);
       while (!exists(sockPath)) {
+        if (this.jobs.get(spec.job_id)?.cancelled) throw new Error("cancelled");
         if (Date.now() > deadline || proc.exitCode !== null) throw new Error("qemu did not start");
         await Bun.sleep(20);
       }
@@ -202,6 +206,7 @@ export class QemuBackend implements SandboxBackend {
       if (!ready || !ready.startsWith(`ICP1 READY ${spec.job_id} `)) throw new Error("guest not ready");
       // The guest's self-report is untrusted; it is recorded and checked, never used for authorization.
       if (!ready.includes(" net=lo, ") || !ready.includes(" blk=none ")) throw new Error(`guest devices: ${ready}`);
+      if (this.jobs.get(spec.job_id)?.cancelled) throw new Error("cancelled");
       st.metrics.boot_ms = Math.round(performance.now() - t0);
       st.metrics.guest_report = ready;
       return handle;
@@ -215,6 +220,10 @@ export class QemuBackend implements SandboxBackend {
     const st = this.vms.get(handle);
     if (!st || !st.ch) throw new Error("unknown handle");
     if (req.operation !== "inference.generate") throw new Error("operation");
+    if (this.jobs.get(st.spec.job_id)?.cancelled) {
+      st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "cancelled" };
+      return;
+    }
     const broker = this.o.broker;
     if (broker && !st.lease)
       st.lease = broker.issueLease(st.spec, {
@@ -271,9 +280,20 @@ export class QemuBackend implements SandboxBackend {
     }
   }
 
+  /** Supervisor cancel by job: valid even while prepare() is still booting the VM. Idempotent. */
+  async cancelJob(jobId: string): Promise<boolean> {
+    const j = this.jobs.get(jobId);
+    if (!j) return false;
+    j.cancelled = true;
+    if (j.handle) await this.cancel(j.handle);
+    return true;
+  }
+
   async cancel(handle: string): Promise<void> {
     const st = this.vms.get(handle);
     if (!st) return;
+    const j = this.jobs.get(st.spec.job_id);
+    if (j) j.cancelled = true;
     if (!st.outcome) st.outcome = { ok: false, output: "", input_tokens: 0, output_tokens: 0, error: "cancelled" };
     await this.kill(st);
   }
@@ -317,6 +337,7 @@ export class QemuBackend implements SandboxBackend {
     // Remove only this job's own directory, created by prepare() under runDir.
     if (st.dir.startsWith(this.o.runDir + "/icp-")) rmSync(st.dir, { recursive: true, force: true });
     this.vms.delete(handle);
+    this.jobs.delete(st.spec.job_id);
     st.metrics.cleanup_ms = Math.round(performance.now() - t0);
     this.metrics.push(st.metrics);
   }
