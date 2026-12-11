@@ -76,10 +76,11 @@ las comprobaciones de lectura para conservar el flujo de los agentes que editan 
 | `GET /v1/sites/:id/orders` | sí | `site:read` | pedidos de la tienda |
 | `POST /v1/sites/:id/pos-orders` ★ | humano | `payment:write` | caja: `{items[]}` o `{amount_cents 100..5000000, concept?}` |
 | `GET /v1/public/stores/:slug` | — | — | catálogo público (precios del servidor) |
+| `POST /v1/public/stores/:slug/quote` | — | — | la cotización y el pedido admiten hasta 5 000 000 de centavos en total, con envío y propina incluidos |
 | `POST /v1/public/stores/:slug/orders` | — | — | pedido en línea anónimo ⇒ `order_token` (sólo su hash se guarda); con límite por IP |
 | `GET /v1/orders/:id` · `GET /v1/orders/:id/receipt` | `x-order-token` o comerciante | `—` / `site:read` | el token de pedido conserva acceso sólo a su pedido |
 | `POST /v1/orders/:id/pay` | `x-order-token` o comerciante | — | Token de pedido: `{method: QR\|LINK}`. Un comerciante autenticado con `payment:write` también puede usar `PN` con `phone_number`; `LINK` (tarjeta) sólo en cuenta propia y con `ISYMARKET_PUBLIC_URL` https |
-| `POST /v1/orders/:id/refresh` | `x-order-token` o comerciante | — | el servidor consulta a Pey; no acepta estados del cliente |
+| `POST /v1/orders/:id/refresh` | `x-order-token` o comerciante | — | el servidor consulta a Pey sobre el intento más reciente. Para recuperar un intento anterior de ese pedido, envía `{"order_payment_id":"opy_…"}` con el `payment.id` devuelto por `/pay`. Devuelve el estado actual del pedido, o `409 PAYMENT_REFERENCE_UNAVAILABLE` si al intento indicado le falta su referencia de Pey. |
 | `POST /v1/orders/:id/cancel` | comerciante humano | `payment:write` | sólo pedidos OPEN sin cobro en liquidación (`AWAITING_BANK`/`CONFIRMED`) |
 | `GET /v1/sites/:id/customers` · `GET /v1/sites/:id/customers/:id` | comerciante | `site:read` | clientela, notas y saldos derivados |
 | `GET /v1/sites/:id/offers` · `GET /v1/sites/:id/offers/:sku` | comerciante | `site:read` | catálogo e inventario privados |

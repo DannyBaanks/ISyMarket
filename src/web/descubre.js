@@ -291,8 +291,8 @@ async function createMyPage() {
       signup: !!state.config?.dev_signup,
       createUser: async () => {
         const suffix = Math.random().toString(36).slice(2, 7);
-        const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, name: draft.name || "Mi Negocio" }, null);
-        return { handle: u.user.handle, name: u.user.name, token: u.token };
+        const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, display_name: draft.name || "Mi Negocio" }, null);
+        return { handle: u.user.handle, name: u.user.display_name, token: u.token };
       },
       provider: { display_name: draft.name || "Mi Negocio", kind: "HUMAN", capabilities: ["commerce"] },
       makeSlug: () => slugifyStoreName(draft.name, Math.random().toString(36).slice(2, 6)),

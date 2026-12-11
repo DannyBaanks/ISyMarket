@@ -1,7 +1,7 @@
 // G08: isolated Docker smoke. Throwaway containers bound to 127.0.0.1 on random ports:
 //   A (defaults): sign-up must be refused, health/web up, /mcp needs a token, Origin refused.
 //   B (ISYMARKET_DEV_SIGNUP=1): sign-up, provider, agent token, MCP initialize + tools/list + a call;
-//     default container profile => bwrap cannot create namespaces => site publish fails closed (422).
+//     native publication, bundled templates and a fixture payment with Compose defaults.
 //   C (builder sidecar, same flags as docker-compose.yml): the builder container runs under Docker's
 //     DEFAULT seccomp/AppArmor with --network none, --read-only, cap-drop ALL, pids/memory limits;
 //     the API (also default profile) builds through a Unix socket on a shared volume.
@@ -58,6 +58,8 @@ try {
   // ---- A: production defaults (note: /data is a volume; the root fs is read-only)
   const a = await start("isym-smoke-a", []);
   check("A health 200", (await fetch(a + "/v1/health")).status === 200);
+  const catalog = await (await fetch(a + "/v1/templates?status=PUBLISHED")).json() as { counts: { published: number } };
+  check("A image contains published templates", catalog.counts.published > 0, catalog.counts.published);
   check("A web 200 with CSP", ((r) => r.status === 200 && !!r.headers.get("content-security-policy"))(await fetch(a + "/")));
   const su = await fetch(a + "/v1/users", { method: "POST", body: JSON.stringify({ handle: "intruso" }) });
   check("A sign-up refused by default (F01 fixed)", su.status === 403, su.status);
@@ -69,7 +71,7 @@ try {
   results.bwrap_in_image = (await $`docker exec isym-smoke-a sh -c ${"command -v bwrap || echo absent"}`.nothrow().text()).trim();
 
   // ---- B: demo sign-up enabled
-  const b = await start("isym-smoke-b", ["ISYMARKET_DEV_SIGNUP=1"]);
+  const b = await start("isym-smoke-b", ["ISYMARKET_DEV_SIGNUP=1", "PEY_MODE=fixture", "PEY_ACCOUNT_OWNER_HANDLE=msmokeb", "PEY_WEBHOOK_SECRET="]);
   const post = async (path: string, token: string | null, body: unknown) =>
     (await fetch(b + path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) })).json() as Promise<any>;
   const u = await post("/v1/users", null, { handle: "smoke" });
@@ -87,8 +89,13 @@ try {
   const siteB = await makeSite(b, "smoke-b");
   const pubB = await fetch(b + `/v1/sites/${siteB.id}/publish`, { method: "POST", headers: { authorization: "Bearer " + siteB.token } });
   const pubBJson = (await pubB.json()) as any;
-  check("B default profile: publish fails closed 422 BUILD_FAILED", pubB.status === 422 && pubBJson.error?.code === "BUILD_FAILED", { status: pubB.status, code: pubBJson.error?.code });
-  check("B unpublished site not served", (await fetch(b + "/s/smoke-b/")).status === 404);
+  check("B native publish succeeds under the default profile", pubB.status === 201 && /^[0-9a-f]{64}$/.test(pubBJson.build_sha256 ?? ""), pubB.status);
+  check("B published page is served", (await fetch(b + "/s/smoke-b/")).status === 200);
+  const pos = await post(`/v1/sites/${siteB.id}/pos-orders`, siteB.token, { amount_cents: 2500, concept: "Smoke" });
+  const orderPath = `/v1/orders/${pos.order.id}`;
+  await post(orderPath + "/pay", siteB.token, { method: "QR" });
+  const paid = await post(`/v1/dev/fixture/orders/${pos.order.id}/pay`, siteB.token, {});
+  check("B fixture webhook confirms the amount", paid.order?.status === "PAID" && paid.order?.payment?.settlement?.amount_cents === 2500, paid.order?.status ?? paid.error?.code);
 
   // ---- C: builder sidecar, nothing unconfined (same flags as docker-compose.yml)
   await startBuilder("isym-smoke-builder");

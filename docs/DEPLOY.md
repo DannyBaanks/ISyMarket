@@ -14,9 +14,15 @@ Dos servicios con la misma imagen (`Dockerfile`):
 | `api` | `bun run src/api/main.ts` | puerto 8787 sólo en loopback | seccomp/AppArmor por defecto, raíz de solo lectura, `cap-drop ALL`, `no-new-privileges`, pids 128 | `data:/data`, `builder-sock:/run/isymarket` | `PEY_*` desde el entorno |
 | `builder` | `python3 -I -B builder/isymarket_builder.py` | **ninguna** (`network_mode: none`) | igual que `api`, pids 32, 768 MiB, 1 CPU, `/tmp` tmpfs 64 MiB | `builder-sock:/run/isymarket` | ninguno |
 
-Ningún servicio usa `unconfined`. La API construye sitios por el socket
-`/run/isymarket/builder.sock` (`ISYMARKET_BUILDER_SOCKET`); si el constructor no responde,
-publicar devuelve `422 BUILD_FAILED` y los archivos publicados antes no se tocan.
+La API compila los sitios con DocumentIR en el propio proceso. Para sitios antiguos sin documento,
+Compose usa el constructor WebBench por el socket `/run/isymarket/builder.sock`.
+Si ese constructor falla, la publicación de esa versión devuelve `422 BUILD_FAILED`.
+
+Para una demo local, activa `ISYMARKET_DEV_SIGNUP=1` y `PEY_MODE=fixture`. La API genera una
+clave temporal para las confirmaciones simuladas cuando el secreto está vacío. Configura
+`PEY_ACCOUNT_OWNER_HANDLE` con el identificador del comerciante de prueba para usar su cuenta.
+La portada acepta `ISYMARKET_DEMO_STORE_SLUG` para elegir una tienda publicada y
+`ISYMARKET_VIDEO_URL` para su video. `ISYMARKET_VIDEO_EMBED=1` indica un reproductor externo.
 
 Otras variables: `ISYMARKET_HOSTING=local|netlify-mock` (por defecto `local`; `netlify-mock` es una
 simulación sin red, sólo para pruebas) y el asistente de sitios `ISYMARKET_LLM=off|fixture|claude`
@@ -41,20 +47,20 @@ git y por `.dockerignore`), nunca en la imagen.
 
 ## Contenedor único
 
-`docker run … isymarket:dev` sin constructor: el mercado, los pagos y el MCP funcionan; publicar
-sitios y los runs del worker fallan cerrado (`sandbox=unavailable builder=local-bwrap` en el arranque),
-porque `bwrap` no puede crear espacios de nombres bajo el perfil por defecto de Docker. No relajes el
-perfil para arreglarlo: usa el constructor (ADR-0003).
+La imagen incluye el catálogo de plantillas y publica con el compilador nativo. Con el perfil
+predeterminado de Docker, los runs del worker que requieren espacios de nombres de `bwrap` fallan.
+Usa el sidecar de Compose si necesitas WebBench para un sitio antiguo (ADR-0003).
 
 ## Sin Docker
 
 `bun run src/api/main.ts` en un host con `bwrap` (Ubuntu 24.04: `apt install bubblewrap`) y
-`python3`: el arranque dice `sandbox=ok builder=local-bwrap` y cada build corre en `bwrap`.
+`python3` permite ejecutar los trabajos que requieren el sandbox local. Los sitios con
+DocumentIR usan el compilador nativo también en este modo.
 
 ## Verificación
 
 ```
-bun run scripts/docker_smoke.ts isymarket:dev    # 23 comprobaciones: A defaults, B fail-closed, C sidecar
+bun run scripts/docker_smoke.ts isymarket:dev    # configuración por defecto, caja simulada, publicación y sidecar
 scripts/security_evidence.sh evidence/security/<fecha>
 ```
 

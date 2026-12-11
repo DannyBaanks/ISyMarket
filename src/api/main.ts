@@ -24,7 +24,7 @@ const devSignup = process.env.ISYMARKET_DEV_SIGNUP === "1";
 
 const mode = (process.env.PEY_MODE ?? "off") as PaymentsMode;
 if (!["off", "fixture", "live"].includes(mode)) throw new Error("PEY_MODE must be off, fixture or live");
-const webhookSecret = process.env.PEY_WEBHOOK_SECRET ?? (mode === "fixture" ? "whsec_" + Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64") : "");
+const webhookSecret = process.env.PEY_WEBHOOK_SECRET || (mode === "fixture" ? "whsec_" + Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64") : "");
 if (mode === "live" && (!process.env.PEY_API_KEY || !webhookSecret.startsWith("whsec_"))) throw new Error("live mode needs PEY_API_KEY and PEY_WEBHOOK_SECRET");
 const payments: PaymentsConfig = {
   mode,

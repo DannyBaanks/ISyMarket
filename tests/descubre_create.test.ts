@@ -28,8 +28,8 @@ function setup() {
     signup: true,
     createUser: async () => {
       users++;
-      const u = await call("POST", "/v1/users", { handle: `comerciante_${users}_${Math.random().toString(36).slice(2, 6)}`, name: "Doña Lupe" }, null);
-      return { handle: u.user.handle, name: u.user.name, token: u.token };
+      const u = await call("POST", "/v1/users", { handle: `comerciante_${users}_${Math.random().toString(36).slice(2, 6)}`, display_name: "Doña Lupe" }, null);
+      return { handle: u.user.handle, name: u.user.display_name, token: u.token };
     },
     provider: { display_name: "Quesos Doña Lupe", kind: "HUMAN", capabilities: ["commerce"] },
     makeSlug: () => `quesos-dona-lupe-${Math.random().toString(36).slice(2, 6)}`,
@@ -59,6 +59,8 @@ describe("alta del wizard idempotente (B1)", () => {
     const sites = list(await s.sitesOf(r.account!.token));
     expect(sites).toHaveLength(1);
     expect(sites[0].id).toBe(r.siteId);
+    expect(r.account?.name).toBe("Doña Lupe");
+    expect((await s.h.client(r.account!.token).call("GET", "/v1/me")).json.user.display_name).toBe("Doña Lupe");
     expect(s.users()).toBe(1);
   });
 

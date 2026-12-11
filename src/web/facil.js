@@ -182,9 +182,9 @@ async function ensureServerAccount() {
   if (state.account?.token && state.account?.providerId) return state.account;
   if (!state.config.dev_signup) return null;
   const suffix = Math.random().toString(36).slice(2, 7);
-  const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, name: state.draft.name || "Mi Negocio" }, null);
+  const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, display_name: state.draft.name || "Mi Negocio" }, null);
   const prov = await api("POST", "/v1/providers", { display_name: state.draft.name || "Mi Negocio", kind: "HUMAN", capabilities: ["commerce"] }, u.token);
-  state.account = { handle: u.user.handle, name: u.user.name, token: u.token, providerId: prov.id };
+  state.account = { handle: u.user.handle, name: u.user.display_name, token: u.token, providerId: prov.id };
   saveLocalState();
   return state.account;
 }

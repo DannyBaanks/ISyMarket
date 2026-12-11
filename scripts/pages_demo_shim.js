@@ -172,15 +172,15 @@
     if (p === "/v1/users" && method === "POST") {
       const handle = String(body.handle || "comercio_" + Math.floor(Math.random() * 900 + 100)).toLowerCase().replace(/[^a-z0-9_-]/g, "");
       if (!state.users[handle]) {
-        state.users[handle] = { id: rnd("usr"), handle, token: "ism_demo_" + handle + "_" + Math.random().toString(36).slice(2, 8) };
+        state.users[handle] = { id: rnd("usr"), handle, display_name: body.display_name || handle, token: "ism_demo_" + handle + "_" + Math.random().toString(36).slice(2, 8) };
         save(state);
       }
       const user = state.users[handle];
-      return jsonRes({ user: { id: user.id, handle: user.handle }, token: user.token }, 201);
+      return jsonRes({ user: { id: user.id, handle: user.handle, display_name: user.display_name || user.handle }, token: user.token }, 201);
     }
     if (p === "/v1/me") {
       const provs = state.providers.filter((x) => x.user_id === me.id);
-      return jsonRes({ user: { id: me.id, handle: me.handle }, providers: provs });
+      return jsonRes({ user: { id: me.id, handle: me.handle, display_name: me.display_name || me.handle }, providers: provs });
     }
 
     // Marketplace tasks & services
@@ -419,11 +419,16 @@
       const subtotal = items.reduce((a, b) => a + b.line_cents, 0);
       const isDel = body.delivery?.mode === "DELIVERY" || body.fulfillment === "DELIVERY";
       const shipping = isDel ? 2500 : 0;
+      const tip = body.tip_cents === "" ? 0 : body.tip_cents ?? 0;
+      const total = subtotal + shipping + tip;
+      if (!Number.isSafeInteger(tip) || tip < 0 || total > 5_000_000) {
+        return jsonRes({ error: { code: "INVALID_REQUEST", message: "Revisa el importe de la propina y el total del pedido." } }, 400);
+      }
       const oid = rnd("ord");
       const order = {
         id: oid, site_id: s.id, status: "OPEN", currency: "MXN",
         delivery: { mode: isDel ? "DELIVERY" : "PICKUP", address: body.delivery?.address || body.address || "", pickup_address: s.spec.contact?.address || "" },
-        subtotal_cents: subtotal, shipping_cents: shipping, total_cents: subtotal + shipping,
+        subtotal_cents: subtotal, shipping_cents: shipping, tip_cents: tip, total_cents: total,
         items, store: { slug: s.slug, name: s.spec.name, site_url: u("s/tacos-lupe/") },
         payment: null, created_at: nowIso(),
       };

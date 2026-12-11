@@ -5,7 +5,7 @@
 // El aviso de privacidad es la página /privacidad del repositorio (PR #23); los Términos
 // todavía no tienen texto aprobado y se muestran como pendientes, nunca como aprobados.
 
-export const CONSENT_VERSION = "2026-12-10";
+export const CONSENT_VERSION = "2026-12-11";
 const CONSENT_KEY = "ism.consent";
 const COOKIE_KEY = "ism.cookies";
 const COOKIE_DEFAULTS = { essential: true, analytics: false, media: false };
@@ -36,9 +36,8 @@ const LEGAL = {
     title: "Términos de uso",
     intro: "El texto definitivo está pendiente de aprobación. Este espacio queda preparado para incorporarlo; el resumen de abajo es de trabajo y no sustituye al documento aprobado.",
     points: [
-      "La demo usa cuentas ficticias y no pide datos personales ni bancarios.",
-      "Los cobros CoDi se muestran en modo de prueba: son sintéticos y no mueven dinero.",
-      "El entorno sirve para ensayar y revisar; no es una oferta comercial.",
+      "Consulta el modo de pagos antes de confirmar un cobro. En modo real, autorizar un pago en tu banco puede mover dinero.",
+      "En modo de prueba los cobros son simulados. Si los cobros están desactivados, el servidor no puede generarlos.",
     ],
   },
 };
@@ -69,10 +68,10 @@ export function openLegal(kind, draft, onSave) {
   const body = [];
   if (kind === "cookies") {
     body.push(
-      h("p", { class: "legal-lead" }, "Las cookies indispensables guardan tu aceptación y el modo de prueba. Las opcionales están apagadas hasta que las elijas y no cargan contenido de terceros."),
+      h("p", { class: "legal-lead" }, "El almacenamiento indispensable guarda tu aceptación. Las opcionales están apagadas hasta que las elijas y no cargan contenido de terceros."),
       h("div", { class: "cookie-list" },
-        cookieToggle(prefs, "essential", "Indispensables", "Aceptación de avisos y modo de prueba. Siempre activas.", true),
-        cookieToggle(prefs, "analytics", "Opcionales: medición", "Nos dirían cómo se usa la demo. Hoy no hay ninguna activa."),
+        cookieToggle(prefs, "essential", "Indispensables", "Guardan tu aceptación de los avisos. Siempre activas.", true),
+        cookieToggle(prefs, "analytics", "Opcionales: medición", "Nos dirían cómo se usa ISyMarket. Hoy no hay ninguna activa."),
         cookieToggle(prefs, "media", "Opcionales: video", "Permiten cargar el reproductor del comercial cuando exista.")));
   } else {
     const doc = LEGAL[kind];
@@ -110,19 +109,36 @@ export function showConsent(onAccept) {
     onAccept?.();
   });
   const cookieRow = (key, label, text, locked) => cookieToggle(draft, key, label, text, locked);
+  const modeLabel = h("p", { class: "consent-kicker" }, "ISyMarket");
+  const modeDescription = h("p", { class: "consent-lead" }, "Comprueba el modo de pagos antes de confirmar un cobro.");
+  // La página de inicio y los enlaces directos comparten la misma fuente pública de verdad.
+  // Mientras se carga, conserva un aviso válido también para servidores de cobro real.
+  fetch("/v1/config").then(async (response) => {
+    if (!response.ok) return;
+    const { payments_mode } = await response.json();
+    const modes = {
+      fixture: ["Modo prueba", "Los cobros son simulados y no mueven dinero."],
+      live: ["Cobros reales", "Autorizar un pago en tu banco puede mover dinero."],
+      off: ["Cobros desactivados", "Este servidor no puede generar cobros."],
+    };
+    if (!Object.hasOwn(modes, payments_mode)) return;
+    const [label, description] = modes[payments_mode];
+    modeLabel.textContent = "ISyMarket · " + label;
+    modeDescription.textContent = description;
+  }).catch(() => {});
   const layer = h("div", { class: "consent-layer", id: "consent-layer", role: "dialog", "aria-modal": "true", "aria-labelledby": "consent-title" },
     h("div", { class: "consent-card" },
       h("div", { class: "consent-body" },
-        h("p", { class: "consent-kicker" }, "ISyMarket · modo prueba"),
+        modeLabel,
         h("h2", { id: "consent-title", tabindex: "-1" }, "Antes de entrar"),
-        h("p", { class: "consent-lead" }, "Esta es una demostración. Revisa los avisos, acepta los términos y elige tus cookies."),
+        modeDescription,
         h("div", { class: "consent-links" },
           h("button", { type: "button", class: "consent-link", onclick: () => openLegal("terms") }, "Términos"),
           h("a", { class: "consent-link", href: "/privacidad", target: "_blank", rel: "noopener" }, "Aviso de privacidad"),
           h("button", { type: "button", class: "consent-link", onclick: () => openLegal("cookies", draft) }, "Preferencias de cookies")),
         h("div", { class: "cookie-list consent-cookies" },
-          cookieRow("essential", "Indispensables", "Aceptación de avisos y modo de prueba. Siempre activas.", true),
-          cookieRow("analytics", "Opcionales: medición", "Nos dirían cómo se usa la demo. Hoy no hay ninguna activa.", false),
+          cookieRow("essential", "Indispensables", "Guardan tu aceptación de los avisos. Siempre activas.", true),
+          cookieRow("analytics", "Opcionales: medición", "Nos dirían cómo se usa ISyMarket. Hoy no hay ninguna activa.", false),
           cookieRow("media", "Opcionales: video", "Permiten cargar el reproductor del comercial cuando exista.", false)),
         h("p", { class: "consent-note" }, "Puedes cambiar las cookies después desde «Preferencias de privacidad»."),
         h("p", { class: "consent-pending" }, "Los Términos definitivos están pendientes de aprobación. El Aviso de privacidad se lee en su página.")),

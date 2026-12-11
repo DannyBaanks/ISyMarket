@@ -37,6 +37,7 @@ const commonAssetRewrites = (s: string) =>
     .replaceAll('src="/studio.js"', 'src="./studio.js"')
     .replaceAll('src="/tienda.js"', 'src="./tienda.js"')
     .replaceAll('href="/facil"', 'href="./facil.html"')
+    .replaceAll('href="/descubre"', 'href="./descubre.html"')
     .replaceAll('href="/studio"', 'href="./studio.html"')
     .replaceAll('href="/privacidad"', 'href="./privacidad.html"')
     .replaceAll('href="/privacidad.css"', 'href="./privacidad.css"')
@@ -103,6 +104,8 @@ rewriteFile("studio.js", (s) =>
 // 4. tienda.js: support ?slug= and ?order= query parameters on GitHub Pages
 rewriteFile("tienda.js", (s) =>
   s
+    .replaceAll('href: "/"', 'href: "./"')
+    .replaceAll('`/tienda/${encodeURIComponent(o.store.slug)}`', '`./tienda.html?slug=${encodeURIComponent(o.store.slug)}`')
     .replace(
       'location.assign("/pedido/" + encodeURIComponent(r.order.id))',
       'location.assign("./tienda.html?order=" + encodeURIComponent(r.order.id))',
