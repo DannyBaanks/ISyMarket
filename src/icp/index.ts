@@ -9,3 +9,4 @@ export * from "./fixture";
 export * from "./qemu_backend";
 export * from "./broker";
 export * from "./llama_runtime";
+export * from "./config";
