@@ -8,6 +8,7 @@ import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
 import { pinPaymentsMode, type PaymentsConfig } from "../src/payments/payments";
+import { acceptDemoNotice } from "./ui_accept_demo_notice";
 
 const out = process.argv[2] ?? join(import.meta.dir, "../evidence/phase2_ui");
 mkdirSync(out, { recursive: true });
@@ -46,6 +47,7 @@ try {
     localStorage.setItem("ism.current", "cafeteria_luna");
   }, [buyer.token, buyer.user.id]);
   await page.reload();
+  await acceptDemoNotice(page);
   await page.getByText("MODO PRUEBA").first().waitFor();
   await page.click('nav button[data-view="contracts"]');
   await page.click(".card.click");

@@ -53,6 +53,12 @@ export interface AppOptions {
   publicUrl?: string | null;
   /** PeyHost CORS allowlist for public storefront/order checkout routes ONLY (e.g. https://shop.netlify.app or https://*.netlify.app). */
   corsOrigins?: string[];
+  /** Demo only: slug of the published storefront that «Comprar» opens from the cover. Unset = the live market. */
+  demoStoreSlug?: string | null;
+  /** Demo/cover video: URL of the commercial or an official embeddable player. Unset = no button. */
+  videoUrl?: string | null;
+  /** True when videoUrl points to a third-party player (YouTube/Vimeo): needs the optional media cookie. */
+  videoEmbed?: boolean;
   /** Where published site versions are deployed (default: served by ISyMarket itself). */
   hosting?: HostingProvider;
   /** Site assistant (D2): proposes a site spec from a description. null/undefined = disabled. */
@@ -172,7 +178,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock } }), false);
+r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -431,7 +437,7 @@ export function buildWebCsp(frameAncestors?: string[]): string {
     const t = String(a ?? "").trim();
     if (t === "'self'" || SAFE_FRAME_ANCESTOR_RE.test(t)) valid.add(t);
   }
-  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
+  return `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'self'; frame-ancestors ${[...valid].join(" ")}`;
 }
 
 const json = (status: number, data: unknown) =>

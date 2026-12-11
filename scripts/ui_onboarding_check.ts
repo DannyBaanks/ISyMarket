@@ -10,6 +10,7 @@ import { chromium } from "playwright-core";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixtureSiteModel } from "../src/commerce/assistant";
+import { acceptDemoNotice } from "./ui_accept_demo_notice";
 
 const out = process.argv[2] ?? join(import.meta.dir, "../evidence/phase4_onboarding");
 mkdirSync(out, { recursive: true });
@@ -48,6 +49,7 @@ try {
   };
   watch(page);
   await page.goto(base + "/");
+  await acceptDemoNotice(page);
   await page.locator("nav.main").getByRole("button", { name: "Mi negocio" }).click();
 
   // 1. describe -> proposal fills the form

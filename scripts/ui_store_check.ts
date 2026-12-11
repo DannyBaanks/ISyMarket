@@ -11,6 +11,7 @@ import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
 import { pinPaymentsMode, type PaymentsConfig } from "../src/payments/payments";
+import { acceptDemoNotice } from "./ui_accept_demo_notice";
 
 const out = process.argv[2] ?? join(import.meta.dir, "../evidence/phase4_ui");
 mkdirSync(out, { recursive: true });
@@ -75,6 +76,7 @@ try {
   // 2. buy link (top navigation by user activation) -> store page
   await buy.click();
   await page.waitForURL(new RegExp(`/tienda/${slug}`));
+  await acceptDemoNotice(page);
   await page.getByText("Taco al pastor").waitFor();
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();

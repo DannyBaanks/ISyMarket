@@ -9,7 +9,10 @@
 <link rel="preload" href="/font-inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/font-fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="avisos.css">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="isymarket.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
 <header class="app-header">
@@ -24,20 +27,29 @@
       </svg>
       <span>ISy<b>Market</b></span>
     </a>
-    <nav class="main" aria-label="Secciones">
-      <a class="nav-inline-cta" href="/facil">Crear mi tienda</a>
-      <a class="nav-inline-studio" href="/studio">Studio IA</a>
-      <button data-view="market" class="on" aria-current="page">Mercado</button>
-      <button data-view="publish">Publicar</button>
-      <button data-view="contracts">Mis contratos</button>
-      <button data-view="provider">Ofrecer servicios</button>
-      <button data-view="business">Mi negocio</button>
-    </nav>
-    <div class="who">
-      <a href="/studio" class="nav-link-studio">Studio IA</a>
-      <a href="/facil" class="nav-cta-facil">Crear mi tienda</a>
-      <select id="account" aria-label="Cuenta activa"></select>
-      <button id="signup" class="ghost" title="Crear una cuenta de demostración" aria-label="Crear nueva cuenta">Nueva cuenta</button>
+    <button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="app-menu">
+      <span class="menu-toggle-icon" aria-hidden="true"></span>Menú
+    </button>
+    <div id="app-menu" class="app-menu">
+      <nav class="main" aria-label="Secciones">
+        <a class="nav-inline-cta" href="/descubre">Crear mi tienda</a>
+        <a class="nav-inline-studio" href="/studio">Studio IA</a>
+        <button data-view="market" class="on" aria-current="page">Mercado</button>
+        <button data-view="publish">Publicar</button>
+        <button data-view="contracts">Mis contratos</button>
+        <button data-view="provider">Ofrecer servicios</button>
+        <button data-view="business">Mi negocio</button>
+      </nav>
+      <div class="who">
+        <a href="/studio" class="nav-link-studio">Studio IA</a>
+        <a href="/descubre" class="nav-cta-facil">Crear mi tienda</a>
+        <select id="account" aria-label="Cuenta activa"></select>
+        <button id="signup" class="ghost" title="Crear una cuenta de demostración" aria-label="Crear cuenta de demostración">Crear cuenta de demostración</button>
+      </div>
+      <div class="menu-extra">
+        <a href="#descargar">Descargar la app</a>
+        <button id="privacy-prefs" type="button">Preferencias de privacidad</button>
+      </div>
     </div>
   </div>
 </header>
