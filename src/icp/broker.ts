@@ -106,6 +106,8 @@ export interface BrokerOptions {
   maxOutputTokens?: number; // broker-wide ceiling, on top of each lease
   /** SQLite file for durable outcomes (ADR 0006). Omitted => memory only, as before. */
   journal?: string;
+  /** Admission cap per tenant, counted across leases (queued calls included). Over the cap => busy (no spend). */
+  maxTenantConcurrency?: number;
 }
 
 const deny = (reason: BrokerDenyReason): BrokerDeny => ({ ok: false, reason });
@@ -190,6 +192,7 @@ export class InferenceBroker {
   readonly stats = { calls: 0, runtime_calls: 0, busy: 0, max_in_flight: 0, crashes: 0 };
 
   private db?: Database;
+  private tenantSlots = new Map<string, number>();
 
   constructor(private readonly o: BrokerOptions) {
     this.clock = o.clock ?? Date.now;
@@ -422,6 +425,27 @@ export class InferenceBroker {
   }
 
   private async execute(
+    s: LeaseState,
+    req: { input: string; max_output_tokens: number },
+    abort: AbortController,
+    digest: string,
+  ): Promise<BrokerReply> {
+    // Tenant admission: check and reserve in one synchronous step (single-threaded event loop => atomic).
+    const tenant = s.lease.tenant_id;
+    const cap = this.o.maxTenantConcurrency;
+    const held = this.tenantSlots.get(tenant) ?? 0;
+    if (cap !== undefined && held >= cap) return deny("busy");
+    this.tenantSlots.set(tenant, held + 1);
+    try {
+      return await this.executeAdmitted(s, req, abort, digest);
+    } finally {
+      const n = (this.tenantSlots.get(tenant) ?? 1) - 1;
+      if (n <= 0) this.tenantSlots.delete(tenant);
+      else this.tenantSlots.set(tenant, n);
+    }
+  }
+
+  private async executeAdmitted(
     s: LeaseState,
     req: { input: string; max_output_tokens: number },
     abort: AbortController,

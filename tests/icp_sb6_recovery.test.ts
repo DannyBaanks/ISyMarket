@@ -206,3 +206,45 @@ describe("SB6 recovery: bounded, rate limited, never a storm", () => {
     expect(maxTransport).toBeLessThanOrEqual(6);
   });
 });
+
+describe("SB6 tenant admission (ChatGPT review: cap per tenant in the broker)", () => {
+  class TenantProbe extends FakeRuntime {
+    cur = new Map<string, number>();
+    max = new Map<string, number>();
+    override async generate(c: Parameters<FakeRuntime["generate"]>[0]) {
+      const t = c.tenant_id;
+      const n = (this.cur.get(t) ?? 0) + 1;
+      this.cur.set(t, n);
+      this.max.set(t, Math.max(this.max.get(t) ?? 0, n));
+      try {
+        return await super.generate(c);
+      } finally {
+        this.cur.set(t, (this.cur.get(t) ?? 1) - 1);
+      }
+    }
+  }
+
+  test("200 clients over 4 tenants, cap 4 per tenant: never more than 4 admitted per tenant, no duplicate execution, status stays readable", async () => {
+    const probe = new TenantProbe([MODEL], "sha256:" + "c".repeat(64), "slow", 3);
+    const b = new InferenceBroker({ runtime: probe, clock: () => 1_000, maxConcurrency: 16, maxQueue: 1000, maxTenantConcurrency: 4 });
+    // One hog tenant with 150 clients, three small ones with 50 in total: without the cap the hog takes every slot.
+    const tenants = ["hog", "t-b", "t-c", "t-d"];
+    const leases: { id: string; tenant: string }[] = [];
+    const outs: BrokerReply[] = [];
+    await Promise.all(
+      Array.from({ length: 200 }, async (_, i) => {
+        const tenant = i < 150 ? "hog" : tenants[1 + (i % 3)]!;
+        const id = b.issueLease({ ...spec(), tenant_id: tenant }, LIM).lease_id;
+        leases.push({ id, tenant });
+        const rec = new SessionRecovery(wire(b), { baseMs: 1, capMs: 5, maxAttempts: 2000, windowMs: 120_000, bucketCapacity: 100_000, bucketRefillPerSec: 100_000 });
+        outs.push(await rec.call(tenant, id, req("tenant storm " + i)));
+      }),
+    );
+    expect(outs.every((o) => o.ok)).toBe(true);
+    for (const t of tenants) expect(probe.max.get(t) ?? 0).toBeLessThanOrEqual(4);
+    expect(probe.max.get("hog") ?? 0).toBeGreaterThan(0);
+    expect(probe.calls).toBe(200);
+    for (const l of leases) expect(b.usage(l.id).runtime_calls).toBe(1);
+    expect(await b.status(leases[0]!.id, req("tenant storm 0"))).toBe("FINISHED");
+  });
+});

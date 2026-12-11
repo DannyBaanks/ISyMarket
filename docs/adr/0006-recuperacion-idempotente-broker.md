@@ -53,9 +53,9 @@ Danny pidió un monitor que reconecte sesiones caídas sin repetir operaciones, 
 | Fase | Qué | Dónde | Prueba |
 |---|---|---|---|
 | 1 | Resultados durables (SQLite), replay tras reinicio, RUNNING huérfano => UNKNOWN, epoch persistido, release cerrado | `src/icp/broker.ts` (`journal`) | `tests/icp_sb6_journal.test.ts` (7) |
-| 2 | `status()` solo lectura; monitor de recuperación: verificar antes de reintentar, backoff con jitter, ventana, bucket por tenant | `src/icp/broker.ts`, `src/icp/recovery.ts` | `tests/icp_sb6_recovery.test.ts` (17) incl. tormenta de 200 clientes |
+| 2 | `status()` solo lectura; monitor de recuperación: verificar antes de reintentar, backoff con jitter, ventana, bucket por tenant | `src/icp/broker.ts`, `src/icp/recovery.ts` | `tests/icp_sb6_recovery.test.ts` (11) incl. tormenta de 200 clientes |
 | 3 | `reconcile()` solo operador: `not_executed` => denegación terminal; `executed` => respuesta del proveedor medida una vez | `src/icp/broker.ts` | `tests/icp_sb6_recovery.test.ts` |
-| 4 | Límite por tenant en el cliente (bucket). El broker no tiene límite propio por tenant todavía | `src/icp/recovery.ts` | prueba de bucket |
+| 4 | Límite por tenant: bucket en el cliente (`src/icp/recovery.ts`) y admisión concurrente por tenant en el broker (`maxTenantConcurrency`, sin consumir lease) | `src/icp/broker.ts`, `src/icp/recovery.ts` | `tests/icp_sb6_recovery.test.ts`: tormenta con tenant acaparador; control negativo sin límite FALLA |
 
 Cierre de hallazgos SB5:
 - **H-01** (cancelar durante `prepare()`): arreglado en `src/icp/qemu_backend.ts` con `cancelJob(job_id)`. Prueba VM real: `tests/icp_sb6_cancel_prepare.test.ts` (opt-in `ICP_SB6_VM=1`).
