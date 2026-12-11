@@ -36,6 +36,8 @@ const payments: PaymentsConfig = {
   qrExpirationS: Math.max(360, Number(process.env.PEY_QR_EXPIRATION_S ?? 900)),
 };
 pinPaymentsMode(db, mode);
+// SB7: the ICP route is opt-in and refuses to start until a SANDBOXED runtime is wired (none is today).
+if (process.env.ISYMARKET_ICP_ENABLE === "1") throw new Error("ISYMARKET_ICP_ENABLE=1: no sandboxed inference runtime is wired (SB7); refusing to start");
 const orphans = reapOrphanRuns(db);
 if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
