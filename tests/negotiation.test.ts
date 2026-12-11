@@ -193,6 +193,8 @@ test("preparación: PREPARING -> READY -> DELIVERED sólo con pago confirmado y 
   expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "PREPARING" })).status).toBe(201);
   expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "PREPARING" })).json.unchanged).toBe(true);
   expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "READY" })).status).toBe(201);
+  expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "PREPARING" })).status).toBe(409);
+  expect((await buyerCall(env, "GET", `/v1/orders/${o.id}`, o.token)).json.fulfillment).toBe("READY");
   expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "DELIVERED" })).status).toBe(201);
   expect((await s.merchant.call("POST", `/v1/orders/${o.id}/fulfillment`, { status: "READY" })).status).toBe(409); // entregado no retrocede
   const v = await buyerCall(env, "GET", `/v1/orders/${o.id}`, o.token);

@@ -121,6 +121,14 @@ POST /v1/orders/{orderId}/pay
   «Confirmado por el banco» solo cuando `payment.status` llega a `CONFIRMED`.
   Un abono NO liquidado deja el pedido `OPEN` con `balance_cents` actualizado.
 
+### 8. Recibo al liquidar el pedido
+
+`GET /v1/orders/{orderId}/receipt` devuelve el recibo y su `receipt_sha256`. Si hubo varios
+abonos, `receipt.settlements` enumera las transacciones acreditadas en el orden en que se
+asentaron, con su importe en centavos, fecha y método. El desglose forma parte del hash.
+`receipt.pey` identifica el pago que liquidó el saldo, incluso si su confirmación llegó después
+de emitir otro QR. Los recibos de un solo pago conservan su formato y hash anteriores.
+
 ## Estados que pueden aparecer en la ficha del pedido
 
 | Estado | paid_cents | balance_cents | Qué se muestra |
