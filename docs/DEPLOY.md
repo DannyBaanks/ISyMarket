@@ -42,6 +42,15 @@ la IP es la entrada **más a la derecha** de `X-Forwarded-For`, la que añade el
 izquierda lo controla el cliente. No lo actives si no hay un proxy tuyo delante. Variables de Pey: `docs/PAYMENTS.md`. Secretos en `.env` (ignorado por
 git y por `.dockerignore`), nunca en la imagen.
 
+Ancla de auditoría (F07): al arrancar se crea, si no existe, la clave Ed25519 `audit-anchor.key` (modo 0600,
+`ISYMARKET_AUDIT_KEY_FILE`). La cabeza de la cadena se escribe en `audit-anchors.jsonl`
+(`ISYMARKET_AUDIT_ANCHOR_FILE`, `off` para desactivarlo) cada `ISYMARKET_AUDIT_ANCHOR_INTERVAL_S` segundos
+(60 por defecto) y al apagar. Por defecto los dos van junto a la base. Pon la bitácora en otro almacenamiento, o
+cópiala fuera del host: si vive en el mismo disco que la base, quien edite la base también la alcanza. Guarda una
+copia de `GET /v1/audit/key` y de los recibos que devuelve `GET /v1/audit/verify`; con ellos,
+`bun run scripts/audit_anchor_check.ts --db … --pubkey … --anchors … --receipt …` revisa la base sin el servidor.
+Si una ancla deja de coincidir, el arranque escribe `AUDIT ANCHOR MISMATCH` y `verify` responde `ok: false`.
+
 ## Contenedor único
 
 `docker run … isymarket:dev` sin constructor: el mercado, los pagos, el MCP y publicar sitios (compilador

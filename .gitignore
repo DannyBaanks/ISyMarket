@@ -8,3 +8,5 @@ dist-pages/
 .env.*
 secrets/
 /.isymcp-duet
+*.key
+audit-anchors.jsonl
