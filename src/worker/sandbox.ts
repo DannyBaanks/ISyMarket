@@ -4,7 +4,8 @@
 //   - fresh user/pid/net/ipc/uts/cgroup namespaces (--unshare-all): no network, sees only its own processes
 //   - an empty root, remounted read-only; /usr read-only from the host; a size-capped /tmp tmpfs
 //   - no host home, no /etc, no project files, no database, no environment except PATH (--clearenv)
-//   - rlimits: address space, file size, open files, and NPROC=1 (no fork: no fork bomb, no helpers)
+//   - rlimits: address space, file size, open files, and NPROC=1 (no fork: no fork bomb, no helpers);
+//     inside a cgroup NPROC and TasksMax are both 8, so a helper thread is allowed and a bomb is not
 //   - killed with the parent (--die-with-parent), own session (--new-session: no TIOCSTI on our tty)
 //   - a seccomp filter (./seccomp.ts): no new namespaces, mount, ptrace, keyrings, bpf, perf,
 //     userfaultfd, io_uring, modules, kexec... (EPERM); foreign arch / x32 ABI kill the process
@@ -52,6 +53,13 @@ export interface SandboxOptions {
   seccomp?: boolean;
 }
 
+/**
+ * RLIMIT_NPROC when there is no cgroup: no fork, no threads (fork-bomb guard). Inside a cgroup
+ * runSandboxed raises it to CGROUP_TASKS_MAX and the cgroup's pids.max (TasksMax) is the guard
+ * instead, so programs that need a helper thread (uutils sort reads in a second thread) work.
+ */
+export const NPROC_NO_CGROUP = "--nproc=1";
+
 /** fd number bwrap reads the seccomp program from; runSandboxed puts the program there. */
 export const SECCOMP_FD = 3;
 
@@ -84,7 +92,7 @@ export function sandboxArgv(limits: Limits, program: readonly string[], opts: Sa
     `--as=${limits.mem_mb * 1024 * 1024}`,
     `--fsize=${opts.fileBytes ?? 1024 * 1024}`,
     "--nofile=16",
-    "--nproc=1",
+    NPROC_NO_CGROUP,
     "--core=0",
     "--",
     ...program,
@@ -184,6 +192,15 @@ async function useCgroup(mode: CgroupMode): Promise<boolean> {
   return ok;
 }
 
+/** Inside a cgroup, NPROC=1 gives way to the cgroup's task ceiling (same number, enforced by pids.max too). */
+export function withCgroupNproc(argv: readonly string[]): string[] {
+  const i = argv.indexOf(NPROC_NO_CGROUP);
+  if (i < 0 || argv.indexOf(NPROC_NO_CGROUP, i + 1) >= 0) return [...argv];
+  const out = [...argv];
+  out[i] = `--nproc=${CGROUP_TASKS_MAX}`;
+  return out;
+}
+
 export interface RunOptions {
   /** Overrides ISYMARKET_WORKER_CGROUP for this call. */
   cgroup?: CgroupMode;
@@ -201,7 +218,7 @@ export async function runSandboxed(argv: readonly string[], input: Uint8Array, l
   const cgroup = await useCgroup(opts.cgroup ?? cgroupModeFromEnv());
   const wantsSeccomp = argv.includes("--seccomp");
   if (wantsSeccomp && argv[argv.indexOf("--seccomp") + 1] !== String(SECCOMP_FD)) throw new Error(`--seccomp must read fd ${SECCOMP_FD}`);
-  const full = cgroup ? [...cgroupPrefix(limits, opts.unit ?? `isym-run-${crypto.randomUUID()}`), ...argv] : [...argv];
+  const full = cgroup ? [...cgroupPrefix(limits, opts.unit ?? `isym-run-${crypto.randomUUID()}`), ...withCgroupNproc(argv)] : [...argv];
   const fd = wantsSeccomp ? seccompFd() : null;
   let proc;
   try {

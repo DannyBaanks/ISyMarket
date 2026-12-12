@@ -3,7 +3,7 @@
 // it (negative control: proves the probe really reaches the kernel and the layer is what stops it).
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpus, loadavg } from "node:os";
-import { type CgroupMode, cgroupModeFromEnv, cgroupUsable, resetCgroupProbe, runSandboxed, sandboxArgv, type Limits } from "../src/worker/sandbox";
+import { CGROUP_TASKS_MAX, type CgroupMode, cgroupModeFromEnv, cgroupUsable, LIMIT_CEILING, NPROC_NO_CGROUP, OPERATIONS, resetCgroupProbe, runSandboxed, sandboxArgv, withCgroupNproc, type Limits } from "../src/worker/sandbox";
 import { CLONE_NS_MASK, seccompProgram } from "../src/worker/seccomp";
 
 const L: Limits = { wall_s: 8, mem_mb: 64, out_bytes: 8192 };
@@ -127,6 +127,74 @@ describe.skipIf(!CG)("per-run cgroup (systemd --user transient scope)", () => {
     expect(ctl.cgroup).toBe(false);
     // The control only proves something on a machine with free cores; under heavy load it is skipped.
     if ((loadavg()[0] ?? Infinity) < cpus().length / 2) expect(Number(out(ctl).trim())).toBeGreaterThan(0.8);
+  });
+});
+
+// A helper thread is what uutils sort (the CI runner's /usr/bin/sort) needs; NPROC=1 refuses it.
+const THREADS = `
+import threading, time
+n = 0
+def hold(): time.sleep(1)
+try:
+    while n < 64:
+        threading.Thread(target=hold, daemon=True).start(); n += 1
+except RuntimeError:
+    pass
+print(n, flush=True)
+`;
+
+describe("NPROC vs TasksMax", () => {
+  test("withCgroupNproc swaps only the prlimit NPROC=1 for the cgroup ceiling", () => {
+    const argv = sandboxArgv(L, ["/usr/bin/true"]);
+    expect(argv.filter((a) => a === NPROC_NO_CGROUP)).toHaveLength(1);
+    const w = withCgroupNproc(argv);
+    expect(w).not.toContain(NPROC_NO_CGROUP);
+    expect(w).toContain(`--nproc=${CGROUP_TASKS_MAX}`);
+    expect(w.length).toBe(argv.length);
+  });
+
+  test("without a cgroup: no extra thread at all (control, the uutils sort failure mode)", async () => {
+    const r = await runPy(THREADS, true, "off");
+    expect(r.cgroup).toBe(false);
+    expect(out(r).trim()).toBe("0");
+  });
+
+  test.skipIf(!CG)("inside a cgroup: helper threads work, and the task ceiling still caps a bomb", async () => {
+    const r = await runPy(THREADS, true, "auto");
+    expect(r.cgroup).toBe(true);
+    const n = Number(out(r).trim());
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThan(CGROUP_TASKS_MAX); // main thread + bwrap pid 1 take two of the eight
+  });
+
+  test.skipIf(!CG)("sort_lines (the real /usr/bin/sort, uutils on the CI runner) succeeds inside a cgroup", async () => {
+    const input = new TextEncoder().encode(Array.from({ length: 5000 }, (_, i) => `l${(i * 7919) % 5000}`).join("\n") + "\n");
+    const r = await runSandboxed(sandboxArgv(LIMIT_CEILING, OPERATIONS.sort_lines), input, LIMIT_CEILING, undefined, { cgroup: "auto" });
+    expect(`${r.status} ${r.stderrTail}`).toBe("SUCCEEDED ");
+    const lines = out(r).trim().split("\n");
+    expect(lines).toHaveLength(5000);
+    expect(lines).toEqual([...lines].sort());
+  });
+
+  test.skipIf(!CG)("fork bomb inside a cgroup: tasks never pass TasksMax, the run is killed at wall time, the scope is gone", async () => {
+    const unit = `isym-run-bomb-${crypto.randomUUID()}.scope`;
+    const lim: Limits = { wall_s: 3, mem_mb: 64, out_bytes: 4096 };
+    // The parent spins on a builtin (no fork) so the bomb keeps pushing against the ceiling until the wall time.
+    const run = runSandboxed(sandboxArgv(lim, ["/usr/bin/bash", "--norc", "--noprofile", "-c", ":(){ :|:& };: 2>/dev/null; while :; do :; done"]), new Uint8Array(), lim, undefined, { cgroup: "auto", unit });
+    let peak = 0;
+    let done = false;
+    run.finally(() => (done = true));
+    while (!done) {
+      const m = /TasksCurrent=(\d+)/.exec(await shell("systemctl", "--user", "show", unit, "-p", "TasksCurrent"));
+      if (m) peak = Math.max(peak, Number(m[1]));
+      await Bun.sleep(100);
+    }
+    const r = await run;
+    expect(r.cgroup).toBe(true);
+    expect(r.status).toBe("TIMEOUT");
+    expect(peak).toBeGreaterThan(2); // the bomb really forked
+    expect(peak).toBeLessThanOrEqual(CGROUP_TASKS_MAX);
+    expect((await shell("systemctl", "--user", "show", unit, "-p", "LoadState")).trim()).toBe("LoadState=not-found");
   });
 });
 

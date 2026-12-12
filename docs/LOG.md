@@ -374,5 +374,19 @@ vivieron solo en variables de entorno fuera del repo.
 
 **Limitaciones**
 - seccomp sólo x86_64. El cgroup depende de systemd --user (en CI puede no haberlo: esas pruebas se saltan y `auto` corre sin cgroup). La imagen Docker sigue sin bwrap (falla cerrado).
-- Visto en CI, previo a este cambio y ajeno al filtro: en el runner `/usr/bin/sort` es uutils (Rust) y abre un hilo; con `NPROC=1` falla con EAGAIN. La operación `sort_lines` no funciona en hosts con uutils coreutils. Queda abierto (opciones: `TasksMax` del cgroup en vez de `NPROC=1` cuando hay cgroup, o fijar GNU sort).
+- Visto en CI, previo a este cambio y ajeno al filtro: en el runner `/usr/bin/sort` es uutils (Rust) y abre un hilo; con `NPROC=1` falla con EAGAIN. La operación `sort_lines` no funcionaba en hosts con uutils coreutils. Cerrado en la entrada siguiente.
+
+## 2026-12-11 — Worker: `sort_lines` con uutils (TasksMax del cgroup en vez de NPROC=1)
+
+**Problema**
+- `sort` de uutils (Rust; el del runner de CI) lee en un segundo hilo. Con `NPROC=1` el hilo no se crea (EAGAIN) y `sort_lines` fallaba.
+
+**Cambio**
+- Dentro de un cgroup, `runSandboxed` sube `NPROC` a `CGROUP_TASKS_MAX` (8); el tope lo pone también `pids.max` (`TasksMax=8`). Sin cgroup sigue `NPROC=1`.
+
+**Verificado** (`tests/worker_seccomp_cgroup.test.ts`)
+- Control sin cgroup: python no puede crear ni un hilo (0), el mismo modo de fallo que uutils `sort`.
+- Con cgroup: crea hilos y se queda por debajo de 8; `sort_lines` ordena 5000 líneas (en CI con uutils, que es la regresión real).
+- Fork bomb con cgroup y el padre vivo: `TasksCurrent` máximo observado entre 3 y 8, muerte por tiempo (`TIMEOUT`) y scope `not-found` después. La prueba vieja de bomba fija `cgroup: off` porque prueba `NPROC=1`.
+- Suite: 354 pass, 3 fail con carga ~10 (timeouts, `site_versions` pasa sola en 0.4 s; ver fallo isymem 3122).
 

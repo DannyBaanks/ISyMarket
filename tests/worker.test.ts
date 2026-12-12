@@ -67,7 +67,8 @@ describe("sandbox isolation probes (bash builtins only: the profile forbids fork
 
   test("fork bomb dies on NPROC=1 without touching the host", async () => {
     const t0 = Date.now();
-    const r = await probe(":(){ :|:& };:");
+    // NPROC=1 is the no-cgroup guard (inside a cgroup, TasksMax is: worker_seccomp_cgroup.test.ts).
+    const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/bash", "--norc", "--noprofile", "-c", ":(){ :|:& };:"]), new Uint8Array(), L, undefined, { cgroup: "off" });
     expect(r.status).not.toBe("SUCCEEDED");
     expect(Date.now() - t0).toBeLessThan(L.wall_s * 1000 + 1500);
   });
