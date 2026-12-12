@@ -183,6 +183,9 @@ export function cancelRun(db: DB, p: Principal, runId: string) {
 export function getRun(db: DB, p: Principal, runId: string) {
   const r = db.query("SELECT * FROM worker_runs WHERE id = ?").get(runId) as Record<string, string> | null;
   if (!r || !actsForProvider(db, p, r.provider_id!)) throw notFound("run not found");
+  // F11: acting for the provider is not enough; the token must also be allowed to read. Checked after the lookup so a
+  // stranger still sees 404 (no existence oracle) and only the provider's own under-scoped tokens get 403.
+  requireScope(p, "market:read");
   return r;
 }
 
