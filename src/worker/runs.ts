@@ -13,10 +13,21 @@ import type { DB } from "../core/db";
 import { canonical, conflict, forbidden, int, invalid, MarketError, newId, notFound, nowIso, oneOf, sha256Hex, str } from "../core/util";
 import { actsForProvider } from "../market/catalog";
 import { LIMIT_CEILING, MAX_INPUT_BYTES, OPERATIONS, runSandboxed, sandboxArgv, type Limits, type Operation } from "./sandbox";
+import { seccompProgram } from "./seccomp";
 
 const GRANT_MAX_TTL_S = 7 * 86400;
-export const SANDBOX_PROFILE = "bwrap-unshare-all+prlimit/v1";
-export const SANDBOX_PROFILE_SHA256 = sha256Hex(canonical({ argv: sandboxArgv({ wall_s: 0, mem_mb: 0, out_bytes: 0 }, ["<program>"]), operations: OPERATIONS }));
+export const SANDBOX_PROFILE = "bwrap-unshare-all+seccomp+prlimit/v2";
+/** Never throws at import: on an unsupported architecture the filter (and so every run) fails closed later. */
+function seccompSha256(): string {
+  try {
+    return sha256Hex(seccompProgram());
+  } catch {
+    return "unsupported-arch";
+  }
+}
+export const SANDBOX_PROFILE_SHA256 = sha256Hex(
+  canonical({ argv: sandboxArgv({ wall_s: 0, mem_mb: 0, out_bytes: 0 }, ["<program>"]), operations: OPERATIONS, seccomp_sha256: seccompSha256() }),
+);
 
 const running = new Map<string, AbortController>();
 
@@ -106,7 +117,7 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
   try {
     res = await runSandboxed(sandboxArgv(limits, OPERATIONS[operation]), input, limits, ac.signal);
   } catch (e) {
-    res = { status: "FAILED" as const, exitCode: null, stdout: new Uint8Array(), stderrTail: "sandbox failed to start", durationMs: 0 };
+    res = { status: "FAILED" as const, exitCode: null, stdout: new Uint8Array(), stderrTail: "sandbox failed to start", durationMs: 0, cgroup: false };
     console.error("[worker] sandbox error", e);
   } finally {
     running.delete(runId);
@@ -123,7 +134,7 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     token_id: p.tokenId,
     operation,
     limits,
-    sandbox: { profile: SANDBOX_PROFILE, sha256: SANDBOX_PROFILE_SHA256 },
+    sandbox: { profile: SANDBOX_PROFILE, sha256: SANDBOX_PROFILE_SHA256, cgroup: res.cgroup },
     input_sha256: sha256Hex(input),
     output_sha256: outputSha,
     output_bytes: res.stdout.length,

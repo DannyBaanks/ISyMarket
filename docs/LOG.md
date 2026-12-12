@@ -357,3 +357,22 @@ vivieron solo en variables de entorno fuera del repo.
 - Los eventos posteriores al último ancla o recibo no quedan cubiertos (hasta un intervalo ante SIGKILL).
 - Quien tenga la base y la clave puede firmar recibos nuevos, pero no hacer coincidir los que ya guardan terceros.
 - La bitácora por defecto va en el mismo disco que la base; `DEPLOY.md` pide moverla o copiarla fuera.
+
+## 2026-12-11 — Worker: seccomp y cgroup por run
+
+**Problema**
+- El worker corría bajo bwrap + prlimit sin filtro de syscalls ni cgroup (PARTIAL en T18). Dentro de bwrap, un programa podía crear un user namespace anidado (`unshare(CLONE_NEWUSER)` devolvía 0) y usar `ptrace`, keyrings, `bpf`, `io_uring`, etc.: superficie de kernel que una transformación de texto no necesita. Sin cgroup no había tope de CPU.
+
+**Cambio**
+- `src/worker/seccomp.ts`: filtro BPF clásico generado en TS (lista de denegación, EPERM; `clone3` ⇒ ENOSYS para que libc use `clone`, cuyas banderas se inspeccionan y se niegan las `CLONE_NEW*`; arquitectura ajena o ABI x32 ⇒ kill). Sólo x86_64; otra arquitectura falla cerrado.
+- `src/worker/sandbox.ts`: `bwrap --seccomp 3`; cada run recibe su programa en un archivo anónimo (creado exclusivo, borrado al instante, escrito con pwrite), así no queda nada en disco. Cgroup por run con `systemd-run --user --scope --collect` (`MemoryMax`, `MemorySwapMax=0`, `TasksMax=8`, `CPUQuota=50%`), modo `ISYMARKET_WORKER_CGROUP=auto|required|off`.
+- `src/worker/runs.ts`: perfil `bwrap-unshare-all+seccomp+prlimit/v2`; el hash del perfil incluye el del programa seccomp; el recibo añade `sandbox.cgroup`.
+
+**Verificado**
+- `tests/worker_seccomp_cgroup.test.ts` (8): 11 syscalls hostiles dan EPERM con filtro; control sin filtro: `unshare(CLONE_NEWUSER)` y `PTRACE_TRACEME` funcionan y el resto falla por argumentos, no por EPERM. Syscall x32 mata el proceso (control: sin filtro sigue). Scope con las propiedades esperadas mientras corre y `not-found` al terminar. Bucle de CPU de 1.5 s: con cgroup < 0.7 de un núcleo; control sin cgroup > 0.8 (sólo con máquina libre). `required` sin gestor de usuario se niega; `auto` corre sin cgroup y lo dice.
+- `bun test`: 352 pass, 0 fail; `tsc --noEmit` limpio.
+
+**Limitaciones**
+- seccomp sólo x86_64. El cgroup depende de systemd --user (en CI puede no haberlo: esas pruebas se saltan y `auto` corre sin cgroup). La imagen Docker sigue sin bwrap (falla cerrado).
+- Visto en CI, previo a este cambio y ajeno al filtro: en el runner `/usr/bin/sort` es uutils (Rust) y abre un hilo; con `NPROC=1` falla con EAGAIN. La operación `sort_lines` no funciona en hosts con uutils coreutils. Queda abierto (opciones: `TasksMax` del cgroup en vez de `NPROC=1` cuando hay cgroup, o fijar GNU sort).
+
