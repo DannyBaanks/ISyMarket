@@ -34,6 +34,12 @@ y sólo para demos del operador `ISYMARKET_AGENT_CODEX=1` / `ISYMARKET_AGENT_CLA
 `ISYMARKET_OPERATOR_HANDLES=<handle,…>` y un `ISYMARKET_DB` en disco: esos CLI usan la sesión que el
 operador abrió con su login oficial y no se instalan en la imagen.
 
+Aislamiento del worker: cada run lleva un filtro seccomp (sólo x86_64; en otra arquitectura el worker
+se niega a ejecutar). `ISYMARKET_WORKER_CGROUP=auto|required|off` (por defecto `auto`) mete cada run en
+un scope transitorio de `systemd-run --user` con `MemoryMax`, `MemorySwapMax=0`, `TasksMax=8` y
+`CPUQuota=50%`; `auto` sigue sin cgroup si no hay gestor de usuario, `required` se niega a ejecutar.
+El recibo de cada run (`sandbox.cgroup`) dice si se aplicó.
+
 Pon un proxy TLS delante (Caddy, nginx) y define `ISYMARKET_PUBLIC_URL=https://…` (necesario para
 ligas de pago con tarjeta). Detrás de ese proxy define también `ISYMARKET_TRUST_PROXY=1`: sin él, todas
 las peticiones llegan con la IP del proxy y los límites por IP se comparten entre todos los clientes

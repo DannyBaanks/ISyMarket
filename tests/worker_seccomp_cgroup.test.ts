@@ -1,0 +1,153 @@
+// Worker sandbox, phase 3: seccomp filter and per-run cgroup.
+// Each hostile probe runs twice where it makes sense: with the layer (must be blocked) and without
+// it (negative control: proves the probe really reaches the kernel and the layer is what stops it).
+import { afterAll, describe, expect, test } from "bun:test";
+import { cpus, loadavg } from "node:os";
+import { type CgroupMode, cgroupModeFromEnv, cgroupUsable, resetCgroupProbe, runSandboxed, sandboxArgv, type Limits } from "../src/worker/sandbox";
+import { CLONE_NS_MASK, seccompProgram } from "../src/worker/seccomp";
+
+const L: Limits = { wall_s: 8, mem_mb: 64, out_bytes: 8192 };
+const PY = "/usr/bin/python3";
+const out = (r: { stdout: Uint8Array }) => new TextDecoder().decode(r.stdout);
+
+// Raw syscalls through ctypes: python is one process, so NPROC=1 does not get in the way.
+const SYSCALL_PROBE = `
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+def t(name, nr, *a):
+    r = libc.syscall(nr, *a); e = ctypes.get_errno()
+    print(name, "OK" if r >= 0 else os.strerror(e), flush=True)
+t("unshare_user", 272, 0x10000000)
+t("unshare_mount", 272, 0x00020000)
+t("ptrace_traceme", 101, 0, 0, 0, 0)
+t("keyctl", 250, 0, 0)
+t("bpf", 321, 0, 0, 0)
+t("perf_event_open", 298, 0, 0, 0, 0, 0)
+t("userfaultfd", 323, 0)
+t("io_uring_setup", 425, 1, 0)
+t("mount", 165, 0, 0, 0, 0, 0)
+t("setns", 308, 0, 0)
+t("clone_newuser", 56, ${CLONE_NS_MASK & 0x10000000} | 17, 0, 0, 0, 0)
+t("clone3", 435, 0, 0)
+t("getpid", 39)
+`;
+const parse = (s: string) => Object.fromEntries(s.trim().split("\n").map((l) => { const i = l.indexOf(" "); return [l.slice(0, i), l.slice(i + 1)]; }));
+const runPy = (code: string, seccomp: boolean, cgroup: CgroupMode = "off", limits = L, unit?: string) =>
+  runSandboxed(sandboxArgv(limits, [PY, "-I", "-S", "-c", code], { seccomp }), new Uint8Array(), limits, undefined, { cgroup, unit });
+
+describe("seccomp filter", () => {
+  test("program shape: whole sock_filter records, x86_64 only (other archs refuse instead of running unfiltered)", () => {
+    const p = seccompProgram("x64");
+    expect(p.length % 8).toBe(0);
+    expect(p.length / 8).toBeLessThan(4096);
+    expect(() => seccompProgram("arm64")).toThrow(/not supported/);
+  });
+
+  test("hostile syscalls get EPERM with the filter; negative control shows the probe reaches the kernel without it", async () => {
+    const withF = await runPy(SYSCALL_PROBE, true);
+    const without = await runPy(SYSCALL_PROBE, false);
+    expect(withF.status).toBe("SUCCEEDED");
+    expect(without.status).toBe("SUCCEEDED");
+    const a = parse(out(withF));
+    const b = parse(out(without));
+    for (const k of ["unshare_user", "unshare_mount", "ptrace_traceme", "keyctl", "bpf", "perf_event_open", "userfaultfd", "io_uring_setup", "mount", "setns", "clone_newuser"]) {
+      expect(`${k}: ${a[k]}`).toBe(`${k}: Operation not permitted`);
+    }
+    expect(a.clone3).toBe("Function not implemented"); // ENOSYS: libc falls back to clone, which we can inspect
+    expect(a.getpid).toBe("OK"); // ordinary syscalls untouched
+    // Control: a nested user namespace and PTRACE_TRACEME succeed inside bwrap when nothing filters them,
+    // and the others fail for reasons other than EPERM (bad arguments), i.e. the kernel did look at them.
+    expect(b.unshare_user).toBe("OK");
+    expect(b.ptrace_traceme).toBe("OK");
+    expect(b.keyctl).not.toBe("Operation not permitted");
+    expect(b.io_uring_setup).not.toBe("Operation not permitted");
+  });
+
+  test("x32 ABI syscall kills the process (SIGSYS), it cannot be used to dodge the syscall numbers", async () => {
+    const code = `import ctypes\nprint("before", flush=True)\nctypes.CDLL(None).syscall(0x40000000 | 39)\nprint("after", flush=True)`;
+    const r = await runPy(code, true);
+    expect(out(r)).toContain("before");
+    expect(out(r)).not.toContain("after");
+    expect(r.status).toBe("FAILED");
+    const ctl = await runPy(code, false);
+    expect(out(ctl)).toContain("after"); // control: without the filter it just returns an error
+  });
+
+  test("the fixed operations and python still work under the filter", async () => {
+    const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/sort", "--parallel=1"]), new TextEncoder().encode("b\na\n"), L);
+    expect(r.status).toBe("SUCCEEDED");
+    expect(out(r)).toBe("a\nb\n");
+    const p = await runPy("import json, hashlib; print(json.dumps({'h': hashlib.sha256(b'x').hexdigest()[:8]}))", true);
+    expect(out(p).trim()).toBe('{"h": "2d711642"}');
+  });
+});
+
+const CG = await cgroupUsable();
+const shell = async (...argv: string[]) => {
+  const p = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore" });
+  const t = await new Response(p.stdout).text();
+  await p.exited;
+  return t;
+};
+
+describe.skipIf(!CG)("per-run cgroup (systemd --user transient scope)", () => {
+  test("the run lives in its own scope with MemoryMax/TasksMax/CPUQuota, and the scope is gone afterwards", async () => {
+    const unit = `isym-run-test-${crypto.randomUUID()}.scope`;
+    const run = runPy("import time; time.sleep(2); print('done')", true, "auto", L, unit);
+    let props = "";
+    for (let i = 0; i < 40 && !props.includes("ActiveState=active"); i++) {
+      await Bun.sleep(50);
+      props = await shell("systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "MemoryMax", "-p", "MemorySwapMax", "-p", "TasksMax", "-p", "CPUQuotaPerSecUSec");
+    }
+    const r = await run;
+    expect(r.status).toBe("SUCCEEDED");
+    expect(r.cgroup).toBe(true);
+    expect(props).toContain("ActiveState=active");
+    expect(props).toContain(`MemoryMax=${L.mem_mb * 1024 * 1024}`);
+    expect(props).toContain("MemorySwapMax=0");
+    expect(props).toContain("TasksMax=8");
+    expect(props).toContain("CPUQuotaPerSecUSec=500ms");
+    const after = await shell("systemctl", "--user", "show", unit, "-p", "LoadState");
+    expect(after.trim()).toBe("LoadState=not-found");
+  });
+
+  test("CPU hog is throttled to the quota; negative control without the cgroup is not", async () => {
+    const hog = "import time\nt=time.monotonic()\nwhile time.monotonic()-t<1.5: pass\nprint(round(time.process_time()/(time.monotonic()-t),3))";
+    const cg = await runPy(hog, true, "auto");
+    expect(cg.cgroup).toBe(true);
+    const ratio = Number(out(cg).trim());
+    expect(ratio).toBeLessThan(0.7); // 50% quota (+ scheduling slack)
+    const ctl = await runPy(hog, true, "off");
+    expect(ctl.cgroup).toBe(false);
+    // The control only proves something on a machine with free cores; under heavy load it is skipped.
+    if ((loadavg()[0] ?? Infinity) < cpus().length / 2) expect(Number(out(ctl).trim())).toBeGreaterThan(0.8);
+  });
+});
+
+describe("cgroup mode", () => {
+  const saved = { x: process.env.XDG_RUNTIME_DIR, d: process.env.DBUS_SESSION_BUS_ADDRESS };
+  afterAll(() => {
+    for (const [k, v] of [["XDG_RUNTIME_DIR", saved.x], ["DBUS_SESSION_BUS_ADDRESS", saved.d]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetCgroupProbe();
+  });
+
+  test("ISYMARKET_WORKER_CGROUP parses auto/required/off and rejects anything else", () => {
+    expect(cgroupModeFromEnv({})).toBe("auto");
+    expect(cgroupModeFromEnv({ ISYMARKET_WORKER_CGROUP: "Required" })).toBe("required");
+    expect(cgroupModeFromEnv({ ISYMARKET_WORKER_CGROUP: "off" })).toBe("off");
+    expect(() => cgroupModeFromEnv({ ISYMARKET_WORKER_CGROUP: "yes" })).toThrow();
+  });
+
+  test("without a user manager: required fails closed, auto runs without a cgroup and says so", async () => {
+    process.env.XDG_RUNTIME_DIR = "/nonexistent-isym";
+    process.env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent-isym/bus";
+    resetCgroupProbe();
+    await expect(runPy("print(1)", true, "required")).rejects.toThrow(/required/);
+    const r = await runPy("print(1)", true, "auto");
+    expect(r.status).toBe("SUCCEEDED");
+    expect(r.cgroup).toBe(false);
+  });
+});
