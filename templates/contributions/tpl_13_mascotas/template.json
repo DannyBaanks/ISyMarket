@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_13_mascotas",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Manada",
-  "description": "Mascotas: gráfica expresiva, módulos redondeados y compra por necesidades",
+  "description": "Mascotas: tarjeta amarilla con huellitas, placa de collar que se mece, hueso detrás del lema y bordes gruesos",
   "sector": "mascotas",
   "aesthetic_tags": [
     "catalog",
     "mascotas",
+    "jugueton",
     "original"
   ],
   "layout_kind": "catalog_13",
@@ -29,16 +30,19 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#FFF2D9",
+    "color-bg": "#FFF3DE",
     "color-surface": "#FFFFFF",
-    "color-primary": "#3D2B28",
-    "color-accent": "#A84727",
-    "color-text": "#3D2B28",
-    "color-muted": "#745B4B",
-    "color-border": "#E7D3AF",
-    "font-display": "Trebuchet MS, Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "32px"
+    "color-primary": "#2B1D18",
+    "color-accent": "#FF6B3D",
+    "color-accent-2": "#35A79B",
+    "color-yellow": "#FFC93C",
+    "color-pink": "#FFB8C6",
+    "color-text": "#2B1D18",
+    "color-muted": "#75604F",
+    "color-border": "#EED9B6",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "28px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +102,21 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_13_mascotas",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#FFF2D9",
+      "color-bg": "#FFF3DE",
       "color-surface": "#FFFFFF",
-      "color-primary": "#3D2B28",
-      "color-accent": "#A84727",
-      "color-text": "#3D2B28",
-      "color-muted": "#745B4B",
-      "color-border": "#E7D3AF",
-      "font-display": "Trebuchet MS, Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "32px"
+      "color-primary": "#2B1D18",
+      "color-accent": "#FF6B3D",
+      "color-accent-2": "#35A79B",
+      "color-yellow": "#FFC93C",
+      "color-pink": "#FFB8C6",
+      "color-text": "#2B1D18",
+      "color-muted": "#75604F",
+      "color-border": "#EED9B6",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "28px"
     },
     "breakpoints": {
       "desktop": {
@@ -169,6 +176,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Te ayudamos a elegir",
+                "body": "Dinos edad y tamaño y te recomendamos."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Cambios sin lío",
+                "body": "Si no le gustó, lo cambiamos en 15 días."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Entrega rápida",
+                "body": "Croquetas y arena en tu puerta en 24 horas."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -191,7 +241,7 @@
               "type": "text",
               "props": {
                 "heading": "La familia crece",
-                "body": ""
+                "body": "Somos de los que llevan foto de su perro en el celular. Probamos lo que vendemos con nuestras propias mascotas antes de recomendarlo."
               }
             },
             {

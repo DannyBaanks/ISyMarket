@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_18_deporte_outdoor",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Cota",
-  "description": "Outdoor: cartel cinético, contraste mineral y selección por equipo",
+  "description": "Outdoor: mapa topográfico, montaña con cota, verde lima de señalización y equipo de ruta",
   "sector": "deporte",
   "aesthetic_tags": [
     "feature",
     "deporte",
+    "aventura",
     "original"
   ],
   "layout_kind": "feature_18",
@@ -29,16 +30,18 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#142522",
-    "color-surface": "#223A32",
-    "color-primary": "#F0F4DE",
+    "color-bg": "#EEF1E6",
+    "color-surface": "#FFFFFF",
+    "color-primary": "#142522",
     "color-accent": "#C4E56A",
-    "color-text": "#F0F4DE",
-    "color-muted": "#B3C4AC",
-    "color-border": "#3A5848",
-    "font-display": "Arial Black, Impact, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "2px"
+    "color-accent-ink": "#4F6B0E",
+    "color-text": "#142522",
+    "color-muted": "#56655F",
+    "color-border": "#CBD3C1",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "font-accent": "\"ISM Fraunces\", Georgia, serif",
+    "radius-card": "14px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +101,20 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_18_deporte_outdoor",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#142522",
-      "color-surface": "#223A32",
-      "color-primary": "#F0F4DE",
+      "color-bg": "#EEF1E6",
+      "color-surface": "#FFFFFF",
+      "color-primary": "#142522",
       "color-accent": "#C4E56A",
-      "color-text": "#F0F4DE",
-      "color-muted": "#B3C4AC",
-      "color-border": "#3A5848",
-      "font-display": "Arial Black, Impact, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "2px"
+      "color-accent-ink": "#4F6B0E",
+      "color-text": "#142522",
+      "color-muted": "#56655F",
+      "color-border": "#CBD3C1",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "font-accent": "\"ISM Fraunces\", Georgia, serif",
+      "radius-card": "14px"
     },
     "breakpoints": {
       "desktop": {
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Probado en ruta",
+                "body": "Cada pieza sale al campo antes de llegar aquí."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Cambios en 30 días",
+                "body": "Si no te queda, lo cambiamos sin problema."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Asesoría para tu salida",
+                "body": "Cuéntanos tu ruta y te armamos la lista."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "feature_main",
           "type": "product_feature",
           "props": {}
@@ -186,21 +234,40 @@
           "type": "text",
           "props": {
             "heading": "Sal a descubrir",
-            "body": ""
+            "body": "Probamos el equipo en la montaña antes de venderlo. Si no aguanta una salida de verdad, no entra a la tienda."
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

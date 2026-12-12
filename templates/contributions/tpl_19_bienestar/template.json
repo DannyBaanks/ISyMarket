@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_19_bienestar",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Pausa",
-  "description": "Bienestar: ritmo sereno, espacio negativo y navegación por rituales",
+  "description": "Bienestar: luz difusa durazno y lavanda, un círculo que respira, formas orgánicas y tipografía ligera",
   "sector": "bienestar",
   "aesthetic_tags": [
     "story",
     "bienestar",
+    "calma",
     "original"
   ],
   "layout_kind": "story_19",
@@ -29,21 +30,23 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#EDF2ED",
+    "color-bg": "#EEF1EA",
     "color-surface": "#FFFFFF",
-    "color-primary": "#304940",
-    "color-accent": "#4D705D",
-    "color-text": "#304940",
-    "color-muted": "#5E7067",
-    "color-border": "#D0DDD3",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
+    "color-primary": "#2E4239",
+    "color-accent": "#6F9A82",
+    "color-accent-2": "#E9C8B3",
+    "color-lavender": "#CFC7E8",
+    "color-text": "#2E4239",
+    "color-muted": "#66786F",
+    "color-border": "#D6DFD4",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
     "radius-card": "24px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1160px",
-      "columns": 2,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
@@ -98,23 +101,25 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_19_bienestar",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#EDF2ED",
+      "color-bg": "#EEF1EA",
       "color-surface": "#FFFFFF",
-      "color-primary": "#304940",
-      "color-accent": "#4D705D",
-      "color-text": "#304940",
-      "color-muted": "#5E7067",
-      "color-border": "#D0DDD3",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
+      "color-primary": "#2E4239",
+      "color-accent": "#6F9A82",
+      "color-accent-2": "#E9C8B3",
+      "color-lavender": "#CFC7E8",
+      "color-text": "#2E4239",
+      "color-muted": "#66786F",
+      "color-border": "#D6DFD4",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
       "radius-card": "24px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1160px",
-        "columns": 2,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Ingredientes claros",
+                "body": "Te decimos qué lleva cada producto y para qué."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Asesoría sin prisa",
+                "body": "Escríbenos y te ayudamos a armar tu rutina."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Envío cuidadoso",
+                "body": "Empaque reciclable y sin plástico de más."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "editorial_pair",
           "type": "section",
           "props": {},
@@ -183,7 +231,7 @@
               "type": "text",
               "props": {
                 "heading": "Tiempo para ti",
-                "body": ""
+                "body": "Elegimos productos sencillos, de ingredientes que puedes leer, para que cuidarte sea un rato tranquilo y no una tarea más."
               }
             },
             {
@@ -209,17 +257,36 @@
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {
