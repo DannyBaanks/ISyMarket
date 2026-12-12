@@ -819,6 +819,7 @@ export interface RunCtx {
   dbPath: string;
   capabilities?: DeploymentCapabilities;
   modelOverride?: string;
+  reasoningEffort?: string;
   memory?: string;
   profileEnv?: Record<string, string>;
   signal: AbortSignal;
@@ -830,6 +831,7 @@ export interface RunCtx {
 export interface AgentBackend {
   readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy" | "codia" | "personal-codex" | "personal-claude" | "personal-grok";
   readonly models?: readonly string[];
+  readonly catalog?: readonly import("./codex_models").CodexModel[];
   readonly model: string;
   readonly operatorOnly: boolean;
   /** Returns the agent's final answer. */
@@ -1007,8 +1009,10 @@ async function runCli(
   if (ctx.profileEnv) Object.assign(mcpServer.env, { ISYMARKET_DESIGN_ONLY: "1" });
   const args = argvFor(work, mcpServer);
   if (ctx.profileEnv) {
-    if (args[0] === "exec") args.splice(1, 0, "-c", 'forced_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"');
-    else args.push("--permission-prompts", "none", "--setting-sources", "");
+    if (args[0] === "exec") {
+      args.splice(1, 0, "-c", 'forced_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"');
+      if (ctx.reasoningEffort) args.splice(1, 0, "-c", `model_reasoning_effort=${JSON.stringify(ctx.reasoningEffort)}`);
+    } else args.push("--permission-prompts", "none", "--setting-sources", "");
   }
   const child = spawn(bin, args, { cwd: work, env, stdio: ["pipe", "pipe", "pipe"] });
   const kill = () => child.kill(ctx.profileEnv ? "SIGKILL" : "SIGTERM");
@@ -1417,6 +1421,7 @@ export function availableBackends(db: DB, p: Principal, cfg: WorkbenchConfig | u
       model: b.model,
       operator_only: b.operatorOnly,
       ...(b.models ? { models: b.models } : {}),
+      ...(b.catalog ? { catalog: b.catalog } : {}),
       ...(b.id === "nim" ? { models: [...NIM_ALLOWED_MODELS] } : {}),
       ...(b.id === "agy" ? { models: listAgyAccountModels(undefined, parseAgySpec(b.model).model) } : {}),
     }));
@@ -1461,6 +1466,11 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
     }
     chosenModel = `${parsed.account}:${parsed.model}`;
   }
+  const reasoningEffort = body.reasoning_effort;
+  if (reasoningEffort !== undefined && (typeof reasoningEffort !== "string" ||
+      !backend.catalog?.find(m => m.id === chosenModel)?.efforts.includes(reasoningEffort))) {
+    throw invalid("El esfuerzo elegido no está disponible para este modelo.");
+  }
   const task = typeof body.task === "string" ? body.task.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "";
   if (task.length < 2 || task.length > MAX_TASK) throw invalid(`task must be 2-${MAX_TASK} characters`);
 
@@ -1499,6 +1509,7 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
     capabilities,
     memory,
     modelOverride: chosenModel !== backend.model ? chosenModel : undefined,
+    reasoningEffort,
     signal: ac.signal,
     emit: (kind, data) => { if (!ac.signal.aborted) addEvent(db, id, kind, data); },
     countCall: () => {

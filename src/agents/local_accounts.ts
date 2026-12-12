@@ -6,6 +6,7 @@ import { refreshPrincipal, requireScope, type Principal } from "../core/auth";
 import type { DB } from "../core/db";
 import { conflict, forbidden, invalid, MarketError, nowIso } from "../core/util";
 import { ClaudeCodeBackend, CodexBackend, type AgentBackend, type WorkbenchConfig } from "./workbench";
+import { codexModels } from "./codex_models";
 import { runGrok } from "./grok_designer";
 
 export const clients = {
@@ -118,7 +119,7 @@ export function unlinkLocal(db: DB, p: Principal, req: Request, cfg: WorkbenchCo
   return { connected: false };
 }
 
-export function localWorkbench(db: DB, p: Principal, req: Request, cfg?: WorkbenchConfig): WorkbenchConfig | undefined {
+export async function localWorkbench(db: DB, p: Principal, req: Request, cfg?: WorkbenchConfig, requested?: unknown): Promise<WorkbenchConfig | undefined> {
   if (!cfg?.local || p.kind !== "human" || p.agentProviderId || !localOptions(req, cfg)) return cfg;
   const backends = [...cfg.backends];
   for (const provider of Object.keys(clients) as Provider[]) {
@@ -130,8 +131,13 @@ export function localWorkbench(db: DB, p: Principal, req: Request, cfg?: Workben
       validate(db, p, req, cfg, provider);
       if (row(db, p, provider)?.profile !== binding.profile) throw forbidden("Se desconectó la cuenta.");
     };
+    const needsModels = requested === undefined || requested === "personal-codex";
+    const catalog = provider === "codex" && needsModels && bin && existsSync(home)
+      ? await codexModels(bin, clientEnv(home)) : [];
+    check();
     const backend: AgentBackend = {
       id: `personal-${provider}`, model: "default", operatorOnly: false,
+      ...(provider === "codex" ? { models: ["default", ...catalog.map(m => m.id)], catalog } : {}),
       ...(provider === "claude" ? { models: ["default", "sonnet", "opus", "haiku"] } : {}),
       async run(ctx) {
         check();

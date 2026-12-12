@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/api/server";
@@ -13,7 +13,10 @@ function setup() {
   const dbPath = join(root, "test.sqlite");
   const db = openDb(dbPath);
   const fixture = join(root, "test-cli");
+  const dump = join(root, "last-cli.json");
   writeFileSync(fixture, `#!/bin/sh
+if test "$1" = app-server; then exec "${process.execPath}" --no-env-file run "${join(import.meta.dir, "fixtures/fake_codex_models.ts")}"; fi
+export FAKE_CLI_DUMP="${dump}"
 exec "${process.execPath}" --no-env-file run "${join(import.meta.dir, "fixtures/fake_agent_cli.ts")}" "$@"
 `, { mode: 0o700 });
   const grok = join(root, "test-grok");
@@ -53,7 +56,7 @@ else console.log(JSON.stringify({text:msg.includes("historial_solo_datos") && ms
     expect(() => confirmLocal(db, id)).toThrow();
     return id;
   };
-  return { db, call, user, connect };
+  return { db, call, user, connect, dump };
 }
 
 test("Local accounts are opt-in, never inherit provider credentials or accept remote clients", async () => {
@@ -122,4 +125,29 @@ test("Official-client adapters use the real draft tools, scoped history and revo
   expect((await call("codia/local/unlink", a.token, { provider: "grok" })).status).toBe(201);
   expect((await call(path, a.token, { backend: "personal-grok", task })).status).toBe(400);
   expect((await call("agent/backends", a.token)).data.backends).toHaveLength(2);
+});
+
+test("Codex lists visible models and enforces model and reasoning choices on the CLI", async () => {
+  const { call, user, connect, dump } = setup();
+  const a = await user("agujas");
+  await connect(a.token, "codex");
+  const codex = (await call("agent/backends", a.token)).data.backends[0];
+  expect(codex.models).toContain("gpt-6-luna");
+  expect(codex.models).not.toContain("internal");
+  expect(codex.models).not.toContain("--invalid");
+  expect(codex.catalog.find((m: any) => m.isDefault).id).toBe("gpt-6.2-sol");
+  const run = (model: string, reasoning_effort: string) => call("sites/" + a.site + "/agent-sessions", a.token,
+    { backend: "personal-codex", task: "renueva el diseño", model, reasoning_effort });
+  expect((await run("internal", "low")).status).toBe(400);
+  expect((await run("gpt-6-luna", "persistent")).status).toBe(400);
+  expect((await run("gpt-6-luna", "medium --unsafe")).status).toBe(400);
+  const res = await run("gpt-6-luna", "medium");
+  expect(res.status).toBe(201);
+  await sessionDone.get(res.data.id);
+  const info = await call("agent-sessions/" + res.data.id, a.token);
+  expect(info.data.status).toBe("DONE");
+  expect(info.data.model).toBe("gpt-6-luna");
+  const { argv } = JSON.parse(readFileSync(dump, "utf8"));
+  expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-6-luna");
+  expect(argv).toContain('model_reasoning_effort="medium"');
 });

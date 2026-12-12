@@ -108,8 +108,8 @@ export function disconnectCodia(db: DB, p: Principal) {
   return { connected: false };
 }
 
-export function personalWorkbench(db: DB, p: Principal, req: Request, config?: WorkbenchConfig): WorkbenchConfig | undefined {
-  config = localWorkbench(db, p, req, config);
+export async function personalWorkbench(db: DB, p: Principal, req: Request, config?: WorkbenchConfig, requested?: unknown): Promise<WorkbenchConfig | undefined> {
+  config = await localWorkbench(db, p, req, config, requested);
   const channel = config?.codia;
   if (!config || !channel || p.kind !== "human" || p.agentProviderId) return config;
   const row = readConnection(db, p, channel);

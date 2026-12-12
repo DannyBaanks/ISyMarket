@@ -16,6 +16,7 @@ if (out) mkdirSync(out);
 const binaries = { codex: join(root, "codex"), claude: join(root, "claude"), grok: join(root, "grok") };
 for (const path of Object.values(binaries)) writeFileSync(path, `#!/bin/sh
 case "$1" in
+  app-server) exec "${process.execPath}" --no-env-file run "${join(import.meta.dir, "../tests/fixtures/fake_codex_models.ts")}" ;;
   login|auth) test -d "$HOME/.codex" && test -d "$HOME/.claude" && test -d "$HOME/.grok" || exit 2
               test -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$XAI_API_KEY" || exit 3
               exit 0 ;;
@@ -60,17 +61,51 @@ try {
   }
   await client("claude").getByText("Usar", { exact: true }).click();
   assert.equal(await page.locator("#backend-select").inputValue(), "personal-claude");
-  await page.locator("#backend-select").selectOption("personal-claude::sonnet");
+  const models = page.locator("#model-toggle");
+  const popup = page.locator("#model-menu");
+  const effort = page.locator("#effort-toggle");
+  await models.click();
+  await popup.getByText("Claude · Sonnet", { exact: true }).click();
   await page.locator("#codia-memory").check();
   await page.reload();
   await page.waitForFunction(() => document.querySelector<HTMLSelectElement>("#backend-select")?.value === "personal-claude::sonnet");
   assert(await page.locator("#codia-memory").isChecked());
+  await page.emulateMedia({ colorScheme: "dark" });
+  await models.click();
+  assert(await popup.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= 0));
+  await popup.getByText("GPT-6 Luna", { exact: true }).click();
+  await effort.click();
+  await popup.getByText("Alto", { exact: true }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Esfuerzo de razonamiento · Alto" }).waitFor();
+  assert.equal(await models.innerText(), "GPT-6 Luna");
+  await models.click();
+  if (out) await page.screenshot({ path: join(out, "modelos-movil.png") });
+  await page.keyboard.press("Escape");
+  assert(await models.evaluate(el => document.activeElement === el));
+  await page.setViewportSize({ width: 1360, height: 900 });
+  if (await page.locator("#shell").getAttribute("data-rail") === "closed") await page.locator("#open-rail").click();
+  await models.click();
+  if (out) await page.screenshot({ path: join(out, "modelos.png") });
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await models.innerText(), "GPT-6.3 Astra");
+  await effort.click();
+  if (out) await page.screenshot({ path: join(out, "esfuerzo.png") });
+  await popup.getByText("Medio", { exact: true }).click();
+  const sessionRequest = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/agent-sessions"));
   await page.locator("#prompt").fill("Mi tienda de discos. Cambia el eslogan.");
   await page.locator("#send-btn").click();
+  const request = (await sessionRequest).postDataJSON();
+  assert.equal(request.model, "gpt-6.3-astra");
+  assert.equal(request.reasoning_effort, "medium");
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.getByText(/Listo \(site_get/).first().waitFor();
   if (await page.locator("#shell").getAttribute("data-rail") === "closed") await page.locator("#open-rail").click();
-  await page.locator("#codia-account").click();
+  await models.click();
+  if (out) await page.screenshot({ path: join(out, "modelos-preview.png") });
+  await popup.getByText("Gestionar cuentas").click();
   await client("claude").getByText("Desvincular").click();
   await client("claude").getByText("Conectar").waitFor();
   assert.equal(await page.locator('#backend-select option[value^="personal-claude"]').count(), 0);

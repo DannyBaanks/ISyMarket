@@ -3,6 +3,7 @@
 
 import { renderMarkdown } from "/studio_md.js";
 import { renderLocalPreviewHtml } from "./facil_logic.js";
+import { installModelPicker } from "./model_picker.js";
 import { installCodiaSetup } from "./codia_setup.js";
 
 const $ = (s) => document.querySelector(s);
@@ -185,6 +186,7 @@ const state = {
   account: null, // { handle, name, token, providerId }
   backends: [],
   selectedBackend: "",
+  reasoningEffort: "",
   sites: [],
   activeSiteId: null,
   activeSite: null,
@@ -220,6 +222,7 @@ function loadSaved() {
       state.activeSiteId = raw.activeSiteId || null;
       state.threads = raw.threads || {};
       state.selectedBackend = raw.selectedBackend || "";
+      state.reasoningEffort = raw.reasoningEffort || "";
     }
   } catch {}
 }
@@ -231,6 +234,7 @@ function save() {
       activeSiteId: state.activeSiteId,
       threads: state.threads,
       selectedBackend: state.selectedBackend,
+      reasoningEffort: state.reasoningEffort,
     }));
   } catch {}
 }
@@ -307,7 +311,16 @@ async function ensureClientAccount() {
 function backendOptions() {
   const opts = [];
   for (const b of state.backends) {
-    if (b.id === "personal-claude") {
+    if (b.id === "personal-codex") {
+      const models = b.catalog || [];
+      const recommended = models.find(m => m.isDefault);
+      const pretty = m => m.label.replace(/-(Astra|Sol|Luna|Terra)$/i, " $1");
+      opts.push({ value: b.id, label: "Automático", detail: recommended ? pretty(recommended) : "De Codex",
+        short: recommended ? "Auto · " + pretty(recommended) : "ChatGPT · Codex",
+        explicit: recommended && b.id + "::" + recommended.id, efforts: recommended?.efforts, defaultEffort: recommended?.defaultEffort });
+      for (const m of models) opts.push({ value: b.id + "::" + m.id, label: pretty(m),
+        efforts: m.efforts, defaultEffort: m.defaultEffort });
+    } else if (b.id === "personal-claude") {
       for (const model of b.models || ["default"]) {
         opts.push(model === "default" ? { value: b.id, label: "Claude Code" }
           : { value: b.id + "::" + model, label: "Claude · " + model[0].toUpperCase() + model.slice(1) });
@@ -352,6 +365,7 @@ async function refreshBackends() {
         || opts[0]?.value
         || "";
       state.selectedBackend = pref;
+      state.reasoningEffort = "";
       save();
     }
   } catch {
@@ -368,24 +382,24 @@ function studioUnavailable() {
 
 function renderBackends() {
   const sel = $("#backend-select");
-  const dot = $("#backend-dot");
+
   sel.replaceChildren();
   if (!state.account) {
     sel.append(h("option", { value: "" }, "Agente automático"));
-    dot.className = "backend-dot";
+    picker.render();
     return;
   }
   const opts = backendOptions();
   if (!opts.length) {
     sel.append(h("option", { value: "" }, "Sin agente configurado"));
-    dot.className = "backend-dot warn";
+    picker.render();
     return;
   }
   for (const o of opts) {
     sel.append(h("option", { value: o.value, selected: o.value === state.selectedBackend }, o.label));
   }
   sel.value = state.selectedBackend;
-  dot.className = "backend-dot";
+  picker.render();
 }
 
 async function refreshSites() {
@@ -453,7 +467,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
         restored.push({
           role: "assistant",
           text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Conversación: ${SESSION_STATUS_LABELS[String(s.status || "UNKNOWN").toUpperCase()] || "Sin estado"}`),
-          backend: s.backend,
+          backend: s.model && s.model !== "default" && s.backend.startsWith("personal-") ? s.backend + "::" + s.model : s.backend,
           status: String(s.status || "UNKNOWN").toUpperCase(),
           steps: [],
         });
@@ -1059,6 +1073,7 @@ function renderAll() {
 }
 
 function setRunningUI(running) {
+  picker.setBusy(running || state.isSubmitting);
   $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
   $("#stop-btn").textContent = state.selectedBackend === "codia" ? "Dejar de seguir" : "Detener";
@@ -1149,6 +1164,9 @@ async function sendPrompt(rawText) {
       throw new Error("No hay ningún agente activo en este servidor.");
     }
 
+    const selection = state.selectedBackend;
+    const choice = backendOptions().find(o => o.value === selection);
+    const reasoningEffort = choice?.efforts?.includes(state.reasoningEffort) ? state.reasoningEffort : "";
     // First message with no active store: create a fresh draft store automatically
     let siteId = state.activeSiteId;
     if (!siteId) {
@@ -1175,7 +1193,7 @@ async function sendPrompt(rawText) {
     thread.push({ role: "user", text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
     agentTurn = {
       role: "agent",
-      backend: state.selectedBackend,
+      backend: selection,
       status: "RUNNING",
       steps: [],
       text: "",
@@ -1187,9 +1205,10 @@ async function sendPrompt(rawText) {
     renderAll();
     renderMessages(true);
 
-    const [backend, model] = state.selectedBackend.split("::");
+    const [backend, model] = selection.split("::");
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
       backend, ...(model ? { model } : {}),
+      ...(model && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
       use_memory: $("#codia-memory").checked,
       task: agentTask.slice(0, 1950),
     });
@@ -1398,6 +1417,7 @@ function wireEvents() {
   });
   $("#backend-select").addEventListener("change", (e) => {
     state.selectedBackend = e.target.value;
+    picker.render();
     save();
     renderMessages();
   });
@@ -1427,6 +1447,7 @@ function wireEvents() {
     }
     state.backends = [];
     state.selectedBackend = "";
+    state.reasoningEffort = "";
     state.codiaAvailable = false;
     localStorage.removeItem(STORE_KEY);
     state.account = null;
@@ -2649,6 +2670,7 @@ function moveEditorNode(nodeId, delta) {
 }
 function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
+const picker = installModelPicker({ h, state, options: backendOptions, labels: BACKEND_LABELS, manage: () => codia.open() });
 const codia = installCodiaSetup({
   state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderBackends, renderAll, save, toast,
   openChat() {

@@ -315,9 +315,9 @@ r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => p
 r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
-r("GET", "/v1/agent/backends", ({ db, principal, opts, req }) => {
+r("GET", "/v1/agent/backends", async ({ db, principal, opts, req }) => {
   const p = principal();
-  return { backends: availableBackends(db, p, personalWorkbench(db, p, req, opts.workbench)),
+  return { backends: availableBackends(db, p, await personalWorkbench(db, p, req, opts.workbench)),
     ...(opts.workbench?.codia && p.kind === "human" ? { codia_available: true } : {}) };
 });
 r("POST", "/v1/codia/local/pair", ({ db, principal, req, opts, body }) =>
@@ -341,9 +341,9 @@ r(
   }),
   false,
 );
-r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay, req }) => {
+r("POST", "/v1/sites/:id/agent-sessions", async ({ db, principal, params, body, opts, pay, req }) => {
   const p = principal();
-  return startSession(db, p, personalWorkbench(db, p, req, opts.workbench), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
+  return startSession(db, p, await personalWorkbench(db, p, req, opts.workbench, body.backend), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
 });
 r("POST", "/v1/sites/:id/ai-generation-grants", ({ db, principal, params, body }) => createAiGenerationGrant(db, principal(), params[0]!, body));
 r("POST", "/v1/sites/:id/ai-generation-grants/:id", ({ db, principal, params }) => revokeAiGenerationGrant(db, principal(), params[0]!, params[1]!));
