@@ -24,9 +24,29 @@ En la demo de GitHub Pages, las tiendas que creas en Modo Fácil se guardan en e
 
 ### Conectar CoDiA Diseñador
 
-En la raíz del repositorio instala las dependencias con `bun install --frozen-lockfile`. Para arrancar una instancia local de prueba, ejecuta `bash scripts/studio-codia.sh`. Introduce el identificador público `agtch_…` de tu canal API publicado cuando lo solicite. También puedes definir `ISYMARKET_CODIA_TRIGGER_ID` en el entorno del servidor. Abre http://127.0.0.1:18837/studio. Este servidor usa una base local diferente de la demo estática y de producción.
+Para trabajar con tu propia cuenta en Linux, instala el cliente que uses en esta computadora. Studio admite [Codex con ChatGPT](https://developers.openai.com/codex/auth/), [Claude Code](https://code.claude.com/docs/es/quickstart) y [Grok CLI](https://grok.com/build). Necesitas que tu plan permita usar ese cliente. El proveedor determina los modelos, el consumo y los límites. La aplicación no comparte la cuenta del administrador ni cambia a una clave de API si se acaba tu cuota.
 
-1. Abre **Conectar CoDiA**. Cada persona necesita acceso al agente en su espacio de trabajo y permiso para [crear un token de Workspace Agents](https://learn.chatgpt.com/workspace-agents/authentication).
+En la raíz de ISyMarket, ejecuta
+
+```bash
+bun install --frozen-lockfile
+bash scripts/studio-codia.sh
+```
+
+1. Abre [Studio local](http://127.0.0.1:18837/studio?conectar=1). Pulsa **Conectar** junto al cliente que quieras usar. Para instalar un cliente nuevo, reinicia Studio después de instalarlo.
+2. Comprueba que en la terminal aparece tu usuario de Studio y escribe el código de seis caracteres. Si la ventana no se abrió, despliega las instrucciones y copia el comando en otra terminal desde el repositorio. El vínculo caduca en diez minutos. Para usar siempre el modo manual, arranca con `ISYMARKET_CODIA_DESKTOP=0 bash scripts/studio-codia.sh`.
+3. Inicia sesión directamente en el cliente oficial. En Claude Code elige tu suscripción a Claude. Studio recuerda el vínculo de esta sesión de navegador. Puedes elegir otro proveedor o una variante de Claude en el selector del chat.
+4. Abre tu tienda y prueba «Lee mi tienda y dime qué cambiarías en la portada. Todavía no edites». Después pide un cambio de borrador y revisa la vista previa. La publicación sigue en tus manos.
+5. Para retomar el trabajo con otro modelo, marca **Compartir con el modelo** antes de enviar. El agente recibe fragmentos de hasta seis turnos terminados de tu usuario en esa tienda, con nombres de herramientas, campos y resultados resumidos. La opción está apagada inicialmente. Desmarcarla evita enviar el resumen en la siguiente petición y conserva el historial local. El modelo siempre recibe el encargo actual y los datos que consulte con sus herramientas. Evita escribir secretos.
+6. En **Gestionar CoDiA**, pulsa **Desvincular** para retirar el acceso de Studio. Si hay una tarea activa, detenla primero. Las credenciales las administra cada cliente en un perfil aislado bajo `~/.local/share/isymarket/codia-local/profiles` (o en `$XDG_DATA_HOME`). Desvincular conserva el perfil local. Si quieres revocar el acceso del cliente, hazlo también desde tu cuenta del proveedor.
+
+El servidor de prueba escucha solo en la computadora local y usa una base separada de la demo estática y de producción. No lo publiques mediante un túnel o proxy. Codex y Claude Code emplean MCP para el borrador local. Grok solicita las mismas herramientas de diseño mediante JSON validado. Ningún cliente personal requiere exponer el servidor MCP a internet. No se habilitan herramientas de pagos, contabilidad ni generación de imágenes con cargo.
+
+#### Workspace Agents opcional
+
+Si ya tienes un agente publicado, define `ISYMARKET_CODIA_TRIGGER_ID` con el identificador público `agtch_…` del canal API antes de iniciar el servidor.
+
+1. Abre **Conectar CoDiA → Workspace Agents**. Cada persona necesita acceso al agente en su espacio de trabajo y permiso para [crear un token de Workspace Agents](https://learn.chatgpt.com/workspace-agents/authentication).
 2. Pega el token personal solo en el campo oculto de Studio local o HTTPS. **Probar y guardar** envía una prueba sin datos de la tienda que puede utilizar créditos del espacio. Si ChatGPT la acepta, el servidor cifra el token para esa sesión de ISyMarket. Funciona al recargar. Otra sesión requiere su propia conexión. **Desconectar** retira la copia de Studio. Para revocarlo en origen ve a ChatGPT.
 3. Revisa las aplicaciones del agente. Configura ISyMarket Commerce sobre HTTPS en `/mcp/commerce` mediante una integración compatible con la autenticación del servidor y restringida al proveedor. Lee [MCP](docs/MCP.md). El identificador del sitio en el texto orienta al agente y los permisos del servidor controlan el acceso. Nunca compartas una conexión de escritura privilegiada entre comerciantes. El servidor local necesita una conexión autorizada para que ChatGPT acceda a las herramientas. El token de Workspace Agents solo sirve para iniciar y seguir las tareas.
 4. Comprueba en la vista previa del agente que puede leer la tienda correcta con `site_get` y `document_get` sin escribir. Prueba primero con un borrador. [El canal de ChatGPT](https://learn.chatgpt.com/workspace-agents/trigger-runs) puede devolver el estado de la tarea y un enlace a la conversación. Detener el seguimiento local no cancela una tarea ya recibida en ChatGPT. Comprueba el cambio antes de publicar.

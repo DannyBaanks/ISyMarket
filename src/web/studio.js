@@ -131,7 +131,10 @@ const TEXT_FIELD_LABELS = {
 };
 
 const BACKEND_LABELS = {
-  codia: "CoDiA Diseñador · ChatGPT",
+  codia: "CoDiA · Workspace Agents",
+  "personal-codex": "ChatGPT · Codex",
+  "personal-claude": "Claude Code",
+  "personal-grok": "Grok",
   agy: "AGY (Antigravity)",
   nim: "NVIDIA NIM",
   "claude-code": "Claude Code",
@@ -304,7 +307,12 @@ async function ensureClientAccount() {
 function backendOptions() {
   const opts = [];
   for (const b of state.backends) {
-    if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
+    if (b.id === "personal-claude") {
+      for (const model of b.models || ["default"]) {
+        opts.push(model === "default" ? { value: b.id, label: "Claude Code" }
+          : { value: b.id + "::" + model, label: "Claude · " + model[0].toUpperCase() + model.slice(1) });
+      }
+    } else if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
       for (const spec of b.models) {
         const [slot, model] = spec.includes(":") ? spec.split(":", 2) : ["primary", spec];
         const pretty = AGY_MODEL_SHORT[model] || model;
@@ -335,7 +343,8 @@ async function refreshBackends() {
     if (!opts.some((o) => o.value === state.selectedBackend)) {
       const agyDef = state.backends.find((b) => b.id === "agy");
       const nimDef = state.backends.find((b) => b.id === "nim");
-      const pref = opts.find(o => o.value === "codia")?.value
+      const pref = opts.find(o => o.value.startsWith("personal-"))?.value
+        || opts.find(o => o.value === "codia")?.value
         || (agyDef?.models?.length ? `agy::${agyDef.model || agyDef.models[0]}` : null)
         || (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
         || opts.find((o) => o.value === "claude-code")?.value
@@ -528,7 +537,7 @@ function setArtifactOpen(open) {
 
 function renderRail() {
   const accountButton = $("#codia-account");
-  if (accountButton) accountButton.textContent = state.backends.some(b => b.id === "codia") ? "Gestionar CoDiA" : "Configurar CoDiA";
+  if (accountButton) accountButton.textContent = state.backends.some(b => b.id === "codia" || b.id.startsWith("personal-")) ? "Gestionar CoDiA" : "Configurar CoDiA";
   const easyLink = document.querySelector('.rail a[href*="facil"]');
   if (easyLink) {
     const base = isPagesDemo ? "./facil.html" : "/facil";
@@ -617,7 +626,7 @@ function renderMessages(forceScroll = false) {
   const composer = $("#composer");
   if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
-  const editing = Boolean(state.activeSite && (editSiteId === state.activeSite.id || isPagesDemo || state.selectedBackend === "codia"));
+  const editing = Boolean(state.activeSite && (editSiteId === state.activeSite.id || isPagesDemo || state.selectedBackend === "codia" || state.selectedBackend.startsWith("personal-")));
   if (!thread.length || (editing && agentUnavailable)) {
     const facilBase = isPagesDemo ? "./facil.html" : "/facil";
     const facilHref = state.activeSiteId
@@ -630,9 +639,9 @@ function renderMessages(forceScroll = false) {
     box.append(h("div", { class: "welcome" },
       h("h1", {}, editing ? "CoDiA Diseñador" : "¿Qué tienda vamos a construir hoy?"),
       h("p", { class: "welcome-sub" }, editing ? editIntro : agentUnavailable
-        ? "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
+        ? state.config.codia_local ? "Elige tu cuenta de ChatGPT, Claude Code o Grok para crear o editar tu tienda con CoDiA." : "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
         : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
-      agentUnavailable || !state.backends.some(b => b.id === "codia")
+      agentUnavailable || !state.backends.some(b => b.id === "codia" || b.id.startsWith("personal-"))
         ? h("button", { type: "button", class: "primary-btn", id: "connect-codia", onclick: () => codia.open() }, "Conectar CoDiA")
         : null,
       ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": editing ? "Ideas para editar tu tienda" : "Ejemplos de tienda para empezar" },
@@ -681,7 +690,7 @@ function renderMessages(forceScroll = false) {
     const parts = [
       h("div", { class: "agent-head" },
         h("span", { class: "agent-avatar" }, "IA"),
-        h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || turn.backend || "Agente ISyMarket")),
+        h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || backendOptions().find(o => o.value === turn.backend)?.label || turn.backend || "Agente ISyMarket")),
       ),
     ];
 
@@ -1178,12 +1187,10 @@ async function sendPrompt(rawText) {
     renderAll();
     renderMessages(true);
 
-    const isNimModel = state.selectedBackend.startsWith("nim::");
-    const isAgyModel = state.selectedBackend.startsWith("agy::");
+    const [backend, model] = state.selectedBackend.split("::");
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
-      backend: isNimModel ? "nim" : isAgyModel ? "agy" : state.selectedBackend,
-      ...(isNimModel ? { model: state.selectedBackend.slice(5) } : {}),
-      ...(isAgyModel ? { model: state.selectedBackend.slice(5) } : {}),
+      backend, ...(model ? { model } : {}),
+      use_memory: $("#codia-memory").checked,
       task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;
@@ -1392,6 +1399,7 @@ function wireEvents() {
   $("#backend-select").addEventListener("change", (e) => {
     state.selectedBackend = e.target.value;
     save();
+    renderMessages();
   });
   $("#new-store-btn").addEventListener("click", () => {
     state.activeSiteId = null;
@@ -1407,6 +1415,12 @@ function wireEvents() {
   $("#reset-client-btn").addEventListener("click", async () => {
     if (state.runningSessionId) return toast("Detén la sesión actual antes de reiniciar.");
     if (!await confirmAction("Se borrará lo guardado en este navegador y empezarás como cliente nuevo. ¿Continuar?")) return;
+    for (const b of state.backends.filter(b => b.id.startsWith("personal-"))) {
+      try { await api("POST", "/v1/codia/local/unlink", { provider: b.id.slice(9) }); }
+      catch { return toast("Desconecta tus cuentas de CoDiA antes de reiniciar."); }
+    }
+    $("#codia-memory").checked = false;
+    localStorage.removeItem("ism.shareDesignHistory");
     if (state.backends.some(b => b.id === "codia")) {
       try { await api("POST", "/v1/codia/disconnect", {}); }
       catch { return toast("No se pudo desconectar CoDiA. Intenta de nuevo antes de reiniciar."); }
@@ -2635,7 +2649,16 @@ function moveEditorNode(nodeId, delta) {
 }
 function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
-const codia = installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderAll, save, toast });
+const codia = installCodiaSetup({
+  state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderBackends, renderAll, save, toast,
+  openChat() {
+    if (isMobileOverlay()) {
+      setRail(false, false);
+      setArtifactOpen(false);
+    }
+    $("#prompt")?.focus();
+  },
+});
 
 async function boot() {
   loadSaved();
@@ -2648,6 +2671,8 @@ async function boot() {
       api("GET", "/v1/framework/components", undefined, null).catch(() => ({ components: [] })),
     ]);
     state.config = cfg;
+    $("#codia-memory").checked = localStorage.getItem("ism.shareDesignHistory") === "yes";
+    $("#codia-memory").onchange = e => localStorage.setItem("ism.shareDesignHistory", e.target.checked ? "yes" : "no");
     state.capabilities = caps;
     state.frameworkProfiles = profs?.profiles || [];
     state.frameworkComponents = comps?.components || [];

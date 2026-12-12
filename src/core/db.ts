@@ -398,6 +398,16 @@ CREATE TABLE IF NOT EXISTS codia_connections (
   channel TEXT NOT NULL,
   sealed BLOB NOT NULL
 );
+-- Local-only. The official clients own their credentials outside the database.
+CREATE TABLE IF NOT EXISTS codia_profiles (
+  token_id TEXT NOT NULL REFERENCES api_tokens(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  provider TEXT NOT NULL CHECK(provider IN ('codex','claude','grok')),
+  profile TEXT NOT NULL UNIQUE,
+  expires INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(token_id,provider)
+);
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id          TEXT PRIMARY KEY,
   site_id     TEXT NOT NULL REFERENCES sites(id),

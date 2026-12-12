@@ -1,4 +1,5 @@
 import { eventStream } from "./event_stream";
+import { localOptions, pairLocal, unlinkLocal } from "../agents/local_accounts";
 import { connectCodia, disconnectCodia, personalWorkbench } from "../agents/codia";
 import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
@@ -186,7 +187,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
+r("GET", "/v1/config", ({ pay, opts, req }) => ({ codia_local: localOptions(req, opts.workbench), codia_workspace: opts.workbench?.codia ? true : undefined, dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -319,6 +320,10 @@ r("GET", "/v1/agent/backends", ({ db, principal, opts, req }) => {
   return { backends: availableBackends(db, p, personalWorkbench(db, p, req, opts.workbench)),
     ...(opts.workbench?.codia && p.kind === "human" ? { codia_available: true } : {}) };
 });
+r("POST", "/v1/codia/local/pair", ({ db, principal, req, opts, body }) =>
+  pairLocal(db, principal(), req, opts.workbench, body.provider));
+r("POST", "/v1/codia/local/unlink", ({ db, principal, req, opts, body }) =>
+  unlinkLocal(db, principal(), req, opts.workbench, body.provider));
 r("POST", "/v1/codia/connect", ({ db, principal, opts, req, body }) =>
   connectCodia(db, principal(), req, opts.workbench?.codia, body.token));
 r("POST", "/v1/codia/disconnect", ({ db, principal }) => disconnectCodia(db, principal()));
@@ -798,7 +803,7 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         };
         if (rt.auth) principal();
-        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
+        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect" || url.pathname === "/v1/codia/local/pair") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
         if (req.method === "POST" && SHOP.test(url.pathname) && (retry = limiter.hit("shop", ip))) return tooMany(retry);
         let body: Record<string, unknown> = {};
         if (req.method === "POST") {
