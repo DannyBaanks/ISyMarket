@@ -50,6 +50,34 @@ try {
   await page.waitForURL(home + "descubre.html");
   console.log("OK home, consent and CoDIA entry");
 
+  // A delayed audio track must never gate typing or replace a live input.
+  let releaseAudio!: () => void;
+  const delayed = new Promise<void>(resolve => { releaseAudio = resolve; });
+  await page.route("**/voz/q-slogan.wav", async route => { await delayed; await route.abort(); });
+  await page.evaluate(() => localStorage.setItem("ism.descubre.progress.v2",
+    JSON.stringify({ qIndex: 1, answers: { what: "Pan dulce" } })));
+  await page.reload();
+  const slogan = page.getByRole("textbox", { name: /eslogan/ });
+  await slogan.fill("Recién horneado", { timeout: 3000 });
+  const original = await slogan.elementHandle();
+  await page.getByRole("button", { name: "Escuchar pregunta", exact: true }).click();
+  await slogan.focus();
+  releaseAudio();
+  await page.waitForFunction(() => document.querySelector(".codia-core")?.getAttribute("data-state") === "rest");
+  assert(await original.evaluate(el => el === document.activeElement));
+  assert.equal(await slogan.inputValue(), "Recién horneado");
+  await page.getByRole("button", { name: "Seguir sin voz" }).click();
+  await slogan.press("Enter");
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  const businessName = page.getByRole("textbox", { name: /llama tu negocio/ });
+  await businessName.fill("La Espiga");
+  await page.getByRole("button", { name: "Activar voz" }).click();
+  assert.equal(await businessName.inputValue(), "La Espiga");
+  await page.getByRole("button", { name: "Seguir sin voz" }).click();
+  await businessName.press("Enter");
+  await page.getByPlaceholder(/Cinco dígitos/).waitFor();
+  console.log("OK immediate typing, stable input, replay, silent mode and voice reactivation");
+
   // A current draft must win over v1 without shifting the question index.
   await page.evaluate(() => {
     localStorage.setItem("ism.descubre.progress.v1", JSON.stringify({ qIndex: 1, answers: { what: "Viejo" } }));
@@ -57,12 +85,23 @@ try {
   });
   await page.reload();
   const cp = page.getByPlaceholder(/Cinco dígitos/);
+  await page.getByRole("button", { name: "Activar voz" }).waitFor();
   await cp.fill("06000");
   await cp.press("Enter");
   await page.getByLabel("Estado", { exact: true }).selectOption({ index: 1 });
-  const municipio = page.getByLabel("Municipio o alcaldía");
+  const municipio = page.getByLabel("Municipio o alcaldía", { exact: true });
   const estado = page.getByLabel("Estado", { exact: true });
   assert(await municipio.isEnabled());
+  assert.equal(await municipio.getAttribute("size"), "4");
+  await page.getByRole("searchbox", { name: "Buscar estado" }).fill("mexico");
+  await estado.selectOption({ label: "México" });
+  const findTown = page.getByRole("searchbox", { name: /Buscar municipio/ });
+  await findTown.fill("mexical");
+  await findTown.press("Enter");
+  assert.equal(await municipio.inputValue(), "Mexicaltzingo");
+  await findTown.fill("");
+  assert.equal(await municipio.inputValue(), "Mexicaltzingo");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert(await municipio.locator("option").count() > 1);
   await municipio.selectOption({ index: 1 });
   await estado.selectOption({ label: "Ciudad de México" });
@@ -77,7 +116,17 @@ try {
   const zone = await page.evaluate(() => JSON.parse(localStorage.getItem("ism.descubre.progress.v2")!).answers.zone);
   assert.equal(zone.municipio, "Cuauhtémoc");
   assert.equal(zone.estado, "Ciudad de México");
-  console.log("OK v2 draft and municipality fallback");
+  console.log("OK v2 draft, persistent region lists and municipality search");
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.getByRole("textbox", { name: /clientes/ }).fill("Vecinos");
+  await page.locator("#dz-confirm").click();
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.getByRole("button", { name: "Activar voz" }).click();
+  await page.getByRole("button", { name: "Efectivo", exact: true }).click();
+  await page.getByRole("button", { name: "Escuchar pregunta y opciones" }).click();
+  assert.equal(await page.locator(".dz-hear-opt").count(), 0);
+  assert.equal(await page.locator('.dz-chip[aria-pressed="true"]').innerText(), "Efectivo");
+  console.log("OK payment choices use one reading control without changing selection");
 
   await page.evaluate(zone => localStorage.setItem("ism.descubre.progress.v2", JSON.stringify({
     qIndex: 6, answers: { zone, what: "Pan dulce", name: "Pan del Barrio", goals: ["vender"], payments: ["efectivo"] },
