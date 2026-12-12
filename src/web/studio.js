@@ -2,6 +2,7 @@
 // Everything from the server or agent is inserted as text (no innerHTML).
 
 import { renderMarkdown } from "/studio_md.js";
+import { renderLocalPreviewHtml } from "./facil_logic.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -450,7 +451,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
         if (repaired) save();
       }
     }
-    if (openArtifact && (state.previewUrl || site.status === "PUBLISHED")) {
+    if (openArtifact && (isPagesDemo || state.previewUrl || site.status === "PUBLISHED")) {
       setArtifactOpen(true);
     }
   } catch (err) {
@@ -511,6 +512,13 @@ function setArtifactOpen(open) {
 }
 
 function renderRail() {
+  const easyLink = document.querySelector('.rail a[href*="facil"]');
+  if (easyLink) {
+    const base = isPagesDemo ? "./facil.html" : "/facil";
+    easyLink.href = state.activeSite?.id
+      ? `${base}?site=${encodeURIComponent(state.activeSite.id)}&editar=1&guia=0`
+      : base;
+  }
   const list = $("#store-list");
   list.replaceChildren();
   if (!state.sites.length) {
@@ -787,6 +795,7 @@ function renderArtifact() {
       ext.hidden = false;
       ext.href = previewUrl;
       if (frame.dataset.src !== previewUrl) {
+        frame.removeAttribute("srcdoc");
         frame.dataset.src = previewUrl;
         frame.src = previewUrl;
       }
@@ -844,6 +853,28 @@ function renderArtifact() {
   vpToggle.hidden = false;
 
   const targetUrl = state.previewUrl;
+
+  if (isPagesDemo) {
+    // The sandboxed checkout has an opaque origin and cannot read the Pages
+    // catalog in localStorage. Render the selected draft in the parent instead.
+    const draft = { ...site.spec, products: site.products };
+    try {
+      const saved = JSON.parse(localStorage.getItem("ism.facil.draft.v1") || "null");
+      if (saved?.siteId === site.id && saved.draft) {
+        for (const key of ["buttonSize", "promoBanner", "framing"]) draft[key] = saved.draft[key];
+      }
+    } catch {}
+    const html = renderLocalPreviewHtml(draft);
+    empty.hidden = true;
+    frame.hidden = false;
+    frame.removeAttribute("src");
+    delete frame.dataset.src;
+    if (frame.srcdoc !== html) frame.srcdoc = html;
+    ext.hidden = !isPublished;
+    if (isPublished) ext.href = window.isymarketDemoStoreUrl(site.slug);
+    status.textContent = "Vista previa del borrador";
+    return;
+  }
 
   if (!targetUrl) {
     frame.hidden = true;
