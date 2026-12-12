@@ -109,3 +109,22 @@ En servidores con Linq habilitado, abre la tienda en Studio, entra a **Tienda y 
 Para aparecer en las búsquedas, publica la tienda, activa **De vecinito** en el panel clásico, indica tu CP y define un horario diario como `08:00-20:00` o `24/7`. El horario se comparte con De vecinito. Se usa la hora de Ciudad de México. La búsqueda muestra hasta tres opciones abiertas del mismo municipio y estado, primero las del mismo CP y después por precio. Es una aproximación por zona. El pedido del chat es para recoger en tienda.
 
 Si un aviso tarda, espera el siguiente ciclo del servidor (20 segundos) y pulsa **Actualizar pedidos**. Revisa el límite de mensajes de las últimas 24 horas, el canal y si el comprador solicitó la baja. Si necesitas un número propio, el servidor debe estar en modo real. En Studio conecta la línea y la clave de Linq por HTTPS. Si la desconectas, retira además la suscripción desde Linq. Consulta las [notas para el servidor](docs/LINQ_POR_TIENDA.md) antes de usar líneas reales.
+
+### Revisar una línea de Linq sin mandar mensajes
+
+Si ya tienes una clave en un archivo de entorno local, puedes inspeccionar las rutas de entrada. Sustituye la ruta de ejemplo por la de tu archivo privado. La clave se lee desde `LINQ_API_KEY`. Evita pegar su valor en el comando, en el chat o en el repositorio.
+
+```bash
+bun --env-file="/ruta/privada/.linq.env" scripts/linq_check.ts --inspect
+```
+
+Cada fila corresponde a una línea. La columna **otras** cuenta las suscripciones activas a mensajes entrantes que llegan a rutas distintas de `/v1/webhooks/linq`. La columna **sin filtro** indica cuántas se aplican a todas las líneas de esa cuenta. Si hay otros destinos, revisa su uso antes de conectar la tienda. Una línea adicional en la misma cuenta también puede recibir mensajes en esos destinos.
+
+Para una instalación de ISyMarket con su propia configuración, revisa primero el formato local. El segundo comando consulta la línea y la suscripción a través de la API de Linq.
+
+```bash
+bun --env-file="/ruta/privada/market.env" scripts/linq_check.ts
+bun --env-file="/ruta/privada/market.env" scripts/linq_check.ts --online
+```
+
+Ambas consultas remotas usan solo GET. El diagnóstico oculta teléfonos, claves y destinos privados. El secreto de firma debe corresponder a la suscripción de ISyMarket. Solo una entrega firmada permite comprobar ese secreto y la accesibilidad del webhook. La prueba local en memoria sigue disponible sin configurar una línea real.

@@ -116,3 +116,9 @@ Hallazgos (ninguno urgente):
 
 - Número compartido primero (recomendado) o directo Linq propio por tienda.
 - Si en Fase 2 el agente puede apartar inventario sin que el comerciante lo vea antes, o todo pedido por iMessage pasa primero por Studio.
+
+## Comprobaciones antes de recibir mensajes reales
+
+`scripts/linq_check.ts --inspect` usa el [inventario de líneas](https://docs.linqapp.com/channel/imessage/api/resources/phone_numbers/methods/list/) y la [lista de suscripciones](https://docs.linqapp.com/channel/imessage/api/resources/webhook_subscriptions/methods/list/) para contar rutas activas de entrada. Reconoce la ruta compartida por su nombre y cuenta las demás como otros destinos. Usa `--online` para comprobar también el origen, la versión de la URL y el filtro de la línea configurada. Ambos comandos son de lectura y requieren los permisos de consulta correspondientes.
+
+Al conectar una línea propia, Studio rechaza el número compartido, conexiones simultáneas para una misma tienda o línea y números ya asignados a otra tienda. La validación se repite dentro de la transacción. Si el evento incluye `chat.owner_handle` y no coincide con la línea configurada, el servidor lo descarta. La firma sigue siendo obligatoria.

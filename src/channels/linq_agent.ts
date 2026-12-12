@@ -27,6 +27,7 @@ import type { PaymentsConfig } from "../payments/payments";
 import { verifyStandardWebhook, WebhookVerificationError } from "../payments/standard_webhooks";
 import { dirname, join } from "node:path";
 import { FixtureLinqSubscriber, LinqHttpSubscriber, LinqSender, normalizeHandle, parseInbound, RecordingSender, type LinqInbound, type LinqSenderLike, type LinqSubscriber } from "./linq";
+import { configIssues, linqWebhookUrl } from "./linq_readiness";
 import { LinqVault } from "./linq_vault";
 
 // ---- Configuración -------------------------------------------------------------------------
@@ -71,15 +72,15 @@ export function linqFromEnv(env: Record<string, string | undefined>, dbPath: str
   const mode = env.LINQ_MODE ?? "off";
   if (mode === "off") return null;
   if (mode !== "fixture" && mode !== "live") throw new Error("LINQ_MODE must be off, fixture or live");
+  if (mode === "live") {
+    const errors = configIssues(env);
+    if (errors.length) throw new Error(errors.join(" "));
+  }
   const vault = dbPath === ":memory:" ? LinqVault.ephemeral() : LinqVault.fromFile(env.ISYMARKET_LINQ_KEY_FILE ?? join(dirname(dbPath), "linq-master.key"));
   const secret = env.LINQ_WEBHOOK_SECRET || null;
   const number = env.LINQ_NUMBER || null;
   if (mode === "fixture") return fixtureLinq({ platformSecret: secret, platformNumber: number ?? undefined, vault });
-  const key = env.LINQ_API_KEY;
-  if (!key || !secret || !number || !/^\+[1-9]\d{9,14}$/.test(number)) {
-    throw new Error("LINQ_MODE=live needs LINQ_API_KEY, LINQ_WEBHOOK_SECRET and LINQ_NUMBER in E.164");
-  }
-  if (!env.ISYMARKET_PUBLIC_URL?.startsWith("https://")) throw new Error("LINQ_MODE=live needs HTTPS ISYMARKET_PUBLIC_URL");
+  const key = env.LINQ_API_KEY!;
   return {
     mode: "live",
     vault,
@@ -232,6 +233,13 @@ export function updateSiteLinq(deps: LinqDeps | null, p: Principal, siteId: stri
   return getSiteLinq(deps, p, siteId);
 }
 
+// Reject duplicate subscriptions before making a provider call, including simultaneous clicks.
+const connecting = new WeakMap<DB, Set<string>>();
+function assertLineFree(db: DB, siteId: string, number: string) {
+  if (db.query("SELECT 1 FROM site_linq_connections WHERE status='ACTIVE' AND (site_id=? OR linq_number=?)").get(siteId, number))
+    throw conflict("La tienda o el número ya tiene una conexión activa.", "LINQ_CONNECTED");
+}
+
 /**
  * POST /v1/sites/:id/linq/connect — Fase 4: la tienda conecta su propio Linq. Sólo una persona
  * (no un agente). La llave se usa una vez para crear la suscripción y se guarda sellada; nunca
@@ -242,12 +250,10 @@ export async function connectSiteLinq(deps: LinqDeps | null, p: Principal, siteI
   const { db, linq } = d;
   ownSite(db, p, siteId, "site:write");
   if (p.kind !== "human") throw forbidden("sólo la persona dueña de la tienda conecta su Linq");
-  if (db.query("SELECT 1 FROM site_linq_connections WHERE site_id=? AND status='ACTIVE'").get(siteId))
-    throw conflict("Desconecta el número actual antes de conectar otro.", "LINQ_CONNECTED");
   const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
   if (apiKey.length < 10 || apiKey.length > 400 || /\s/.test(apiKey)) throw invalid("api_key no parece una llave de Linq");
-  const number = typeof body.linq_number === "string" ? body.linq_number.trim() : "";
-  if (!/^\+[1-9][0-9]{9,14}$/.test(number.replace(/[\s-]/g, ""))) throw invalid("linq_number debe ser un teléfono");
+  const number = typeof body.linq_number === "string" ? body.linq_number.replace(/[\s-]/g, "") : "";
+  if (!/^\+[1-9][0-9]{9,14}$/.test(number)) throw invalid("linq_number debe ser un teléfono");
   const base = (d.publicUrl ?? "").replace(/\/$/, "");
   let u: URL | null = null;
   try {
@@ -259,24 +265,37 @@ export async function connectSiteLinq(deps: LinqDeps | null, p: Principal, siteI
   if (!u || (u.protocol !== "https:" && !(local && linq.mode === "fixture"))) {
     throw conflict("conectar Linq necesita ISYMARKET_PUBLIC_URL con https para recibir los mensajes", "LINQ_NOT_CONFIGURED");
   }
-  let sub: { id: string; signingSecret: string };
+  const pending = connecting.get(db) ?? new Set<string>();
+  if (number === linq.platformNumber || pending.has(number) || pending.has(siteId))
+    throw conflict("Esa línea o tienda está en uso. Para el número compartido solo activa el canal.", "LINQ_CONNECTED");
+  assertLineFree(db, siteId, number);
+  connecting.set(db, pending);
+  pending.add(number);
+  pending.add(siteId);
   try {
-    sub = await linq.subscriber.subscribe(apiKey, `${base}/v1/webhooks/linq/${siteId}?version=2026-02-03`, number.replace(/[\s-]/g, ""));
-  } catch {
-    // El detalle de Linq puede repetir la llave: no se propaga.
-    throw new MarketError(502, "LINQ_REJECTED", "Linq no aceptó la llave o no creó la suscripción");
+    let sub: { id: string; signingSecret: string };
+    try {
+      sub = await linq.subscriber.subscribe(apiKey, linqWebhookUrl(base, siteId), number);
+    } catch {
+      // El detalle de Linq puede repetir la llave: no se propaga.
+      throw new MarketError(502, "LINQ_REJECTED", "Linq no aceptó la llave o no creó la suscripción");
+    }
+    const now = nowIso();
+    db.transaction(() => {
+      assertLineFree(db, siteId, number);
+      db.query(
+        `INSERT INTO site_linq_connections (site_id, sealed_api_key, sealed_webhook_secret, key_hint, linq_number, subscription_id, status, created_by, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,'ACTIVE',?,?,?)
+         ON CONFLICT(site_id) DO UPDATE SET sealed_api_key = excluded.sealed_api_key, sealed_webhook_secret = excluded.sealed_webhook_secret,
+           key_hint = excluded.key_hint, linq_number = excluded.linq_number, subscription_id = excluded.subscription_id, status = 'ACTIVE',
+           created_by = excluded.created_by, updated_at = excluded.updated_at`,
+      ).run(siteId, linq.vault.seal(apiKey, linq.mode + aadKey(siteId)), linq.vault.seal(sub.signingSecret, linq.mode + aadSecret(siteId)), apiKey.slice(-4), number, sub.id.slice(0, 120), p.userId, now, now);
+      appendEvent(db, { actor: p.userId, type: "site.linq_connected", entity: "site", entityId: siteId, data: { key_hint: apiKey.slice(-4), mock: linq.subscriber.mock } });
+    }).immediate();
+  } finally {
+    pending.delete(number);
+    pending.delete(siteId);
   }
-  const now = nowIso();
-  db.transaction(() => {
-    db.query(
-      `INSERT INTO site_linq_connections (site_id, sealed_api_key, sealed_webhook_secret, key_hint, linq_number, subscription_id, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,'ACTIVE',?,?,?)
-       ON CONFLICT(site_id) DO UPDATE SET sealed_api_key = excluded.sealed_api_key, sealed_webhook_secret = excluded.sealed_webhook_secret,
-         key_hint = excluded.key_hint, linq_number = excluded.linq_number, subscription_id = excluded.subscription_id, status = 'ACTIVE',
-         created_by = excluded.created_by, updated_at = excluded.updated_at`,
-    ).run(siteId, linq.vault.seal(apiKey, linq.mode + aadKey(siteId)), linq.vault.seal(sub.signingSecret, linq.mode + aadSecret(siteId)), apiKey.slice(-4), number.replace(/[\s-]/g, ""), sub.id.slice(0, 120), p.userId, now, now);
-    appendEvent(db, { actor: p.userId, type: "site.linq_connected", entity: "site", entityId: siteId, data: { key_hint: apiKey.slice(-4), mock: linq.subscriber.mock } });
-  }).immediate();
   return getSiteLinq(d, p, siteId);
 }
 
@@ -352,11 +371,13 @@ export async function handleLinqWebhook(deps: LinqDeps | null, siteId: string | 
   if (!deps) return { status: 503, body: { error: "linq disabled" } };
   const { db, linq } = deps;
   let secret: string | null = null;
+  let expectedLine = linq.platformNumber;
   if (siteId === null) secret = linq.platformSecret;
   else {
-    const c = db.query("SELECT sealed_webhook_secret FROM site_linq_connections WHERE site_id = ? AND status = 'ACTIVE'").get(siteId) as { sealed_webhook_secret: Uint8Array } | null;
+    const c = db.query("SELECT sealed_webhook_secret, linq_number FROM site_linq_connections WHERE site_id = ? AND status = 'ACTIVE'").get(siteId) as { sealed_webhook_secret: Uint8Array; linq_number: string } | null;
     if (!c) return { status: 404, body: { error: "not found" } };
     try {
+      expectedLine = c.linq_number;
       secret = linq.vault.open(c.sealed_webhook_secret, linq.mode + aadSecret(siteId));
     } catch {
       return { status: 503, body: { error: "linq connection unreadable" } };
@@ -387,6 +408,8 @@ export async function handleLinqWebhook(deps: LinqDeps | null, siteId: string | 
   const inb = parseInbound(ev);
   if (!inb) return ignore("event_type");
   if (inb.fromMe) return ignore("own_message");
+  if (expectedLine && inb.owner && normalizeHandle(inb.owner) !== normalizeHandle(expectedLine))
+    return ignore("wrong_line");
   // Sólo chats 1 a 1. Si Linq no dice que NO es grupo, no contestamos (falla cerrado).
   if (inb.isGroup !== false) return ignore("group_chat");
   if (!inb.text || !inb.sender || !/^[0-9a-fA-F-]{8,64}$/.test(inb.chatId)) return ignore("empty");

@@ -13,6 +13,7 @@ export interface LinqInbound {
   eventId: string;
   chatId: string;
   sender: string;
+  owner: string;
   text: string;
   /** true only when Linq says the chat is a group. null = Linq did not say (we fail closed). */
   isGroup: boolean | null;
@@ -53,6 +54,7 @@ export function parseInbound(event: unknown): LinqInbound | null {
     eventId: String(e.event_id ?? ""),
     chatId: String(chat.id ?? data.chat_id ?? ""),
     sender,
+    owner: handleOf(chat.owner_handle),
     text: text.slice(0, MAX_LINQ_TEXT),
     isGroup: groupFlag,
     fromMe: !!fromMe,
@@ -107,6 +109,7 @@ export class LinqSender implements LinqSenderLike {
       const res = await this.fetchImpl(`${this.baseUrl}/v3/chats/${encodeURIComponent(chatId)}/messages`, {
         method: "POST",
         signal: controller.signal,
+        redirect: "error",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({ message: { parts: [{ type: "text", value: String(text).slice(0, MAX_LINQ_TEXT) }] } }),
       });
@@ -147,6 +150,7 @@ export class LinqHttpSubscriber implements LinqSubscriber {
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ subscribed_events: ["message.received"], target_url: targetUrl, phone_numbers: [number] }),
       signal: AbortSignal.timeout(10_000),
+      redirect: "error",
     });
     const body = (await res.json().catch(() => ({}))) as { id?: unknown; signing_secret?: unknown };
     if (!res.ok) throw new Error(`linq_http_${res.status}`);

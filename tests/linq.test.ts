@@ -214,3 +214,38 @@ test("A daily cap limits outbound messages, including under repeated requests", 
   expect(sent).toHaveLength(10);
   expect(await send("BAJA")).toBe("");
 });
+
+test("One dedicated Linq number cannot be connected by two shops or reuse the shared line", async () => {
+  const {shop, linq} = setup();
+  const a = await shop("cafe");
+  const b = await shop("horno");
+  const body = { api_key:crypto.randomUUID(), linq_number:"+1 555-000-0012" };
+  const connect = (store:typeof a, linq_number = body.linq_number) =>
+    store.owner.call("POST",store.path + "/linq/connect",{...body,linq_number});
+  const calls: string[] = [];
+  linq.subscriber.subscribe = async (_, url, number) => {
+    calls.push(number);
+    expect(url).toEndWith("/v1/webhooks/linq/" + a.path.split("/").at(-1) + "?version=2026-02-03");
+    await Bun.sleep(30);
+    return { id:"test", signingSecret:secret };
+  };
+  expect((await connect(a, linq.platformNumber!)).status).toBe(409);
+  const [first,second] = await Promise.all([connect(a),connect(b,"+15550000012")]);
+  expect(first.status).toBe(201);
+  expect(second.status).toBe(409);
+  expect((await connect(b)).status).toBe(409);
+  expect(calls).toEqual(["+15550000012"]);
+});
+
+test("Even signed events routed to the wrong line are ignored", async () => {
+  const {h,shop,sent} = setup();
+  await shop("horno");
+  const id = crypto.randomUUID(), ts = Math.floor(Date.now() / 1000);
+  const body = { event_type:"message.received", data:{ chat:{ id:"aaaabbbb", is_group:false, owner_handle:{handle:"+15550000003"} },
+    sender_handle:{handle:"+15550000004"}, parts:[{type:"text",value:"tienda:horno"}] } };
+  const r = await h.anon.call("POST","/v1/webhooks/linq",body,{
+    "webhook-id":id,"webhook-timestamp":String(ts),"webhook-signature":signStandardWebhook(secret,id,ts,JSON.stringify(body)),
+  });
+  expect(r.json.ignored).toBe("wrong_line");
+  expect(sent).toHaveLength(0);
+});
