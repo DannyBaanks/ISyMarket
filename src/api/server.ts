@@ -491,7 +491,7 @@ const readBodyText = async (req: Request, maxBytes: number) => new TextDecoder()
 export function createApp(db: DB, opts: AppOptions) {
   const webCsp = buildWebCsp(opts.frameAncestors);
   const pay = opts.payments ?? PAYMENTS_OFF;
-  const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) });
+  const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) }, Date.now, db);
   const tooMany = (retry: number) =>
     new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "too many requests" } }), {
       status: 429,

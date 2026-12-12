@@ -413,6 +413,13 @@ CREATE TABLE IF NOT EXISTS server_instances (
   heartbeat_at INTEGER NOT NULL,
   suspect_since INTEGER -- F10 debounce: first tick that saw it stale; cleared by its next heartbeat
 );
+-- F12: rate-limit windows shared by every process on this database (brute force spread across processes).
+-- k = bucket name, a newline, then the key (an IP or a user id, never a token). start = window start, epoch ms.
+CREATE TABLE IF NOT EXISTS rate_buckets (
+  k     TEXT PRIMARY KEY,
+  start INTEGER NOT NULL,
+  n     INTEGER NOT NULL
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, created_at);
 CREATE TABLE IF NOT EXISTS agent_events (
   session_id  TEXT NOT NULL REFERENCES agent_sessions(id),

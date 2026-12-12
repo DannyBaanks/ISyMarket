@@ -300,3 +300,21 @@ vivieron solo en variables de entorno fuera del repo.
 - `expireDueProposals` guarda EXPIRED (actor `system`, evento `inventory.adjustment_expired`) al arrancar y cada 10 min.
 - G1: el fallo «Taller del agente» era un selector obsoleto del script (corregido en `cb1c8b2`); ver `evidence/codia-compose002/G1_NOTE.md`.
 
+
+## 2026-12-11 — F11, F12 y scripts de verificación
+
+**Fallos encontrados y corregidos**
+- F11: `GET /v1/worker-runs/:id` no pedía scope. Un token de agente del proveedor limitado a `bid:write` leía el run (200). Ahora exige `market:read` (403); el scope se comprueba después de la búsqueda, así que un extraño sigue viendo 404. Las sesiones de agente ya exigían `site:write`.
+- F12: los límites de tasa vivían en un `Map` por proceso. Con varios procesos sobre la misma base (topología confirmada en F10), un ataque de fuerza bruta multiplicaba su presupuesto. `signup`, `authFail`, `sensitive`, `shop`, `webhook` y `mcp` viven ahora en la tabla `rate_buckets` con un upsert atómico. `global` sigue siendo por proceso: es freno de inundación, no presupuesto de seguridad.
+- `secret_scan`: los 16 aciertos «no sintéticos» eran decimales de un shader de three.js, placeholders `Ej. …` y una CLABE de demo. La regex ya no toma dígitos tras un punto ni dentro de identificadores.
+- `docker_smoke` B esperaba 422 sin sandbox. Desde `726a480` publicar usa el compilador de documento en proceso (no ejecuta código del comerciante). B ahora verifica publish 201, CSP sandbox y escape en ese camino, que antes no se probaba en Docker.
+
+**Verificado**
+- `bun test`: 334 pass, 0 fail; `tsc --noEmit` limpio. Control negativo de F12: sin pasar la base al limitador, 2 de 4 pruebas fallan.
+- F12 con dos procesos `bun` reales: 2×400 incrementos simultáneos, contador final exacto.
+- `secret_scan`: 86 aciertos, 0 reales, rc=0; una CLABE aislada se sigue detectando.
+- `docker_smoke` sobre la imagen de esta rama: verdict PASS, rc=0.
+
+**Limitaciones**
+- Una base es un host: varios hosts siguen necesitando un almacén en red para los límites.
+- Abiertos: F07 (ancla externa del hash de auditoría) y seccomp/cgroups para el worker.
