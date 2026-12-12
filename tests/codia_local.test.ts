@@ -31,8 +31,35 @@ else if (msg.includes("inválida")) console.log("esto no es json");
 else if (input.messages.length===2) console.log(JSON.stringify({tool:"site_get",arguments:{}}));
 else console.log(JSON.stringify({text:msg.includes("historial_solo_datos") && msg.includes("site_update_spec") && msg.includes("mantén la tipografía") ? "recuerdo" : "sin historial"}));
 `, { mode: 0o700 });
+  const agy = join(root, "test-agy");
+  const agyDump = join(root, "last-agy.json");
+  writeFileSync(agy, `#!${process.execPath}
+import { lstatSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
+if (process.argv[2] === "models") {
+  if (process.env.DBUS_SESSION_BUS_ADDRESS !== "unix:path=/nonexistent") process.exit(2);
+  console.log("Fetching available models...");
+  console.log("gemini-4-neon-low\\tGemini 4 Neon (Low)");
+  console.log("gemini-4-neon-medium\\tGemini 4 Neon (Medium)");
+  console.log("gemini-4-neon-high\\tGemini 4 Neon (High)");
+  console.log("gemini-pro-orchestrator\\tOrchestrator (Carbon)");
+  process.exit(0);
+}
+if (process.argv[2] === "login" && process.argv[3] === "--status") process.exit(0);
+const args = process.argv.slice(2);
+const home = process.env.HOME || "";
+if (process.env.DBUS_SESSION_BUS_ADDRESS !== "unix:path=/nonexistent") process.exit(3);
+if (!home.endsWith("/home") || !home.includes("isym-agent-")) process.exit(4);
+const tokPath = join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+if (!lstatSync(tokPath).isSymbolicLink() || !readlinkSync(tokPath).includes("/profiles/")) process.exit(5);
+if (!args.includes("--sandbox") || args.includes("--dangerously-skip-permissions")) process.exit(6);
+const mcpCfg = await Bun.file(join(home, ".gemini", "config", "mcp_config.json")).json();
+if (mcpCfg?.mcpServers?.isymarket?.env?.ISYMARKET_DESIGN_ONLY !== "1") process.exit(7);
+await Bun.write("${agyDump}", JSON.stringify({ argv: args }));
+console.log(JSON.stringify({ event: "result", result: { response: "hola agy" } }));
+`, { mode: 0o700 });
   const cfg = workbenchFromEnv({ ISYMARKET_CODIA_LOCAL: "1" } as any, dbPath);
-  cfg.local!.binaries = { codex: fixture, claude: fixture, grok };
+  cfg.local!.binaries = { codex: fixture, claude: fixture, grok, agy };
   const app = createApp(db, { devSignup: true, workbench: cfg });
   const call = async (path: string, token = "", data?: object, origin = "http://127.0.0.1:18837") => {
     const res = await app(new Request("http://127.0.0.1:18837/v1/" + path, {
@@ -47,7 +74,7 @@ else console.log(JSON.stringify({text:msg.includes("historial_solo_datos") && ms
     const { data: site } = await call("sites", token, { provider_id: provider.id, name: "Discos", slug: handle });
     return { token, id: user.id, site: site.id };
   };
-  const connect = async (token: string, provider: "codex" | "grok" | "claude") => {
+  const connect = async (token: string, provider: "codex" | "grok" | "claude" | "agy") => {
     const res = await call("codia/local/pair", token, { provider });
     expect(res.status).toBe(201);
     const id = res.data.profile;
@@ -57,7 +84,7 @@ else console.log(JSON.stringify({text:msg.includes("historial_solo_datos") && ms
     expect(() => confirmLocal(db, id)).toThrow();
     return id;
   };
-  return { db, call, user, connect, dump };
+  return { db, dbPath, call, user, connect, dump, agyDump };
 }
 
 test("Local accounts are opt-in, never inherit provider credentials or accept remote clients", async () => {
@@ -177,4 +204,73 @@ test("Image generation mode is restricted to personal-codex and codexImageBytes 
   expect(toolRes?.data?.ok).toBe(true);
   expect(toolRes?.data?.result?.candidates?.[0]?.local_media).toBe(true);
   expect(toolRes?.data?.result?.candidates?.[0]?.source_url).toMatch(/^\/media\//);
+});
+
+test("AGY personal OAuth profile groups models by effort and runs isolated without keyring", async () => {
+  const { call, user, connect, dbPath, agyDump } = setup();
+  const a = await user("antigrav");
+  const profileId = await connect(a.token, "agy");
+  const tokDir = join(profilePath(dbPath, profileId), ".gemini", "antigravity-cli");
+  mkdirSync(tokDir, { recursive: true });
+  writeFileSync(join(tokDir, "antigravity-oauth-token"), "fake-token", { mode: 0o600 });
+
+  const backends = (await call("agent/backends", a.token)).data.backends;
+  expect(backends.map((x: any) => x.id)).toEqual(["personal-agy"]);
+  const agy = backends[0];
+  const neon = agy.catalog.find((m: any) => m.id === "gemini-4-neon");
+  expect(neon).toEqual({
+    id: "gemini-4-neon",
+    label: "Gemini 4 Neon",
+    isDefault: true,
+    efforts: ["low", "medium", "high"],
+    defaultEffort: "medium",
+  });
+  const orch = agy.catalog.find((m: any) => m.id === "gemini-pro-orchestrator");
+  expect(orch.efforts).toEqual([]);
+
+  const path = "sites/" + a.site + "/agent-sessions";
+  const badEffort = await call(path, a.token, {
+    backend: "personal-agy", task: "ajusta colores", model: "gemini-4-neon", reasoning_effort: "ultra",
+  });
+  expect(badEffort.status).toBe(400);
+
+  const ok = await call(path, a.token, {
+    backend: "personal-agy", task: "ajusta colores", model: "gemini-4-neon", reasoning_effort: "high",
+  });
+  expect(ok.status).toBe(201);
+  await sessionDone.get(ok.data.id);
+  const info = await call("agent-sessions/" + ok.data.id, a.token);
+  expect(info.data.status).toBe("DONE");
+  expect(info.data.result).toBe("hola agy");
+  const { argv } = JSON.parse(readFileSync(agyDump, "utf8"));
+  expect(argv[argv.indexOf("--model") + 1]).toBe("gemini-4-neon-high");
+});
+
+test("Existing SQLite DB migrates codia_profiles to allow agy while preserving linked profiles", () => {
+  const root = mkdtempSync(join(tmpdir(), "studio-mig-"));
+  const dbPath = join(root, "legacy.sqlite");
+  const db1 = openDb(dbPath);
+  const now = new Date().toISOString();
+  db1.query("INSERT INTO users(id,handle,display_name,created_at) VALUES('u1','danny','Danny',?)").run(now);
+  db1.query("INSERT INTO api_tokens(id,user_id,kind,token_hash,scopes,label,created_at) VALUES('t1','u1','human','h1','[\"site:write\"]','web',?)").run(now);
+  db1.exec("DROP TABLE codia_profiles");
+  db1.exec(`CREATE TABLE codia_profiles (
+    token_id TEXT NOT NULL REFERENCES api_tokens(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    provider TEXT NOT NULL CHECK(provider IN ('codex','claude','grok')),
+    profile TEXT NOT NULL UNIQUE,
+    expires INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(token_id,provider)
+  )`);
+  db1.query("INSERT INTO codia_profiles(token_id,user_id,provider,profile,expires,active) VALUES('t1','u1','codex','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',9999999999999,1)").run();
+  db1.close();
+
+  const db2 = openDb(dbPath);
+  const kept = db2.query("SELECT provider,profile,active FROM codia_profiles WHERE token_id='t1'").all() as any[];
+  expect(kept).toEqual([{ provider: "codex", profile: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", active: 1 }]);
+  db2.query("INSERT INTO codia_profiles(token_id,user_id,provider,profile,expires,active) VALUES('t1','u1','agy','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',9999999999999,0)").run();
+  const both = db2.query("SELECT provider FROM codia_profiles WHERE token_id='t1' ORDER BY provider").all() as any[];
+  expect(both.map((r) => r.provider)).toEqual(["agy", "codex"]);
+  db2.close();
 });

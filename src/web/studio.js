@@ -138,6 +138,7 @@ const BACKEND_LABELS = {
   "personal-codex": "ChatGPT · Codex",
   "personal-claude": "Claude Code",
   "personal-grok": "Grok",
+  "personal-agy": "Google · Antigravity",
   agy: "AGY (Antigravity)",
   nim: "NVIDIA NIM",
   "claude-code": "Claude Code",
@@ -313,12 +314,13 @@ async function ensureClientAccount() {
 function backendOptions() {
   const opts = [];
   for (const b of state.backends) {
-    if (b.id === "personal-codex") {
+    if (b.id === "personal-codex" || b.id === "personal-agy") {
       const models = b.catalog || [];
       const recommended = models.find(m => m.isDefault);
-      const pretty = m => m.label.replace(/-(Astra|Sol|Luna|Terra)$/i, " $1");
-      opts.push({ value: b.id, label: "Automático", detail: recommended ? pretty(recommended) : "De Codex",
-        short: recommended ? "Auto · " + pretty(recommended) : "ChatGPT · Codex",
+      const pretty = m => b.id === "personal-codex" ? m.label.replace(/-(Astra|Sol|Luna|Terra)$/i, " $1") : m.label;
+      const fallbackDetail = b.id === "personal-agy" ? "De Antigravity" : "De Codex";
+      opts.push({ value: b.id, label: "Automático", detail: recommended ? pretty(recommended) : fallbackDetail,
+        short: recommended ? "Auto · " + pretty(recommended) : BACKEND_LABELS[b.id],
         explicit: recommended && b.id + "::" + recommended.id, efforts: recommended?.efforts, defaultEffort: recommended?.defaultEffort });
       for (const m of models) opts.push({ value: b.id + "::" + m.id, label: pretty(m),
         efforts: m.efforts, defaultEffort: m.defaultEffort });
@@ -769,7 +771,7 @@ function renderMessages(forceScroll = false) {
     box.append(h("div", { class: "welcome" },
       h("h1", {}, editing ? "CoDiA Diseñador" : "¿Qué tienda vamos a construir hoy?"),
       h("p", { class: "welcome-sub" }, editing ? editIntro : agentUnavailable
-        ? state.config.codia_local ? "Elige tu cuenta de ChatGPT, Claude Code o Grok para crear o editar tu tienda con CoDiA." : "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
+        ? state.config.codia_local ? "Elige tu cuenta de ChatGPT, Claude Code, Grok o Antigravity para crear o editar tu tienda con CoDiA." : "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
         : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
       agentUnavailable || !state.backends.some(b => b.id === "codia" || b.id.startsWith("personal-"))
         ? h("button", { type: "button", class: "primary-btn", id: "connect-codia", onclick: () => codia.open() }, "Conectar CoDiA")

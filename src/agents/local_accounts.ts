@@ -5,7 +5,8 @@ import { appendEvent } from "../core/audit";
 import { refreshPrincipal, requireScope, type Principal } from "../core/auth";
 import type { DB } from "../core/db";
 import { conflict, forbidden, invalid, MarketError, nowIso } from "../core/util";
-import { ClaudeCodeBackend, CodexBackend, type AgentBackend, type WorkbenchConfig } from "./workbench";
+import { AgyBackend, ClaudeCodeBackend, CodexBackend, type AgentBackend, type WorkbenchConfig } from "./workbench";
+import { agyModels } from "./agy_models";
 import { codexModels } from "./codex_models";
 import { generateCodexImage } from "./codex_image";
 import { runGrok } from "./grok_designer";
@@ -14,6 +15,7 @@ export const clients = {
   codex: { login: ["login", "-c", 'forced_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"'], label: "ChatGPT · Codex" },
   claude: { login: ["auth", "login"], label: "Claude Code" },
   grok: { login: ["login", "--oauth"], label: "Grok" },
+  agy: { login: ["login", "--no-browser"], label: "Google · Antigravity" },
 };
 type Provider = keyof typeof clients;
 type Profile = { profile: string; provider: Provider; user_id: string; active: number; expires: number };
@@ -132,13 +134,18 @@ export async function localWorkbench(db: DB, p: Principal, req: Request, cfg?: W
       validate(db, p, req, cfg, provider);
       if (row(db, p, provider)?.profile !== binding.profile) throw forbidden("Se desconectó la cuenta.");
     };
-    const needsModels = requested === undefined || requested === "personal-codex";
-    const catalog = provider === "codex" && needsModels && bin && existsSync(home)
+    const needsCodexModels = provider === "codex" && (requested === undefined || requested === "personal-codex");
+    const needsAgyModels = provider === "agy" && (requested === undefined || requested === "personal-agy");
+    const catalog = needsCodexModels && bin && existsSync(home)
       ? await codexModels(bin, clientEnv(home)) : [];
+    const agyCatalog = needsAgyModels && bin && existsSync(home)
+      ? await agyModels(bin, { ...clientEnv(home), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent" })
+      : { catalog: [], rawIds: new Set<string>() };
     check();
     const backend: AgentBackend = {
       id: `personal-${provider}`, model: "default", operatorOnly: false,
       ...(provider === "codex" ? { models: ["default", ...catalog.map(m => m.id)], catalog } : {}),
+      ...(provider === "agy" ? { models: ["default", ...agyCatalog.catalog.map(m => m.id)], catalog: agyCatalog.catalog } : {}),
       ...(provider === "claude" ? { models: ["default", "sonnet", "opus", "haiku"] } : {}),
       async run(ctx) {
         check();
@@ -148,6 +155,16 @@ export async function localWorkbench(db: DB, p: Principal, req: Request, cfg?: W
         if (provider === "codex" && ctx.mode === "image") return generateCodexImage(local, bin, check);
         if (provider === "codex") return new CodexBackend(model, bin).run(local);
         if (provider === "claude") return new ClaudeCodeBackend(model, bin).run(local);
+        if (provider === "agy") {
+          const entry = ctx.modelOverride
+            ? agyCatalog.catalog.find(m => m.id === ctx.modelOverride)
+            : (agyCatalog.catalog.find(m => m.isDefault) ?? agyCatalog.catalog[0]);
+          if (!entry) throw invalid("No hay modelos disponibles en tu cuenta de Antigravity.");
+          const effort = entry.efforts.length ? (ctx.reasoningEffort || entry.defaultEffort) : undefined;
+          const fullId = effort ? `${entry.id}-${effort}` : entry.id;
+          if (!agyCatalog.rawIds.has(fullId)) throw invalid("El modelo o esfuerzo elegido no está disponible en Antigravity.");
+          return new AgyBackend(`personal:${fullId}`, bin, 300_000, undefined, home).run(local);
+        }
         return runGrok(local, bin, check);
       },
     };

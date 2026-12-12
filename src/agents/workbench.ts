@@ -835,7 +835,7 @@ export interface RunCtx {
 }
 
 export interface AgentBackend {
-  readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy" | "codia" | "personal-codex" | "personal-claude" | "personal-grok";
+  readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy" | "codia" | "personal-codex" | "personal-claude" | "personal-grok" | "personal-agy";
   readonly models?: readonly string[];
   readonly catalog?: readonly import("./codex_models").CodexModel[];
   readonly model: string;
@@ -1014,9 +1014,11 @@ async function runCli(
   };
   let env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" };
   for (const k of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"]) if (process.env[k]) env[k] = process.env[k]!;
-  if (ctx.profileEnv) env = ctx.profileEnv;
+  if (ctx.profileEnv) {
+    env = ctx.profileEnv;
+    Object.assign(mcpServer.env, { ISYMARKET_DESIGN_ONLY: "1" });
+  }
   if (prepareEnv) env = prepareEnv(work, mcpServer, env);
-  if (ctx.profileEnv) Object.assign(mcpServer.env, { ISYMARKET_DESIGN_ONLY: "1" });
   const args = argvFor(work, mcpServer);
   if (ctx.profileEnv) {
     if (args[0] === "exec") {
@@ -1276,6 +1278,7 @@ export class AgyBackend implements AgentBackend {
     private readonly bin = "agy",
     private readonly timeoutMs = 300_000,
     private readonly realHome = process.env.HOME || homedir(),
+    private readonly profileHome?: string,
   ) {}
   argv(modelName: string, prompt: string) {
     return [
@@ -1326,8 +1329,14 @@ export class AgyBackend implements AgentBackend {
     return out;
   }
   run(ctx: RunCtx) {
-    const def = parseAgySpec(this.model, defaultAgyAccount(), "gemini-4-neon-medium");
-    const chosen = ctx.modelOverride ? parseAgySpec(ctx.modelOverride, def.account, def.model) : def;
+    const profileTok = this.profileHome
+      ? join(this.profileHome, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+      : null;
+    if (profileTok && !existsSync(profileTok)) {
+      throw new MarketError(409, "LOCAL_MISSING", "Revisa la instalación o vuelve a vincular tu cuenta.");
+    }
+    const def = parseAgySpec(this.model, this.profileHome ? "personal" : defaultAgyAccount(), "gemini-4-neon-medium");
+    const chosen = this.profileHome ? def : (ctx.modelOverride ? parseAgySpec(ctx.modelOverride, def.account, def.model) : def);
     const prompt = `${buildSystemPrompt(ctx.capabilities, !!ctx.profileEnv)}\nTus herramientas vienen ÚNICAMENTE del servidor MCP "isymarket" (llama a call_mcp_tool con ServerName="isymarket"). No ejecutes comandos de shell ni modifiques archivos locales.\n\n${ctx.memory || ""}\n<instruccion_del_comerciante>\n${ctx.task}\n</instruccion_del_comerciante>`;
     return runCli(
       ctx,
@@ -1345,9 +1354,6 @@ export class AgyBackend implements AgentBackend {
         writeFileSync(join(cfgDir, "mcp_config.json"), JSON.stringify({ mcpServers: { isymarket: mcpServer } }), { mode: 0o600 });
         writeFileSync(join(cliDir, "settings.json"), AGY_SETTINGS, { mode: 0o600 });
 
-        const realInstallId = join(this.realHome, ".gemini", "antigravity-cli", "installation_id");
-        if (existsSync(realInstallId)) symlinkSync(realInstallId, join(cliDir, "installation_id"));
-
         const env: Record<string, string> = {
           PATH: baseEnv.PATH ?? "/usr/bin:/bin",
           HOME: fakeHome,
@@ -1355,6 +1361,15 @@ export class AgyBackend implements AgentBackend {
           AGY_NO_BROWSER: "1",
           BROWSER: "/bin/true",
         };
+        if (profileTok) {
+          symlinkSync(profileTok, join(cliDir, "antigravity-oauth-token"));
+          env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
+          return env;
+        }
+
+        const realInstallId = join(this.realHome, ".gemini", "antigravity-cli", "installation_id");
+        if (existsSync(realInstallId)) symlinkSync(realInstallId, join(cliDir, "installation_id"));
+
         if (chosen.account !== "primary") {
           const slotTok = join(this.realHome, ".gemini", "antigravity-cli", "accounts", chosen.account, "home", ".gemini", "antigravity-cli", "antigravity-oauth-token");
           if (existsSync(slotTok)) symlinkSync(slotTok, join(cliDir, "antigravity-oauth-token"));

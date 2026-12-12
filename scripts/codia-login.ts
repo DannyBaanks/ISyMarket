@@ -26,9 +26,15 @@ async function main() {
   mkdirSync(join(home, ".."), { mode: 0o700, recursive: true });
   mkdirSync(home, { mode: 0o700 });
   const env = clientEnv(home, true);
+  if (provider === "agy") env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
   for (const key of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME"]) mkdirSync(env[key]!, { mode: 0o700 });
+  if (provider === "agy") mkdirSync(join(home, ".gemini", "antigravity-cli"), { mode: 0o700, recursive: true });
   const login = Bun.spawn([bin, ...client.login], { cwd: home, env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
   if (await login.exited !== 0) throw new Error("El cliente oficial no confirmó el inicio de sesión.");
+  if (provider === "agy") {
+    const status = Bun.spawn([bin, "login", "--status"], { cwd: home, env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    if (await status.exited !== 0) throw new Error("Antigravity no confirmó la sesión en este perfil.");
+  }
   confirmLocal(db, profile);
   console.log("Cuenta vinculada. Regresa a Studio.");
 }

@@ -47,6 +47,7 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     codex: ["ChatGPT", "Codex", "https://developers.openai.com/codex/cli/"],
     claude: ["Claude", "Claude Code", "https://code.claude.com/docs/es/quickstart"],
     grok: ["Grok", "Grok CLI", "https://grok.com/build"],
+    agy: ["Google", "Antigravity", "https://antigravity.google"],
   };
   let popup;
   let transfer;
@@ -201,7 +202,7 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
       }
       panel.append(h("details", { open: isPagesDemo && location.origin !== DEMO },
         h("summary", {}, "Instalar o iniciar el servidor"),
-        text("Desde la carpeta de ISyMarket con ", link("Bun", "https://bun.sh/"), " instalado, ejecuta estos comandos. En Studio local puedes conectar ChatGPT, Claude Code o Grok. Workspace Agents requiere configurar el canal API por separado."),
+        text("Desde la carpeta de ISyMarket con ", link("Bun", "https://bun.sh/"), " instalado, ejecuta estos comandos. En Studio local puedes conectar ChatGPT, Claude Code, Grok o Antigravity. Workspace Agents requiere configurar el canal API por separado."),
         command(START), text("Mantén la terminal abierta y entra en ", link("Studio local", LOCAL + "/studio?conectar=1"), ".")));
     } else if (index === 1) {
       title.textContent = "Crea tu token en ChatGPT";
