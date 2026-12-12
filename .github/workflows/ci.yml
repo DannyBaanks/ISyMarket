@@ -39,6 +39,10 @@ jobs:
         run: timeout 180 bun run scripts/ui_mobile_overflow.ts "$RUNNER_TEMP/ui_mobile_overflow"
       - name: UI gate · inventory approval
         run: timeout 180 bun run scripts/ui_inventory_approval_e2e.ts
+      - name: GitHub Pages · CoDIA, editing and simulated checkout
+        run: |
+          bun run scripts/build_pages.ts dist-pages
+          timeout 180 bun run scripts/ui_pages_check.ts dist-pages
       - name: Keep screenshots
         if: always()
         uses: actions/upload-artifact@v4

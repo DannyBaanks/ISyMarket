@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chromium } from "playwright-core";
+import { CONSENT_VERSION } from "../src/web/avisos.js";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
 import { harness } from "./helpers";
 
@@ -20,6 +21,10 @@ test("el comprador recibe y acepta una propuesta en la pestaña abierta antes de
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // La tienda de demostration también muestra la capa de primera visita: pre-aceptarla aquí.
+    await page.addInitScript(({ consentVersion }) => {
+      localStorage.setItem("ism.consent", JSON.stringify({ version: consentVersion, terms: true, cookies: { essential: true, analytics: false, media: false } }));
+    }, { consentVersion: CONSENT_VERSION });
     await page.goto(new URL("/tienda/tostadas-local", server.url).href);
     await page.getByRole("button", { name: "Agregar Tostada" }).click();
     await page.getByRole("radio", { name: /Sí, para el chesco/ }).check();

@@ -155,6 +155,10 @@ bun test
 ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run src/api/main.ts
 ```
 
+CoDIA permite elegir estado y municipio desde el primer inicio. Para habilitar también la búsqueda por código postal, ejecuta `bun run scripts/build_cp_catalog.ts`. El servidor lee el archivo generado en `src/data/cp_catalog.txt` o en la ruta que indiques con `ISYMARKET_CP_CATALOG`.
+
+En la demo de GitHub Pages, las tiendas creadas y sus enlaces solo funcionan en el navegador donde se guardaron. Usa datos ficticios y elige estado y municipio manualmente. Los cobros son simulados. Para probar el recorrido de la demo estática en Chrome, ejecuta `bun run scripts/build_pages.ts` y luego `bun run scripts/ui_pages_check.ts`.
+
 **Resultado esperado al iniciar:**
 - Servidor HTTP activo en `http://127.0.0.1:8787` (puedes cambiar el puerto con `PORT=8788`).
 - Inicio y mercado abierto: `http://127.0.0.1:8787/`

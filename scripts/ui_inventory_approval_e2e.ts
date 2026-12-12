@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 
@@ -54,6 +55,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss(); });
   await page.goto(base);
+  await acceptFirstVisitNotice(page);
   await page.evaluate((t) => { localStorage.setItem("ism.accounts", JSON.stringify({ lupe_inv: { token: t } })); localStorage.setItem("ism.current", "lupe_inv"); }, u.token);
   await page.reload();
   await page.click('button[data-view="business"]');

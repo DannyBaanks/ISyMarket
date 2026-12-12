@@ -66,6 +66,13 @@ export declare function generateSku(name: string, index?: number, existingSkus?:
 export declare function parseVariantsLine(text: string, label?: string): Array<{ label: string; options: string[] }>;
 export declare function cleanWhatsAppDigits(raw: unknown): string;
 export declare function buildWhatsAppShareUrl(storeName: string, storeUrl: string): string;
+export declare function normalizeOfferKind(kind: unknown): "product" | "service";
+export declare function conditionLabel(id: unknown): "Nuevo" | "Usado";
+export declare function parseStockAmount(raw: unknown): { ok: boolean; amount: number | null; error: string | null };
+export declare function isHeicFile(fileLike?: { name?: string; type?: string } | null): boolean;
+export declare function clampPhotoFraming(value: unknown): { zoom: number; x: number; y: number };
+export declare function defaultPhotoFraming(): { zoom: number; x: number; y: number };
+export declare const FIXTURE_PAYOUT: Readonly<{ clabe: string; holder: string; label: string }>;
 export declare function computePublishChecklist(draft: Record<string, unknown>): {
   items: Array<{ id: string; label: string; done: boolean; required: boolean; step: number }>;
   requiredDone: number;

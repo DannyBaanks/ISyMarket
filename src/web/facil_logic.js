@@ -279,6 +279,65 @@ export function cleanWhatsAppDigits(raw) {
   return String(raw || "").replace(/[^\d]/g, "").slice(0, 15);
 }
 
+/* ---------- Edición posterior: productos, fotos y cobro ---------- */
+
+export const PRODUCT_CONDITIONS = [
+  { id: "nuevo", label: "Nuevo" },
+  { id: "usado", label: "Usado" },
+];
+
+/** Un servicio no lleva stock ni condición; un producto sí. */
+export function normalizeOfferKind(kind) {
+  return kind === "service" ? "service" : "product";
+}
+
+export function conditionLabel(id) {
+  return PRODUCT_CONDITIONS.find((c) => c.id === id)?.label || "Nuevo";
+}
+
+/** Acepta vacío ("sin límite") o un entero de 0 a 999999. */
+export function parseStockAmount(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) return { ok: true, amount: null, error: null };
+  if (!/^\d{1,6}$/.test(value)) {
+    return { ok: false, amount: null, error: "El stock debe ser un número entero de 0 o más." };
+  }
+  return { ok: true, amount: Number(value), error: null };
+}
+
+export function isHeicFile(fileLike) {
+  const name = String(fileLike?.name || "");
+  const type = String(fileLike?.type || "").toLowerCase();
+  return type === "image/heic" || type === "image/heif" || /\.(heic|heif)$/i.test(name);
+}
+
+/** Encuadre de foto: zoom 1–2.5 y centro visible 0–100 % en ambos ejes. */
+export function clampPhotoFraming(value) {
+  const number = (raw, fallback) => {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  return {
+    zoom: Math.min(2.5, Math.max(1, number(value?.zoom, 1))),
+    x: Math.min(100, Math.max(0, number(value?.x, 50))),
+    y: Math.min(100, Math.max(0, number(value?.y, 50))),
+  };
+}
+
+export function defaultPhotoFraming() {
+  return { zoom: 1, x: 50, y: 50 };
+}
+
+/**
+ * Cuenta sintética inequívoca para el modo fixture. Nunca se usa en modo live:
+ * el flujo real conserva su CLABE y validación propias.
+ */
+export const FIXTURE_PAYOUT = Object.freeze({
+  clabe: "012180123456789016",
+  holder: "Cuenta de prueba ISyMarket",
+  label: "Cuenta sintética de demostración · sin operaciones bancarias",
+});
+
 export function buildWhatsAppShareUrl(storeName, storeUrl) {
   const msg = `¡Hola! Ya puedes ver mi catálogo y hacer tu pedido en línea en ${storeName || "mi tienda"}: ${storeUrl}`;
   return `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -498,6 +557,9 @@ export function renderLocalPreviewHtml(draft) {
   const about = escHtml(draft?.about?.trim() || "");
   const logoUrl = safeImgUrl(draft?.logo_url);
   const coverUrl = safeImgUrl(draft?.cover_url);
+  const logoFrame = clampPhotoFraming(draft?.framing?.logo);
+  const coverFrame = clampPhotoFraming(draft?.framing?.cover);
+  const frameCss = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.zoom});transform-origin:${f.x}% ${f.y}%`;
   const wa = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
   const waHref = wa.length >= 10
     ? `https://wa.me/${wa.length === 10 ? "52" + wa : wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
@@ -542,7 +604,7 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;line-height:1.18;margin:0 0 .45rem
 .wrap{max-width:960px;margin:0 auto;padding:18px 18px 44px;display:flex;flex-direction:column;gap:28px}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid ${border}}
 .brand{display:flex;align-items:center;gap:10px;font-family:"Fraunces",Georgia,serif;font-weight:700;font-size:1.15rem}
-.logo{width:38px;height:38px;border-radius:10px;object-fit:cover}
+.logo{width:38px;height:38px;border-radius:10px;object-fit:cover;overflow:hidden;clip-path:inset(0 round 10px)}
 .mark{width:36px;height:36px;border-radius:10px;background:${accent};color:#fff;display:grid;place-items:center;font-weight:700}
 .nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .nav a{color:${style.text};text-decoration:none;font-size:.9rem;font-weight:500}
@@ -578,7 +640,7 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;line-height:1.18;margin:0 0 .45rem
 ${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
 <main class="wrap">
   <header class="head">
-    <div class="brand">${logoUrl ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${name}">` : `<span class="mark">${escHtml((draft?.name?.trim() || "T").slice(0, 1).toUpperCase())}</span>`}<span>${name}</span></div>
+    <div class="brand">${logoUrl ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${name}" style="${frameCss(logoFrame)}">` : `<span class="mark">${escHtml((draft?.name?.trim() || "T").slice(0, 1).toUpperCase())}</span>`}<span>${name}</span></div>
     <nav class="nav"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a></nav>
   </header>
   <section class="hero">
@@ -587,7 +649,7 @@ ${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
       <p class="lead">${tagline}</p>
       <div class="actions"><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a><a class="btn-ghost" href="#productos">Ver productos</a></div>
     </div>
-    ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}"></figure>` : ""}
+    ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}" style="${frameCss(coverFrame)}"></figure>` : ""}
   </section>
   <section id="productos">
     <h2>Productos</h2>

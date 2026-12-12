@@ -23,13 +23,16 @@ body.shop > main#shop { flex: 0 0 auto; }
 .skip { position: absolute; left: -9999px; top: 0; z-index: 60; display: inline-flex; align-items: center; min-height: var(--tc-hit); padding: 0 var(--s-3); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; }
 .skip:focus { left: var(--s-4); top: var(--s-4); box-shadow: var(--shadow-2); }
 
-/* ---------- header: whose store this is, and the way back to it */
+/* ---------- header: whose store this is, and the ways back from it */
 .shop-head { display: grid; gap: var(--s-2); padding: var(--s-4) 0 0; align-content: start; }
-.shop-nav { display: flex; align-items: center; min-height: var(--tc-hit); }
+.shop-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--s-2); min-height: var(--tc-hit); }
 .back { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tc-hit); padding: 0 var(--s-2) 0 0; color: var(--ink-2); font-size: var(--t-sm); font-weight: 600; text-decoration: none; text-underline-offset: 4px; }
 .back:hover { color: var(--ink); text-decoration: underline; }
 .back:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: var(--r-sm); }
 .back .i { width: 16px; height: 16px; }
+/* «Volver al menú»: salida fija a la portada, junto a «Atrás», visible también en móvil */
+.menu-link { padding: 0 var(--s-2); }
+.menu-link[hidden] { display: none; }
 
 .shop-title { min-height: max(calc(var(--t-2xl) * 1.15), var(--tc-hit)); font: inherit; margin: 0; display: flex; align-items: center; }
 .shop-name {
@@ -196,7 +199,7 @@ body.shop button:disabled:not([aria-busy="true"]):hover { border-color: var(--li
 
 /* ---------- coarse pointers: every control is at least 44px */
 @media (pointer: coarse) {
-  .back, .qty button, .delivery-modes button, .choice, .pn input, .pn button, .variants select, .cart > button, .receipt-actions > button { min-height: var(--tc-hit); }
+  .back, .menu-link, .qty button, .delivery-modes button, .choice, .pn input, .pn button, .variants select, .cart > button, .receipt-actions > button { min-height: var(--tc-hit); }
   .qty button { width: var(--tc-hit); }
 }
 
