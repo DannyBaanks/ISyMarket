@@ -4,9 +4,13 @@
 // so the same page works in Studio, in /s/<slug>/ and on Netlify without extra files.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { aurea } from "./template-skins/aurea";
 import { azucar } from "./template-skins/azucar";
 import { bruma } from "./template-skins/bruma";
+import { edicion } from "./template-skins/edicion";
 import { fuego } from "./template-skins/fuego";
+import { habitar } from "./template-skins/habitar";
+import { materia } from "./template-skins/materia";
 import { territorio } from "./template-skins/territorio";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -331,6 +335,10 @@ const SKINS_V2: Record<string, { fonts: () => string; css: string }> = {
   tpl_06_restaurante: { fonts: bothFaces, css: fuego },
   tpl_17_reposteria: { fonts: bothFaces, css: azucar },
   tpl_20_mercado_local: { fonts: bothFaces, css: territorio },
+  tpl_05_joyeria: { fonts: bothFaces, css: aurea },
+  tpl_08_moda_editorial: { fonts: bothFaces, css: edicion },
+  tpl_10_cosmetica: { fonts: bothFaces, css: materia },
+  tpl_15_muebles_interiorismo: { fonts: bothFaces, css: habitar },
 };
 
 /** Returns the v2 skin (fonts + CSS) when the document was applied from a v1.1+ revision of a hand-made template. */
