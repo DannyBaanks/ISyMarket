@@ -1,6 +1,7 @@
 // Trusted, versioned presentation profiles. No merchant string is interpolated as CSS.
 // Layout/content remains in DocumentIR; these styles are the decorative component skin.
 import type { DocumentIR } from "./document";
+import { templateArtCssV2 } from "./template-art-v2";
 
 const common = `
 .ism-page{overflow-wrap:anywhere}
@@ -137,6 +138,9 @@ function ink(c: string | undefined): string {
 }
 
 export function templateArtCss(doc: DocumentIR): string {
+  // Hand-made v2 skins (revision 1.1+) replace the v1 profile entirely; 1.0.x documents keep their look.
+  const v2 = templateArtCssV2(doc.template_id, doc.template_revision);
+  if (v2 !== null) return `:root{--art-button-ink:${ink(doc.tokens["color-accent"])}}` + v2;
   const skin = doc.template_id ? templateSkins[doc.template_id] : undefined;
   if (!skin || !doc.template_revision?.startsWith("1.")) return "";
   return (
