@@ -2,14 +2,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
 import { createApp, MAX_REQUEST_BODY_BYTES, parseFrameAncestors } from "./server";
-import { reapOrphanRuns } from "../worker/runs";
+import { abortReapedRuns, reapOrphanRuns } from "../worker/runs";
 import { heartbeatInstance, INSTANCE_HEARTBEAT_MS, registerInstance } from "../core/instance";
 import { sandboxAvailable } from "../worker/sandbox";
 import { builderHealthy, builderSocket } from "../commerce/build";
 import { hostingFromEnv } from "../commerce/hosting";
 import { draftModelFromEnv } from "../commerce/assistant";
 import { createConverseAdapter } from "../commerce/conversation";
-import { reapOrphanSessions, workbenchFromEnv } from "../agents/workbench";
+import { abortReapedSessions, reapOrphanSessions, workbenchFromEnv } from "../agents/workbench";
 import { expireDueProposals } from "../commerce/inventory_approval";
 import { FixturePeyClient } from "../payments/fixture_pey";
 import { HttpPeyClient } from "../payments/pey_client";
@@ -64,6 +64,9 @@ setInterval(sweepProposals, 10 * 60_000).unref();
 setInterval(() => {
   try {
     heartbeatInstance(db);
+    // Revival check first: if siblings reaped our work while we were frozen, stop executing it.
+    const lost = abortReapedRuns(db) + abortReapedSessions(db);
+    if (lost) console.error(`aborted ${lost} run(s)/session(s) that another process closed while this one was unresponsive`);
     const r = reapOrphanRuns(db);
     const ss = reapOrphanSessions(db);
     if (r || ss) console.error(`closed ${r} run(s) and ${ss} session(s) owned by a process that stopped heartbeating`);

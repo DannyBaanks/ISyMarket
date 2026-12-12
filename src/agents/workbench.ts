@@ -1,4 +1,4 @@
-import { DEAD_OWNER_SQL, deadOwnerArgs, INSTANCE_ID, type ReapOptions } from "../core/instance";
+import { DEAD_OWNER_SQL, deadOwnerArgs, INSTANCE_ID, markSuspects, type ReapOptions } from "../core/instance";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1445,14 +1445,31 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
       running.delete(id);
       db.transaction(() => {
         db.query("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(nowIso(), tok.id);
-        db.query("UPDATE agent_sessions SET status = ?, result = ?, finished_at = ? WHERE id = ?").run(status, result.slice(0, 24_000), nowIso(), id);
-        appendEvent(db, { actor: p.userId, type: "agent.session_finished", entity: "site", entityId: siteId, data: { session_id: id, status, tool_calls: calls } });
+        // F10 fencing: a session reaped while this process was frozen keeps its INTERRUPTED state.
+        const w = db
+          .query("UPDATE agent_sessions SET status = ?, result = ?, finished_at = ? WHERE id = ? AND status = 'RUNNING' AND owner_instance = ?")
+          .run(status, result.slice(0, 24_000), nowIso(), id, INSTANCE_ID);
+        if (w.changes === 0) appendEvent(db, { actor: p.userId, type: "agent.session_late_result", entity: "site", entityId: siteId, data: { session_id: id, status, tool_calls: calls } });
+        else appendEvent(db, { actor: p.userId, type: "agent.session_finished", entity: "site", entityId: siteId, data: { session_id: id, status, tool_calls: calls } });
       }).immediate();
       addEvent(db, id, "status", { status });
     }
   })();
   sessionDone.set(id, done);
   return getSession(db, p, id);
+}
+
+/** F10 revival check: sessions this process runs that the database no longer shows as its own RUNNING work. */
+export function abortReapedSessions(db: DB): number {
+  let n = 0;
+  for (const [id, ac] of running) {
+    const r = db.query("SELECT status, owner_instance FROM agent_sessions WHERE id = ?").get(id) as { status: string; owner_instance: string | null } | null;
+    if (!r || r.status !== "RUNNING" || r.owner_instance !== INSTANCE_ID) {
+      ac.abort();
+      n++;
+    }
+  }
+  return n;
 }
 
 /** For tests and graceful shutdown. */
@@ -1505,6 +1522,7 @@ export function cancelSession(db: DB, p: Principal, id: string) {
 
 /** At start-up: sessions left RUNNING by a previous process are closed and their tokens revoked. */
 export function reapOrphanSessions(db: DB, o: ReapOptions = {}) {
+  markSuspects(db, o);
   return db.transaction(() => {
     // F10: only sessions whose owner process is gone. A live owner keeps its session and its token.
     const rows = db.query(`SELECT id, token_id FROM agent_sessions WHERE status = 'RUNNING' AND ${DEAD_OWNER_SQL}`).all(...deadOwnerArgs(o)) as Array<{ id: string; token_id: string | null }>;

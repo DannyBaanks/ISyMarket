@@ -410,7 +410,8 @@ CREATE TABLE IF NOT EXISTS server_instances (
   id           TEXT PRIMARY KEY,
   pid          INTEGER NOT NULL,
   started_at   INTEGER NOT NULL,
-  heartbeat_at INTEGER NOT NULL
+  heartbeat_at INTEGER NOT NULL,
+  suspect_since INTEGER -- F10 debounce: first tick that saw it stale; cleared by its next heartbeat
 );
 CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, created_at);
 CREATE TABLE IF NOT EXISTS agent_events (
@@ -915,6 +916,8 @@ function migrate(db: DB) {
     const tc = (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as Array<{ name: string }>).map((c) => c.name);
     if (tc.length && !tc.includes("owner_instance")) db.exec(`ALTER TABLE ${t} ADD COLUMN owner_instance TEXT`);
   }
+  const instCols = (db.query("SELECT name FROM pragma_table_info('server_instances')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (instCols.length && !instCols.includes("suspect_since")) db.exec("ALTER TABLE server_instances ADD COLUMN suspect_since INTEGER");
   const siteCols = (db.query("SELECT name FROM pragma_table_info('sites')").all() as Array<{ name: string }>).map((c) => c.name);
   if (siteCols.length && !siteCols.includes("published_version_id")) db.exec("ALTER TABLE sites ADD COLUMN published_version_id TEXT REFERENCES site_versions(id)");
   if (siteCols.length && !siteCols.includes("negotiation_required")) db.exec("ALTER TABLE sites ADD COLUMN negotiation_required INTEGER NOT NULL DEFAULT 0 CHECK (negotiation_required IN (0,1))");
