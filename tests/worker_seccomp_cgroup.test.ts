@@ -77,7 +77,11 @@ describe("seccomp filter", () => {
     const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/sort", "--parallel=1"]), new TextEncoder().encode("b\na\n"), L);
     expect(r.status).toBe("SUCCEEDED");
     expect(out(r)).toBe("a\nb\n");
-    const p = await runPy("import json, hashlib; print(json.dumps({'h': hashlib.sha256(b'x').hexdigest()[:8]}))", true);
+    // Same program with and without the filter must give the same result (the filter must not be what breaks it).
+    const code = "import json, hashlib; print(json.dumps({'h': hashlib.sha256(b'x').hexdigest()[:8]}))";
+    const big: Limits = { ...L, mem_mb: 256 };
+    const [p, ctl] = [await runPy(code, true, "off", big), await runPy(code, false, "off", big)];
+    expect(`${p.status} ${out(p).trim()} ${p.stderrTail}`).toBe(`${ctl.status} ${out(ctl).trim()} ${ctl.stderrTail}`);
     expect(out(p).trim()).toBe('{"h": "2d711642"}');
   });
 });
