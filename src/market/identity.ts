@@ -4,7 +4,7 @@ import type { DB } from "../core/db";
 import { conflict, forbidden, int, invalid, newId, nowIso, str } from "../core/util";
 import { issueAiGenerationGrantInTx, parseAiGenerationGrantLimits } from "../commerce/ai_generation";
 
-const HUMAN_SCOPES: Scope[] = [...SCOPES];
+const HUMAN_SCOPES: Scope[] = SCOPES.filter((scope) => scope !== "giro:review");
 
 /**
  * MVP identity: a handle plus a bearer token. Real identity verification (KYC, the Pey account

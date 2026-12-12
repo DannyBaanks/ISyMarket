@@ -22,7 +22,7 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
 */
 
 // Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
-export const DOCUMENT_COMPILER_VERSION = "2026-12-03.3";
+export const DOCUMENT_COMPILER_VERSION = "2026-12-11.1";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -1064,7 +1064,11 @@ function renderNodeHtml(
       const brand = esc(p.brand || spec.name);
       const logo = typeof p.logo_url === "string" && p.logo_url ? `<img class="ism-logo" src="${esc(p.logo_url)}" alt="${brand}">` : `<span class="ism-logo-mark" aria-hidden="true">${esc((String(p.brand || spec.name)).slice(0, 1).toUpperCase())}</span>`;
       const cta = esc(p.cta_label || "Hacer pedido");
-      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span data-edit-field="brand">${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
+      // «Comprar en ISyMarket»: salida fija de la vitrina al catálogo interno del MISMO negocio
+      // (orderPath, p.ej. /tienda/<slug>). Misma pestaña, visible al abrir la vitrina directa,
+      // sin depender del historial. Comparte destino con «Hacer pedido».
+      const buySvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16M5 10l1-5h12l1 5M6 10v9h12v-9M10 19v-5h4v5"/></svg>`;
+      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span data-edit-field="brand">${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a class="ism-buy" href="${esc(orderPath)}" target="_top">${buySvg}Comprar en ISyMarket</a><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
     }
     case "hero": {
       const eyebrow = p.eyebrow ? `<div class="ism-eyebrow" data-edit-field="eyebrow">${esc(p.eyebrow)}</div>` : "";
@@ -1261,6 +1265,9 @@ img{max-width:100%;display:block}
 .ism-logo-mark{width:36px;height:36px;border-radius:10px;background:var(--color-accent,#2563eb);color:#fff;display:grid;place-items:center;font-weight:700}
 .ism-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .ism-nav a{color:var(--color-text,#1f2937);text-decoration:none;font-size:.92rem;font-weight:500;display:inline-flex;align-items:center;min-height:24px;padding:3px 4px}
+.ism-nav a.ism-buy{color:var(--color-accent,#2563eb);font-weight:600;gap:6px;padding:3px 8px 3px 4px;border-radius:8px}
+.ism-buy svg{width:16px;height:16px;flex:none}
+a.ism-buy:hover{text-decoration:underline;text-underline-offset:4px}
 .ism-hero{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);padding:42px 28px;border-radius:var(--radius-card,16px);display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;align-items:center}
 .ism-eyebrow{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--color-accent,#2563eb);font-weight:700;margin-bottom:8px}
 .ism-lead{font-size:1.08rem;color:var(--color-muted,#6b7280);max-width:52ch}

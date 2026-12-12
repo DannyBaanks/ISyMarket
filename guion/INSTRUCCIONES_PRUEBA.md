@@ -21,7 +21,7 @@ de prueba guardados en tu propio navegador.
 
 ## 2. Servidor local (10 minutos)
 
-Requisitos: [Bun](https://bun.sh/) 1.1 o más reciente. En Linux, `bwrap` para el trabajador
+Para reproducir la prueba usa [Bun](https://bun.sh/) 1.4.2. En Linux, `bwrap` para el trabajador
 aislado (opcional para esta prueba). No necesitas claves de ningún servicio.
 
 ```bash
@@ -36,7 +36,22 @@ simulados) y el botón **Nueva cuenta**.
 
 1. Pulsa **Nueva cuenta** para crear un comerciante de prueba.
 2. Entra a **Modo Fácil** (`/facil`), llena los cuatro pasos y **publica** la tienda.
-3. Abre la tienda publicada desde el panel y haz un pedido como cliente. Aparece el QR CoDi.
+3. Habilita el cobro simulado para el dueño de la tienda. Modo Fácil puede crear una cuenta
+   distinta de la seleccionada en la portada. Desde otra terminal en el repositorio, consulta
+   el usuario correspondiente al identificador de la tienda que acabas de publicar.
+
+   ```bash
+   bun -e 'import { Database } from "bun:sqlite"; const db = new Database("data/demo.sqlite", { readonly: true }); console.table(db.query("SELECT s.slug, u.handle FROM sites s JOIN providers p ON p.id=s.provider_id JOIN users u ON u.id=p.operator_user_id WHERE s.published_version_id IS NOT NULL").all());'
+   ```
+
+   Detén el servidor de prueba con Ctrl+C. Sustituye `USUARIO_DE_TU_TIENDA` por el valor de
+   `handle` de esa fila y arranca de nuevo con la misma base.
+
+   ```bash
+   PEY_ACCOUNT_OWNER_HANDLE=USUARIO_DE_TU_TIENDA ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run src/api/main.ts
+   ```
+
+   Abre la tienda publicada desde el panel y haz un pedido como cliente. Aparece el QR CoDi.
 4. Simula el pago. En el panel **Mi negocio**, el pedido pasa a **Pagado** sin que lo marques tú:
    el servidor recibe el aviso de pago simulado, lo verifica igual que lo haría con Pey y emite el
    recibo.

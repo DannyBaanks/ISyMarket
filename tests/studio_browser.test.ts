@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { chromium } from 'playwright-core';
+import { CONSENT_VERSION } from '../src/web/avisos.js';
 import { harness } from './helpers';
 import { authenticate } from '../src/core/auth';
 import { patchSiteDocument, getSiteDocument } from '../src/commerce/document';
@@ -13,9 +14,11 @@ test('Studio browser: rapid edits persist, footer/FAQ bindings and iframe histor
  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:async req=>{
    return h.app(req);
  }});
- const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true});
+ const browser=await chromium.launch({executablePath:process.env.CHROME || '/usr/bin/google-chrome',headless:true});
  try {
   const page=await browser.newPage({viewport:{width:1500,height:1050}});page.setDefaultTimeout(6000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ // La entrada directa a /studio muestra la capa de primera visita: pre-aceptarla aquí.
+ await page.addInitScript(({consentVersion}:{consentVersion:string})=>{if(window!==window.top)return;localStorage.setItem('ism.consent',JSON.stringify({version:consentVersion,terms:true,cookies:{essential:true,analytics:false,media:false}}));},{consentVersion:CONSENT_VERSION});
   const base=`http://127.0.0.1:${server.port}`;
   await page.goto(base+'/studio');
   await page.evaluate(({token,id,providerId})=>localStorage.setItem('ism.studio.v1',JSON.stringify({account:{token,handle:'Browser',providerId},activeSiteId:id})),{token:u.token,id,providerId:prov.json.id});
@@ -82,7 +85,7 @@ test('compiled visibility and styles respect independent desktop/mobile breakpoi
  const prov=await u.call('POST','/v1/providers',{kind:'HUMAN',display_name:'Responsive'});
  const s=await u.call('POST','/v1/sites',{provider_id:prov.json.id,slug:'responsive-'+Math.random().toString(36).slice(2,7),name:'Responsive'});
  const p=authenticate(h.db,'Bearer '+u.token),doc=getSiteDocument(h.db,p,s.json.id).document,site=getSite(h.db,p,s.json.id);
- const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true});
+ const browser=await chromium.launch({executablePath:process.env.CHROME || '/usr/bin/google-chrome',headless:true});
  try{
   const page=await browser.newPage();
   for(const [desktop,mobile] of [[false,false],[true,false],[false,true],[true,true]]){

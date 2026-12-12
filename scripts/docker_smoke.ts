@@ -14,12 +14,13 @@ const results: Record<string, unknown> = { image, image_id: (await $`docker imag
 const checks: Array<[string, boolean, unknown?]> = [];
 const check = (name: string, ok: boolean, detail?: unknown) => checks.push([name, ok, detail]);
 
-const SOCK_VOL = "isym-smoke-sock";
+// Concurrent smoke runs must never remove a pre-existing container or volume.
+const prefix = "isym-smoke-" + crypto.randomUUID();
+const names = { a: prefix + "-a", b: prefix + "-b", c: prefix + "-c", builder: prefix + "-builder" };
+const SOCK_VOL = prefix + "-sock";
 const SOCK = "/run/isymarket/builder.sock";
 async function startBuilder(name: string) {
-  await $`docker rm -f ${name}`.quiet().nothrow();
-  await $`docker volume rm -f ${SOCK_VOL}`.quiet().nothrow();
-  await $`docker run -d --name ${name} --network none --read-only --tmpfs /tmp:size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 768m -e ISYMARKET_BUILDER_SOCKET=${SOCK} -v ${SOCK_VOL}:/run/isymarket ${image} python3 -I -B builder/isymarket_builder.py`.quiet();
+  await $`docker run -d --rm --name ${name} --network none --read-only --tmpfs /tmp:size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 768m -e ISYMARKET_BUILDER_SOCKET=${SOCK} -v ${SOCK_VOL}:/run/isymarket ${image} python3 -I -B builder/isymarket_builder.py`.quiet();
   for (let i = 0; i < 40; i++) {
     if ((await $`docker exec ${name} test -S ${SOCK}`.quiet().nothrow()).exitCode === 0) return;
     await Bun.sleep(250);
@@ -28,9 +29,8 @@ async function startBuilder(name: string) {
 }
 
 async function start(name: string, env: string[], extra: string[] = []) {
-  await $`docker rm -f ${name}`.quiet().nothrow();
   const envArgs = env.flatMap((e) => ["-e", e]);
-  await $`docker run -d --name ${name} --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges ${extra} -p 127.0.0.1::8787 ${envArgs} ${image}`.quiet();
+  await $`docker run -d --rm --name ${name} --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges ${extra} -p 127.0.0.1::8787 ${envArgs} ${image}`.quiet();
   const port = (await $`docker port ${name} 8787/tcp`.text()).trim().split(":").pop();
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 40; i++) {
@@ -57,20 +57,22 @@ const INIT = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVe
 
 try {
   // ---- A: production defaults (note: /data is a volume; the root fs is read-only)
-  const a = await start("isym-smoke-a", []);
+  const a = await start(names.a, []);
   check("A health 200", (await fetch(a + "/v1/health")).status === 200);
+  const catalog = await (await fetch(a + "/v1/templates?status=PUBLISHED")).json() as { counts: { published: number } };
+  check("A image contains published templates", catalog.counts.published > 0, catalog.counts.published);
   check("A web 200 with CSP", ((r) => r.status === 200 && !!r.headers.get("content-security-policy"))(await fetch(a + "/")));
   const su = await fetch(a + "/v1/users", { method: "POST", body: JSON.stringify({ handle: "intruso" }) });
   check("A sign-up refused by default (F01 fixed)", su.status === 403, su.status);
   check("A /mcp without token 401", (await mcp(a, null, INIT)).status === 401);
   check("A /mcp foreign Origin 403", (await mcp(a, "ism_" + "z".repeat(43), INIT, { origin: "http://evil.example" })).status === 403);
-  const logsA = await $`docker logs isym-smoke-a`.nothrow().text();
+  const logsA = await $`docker logs ${names.a}`.nothrow().text();
   check("A starts with dev_signup=false payments=off", /dev_signup=false payments=off/.test(logsA), logsA.split("\n")[0]);
   check("A default profile reports sandbox=unavailable", /sandbox=unavailable/.test(logsA));
-  results.bwrap_in_image = (await $`docker exec isym-smoke-a sh -c ${"command -v bwrap || echo absent"}`.nothrow().text()).trim();
+  results.bwrap_in_image = (await $`docker exec ${names.a} sh -c ${"command -v bwrap || echo absent"}`.nothrow().text()).trim();
 
   // ---- B: demo sign-up enabled
-  const b = await start("isym-smoke-b", ["ISYMARKET_DEV_SIGNUP=1"]);
+  const b = await start(names.b, ["ISYMARKET_DEV_SIGNUP=1", "PEY_MODE=fixture", "PEY_ACCOUNT_OWNER_HANDLE=msmokeb", "PEY_WEBHOOK_SECRET=", "ISYMARKET_DEMO_STORE_SLUG=smoke-b"]);
   const post = async (path: string, token: string | null, body: unknown) =>
     (await fetch(b + path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) })).json() as Promise<any>;
   const u = await post("/v1/users", null, { handle: "smoke" });
@@ -98,18 +100,26 @@ try {
   check("B merchant text escaped by the document compiler", htmlB.includes("Smoke &lt;script&gt;alert(1)&lt;/script&gt;") && !htmlB.includes("alert(1)</script>"));
   check("B unknown site not served", (await fetch(b + "/s/smoke-nadie/")).status === 404);
 
+  const config = await (await fetch(b + "/v1/config")).json() as { demo_store: string; payments_mode: string };
+  check("B demo store configured with simulated payments", config.demo_store === "smoke-b" && config.payments_mode === "fixture");
+  const pos = await post(`/v1/sites/${siteB.id}/pos-orders`, siteB.token, { amount_cents: 2500, concept: "Smoke" });
+  const orderPath = `/v1/orders/${pos.order.id}`;
+  await post(orderPath + "/pay", siteB.token, { method: "QR" });
+  const paid = await post(`/v1/dev/fixture/orders/${pos.order.id}/pay`, siteB.token, {});
+  check("B fixture webhook confirms the amount", paid.order?.status === "PAID" && paid.order?.payment?.settlement?.amount_cents === 2500, paid.order?.status ?? paid.error?.code);
+
   // ---- C: builder sidecar, nothing unconfined (same flags as docker-compose.yml)
-  await startBuilder("isym-smoke-builder");
-  const sec = (await $`docker inspect isym-smoke-builder --format ${"{{json .HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}}"}`.text()).trim();
+  await startBuilder(names.builder);
+  const sec = (await $`docker inspect ${names.builder} --format ${"{{json .HostConfig.SecurityOpt}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}} {{.HostConfig.PidsLimit}}"}`.text()).trim();
   check("C builder: default seccomp/apparmor, network none, read-only, cap-drop ALL, pids 32", !/unconfined/.test(sec) && /\bnone\b/.test(sec) && /\btrue\b/.test(sec) && /"ALL"/.test(sec) && /\b32$/.test(sec), sec);
-  const egress = await $`docker exec isym-smoke-builder python3 -I -c ${"import socket;socket.create_connection(('1.1.1.1',53),2)"}`.quiet().nothrow();
+  const egress = await $`docker exec ${names.builder} python3 -I -c ${"import socket;socket.create_connection(('1.1.1.1',53),2)"}`.quiet().nothrow();
   check("C builder has no network (egress fails)", egress.exitCode !== 0);
-  const envB = (await $`docker exec isym-smoke-builder env`.text());
+  const envB = (await $`docker exec ${names.builder} env`.text());
   check("C builder holds no secrets (no PEY_* in env)", !/PEY_/.test(envB));
-  const c = await start("isym-smoke-c", ["ISYMARKET_DEV_SIGNUP=1", `ISYMARKET_BUILDER_SOCKET=${SOCK}`], ["-v", `${SOCK_VOL}:/run/isymarket`]);
-  const logsC = await $`docker logs isym-smoke-c`.nothrow().text();
+  const c = await start(names.c, ["ISYMARKET_DEV_SIGNUP=1", `ISYMARKET_BUILDER_SOCKET=${SOCK}`], ["-v", `${SOCK_VOL}:/run/isymarket`]);
+  const logsC = await $`docker logs ${names.c}`.nothrow().text();
   check("C API (default profile) reports builder=socket-ok", /builder=socket-ok/.test(logsC), logsC.split("\n")[0]);
-  const apiSec = (await $`docker inspect isym-smoke-c --format ${"{{json .HostConfig.SecurityOpt}}"}`.text()).trim();
+  const apiSec = (await $`docker inspect ${names.c} --format ${"{{json .HostConfig.SecurityOpt}}"}`.text()).trim();
   check("C API runs without any unconfined profile", !/unconfined/.test(apiSec), apiSec);
   const siteC = await makeSite(c, "smoke-c");
   const pubC = await fetch(c + `/v1/sites/${siteC.id}/publish`, { method: "POST", headers: { authorization: "Bearer " + siteC.token } });
@@ -126,8 +136,8 @@ try {
 } catch (e) {
   check("smoke ran without exception", false, String(e));
 } finally {
-  await $`docker rm -f isym-smoke-a isym-smoke-b isym-smoke-c isym-smoke-builder`.quiet().nothrow();
-  await $`docker volume rm -f ${SOCK_VOL}`.quiet().nothrow();
+  await $`docker stop --time 4 ${Object.values(names)}`.quiet().nothrow();
+  await $`docker volume rm ${SOCK_VOL}`.quiet().nothrow();
 }
 results.checks = checks.map(([name, ok, detail]) => ({ name, ok, ...(detail !== undefined ? { detail } : {}) }));
 results.verdict = checks.every((c) => c[1]) ? "PASS" : "FAIL";

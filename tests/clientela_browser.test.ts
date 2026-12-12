@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chromium } from "playwright-core";
+import { CONSENT_VERSION } from "../src/web/avisos.js";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
 import { harness } from "./helpers";
 
@@ -20,10 +21,12 @@ test("Caja conserva el ticket al fallar y Mi clientela renueva y confirma el abo
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(7000);
-    await page.addInitScript(({ token, id }) => {
+    await page.addInitScript(({ token, id, consentVersion }) => {
       localStorage.setItem("ism.current", "panaderia");
       localStorage.setItem("ism.accounts", JSON.stringify({ panaderia: { token, id } }));
-    }, { token: merchant.token, id: merchant.id });
+      // La capa de primera visita comparte el mismo contrato que la portada: pre-aceptada aquí.
+      localStorage.setItem("ism.consent", JSON.stringify({ version: consentVersion, terms: true, cookies: { essential: true, analytics: false, media: false } }));
+    }, { token: merchant.token, id: merchant.id, consentVersion: CONSENT_VERSION });
     await page.goto(server.url.href);
     await page.locator('nav button[data-view="business"]').click();
     await page.getByRole("button", { name: "Abrir editor" }).click();

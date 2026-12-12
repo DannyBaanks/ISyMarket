@@ -261,7 +261,7 @@ async function ensureClientAccount() {
   let u;
   const suffix = Math.random().toString(36).slice(2, 7);
   try {
-    u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, name: "Comerciante Nuevo" }, null);
+    u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, display_name: "Comerciante Nuevo" }, null);
   } catch (err) {
     if (err.code === "SIGNUP_DISABLED") {
       throw new Error("Este servidor no permite crear cuentas nuevas en este momento. Pide a quien lo administra que las habilite.");
@@ -269,7 +269,7 @@ async function ensureClientAccount() {
     throw err;
   }
   const prov = await api("POST", "/v1/providers", { display_name: "Mi Negocio", kind: "HUMAN" }, u.token);
-  state.account = { handle: u.user.handle, name: u.user.name, token: u.token, providerId: prov.id };
+  state.account = { handle: u.user.handle, name: u.user.display_name, token: u.token, providerId: prov.id };
   save();
   await refreshBackends();
   renderRail();

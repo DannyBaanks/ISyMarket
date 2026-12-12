@@ -17,6 +17,7 @@ export const SCOPES = [
   "site:write",
   "ai:generate",
   "site:publish",
+  "giro:review",
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -33,6 +34,7 @@ export const HUMAN_ONLY: ReadonlySet<Scope> = new Set<Scope>([
   "provider:write",
   "token:write",
   "site:publish",
+  "giro:review",
 ]);
 
 export type TokenKind = "human" | "agent" | "delegate";

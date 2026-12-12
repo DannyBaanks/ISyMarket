@@ -21,6 +21,14 @@ legacy (webbench), que se usa sólo para sitios sin documento cuando el socket e
 `ISYMARKET_LEGACY_WEBBENCH=1`; si en ese camino el constructor no responde, publicar devuelve
 `422 BUILD_FAILED` y los archivos publicados antes no se tocan.
 
+Para una demo local en Compose, activa `ISYMARKET_DEV_SIGNUP=1` y `PEY_MODE=fixture`.
+Si el secreto está vacío, la API genera una clave temporal para las confirmaciones simuladas.
+Usa el identificador del comerciante de prueba en `PEY_ACCOUNT_OWNER_HANDLE`.
+La portada admite `ISYMARKET_DEMO_STORE_SLUG` para abrir una tienda publicada y
+`ISYMARKET_VIDEO_URL` para el video opcional. Usa `ISYMARKET_VIDEO_EMBED=1` para
+un reproductor integrado de YouTube o Vimeo. La demo de Pages funciona en el navegador
+y se configura por separado en `scripts/pages_demo_shim.js`.
+
 Otras variables: `ISYMARKET_HOSTING=local|netlify-mock` (por defecto `local`; `netlify-mock` es una
 simulación sin red, sólo para pruebas) y el asistente de sitios `ISYMARKET_LLM=off|fixture|claude`
 (por defecto `off`) con `ISYMARKET_LLM_API_KEY` y `ISYMARKET_LLM_MODEL` (por defecto

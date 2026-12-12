@@ -37,9 +37,13 @@ const commonAssetRewrites = (s: string) =>
     .replaceAll('src="/studio.js"', 'src="./studio.js"')
     .replaceAll('src="/tienda.js"', 'src="./tienda.js"')
     .replaceAll('href="/facil"', 'href="./facil.html"')
+    .replaceAll('href="/descubre"', 'href="./descubre.html"')
     .replaceAll('href="/studio"', 'href="./studio.html"')
     .replaceAll('href="/privacidad"', 'href="./privacidad.html"')
     .replaceAll('href="/privacidad.css"', 'href="./privacidad.css"')
+    .replaceAll('href="/avisos.css"', 'href="./avisos.css"')
+    .replaceAll('src="/first_visit.js"', 'src="./first_visit.js"')
+    .replaceAll('src="/codi-logo-oficial.png"', 'src="./codi-logo-oficial.png"')
     .replaceAll('href="/"', 'href="./"');
 
 // 1. HTML shells: rewrite paths + inject pages_demo_shim.js before module script
@@ -55,7 +59,7 @@ for (const html of ["index.html", "facil.html", "studio.html", "tienda.html", "d
 }
 
 // 2. CSS files: rewrite @font-face paths
-for (const css of ["app.css", "facil.css", "studio.css", "tienda.css", "descubre.css", "privacidad.css"]) {
+for (const css of ["app.css", "facil.css", "studio.css", "tienda.css", "descubre.css", "privacidad.css", "avisos.css"]) {
   rewriteFile(css, commonAssetRewrites);
 }
 
@@ -66,40 +70,64 @@ rewriteFile("app.js", (s) =>
     .replaceAll('href: "/descubre"', 'href: "./descubre.html"')
     .replaceAll('href: "/studio"', 'href: "./studio.html"')
     .replaceAll('href: "/privacidad"', 'href: "./privacidad.html"')
+    .replaceAll('src: "/pey-logo-blanco.svg"', 'src: "./pey-logo-blanco.svg"')
+    .replaceAll('src: "/codi-logo-oficial.png"', 'src: "./codi-logo-oficial.png"')
+    .replaceAll('src: "/pey_codi_dark.svg"', 'src: "./pey_codi_dark.svg"')
+    .replaceAll('`${location.origin}/tienda/${s.slug}`', 'new URL("./tienda.html?slug=" + encodeURIComponent(s.slug), location.href).href')
+    .replaceAll('`/tienda/${encodeURIComponent(demoStore)}`', '`./tienda.html?slug=${encodeURIComponent(demoStore)}`')
     .replaceAll('import("/showcase.js")', 'import("./showcase.js")'),
 );
 
+// avisos.js (primera visita compartida) y first_visit.js usan rutas relativas entre sí;
+// sólo el enlace a la página de privacidad necesita reescritura en subruta.
+rewriteFile("avisos.js", (s) => s.replaceAll('href: "/privacidad"', 'href: "./privacidad.html"'));
+
 rewriteFile("descubre.js", (s) =>
   s.replaceAll('href: "/facil"', 'href: "./facil.html"')
+    .replaceAll('`${location.origin}/s/${encodeURIComponent(c.slug)}/`', 'new URL(window.isymarketDemoStoreUrl(c.slug), location.href).href')
     .replaceAll('`/facil?', '`./facil.html?')
     .replaceAll('"/facil?', '"./facil.html?'),
 );
 
 rewriteFile("facil.js", (s) =>
   s
+    .replaceAll('`/tienda/${state.slug}`', 'window.isymarketDemoStoreUrl(state.slug)')
+    .replaceAll('`${location.origin}/s/${slugifyStoreName(d.name || "mi-tienda")}/`', 'new URL(window.isymarketDemoStoreUrl(state.slug || slugifyStoreName(d.name || "mi-tienda")), location.href).href')
+    .replaceAll('`${location.origin}/s/${slug}/`', 'new URL(window.isymarketDemoStoreUrl(slug), location.href).href')
+    .replaceAll('`${location.origin}/s/${s.slug}/`', 'new URL(window.isymarketDemoStoreUrl(s.slug), location.href).href')
     .replaceAll('`/studio`', '`./studio.html`')
     .replaceAll('"/studio"', '"./studio.html"'),
 );
 
 rewriteFile("studio.js", (s) =>
   s
+    .replaceAll('`/s/${site.slug}/?v=${encodeURIComponent(site.published_version_id || Date.now())}`', 'window.isymarketDemoStoreUrl(site.slug)')
+    .replaceAll('`/s/${site.slug}/`', 'window.isymarketDemoStoreUrl(site.slug)')
     .replaceAll('from "/studio_md.js"', 'from "./studio_md.js"')
+    .replaceAll('`/tienda/${encodeURIComponent(String(site.slug || ""))}`', 'window.isymarketDemoStoreUrl(site.slug)')
+    .replaceAll('new URL(storeUrl, location.origin)', 'new URL(storeUrl, location.href)')
     .replaceAll('`/facil?site=${encodeURIComponent(state.activeSiteId)}`', '`./facil.html?site=${encodeURIComponent(state.activeSiteId)}`')
     .replaceAll('"/facil"', '"./facil.html"')
     .replaceAll('`/tienda/${encodeURIComponent(slug)}`', '`./tienda.html?slug=${encodeURIComponent(slug)}`')
-    .replaceAll('`/s/${encodeURIComponent(slug)}/`', '`./s/tacos-lupe/`'),
+    .replaceAll('`/s/${encodeURIComponent(slug)}/`', 'window.isymarketDemoStoreUrl(slug)'),
 );
 
 // 4. tienda.js: support ?slug= and ?order= query parameters on GitHub Pages
 rewriteFile("tienda.js", (s) =>
   s
+    .replaceAll('`/s/${encodeURIComponent(m[2])}/`', 'window.isymarketDemoBackUrl(m[2])')
+    .replaceAll('`/s/${encodeURIComponent(slug)}/`', 'window.isymarketDemoBackUrl(slug)')
+    .replaceAll('setBack("/pedido/" + encodeURIComponent(lastOrder)', 'setBack("./tienda.html?order=" + encodeURIComponent(lastOrder)')
+    .replaceAll('setBack("/",', 'setBack("./",')
+    .replaceAll('href: "/"', 'href: "./"')
+    .replaceAll('`/tienda/${encodeURIComponent(o.store.slug)}`', '`./tienda.html?slug=${encodeURIComponent(o.store.slug)}`')
     .replace(
       'location.assign("/pedido/" + encodeURIComponent(r.order.id))',
       'location.assign("./tienda.html?order=" + encodeURIComponent(r.order.id))',
     )
     .replace(
       '`/s/${encodeURIComponent(o.store.slug)}/`',
-      '`./s/tacos-lupe/`',
+      'window.isymarketDemoStoreUrl(o.store.slug)',
     )
     .replace(
       'const m = location.pathname.match(/^\\/(tienda|pedido)\\/([A-Za-z0-9_-]+)$/);',

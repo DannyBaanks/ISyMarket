@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
@@ -75,6 +76,7 @@ try {
   // 2. buy link (top navigation by user activation) -> store page
   await buy.click();
   await page.waitForURL(new RegExp(`/tienda/${slug}`));
+  await acceptFirstVisitNotice(page);
   await page.getByText("Taco al pastor").waitFor();
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();
@@ -89,7 +91,7 @@ try {
   await page.locator('img[alt^="Código QR CoDi"]').waitFor();
   await page.screenshot({ path: join(out, "3_qr.png"), fullPage: true });
   await page.getByRole("button", { name: "Simular pago (modo prueba)" }).click();
-  await page.getByText("Pagado · confirmado por pey").first().waitFor();
+  await page.getByText("Pago simulado · modo prueba", { exact: true }).first().waitFor();
   await page.screenshot({ path: join(out, "4_paid.png"), fullPage: true });
 
   const orders = (await api("GET", `/v1/sites/${site.id}/orders`, lupe.token)).json;
