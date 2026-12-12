@@ -225,14 +225,15 @@
     },
     {
       "id": "tpl_09_floreria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Herbario",
-      "description": "Florería: composición botánica, galería suave y secciones orgánicas",
+      "description": "Florería: pliego de herbario con flor dibujada, etiqueta de ejemplar, arcos de invernadero y etiqueta de florista",
       "sector": "floreria",
       "aesthetic_tags": [
         "gallery",
         "floreria",
+        "botanico",
         "original"
       ],
       "layout_kind": "gallery_09",
@@ -247,7 +248,7 @@
         "desktop": "templates/contributions/tpl_09_floreria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_09_floreria/preview_mobile.png"
       },
-      "sha256": "42ed30f432522b8b0da4fca854de8a59e171f2e1d966d56646d6a90175a4e1d5"
+      "sha256": "43d61138d7eb4c087e61e6bc1263173c770d8e4be7186fc793eada9a879343d1"
     },
     {
       "id": "tpl_10_cosmetica",
@@ -278,14 +279,15 @@
     },
     {
       "id": "tpl_11_libreria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Margen",
-      "description": "Librería: índice editorial, estantes en filas y recomendación destacada",
+      "description": "Librería: libro abierto con cinta, estante de lomos, portadas como tarjetas y ficha de préstamo",
       "sector": "libreria",
       "aesthetic_tags": [
         "index",
         "libreria",
+        "literario",
         "original"
       ],
       "layout_kind": "index_11",
@@ -300,7 +302,7 @@
         "desktop": "templates/contributions/tpl_11_libreria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_11_libreria/preview_mobile.png"
       },
-      "sha256": "abf27fbf93dd8ea17142aec2b993acb4b109b7ea0dc3640d01c1a31a42b9de58"
+      "sha256": "4cda9b821b8d422b589875f02da43f96cbbf7ee899ed23bd34512859ff2887db"
     },
     {
       "id": "tpl_12_papeleria",
@@ -331,14 +333,15 @@
     },
     {
       "id": "tpl_13_mascotas",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Manada",
-      "description": "Mascotas: gráfica expresiva, módulos redondeados y compra por necesidades",
+      "description": "Mascotas: tarjeta amarilla con huellitas, placa de collar que se mece, hueso detrás del lema y bordes gruesos",
       "sector": "mascotas",
       "aesthetic_tags": [
         "catalog",
         "mascotas",
+        "jugueton",
         "original"
       ],
       "layout_kind": "catalog_13",
@@ -353,7 +356,7 @@
         "desktop": "templates/contributions/tpl_13_mascotas/preview_desktop.png",
         "mobile": "templates/contributions/tpl_13_mascotas/preview_mobile.png"
       },
-      "sha256": "54d1606918113934ffdff93c2946100f86fee11cc850ab1a2801c54f286f4ec9"
+      "sha256": "1e31137ac40556d6bab15912f61c7a8d1620fe0c266ac87dba933823467be98a"
     },
     {
       "id": "tpl_14_ferreteria",
@@ -411,14 +414,15 @@
     },
     {
       "id": "tpl_16_artesanias",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Raíz",
-      "description": "Artesanías: geometría textil, relato de oficio y colección de piezas",
+      "description": "Artesanías: textil tejido a mano con grecas, retícula de rombos, tapete con fleco y etiqueta cosida",
       "sector": "artesanias",
       "aesthetic_tags": [
         "story",
         "artesanias",
+        "textil",
         "original"
       ],
       "layout_kind": "story_16",
@@ -433,7 +437,7 @@
         "desktop": "templates/contributions/tpl_16_artesanias/preview_desktop.png",
         "mobile": "templates/contributions/tpl_16_artesanias/preview_mobile.png"
       },
-      "sha256": "f26f4ad951708b4281a2c9fcce82b48a554db8e110b1a557a7a676a84e277895"
+      "sha256": "ee08c041edaef743af117c442dcab84e724dbfdbb64b2fa1a0a464474e6d4e7a"
     },
     {
       "id": "tpl_17_reposteria",
@@ -491,14 +495,15 @@
     },
     {
       "id": "tpl_19_bienestar",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Pausa",
-      "description": "Bienestar: ritmo sereno, espacio negativo y navegación por rituales",
+      "description": "Bienestar: luz difusa durazno y lavanda, un círculo que respira, formas orgánicas y tipografía ligera",
       "sector": "bienestar",
       "aesthetic_tags": [
         "story",
         "bienestar",
+        "calma",
         "original"
       ],
       "layout_kind": "story_19",
@@ -513,7 +518,7 @@
         "desktop": "templates/contributions/tpl_19_bienestar/preview_desktop.png",
         "mobile": "templates/contributions/tpl_19_bienestar/preview_mobile.png"
       },
-      "sha256": "e25a867ad3d32743c69cacd928283f666318329b23b93463978ec6a771c88bdc"
+      "sha256": "f3cce42503a72d45085b31f0d40912406b28f500681260149b1f8f6c90ee713f"
     },
     {
       "id": "tpl_20_mercado_local",

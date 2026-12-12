@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_09_floreria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Herbario",
-  "description": "Florería: composición botánica, galería suave y secciones orgánicas",
+  "description": "Florería: pliego de herbario con flor dibujada, etiqueta de ejemplar, arcos de invernadero y etiqueta de florista",
   "sector": "floreria",
   "aesthetic_tags": [
     "gallery",
     "floreria",
+    "botanico",
     "original"
   ],
   "layout_kind": "gallery_09",
@@ -29,16 +30,18 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F1F3E9",
-    "color-surface": "#E0E8D6",
-    "color-primary": "#294333",
-    "color-accent": "#4B704E",
-    "color-text": "#294333",
-    "color-muted": "#5D6F59",
-    "color-border": "#CAD5BD",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "28px"
+    "color-bg": "#F3F0E6",
+    "color-surface": "#FBF9F2",
+    "color-primary": "#263B2C",
+    "color-accent": "#C2566B",
+    "color-accent-2": "#E9B949",
+    "color-leaf": "#6E9466",
+    "color-text": "#263B2C",
+    "color-muted": "#66705F",
+    "color-border": "#D9D4C3",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "6px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +101,20 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_09_floreria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F1F3E9",
-      "color-surface": "#E0E8D6",
-      "color-primary": "#294333",
-      "color-accent": "#4B704E",
-      "color-text": "#294333",
-      "color-muted": "#5D6F59",
-      "color-border": "#CAD5BD",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "28px"
+      "color-bg": "#F3F0E6",
+      "color-surface": "#FBF9F2",
+      "color-primary": "#263B2C",
+      "color-accent": "#C2566B",
+      "color-accent-2": "#E9B949",
+      "color-leaf": "#6E9466",
+      "color-text": "#263B2C",
+      "color-muted": "#66705F",
+      "color-border": "#D9D4C3",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "6px"
     },
     "breakpoints": {
       "desktop": {
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Flor del día",
+                "body": "Armamos cada ramo la mañana de la entrega."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Tarjeta escrita a mano",
+                "body": "Dinos qué poner y la escribimos nosotros."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Entrega en la ciudad",
+                "body": "Llega en agua para que dure más."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -186,21 +234,40 @@
           "type": "text",
           "props": {
             "heading": "La naturaleza a tu ritmo",
-            "body": ""
+            "body": "Armamos cada ramo el mismo día en que sale, con flor de temporada y follaje fresco. Si es para una fecha especial, cuéntanos y lo pensamos contigo."
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

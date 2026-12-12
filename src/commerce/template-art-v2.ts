@@ -12,8 +12,13 @@ import { cota } from "./template-skins/cota";
 import { edicion } from "./template-skins/edicion";
 import { fuego } from "./template-skins/fuego";
 import { habitar } from "./template-skins/habitar";
+import { herbario } from "./template-skins/herbario";
+import { manada } from "./template-skins/manada";
+import { margen } from "./template-skins/margen";
 import { materia } from "./template-skins/materia";
+import { pausa } from "./template-skins/pausa";
 import { punto } from "./template-skins/punto";
+import { raiz } from "./template-skins/raiz";
 import { taller } from "./template-skins/taller";
 import { territorio } from "./template-skins/territorio";
 
@@ -347,6 +352,11 @@ const SKINS_V2: Record<string, { fonts: () => string; css: string }> = {
   tpl_14_ferreteria: { fonts: interFace, css: taller },
   tpl_18_deporte_outdoor: { fonts: bothFaces, css: cota },
   tpl_12_papeleria: { fonts: bothFaces, css: punto },
+  tpl_09_floreria: { fonts: bothFaces, css: herbario },
+  tpl_11_libreria: { fonts: bothFaces, css: margen },
+  tpl_13_mascotas: { fonts: interFace, css: manada },
+  tpl_16_artesanias: { fonts: bothFaces, css: raiz },
+  tpl_19_bienestar: { fonts: bothFaces, css: pausa },
 };
 
 /** Returns the v2 skin (fonts + CSS) when the document was applied from a v1.1+ revision of a hand-made template. */

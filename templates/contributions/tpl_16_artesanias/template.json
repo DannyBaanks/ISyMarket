@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_16_artesanias",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Raíz",
-  "description": "Artesanías: geometría textil, relato de oficio y colección de piezas",
+  "description": "Artesanías: textil tejido a mano con grecas, retícula de rombos, tapete con fleco y etiqueta cosida",
   "sector": "artesanias",
   "aesthetic_tags": [
     "story",
     "artesanias",
+    "textil",
     "original"
   ],
   "layout_kind": "story_16",
@@ -29,15 +30,17 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F7E6CE",
-    "color-surface": "#FFF3DE",
-    "color-primary": "#502D25",
-    "color-accent": "#973E28",
-    "color-text": "#502D25",
-    "color-muted": "#76594B",
-    "color-border": "#DDBDA0",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
+    "color-bg": "#F4E7D3",
+    "color-surface": "#FFF6E8",
+    "color-primary": "#3A2118",
+    "color-accent": "#B4442A",
+    "color-accent-2": "#2C4A6E",
+    "color-mustard": "#D9A23A",
+    "color-text": "#3A2118",
+    "color-muted": "#77584A",
+    "color-border": "#E0C3A1",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
     "radius-card": "4px"
   },
   "breakpoints": {
@@ -98,17 +101,19 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_16_artesanias",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F7E6CE",
-      "color-surface": "#FFF3DE",
-      "color-primary": "#502D25",
-      "color-accent": "#973E28",
-      "color-text": "#502D25",
-      "color-muted": "#76594B",
-      "color-border": "#DDBDA0",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
+      "color-bg": "#F4E7D3",
+      "color-surface": "#FFF6E8",
+      "color-primary": "#3A2118",
+      "color-accent": "#B4442A",
+      "color-accent-2": "#2C4A6E",
+      "color-mustard": "#D9A23A",
+      "color-text": "#3A2118",
+      "color-muted": "#77584A",
+      "color-border": "#E0C3A1",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
       "radius-card": "4px"
     },
     "breakpoints": {
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Pago justo al taller",
+                "body": "Compramos directo a quien hace la pieza."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Pieza única",
+                "body": "Ninguna sale igual a otra, y eso se nota."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Empaque con cuidado",
+                "body": "Protegemos cada pieza para que llegue entera."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "editorial_pair",
           "type": "section",
           "props": {},
@@ -183,7 +231,7 @@
               "type": "text",
               "props": {
                 "heading": "El trabajo de las manos",
-                "body": ""
+                "body": "Trabajamos directo con talleres familiares. Cada pieza se hace a mano y puede variar un poco en color o medida, y eso es justo lo que la hace única."
               }
             },
             {
@@ -209,17 +257,36 @@
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {
