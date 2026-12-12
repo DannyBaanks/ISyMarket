@@ -22,6 +22,17 @@ En la demo de GitHub Pages, las tiendas que creas en Modo Fácil se guardan en e
 
 ## Editar con Studio
 
+### Conectar CoDiA Diseñador
+
+En la raíz del repositorio instala las dependencias con `bun install --frozen-lockfile`. Para arrancar una instancia local de prueba, ejecuta `bash scripts/studio-codia.sh`. Introduce el identificador público `agtch_…` de tu canal API publicado cuando lo solicite. También puedes definir `ISYMARKET_CODIA_TRIGGER_ID` en el entorno del servidor. Abre http://127.0.0.1:18837/studio. Este servidor usa una base local diferente de la demo estática y de producción.
+
+1. Abre **Conectar CoDiA**. Cada persona necesita acceso al agente en su espacio de trabajo y permiso para [crear un token de Workspace Agents](https://learn.chatgpt.com/workspace-agents/authentication).
+2. Pega el token personal solo en el campo oculto de Studio local o HTTPS. **Probar y guardar** envía una prueba sin datos de la tienda que puede utilizar créditos del espacio. Si ChatGPT la acepta, el servidor cifra el token para esa sesión de ISyMarket. Funciona al recargar. Otra sesión requiere su propia conexión. **Desconectar** retira la copia de Studio. Para revocarlo en origen ve a ChatGPT.
+3. Revisa las aplicaciones del agente. Configura ISyMarket Commerce sobre HTTPS en `/mcp/commerce` mediante una integración compatible con la autenticación del servidor y restringida al proveedor. Lee [MCP](docs/MCP.md). El identificador del sitio en el texto orienta al agente y los permisos del servidor controlan el acceso. Nunca compartas una conexión de escritura privilegiada entre comerciantes. El servidor local necesita una conexión autorizada para que ChatGPT acceda a las herramientas. El token de Workspace Agents solo sirve para iniciar y seguir las tareas.
+4. Comprueba en la vista previa del agente que puede leer la tienda correcta con `site_get` y `document_get` sin escribir. Prueba primero con un borrador. [El canal de ChatGPT](https://learn.chatgpt.com/workspace-agents/trigger-runs) puede devolver el estado de la tarea y un enlace a la conversación. Detener el seguimiento local no cancela una tarea ya recibida en ChatGPT. Comprueba el cambio antes de publicar.
+
+### Editar una tienda
+
 Desde **Editar tienda** en Modo Fácil, pulsa **Edita tu página con CoDiA**. Termina de guardar cualquier ficha de producto o dato de cobro pendiente. Studio abre esa tienda. Elige una idea, ajusta la petición y envíala cuando quieras. Revisa el borrador antes de publicar. En la demo estática puedes volver a Modo Fácil desde la bienvenida de Studio. La conversación con un agente requiere el servidor.
 
 Para configurar **CoDiA Diseñador**, copia [el encargo para el creador de agentes](docs/codia/crear-disenador.txt) y adjunta [el catálogo de funciones](docs/codia/codia-tools.json). El archivo sirve de referencia. El acceso a las herramientas depende de la conexión y los permisos del servidor.

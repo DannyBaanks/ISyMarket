@@ -1,4 +1,5 @@
 import { eventStream } from "./event_stream";
+import { connectCodia, disconnectCodia, personalWorkbench } from "../agents/codia";
 import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
@@ -313,7 +314,14 @@ r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => p
 r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
-r("GET", "/v1/agent/backends", ({ db, principal, opts }) => ({ backends: availableBackends(db, principal(), opts.workbench) }));
+r("GET", "/v1/agent/backends", ({ db, principal, opts, req }) => {
+  const p = principal();
+  return { backends: availableBackends(db, p, personalWorkbench(db, p, req, opts.workbench)),
+    ...(opts.workbench?.codia && p.kind === "human" ? { codia_available: true } : {}) };
+});
+r("POST", "/v1/codia/connect", ({ db, principal, opts, req, body }) =>
+  connectCodia(db, principal(), req, opts.workbench?.codia, body.token));
+r("POST", "/v1/codia/disconnect", ({ db, principal }) => disconnectCodia(db, principal()));
 r("GET", "/v1/capabilities", ({ pay, opts }) => buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }), false);
 r("GET", "/v1/framework/profiles", () => ({ schema: "isymarket.framework-profiles/v1", profiles: Object.values(FRAMEWORK_REGISTRY) }), false);
 r(
@@ -328,7 +336,10 @@ r(
   }),
   false,
 );
-r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay }) => startSession(db, principal(), opts.workbench, params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl })));
+r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay, req }) => {
+  const p = principal();
+  return startSession(db, p, personalWorkbench(db, p, req, opts.workbench), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
+});
 r("POST", "/v1/sites/:id/ai-generation-grants", ({ db, principal, params, body }) => createAiGenerationGrant(db, principal(), params[0]!, body));
 r("POST", "/v1/sites/:id/ai-generation-grants/:id", ({ db, principal, params }) => revokeAiGenerationGrant(db, principal(), params[0]!, params[1]!));
 r("GET", "/v1/sites/:id/agent-sessions", ({ db, principal, params }) => listSessions(db, principal(), params[0]!));
@@ -787,7 +798,7 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         };
         if (rt.auth) principal();
-        if (req.method === "POST" && SENSITIVE.test(url.pathname) && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
+        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
         if (req.method === "POST" && SHOP.test(url.pathname) && (retry = limiter.hit("shop", ip))) return tooMany(retry);
         let body: Record<string, unknown> = {};
         if (req.method === "POST") {

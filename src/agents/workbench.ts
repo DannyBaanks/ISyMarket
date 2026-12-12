@@ -817,7 +817,7 @@ export interface RunCtx {
 }
 
 export interface AgentBackend {
-  readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy";
+  readonly id: "fixture" | "nim" | "codex" | "claude-code" | "agy" | "codia";
   readonly model: string;
   readonly operatorOnly: boolean;
   /** Returns the agent's final answer. */
@@ -1330,6 +1330,7 @@ export class AgyBackend implements AgentBackend {
 }
 
 export interface WorkbenchConfig {
+  codia?: import("./codia").CodiaChannel;
   backends: AgentBackend[];
   /** Handles allowed to use operator-only backends (codex). */
   operatorHandles: string[];
@@ -1350,7 +1351,10 @@ export function workbenchFromEnv(env = process.env, dbPath = env.ISYMARKET_DB ??
   if (cli.claude) backends.push(new ClaudeCodeBackend(env.ISYMARKET_CLAUDE_CODE_MODEL || "default", env.ISYMARKET_CLAUDE_CODE_BIN || "claude"));
   if (cli.agy) backends.push(new AgyBackend(env.ISYMARKET_AGY_MODEL || `${defaultAgyAccount()}:gemini-4-neon-medium`, env.ISYMARKET_AGY_BIN || "agy"));
   // Absolute: CLI backends start the MCP server in an empty scratch directory.
-  return { backends, operatorHandles, dbPath: dbPath === ":memory:" ? dbPath : resolve(dbPath) };
+  const channel = env.ISYMARKET_CODIA_TRIGGER_ID?.trim();
+  if (channel && !/^agtch_[a-zA-Z0-9_-]{1,128}$/.test(channel)) throw new Error("ISYMARKET_CODIA_TRIGGER_ID debe ser un ID de canal agtch_");
+  return { backends, operatorHandles, dbPath: dbPath === ":memory:" ? dbPath : resolve(dbPath),
+    ...(channel ? { codia: { id: channel } } : {}) };
 }
 
 // ------------------------------------------------------------------ sessions
@@ -1426,8 +1430,11 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
   const id = newId("ags");
   const tok = db.transaction(() => {
     if (db.query("SELECT 1 FROM agent_sessions WHERE user_id = ? AND status = 'RUNNING'").get(p.userId)) throw conflict("you already have an agent session running", "SESSION_RUNNING");
-    const t = mintToken(db, p.userId, ["site:write", "ai:generate"], site.provider_id, "workbench", { kind: "agent", ttlS: TOKEN_TTL_S });
-    issueAiGenerationGrantInTx(db, p, siteId, t.id, {
+    // A Workspace Agent has its own connected app. Its trigger never receives
+    // an ISyMarket token or a grant to generate images.
+    const t = backend.id === "codia" ? { id: null, token: "" }
+      : mintToken(db, p.userId, ["site:write", "ai:generate"], site.provider_id, "workbench", { kind: "agent", ttlS: TOKEN_TTL_S });
+    if (t.id) issueAiGenerationGrantInTx(db, p, siteId, t.id, {
       maxGenerations: 3,
       maxSpendMicrousd: 3 * FLUX_CALL_BUDGET_MICROUSD,
       maxMediaBytes: 3 * MAX_IMAGE_BYTES,

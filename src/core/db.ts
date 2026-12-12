@@ -391,6 +391,13 @@ CREATE TABLE IF NOT EXISTS site_deploys (
 );
 -- Agent workbench: one agent run on one site, started by its merchant. The agent works through a
 -- short-lived token; AI generation is separately budgeted and publishing stays human.
+-- Only ciphertext. The account's high-entropy human session credential is not in the DB.
+CREATE TABLE IF NOT EXISTS codia_connections (
+  token_id TEXT PRIMARY KEY REFERENCES api_tokens(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  channel TEXT NOT NULL,
+  sealed BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id          TEXT PRIMARY KEY,
   site_id     TEXT NOT NULL REFERENCES sites(id),
