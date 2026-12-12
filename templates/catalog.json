@@ -9,14 +9,15 @@
   "templates": [
     {
       "id": "tpl_01_streetwear",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Asfalto / 01",
-      "description": "Streetwear brutalista: manifiesto, escaparate angular y catálogo compacto",
+      "description": "Streetwear brutalista: cinta corrida, tipografía gigante, retícula y numeración de drop",
       "sector": "streetwear",
       "aesthetic_tags": [
-        "feature",
+        "dark",
         "streetwear",
+        "brutalista",
         "original"
       ],
       "layout_kind": "feature_01",
@@ -31,18 +32,19 @@
         "desktop": "templates/contributions/tpl_01_streetwear/preview_desktop.png",
         "mobile": "templates/contributions/tpl_01_streetwear/preview_mobile.png"
       },
-      "sha256": "6de2cb10de709e557761d1e576af607e5cf82d28a3a6451c000f01b108096bf5"
+      "sha256": "628c44d042bde628e4016cb6d064653cec83241888201ba5454d0a91b8dc6914"
     },
     {
       "id": "tpl_02_panaderia_artesanal",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Miga & Tiempo",
-      "description": "Panadería editorial: portada de revista, relato de oficio y escaparate de horno",
+      "description": "Panadería editorial: arco de horno, sello de la casa, capitulares y catálogo en arco",
       "sector": "panaderia",
       "aesthetic_tags": [
-        "story",
+        "editorial",
         "panaderia",
+        "artesanal",
         "original"
       ],
       "layout_kind": "story_02",
@@ -57,7 +59,7 @@
         "desktop": "templates/contributions/tpl_02_panaderia_artesanal/preview_desktop.png",
         "mobile": "templates/contributions/tpl_02_panaderia_artesanal/preview_mobile.png"
       },
-      "sha256": "f65d676fad3113f90a902697a9c8128ce70547f92d2a7a71202065675b9036d5"
+      "sha256": "a38b45ef63f70542ba0172031e4d3419840173fe45562c513e3daefbbb40edbe"
     },
     {
       "id": "tpl_03_cafe_especialidad",
@@ -87,14 +89,15 @@
     },
     {
       "id": "tpl_04_abarrotes",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "La Esquina",
-      "description": "Abarrotes: señalética de mercado, catálogo primero y fichas de compra rápidas",
+      "description": "Abarrotes: toldo de tiendita, letrero amarillo, etiquetas de precio y pedido rápido",
       "sector": "abarrotes",
       "aesthetic_tags": [
         "catalog",
         "abarrotes",
+        "tiendita",
         "original"
       ],
       "layout_kind": "catalog_04",
@@ -109,7 +112,7 @@
         "desktop": "templates/contributions/tpl_04_abarrotes/preview_desktop.png",
         "mobile": "templates/contributions/tpl_04_abarrotes/preview_mobile.png"
       },
-      "sha256": "17f0c8cea0034b2880f642ccfe4664898f54f0e82a75ec4c45da98244d3ed01f"
+      "sha256": "e2361c38b6f017212977bdf280ded962185a9d0c624d81bfbc0c0daddb3a6aa9"
     },
     {
       "id": "tpl_05_joyeria",

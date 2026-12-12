@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_01_streetwear",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Asfalto / 01",
-  "description": "Streetwear brutalista: manifiesto, escaparate angular y catálogo compacto",
+  "description": "Streetwear brutalista: cinta corrida, tipografía gigante, retícula y numeración de drop",
   "sector": "streetwear",
   "aesthetic_tags": [
-    "feature",
+    "dark",
     "streetwear",
+    "brutalista",
     "original"
   ],
   "layout_kind": "feature_01",
@@ -29,15 +30,15 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#111214",
-    "color-surface": "#1D2022",
-    "color-primary": "#F4F4EE",
-    "color-accent": "#B9F34B",
-    "color-text": "#F4F4EE",
-    "color-muted": "#B8BDB6",
-    "color-border": "#393F39",
-    "font-display": "Arial Black, Impact, sans-serif",
-    "font-body": "system-ui, sans-serif",
+    "color-bg": "#0E0F10",
+    "color-surface": "#17191B",
+    "color-primary": "#F2F2EC",
+    "color-accent": "#C6FF3D",
+    "color-text": "#ECECE6",
+    "color-muted": "#9EA39C",
+    "color-border": "#2C302C",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
     "radius-card": "0px"
   },
   "breakpoints": {
@@ -98,17 +99,17 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_01_streetwear",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#111214",
-      "color-surface": "#1D2022",
-      "color-primary": "#F4F4EE",
-      "color-accent": "#B9F34B",
-      "color-text": "#F4F4EE",
-      "color-muted": "#B8BDB6",
-      "color-border": "#393F39",
-      "font-display": "Arial Black, Impact, sans-serif",
-      "font-body": "system-ui, sans-serif",
+      "color-bg": "#0E0F10",
+      "color-surface": "#17191B",
+      "color-primary": "#F2F2EC",
+      "color-accent": "#C6FF3D",
+      "color-text": "#ECECE6",
+      "color-muted": "#9EA39C",
+      "color-border": "#2C302C",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
       "radius-card": "0px"
     },
     "breakpoints": {
@@ -145,6 +146,13 @@
             "display": "flex",
             "align": "center",
             "justify": "between"
+          }
+        },
+        {
+          "id": "ticker_main",
+          "type": "text",
+          "props": {
+            "heading": "NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ ✦ NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ NUEVO DROP ✦ EDICIÓN LIMITADA ✦ PAGA CON CODI ✦ ✦"
           }
         },
         {
@@ -190,17 +198,36 @@
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {
