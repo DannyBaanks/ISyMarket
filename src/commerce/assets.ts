@@ -1338,6 +1338,24 @@ export async function searchWebPhotos(query: unknown, count: unknown = 4, sku?: 
     if (size > 9700) break; // also fits in the JSON-encoded CLI event
     candidates.push(c);
   }
-  return { query: name, candidates, target_sku: typeof sku === "string" ? sku.trim().slice(0,32) : null,
-    illustrative: true, note: candidates.length ? "El comerciante elige la foto y el destino." : "Sin coincidencias verificadas. Prueba otra descripción." };
+  const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const generic = new Set(["pan", "dulce", "bread", "foto", "fotos"]);
+  const words = fold(name).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !generic.has(w));
+  const suggestGenerate = candidates.length > 0 && words.length > 0
+    && !candidates.some((c) => {
+      const title = fold(String(c.title || ""));
+      return words.some((w) => title.includes(w));
+    });
+  return {
+    query: name,
+    candidates,
+    target_sku: typeof sku === "string" ? sku.trim().slice(0, 32) : null,
+    illustrative: true,
+    ...(suggestGenerate ? { suggest_generate: true } : {}),
+    note: suggestGenerate
+      ? "Las fotos pueden no coincidir exactamente. Puedes generar una ilustración con GPT desde Explorar."
+      : candidates.length
+        ? "El comerciante elige la foto y el destino."
+        : "Sin coincidencias verificadas. Prueba otra descripción.",
+  };
 }

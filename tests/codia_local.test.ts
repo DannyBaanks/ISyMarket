@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createApp } from "../src/api/server";
 import { openDb } from "../src/core/db";
 import { clientEnv, confirmLocal, profilePath, pendingProfile } from "../src/agents/local_accounts";
+import { codexImageBytes } from "../src/agents/codex_image";
 import { designerMemory } from "../src/agents/designer_memory";
 import { sessionDone, workbenchFromEnv } from "../src/agents/workbench";
 
@@ -150,4 +151,30 @@ test("Codex lists visible models and enforces model and reasoning choices on the
   const { argv } = JSON.parse(readFileSync(dump, "utf8"));
   expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-6-luna");
   expect(argv).toContain('model_reasoning_effort="medium"');
+});
+
+test("Image generation mode is restricted to personal-codex and codexImageBytes enforces path safety", async () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const decoded = codexImageBytes({ type: "imageGeneration", status: "completed", result: png }, "/tmp/codex", "thread-12345678");
+  expect(decoded.length).toBeGreaterThan(10);
+  expect(() => codexImageBytes({ type: "imageGeneration", status: "completed", savedPath: "/etc/passwd" }, "/tmp/codex", "thread-12345678")).toThrow();
+  expect(() => codexImageBytes({ type: "imageGeneration", status: "completed", savedPath: "/tmp/codex/generated_images/other-thread/a.png" }, "/tmp/codex", "thread-12345678")).toThrow();
+  expect(() => codexImageBytes({ type: "imageGeneration", status: "failed", failure: "quota" }, "/tmp/codex", "thread-12345678")).toThrow();
+
+  const { call, user, connect } = setup();
+  const a = await user("panaderia");
+  await connect(a.token, "codex");
+  await connect(a.token, "claude");
+  const path = "sites/" + a.site + "/agent-sessions";
+  const denied = await call(path, a.token, { backend: "personal-claude", mode: "image", task: "bigote de pan dulce" });
+  expect(denied.status).toBe(400);
+  const ok = await call(path, a.token, { backend: "personal-codex", mode: "image", task: "ilustración de bigote de pan dulce" });
+  expect(ok.status).toBe(201);
+  await sessionDone.get(ok.data.id);
+  const info = await call("agent-sessions/" + ok.data.id, a.token);
+  expect(info.data.status).toBe("DONE");
+  const toolRes = info.data.events.find((e: any) => e.kind === "tool_result" && e.data?.name === "codex_image");
+  expect(toolRes?.data?.ok).toBe(true);
+  expect(toolRes?.data?.result?.candidates?.[0]?.local_media).toBe(true);
+  expect(toolRes?.data?.result?.candidates?.[0]?.source_url).toMatch(/^\/media\//);
 });

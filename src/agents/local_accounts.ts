@@ -7,6 +7,7 @@ import type { DB } from "../core/db";
 import { conflict, forbidden, invalid, MarketError, nowIso } from "../core/util";
 import { ClaudeCodeBackend, CodexBackend, type AgentBackend, type WorkbenchConfig } from "./workbench";
 import { codexModels } from "./codex_models";
+import { generateCodexImage } from "./codex_image";
 import { runGrok } from "./grok_designer";
 
 export const clients = {
@@ -144,6 +145,7 @@ export async function localWorkbench(db: DB, p: Principal, req: Request, cfg?: W
         if (!bin || !existsSync(home)) throw new MarketError(409, "LOCAL_MISSING", "Revisa la instalación o vuelve a vincular tu cuenta.");
         const local = { ...ctx, profileEnv: clientEnv(home) };
         const model = ctx.modelOverride || "default";
+        if (provider === "codex" && ctx.mode === "image") return generateCodexImage(local, bin, check);
         if (provider === "codex") return new CodexBackend(model, bin).run(local);
         if (provider === "claude") return new ClaudeCodeBackend(model, bin).run(local);
         return runGrok(local, bin, check);

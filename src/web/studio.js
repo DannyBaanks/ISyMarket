@@ -66,6 +66,8 @@ const TOOL_LABELS = {
   "catalog.propose_change": "Proponiendo cambio de catálogo",
   "assets.search_candidates": "Buscando imágenes con licencia",
   "assets.generate_image": "Creando una imagen para tu producto",
+  codex_image: "Generando ilustración con GPT",
+  site_search_web_templates: "Buscando plantillas de referencia",
   "assets.suggest_external_prompt": "Preparando la imagen para tu cuenta de Gemini",
   "assets.get_rights": "Verificando derechos de imagen",
   "assets.propose_assign": "Proponiendo imagen para producto",
@@ -387,12 +389,14 @@ function renderBackends() {
   if (!state.account) {
     sel.append(h("option", { value: "" }, "Agente automático"));
     picker.render();
+    renderExploreMenu();
     return;
   }
   const opts = backendOptions();
   if (!opts.length) {
     sel.append(h("option", { value: "" }, "Sin agente configurado"));
     picker.render();
+    renderExploreMenu();
     return;
   }
   for (const o of opts) {
@@ -400,6 +404,118 @@ function renderBackends() {
   }
   sel.value = state.selectedBackend;
   picker.render();
+  renderExploreMenu();
+}
+
+function setExploreOpen(open) {
+  const btn = $("#explore-btn");
+  const menu = $("#explore-menu");
+  if (!btn || !menu) return;
+  if (open) renderExploreMenu();
+  menu.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  if (open) menu.querySelector("input, textarea")?.focus();
+}
+
+function renderExploreMenu() {
+  const menu = $("#explore-menu");
+  if (!menu) return;
+  const hasCodex = state.backends.some((b) => b.id === "personal-codex");
+  const busy = Boolean(state.runningSessionId || state.isSubmitting);
+
+  const photoInput = h("input", {
+    type: "text",
+    class: "explore-input",
+    id: "explore-photo-input",
+    maxlength: "90",
+    placeholder: "Ej. concha pan dulce, dona de chocolate",
+    "aria-label": "Describe la foto que quieres buscar",
+  });
+  const submitPhoto = () => {
+    const q = photoInput.value.trim();
+    if (q.length < 2) return toast("Escribe al menos 2 caracteres para buscar fotos.");
+    setExploreOpen(false);
+    sendPrompt(`Busca fotos de internet con licencia para: ${q}. Muéstrame opciones para elegir.`);
+  };
+  photoInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      submitPhoto();
+    }
+  });
+
+  const searchSection = h("div", { class: "explore-section" },
+    h("div", { class: "explore-section-head" },
+      h("strong", {}, "Buscar fotos"),
+      h("small", {}, "Openverse y Wikimedia"),
+    ),
+    h("div", { class: "explore-row" },
+      photoInput,
+      h("button", {
+        type: "button",
+        class: "primary-btn",
+        disabled: busy,
+        onclick: submitPhoto,
+      }, "Buscar"),
+    ),
+  );
+
+  let gptSection;
+  if (hasCodex) {
+    const gptInput = h("textarea", {
+      class: "explore-textarea",
+      id: "explore-gpt-input",
+      rows: "2",
+      maxlength: "400",
+      placeholder: "Ej. Ilustración cálida de un bigote de pan dulce sobre mesa de madera",
+      "aria-label": "Describe la ilustración que quieres generar con GPT",
+    });
+    const submitGpt = () => {
+      const desc = gptInput.value.trim();
+      if (desc.length < 2) return toast("Describe la ilustración en al menos 2 caracteres.");
+      const codexSel = state.selectedBackend.startsWith("personal-codex::")
+        ? state.selectedBackend
+        : "personal-codex";
+      setExploreOpen(false);
+      sendPrompt(desc, {
+        mode: "image",
+        backendOverride: codexSel,
+        displayText: `Generar ilustración: ${desc}`,
+      });
+    };
+    gptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitGpt();
+      }
+    });
+    gptSection = h("div", { class: "explore-section", id: "explore-gpt-section" },
+      h("div", { class: "explore-section-head" },
+        h("strong", {}, "Generar con GPT"),
+        h("small", {}, "Ilustración con tu cuenta"),
+      ),
+      gptInput,
+      h("div", { class: "explore-actions" },
+        h("button", {
+          type: "button",
+          class: "primary-btn",
+          id: "explore-gpt-submit",
+          disabled: busy,
+          onclick: submitGpt,
+        }, "Generar"),
+      ),
+    );
+  } else {
+    gptSection = h("div", { class: "explore-section", id: "explore-gpt-section" },
+      h("div", { class: "explore-section-head" },
+        h("strong", {}, "Generar con GPT"),
+        h("small", {}, "Requiere Codex"),
+      ),
+      h("p", { class: "explore-note" }, "Conecta tu cuenta de ChatGPT · Codex para crear ilustraciones originales desde aquí."),
+    );
+  }
+
+  menu.replaceChildren(searchSection, gptSection);
 }
 
 async function refreshSites() {
@@ -1074,6 +1190,9 @@ function renderAll() {
 
 function setRunningUI(running) {
   picker.setBusy(running || state.isSubmitting);
+  const exploreBtn = $("#explore-btn");
+  if (exploreBtn) exploreBtn.disabled = running || state.isSubmitting;
+  if (running || state.isSubmitting) setExploreOpen(false);
   $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
   $("#stop-btn").textContent = state.selectedBackend === "codia" ? "Dejar de seguir" : "Detener";
@@ -1146,27 +1265,30 @@ async function uploadPendingFiles(siteId) {
   return uploaded;
 }
 
-async function sendPrompt(rawText) {
-  const hasPhotos = state.pendingFiles.length > 0;
+async function sendPrompt(rawText, opts = {}) {
+  const isImageMode = opts.mode === "image";
+  const hasPhotos = !isImageMode && state.pendingFiles.length > 0;
   const text = rawText.trim() || (hasPhotos ? "Subí estas fotos para usarlas en mi tienda." : "");
   if (!text || state.runningSessionId || state.isSubmitting) return;
   state.isSubmitting = true;
 
-  $("#prompt").value = "";
-  autoSizePrompt();
+  if (!opts.displayText) {
+    $("#prompt").value = "";
+    autoSizePrompt();
+  }
   setRunningUI(true);
   let agentTurn = null;
 
   try {
     const acct = await ensureClientAccount();
     if (!state.backends.length) await refreshBackends();
-    if (!state.selectedBackend) {
+    const selection = opts.backendOverride || state.selectedBackend;
+    if (!selection) {
       throw new Error("No hay ningún agente activo en este servidor.");
     }
 
-    const selection = state.selectedBackend;
     const choice = backendOptions().find(o => o.value === selection);
-    const reasoningEffort = choice?.efforts?.includes(state.reasoningEffort) ? state.reasoningEffort : "";
+    const reasoningEffort = !isImageMode && choice?.efforts?.includes(state.reasoningEffort) ? state.reasoningEffort : "";
     // First message with no active store: create a fresh draft store automatically
     let siteId = state.activeSiteId;
     if (!siteId) {
@@ -1190,7 +1312,7 @@ async function sendPrompt(rawText) {
       : text;
 
     const thread = (state.threads[siteId] ||= []);
-    thread.push({ role: "user", text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
+    thread.push({ role: "user", text: opts.displayText || text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
     agentTurn = {
       role: "agent",
       backend: selection,
@@ -1209,7 +1331,8 @@ async function sendPrompt(rawText) {
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
       backend, ...(model ? { model } : {}),
       ...(model && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-      use_memory: $("#codia-memory").checked,
+      ...(isImageMode ? { mode: "image" } : {}),
+      use_memory: isImageMode ? false : $("#codia-memory").checked,
       task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;
@@ -1273,7 +1396,7 @@ async function sendPrompt(rawText) {
                 }
               }
             }
-            if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image") && ev.data?.ok !== false) {
+            if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image" || rawName === "codex_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
               if (cands.length) {
                 const query = parsedResult?.query || parsedResult?.target?.name || "";
@@ -1283,7 +1406,7 @@ async function sendPrompt(rawText) {
                 const groupKey = targetSku || targetRole || query || "general";
                 const existing = agentTurn.photoPickers.find((p) => (p.targetSku || p.targetRole || p.query || "general") === groupKey);
                 if (existing) {
-                  existing.candidates = rawName.includes("generate_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
+                  existing.candidates = (rawName.includes("generate_image") || rawName === "codex_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
                   existing.query = query || existing.query;
                 } else {
                   agentTurn.photoPickers.push({
@@ -1400,6 +1523,22 @@ function wireEvents() {
     sendPrompt(ta.value);
   });
   $("#attach-btn")?.addEventListener("click", () => $("#photo-input")?.click());
+  $("#explore-btn")?.addEventListener("click", () => {
+    const menu = $("#explore-menu");
+    setExploreOpen(Boolean(menu?.hidden));
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const wrap = $("#explore-wrap");
+    const menu = $("#explore-menu");
+    if (menu && !menu.hidden && wrap && !wrap.contains(e.target)) setExploreOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    const menu = $("#explore-menu");
+    if (e.key === "Escape" && menu && !menu.hidden) {
+      setExploreOpen(false);
+      $("#explore-btn")?.focus();
+    }
+  });
   $("#photo-input")?.addEventListener("change", (e) => {
     if (e.target.files?.length) addPendingFiles(e.target.files);
     e.target.value = "";
