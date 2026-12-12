@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {paperPrint} from "../web/escaparate.js";
+import {paperPrint, printKey} from "../web/escaparate.js";
 
 const shops = [
   ["Café Canela","Cafetería","editorial-luxury","#bc5125",[["Café de olla",38],["Concha",24],["Chocolate",45]]],
@@ -23,7 +23,10 @@ function Gallery({vitrina}) {
     <div className="im-print" key={name} ref={slot}>
       {!spatial && <img className="local-print" alt="" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(theme,name))}/>}
     </div>
-    <div className="im-caption"><span aria-live="polite">{name}</span>
+    <div className="im-caption"><div>
+      <span aria-live="polite">{name}</span>
+      <a href={new URL("./facil.html?estilo=" + theme + "&arte=" + printKey(theme,name), import.meta.url).href}>Usar este estilo <span aria-hidden="true">↗</span></a>
+    </div>
     <button type="button" aria-pressed={spatial} onClick={()=>show(!spatial)}>{spatial?"Ver ilustración":"Ver catálogo 3D"}</button></div>
     <div role="group" aria-label="Tiendas de ejemplo" className="im-choices">
       {shops.map(([title,label],i)=><button key={title} type="button" aria-pressed={i===index} onClick={()=>select(i)}>{label}</button>)}

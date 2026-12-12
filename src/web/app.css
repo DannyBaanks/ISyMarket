@@ -1278,6 +1278,7 @@ body.home-cover nav.main button.on::after { background: #47e59a; }
 body.home-cover nav.main { border-top-color: rgba(71, 229, 154, .14); }
 body.home-cover .who select { background: #0e1f18; color: #eaf5ef; border-color: rgba(71, 229, 154, .22); }
 body.home-cover .who button { background: transparent; color: #d7e8de; border-color: rgba(71, 229, 154, .28); }
+body.home-cover .banner.off::before { color: #c6dcd1; }
 body.home-cover .banner.fixture, body.home-cover .banner.off, body.home-cover .banner.live {
   background: #0e2119; color: #d9efe4; border-bottom-color: rgba(71, 229, 154, .2);
 }
@@ -1520,3 +1521,7 @@ body.home-cover .menu-extra a, body.home-cover .menu-extra button { color: #b9cb
  .im-exhibit button{padding:5px;font-size:13px}
  .im-cover-actions{grid-template-columns:1.2fr 1fr}
 }
+
+.im-caption a{display:flex;gap:6px;align-items:center;width:fit-content;min-height:32px;font:600 14px var(--font-ui);letter-spacing:0;color:#184f42;text-decoration:underline;text-underline-offset:4px}
+.im-caption a:hover{color:#9c3119}
+.im-caption a:focus-visible{outline:3px solid #b73100;outline-offset:2px}

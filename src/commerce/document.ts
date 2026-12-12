@@ -1,3 +1,4 @@
+import { paperPrint, storefrontCss } from "../web/escaparate.js";
 import { templateArtCss } from "./template-art";
 import { assertNotProhibited } from "./taxonomy";
 import { compileDesignLayer, compileFrameworkLayer, FRAMEWORK_REGISTRY, validateBuildMode, validateDesignLayer, type BuildMode, type DesignLayer } from "./design_engine";
@@ -22,7 +23,7 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
 */
 
 // Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
-export const DOCUMENT_COMPILER_VERSION = "2026-12-11.1";
+export const DOCUMENT_COMPILER_VERSION = "2026-12-12.1";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -1035,15 +1036,26 @@ function renderNodeHtml(
   mobileRules: string[],
   desktopRules: string[],
   isEditor = false,
+  illustrated = false,
 ): string {
   const hiddenDesktop = Boolean(node.responsive?.desktop?.hidden);
   if (hiddenDesktop && node.responsive?.mobile?.hidden && !isEditor) return "";
   const desktopCss = nodeInlineCss(node.responsive?.desktop?.layout, node.responsive?.desktop?.style);
   if (desktopCss || (hiddenDesktop && !isEditor)) desktopRules.push(`[data-node-id="${node.id}"]{${desktopCss.split(";").filter(Boolean).map(d => d + "!important").join(";")};${hiddenDesktop && !isEditor ? "display:none!important" : ""}}`);
+  // The original hero_main stack has no media slot. Let the shared split
+  // layout own its defaults, keeping Studio overrides and custom templates.
+  const shopHero = illustrated && node.type === "hero" && node.id === "hero_main"
+    && !node.children?.length && (!node.layout?.display || node.layout.display === "stack");
   const effectiveLayout = node.type === "product_grid" && node.layout
     ? { ...node.layout, display: undefined, columns: undefined }
+    : shopHero ? { ...node.layout, display: undefined, gap: node.layout?.gap === "18px" ? undefined : node.layout?.gap }
     : node.layout;
-  const inline = nodeInlineCss(effectiveLayout, node.style);
+  const effectiveStyle = shopHero ? {
+    ...node.style,
+    padding: node.style?.padding === "48px 24px" ? undefined : node.style?.padding,
+    radius: node.style?.radius === "18px" ? undefined : node.style?.radius,
+  } : node.style;
+  const inline = nodeInlineCss(effectiveLayout, effectiveStyle);
   if (node.responsive?.mobile) {
     const mobLayout = node.type === "product_grid" && node.responsive.mobile.layout
       ? { ...node.responsive.mobile.layout, display: undefined, columns: undefined }
@@ -1054,7 +1066,7 @@ function renderNodeHtml(
   }
   const hiddenAttr = hiddenDesktop ? ' data-ism-hidden="1"' : "";
   const attrs = `data-node-id="${esc(node.id)}" data-node-type="${esc(node.type)}"${hiddenAttr}${inline ? ` style="${esc(inline)}"` : ""}`;
-  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules, desktopRules, isEditor)).join("\n");
+  const kidsHtml = (node.children ?? []).map((c) => renderNodeHtml(c, spec, products, orderPath, mobileRules, desktopRules, isEditor, illustrated)).join("\n");
   const p = node.props;
 
   switch (node.type) {
@@ -1074,8 +1086,8 @@ function renderNodeHtml(
       const eyebrow = p.eyebrow ? `<div class="ism-eyebrow" data-edit-field="eyebrow">${esc(p.eyebrow)}</div>` : "";
       const title = esc(p.title || spec.name);
       const tagline = p.tagline ? `<p class="ism-lead" data-edit-field="tagline">${esc(p.tagline)}</p>` : "";
-      const img = typeof p.image_url === "string" && p.image_url ? `<figure class="ism-hero-media"><img src="${esc(p.image_url)}" alt="${esc(p.alt || title)}" loading="eager"></figure>` : "";
-      return `<section id="inicio" class="ism-hero" ${attrs}><div class="ism-hero-copy">${eyebrow}<h1 data-edit-field="title">${title}</h1>${tagline}<div class="ism-actions"><a class="ism-btn" href="${esc(orderPath)}" target="_top">${esc(p.cta_label || "Hacer pedido")}</a><a class="ism-btn-ghost" href="#productos">${esc(p.cta2_label || "Ver productos")}</a></div></div>${img}${kidsHtml}</section>`;
+      const img = typeof p.image_url === "string" && p.image_url ? `<figure class="ism-hero-media"><img src="${esc(p.image_url)}" alt="${esc(p.alt || title)}" loading="eager"></figure>` : shopHero ? `<figure class="print-cover">${paperPrint(spec.theme, spec.name, spec.cover_art)}</figure>` : "";
+      return `<section id="inicio" class="ism-hero" ${attrs}${shopHero ? " data-shop-hero" : ""}><div class="ism-hero-copy">${eyebrow}<h1 data-edit-field="title">${title}</h1>${tagline}<div class="ism-actions"><a class="ism-btn" href="${esc(orderPath)}" target="_top">${esc(p.cta_label || "Hacer pedido")}</a><a class="ism-btn-ghost" href="#productos">${esc(p.cta2_label || "Ver productos")}</a></div></div>${img}${kidsHtml}</section>`;
     }
     case "section":
       return `<section class="ism-section" ${attrs}>${p.heading ? `<h2 data-edit-field="heading">${esc(p.heading)}</h2>` : ""}${kidsHtml}</section>`;
@@ -1092,10 +1104,10 @@ function renderNodeHtml(
       return `<div class="ism-cta-wrap" ${attrs}>${p.heading ? `<h2 data-edit-field="heading">${esc(p.heading)}</h2>` : ""}${p.body ? `<p data-edit-field="body">${esc(p.body)}</p>` : ""}<a class="ism-btn" data-edit-field="${p.label !== undefined ? "label" : "cta_label"}" href="${esc(p.href || orderPath)}" target="_top">${esc(p.label ?? p.cta_label ?? "Hacer pedido")}</a></div>`;
     case "product_grid": {
       const cards = products
-        .map((prod) => {
+        .map((prod, index) => {
           const media = prod.image_url
             ? `<img class="ism-prod-img" src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">`
-            : `<div class="ism-prod-ph"><span>Sin foto</span></div>`;
+            : `<div class="menu-index" aria-hidden="true">${String(index + 1).padStart(2, "0")}</div>`;
           const varBadges = prod.variants?.length
             ? `<div class="ism-var-list">${prod.variants.map((v) => `<span class="ism-chip">${esc(v.label)}: ${esc(v.options.join(" / "))}</span>`).join("")}</div>`
             : "";
@@ -1117,7 +1129,7 @@ function renderNodeHtml(
       const sku = String(p.sku ?? "");
       const prod = products.find((x) => x.sku === sku) ?? products[0];
       if (!prod) return `<section class="ism-feature" ${attrs}><p class="ism-muted">Producto destacado pendiente.</p></section>`;
-      const media = prod.image_url ? `<img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">` : `<div class="ism-prod-ph"><span>Sin foto</span></div>`;
+      const media = prod.image_url ? `<img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">` : `<div class="ism-prod-ph">${paperPrint(spec.theme, prod.name)}</div>`;
       return `<section class="ism-feature" data-sku="${esc(prod.sku)}" ${attrs}><div class="ism-feature-media">${media}</div><div class="ism-feature-body"><div class="ism-eyebrow">Destacado</div><h2>${esc(prod.name)}</h2><p>${esc(prod.description)}</p><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir ahora</a></div></section>`;
     }
     case "faq": {
@@ -1223,7 +1235,7 @@ export function compileDocumentToHtml(
   const mobileRules: string[] = [];
   const desktopRules: string[] = [];
   const isEditor = Boolean(opts.editorNonce);
-  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules, desktopRules, isEditor);
+  const bodyHtml = renderNodeHtml(doc.root, spec, products, orderPath, mobileRules, desktopRules, isEditor, !doc.template_id);
   const designCompiled = compileDesignLayer(doc.design, spec.name);
   const frameworkCompiled = compileFrameworkLayer(doc.build_mode ?? "editorial", { isEditor });
   const animCss =
@@ -1313,6 +1325,7 @@ a.ism-buy:hover{text-decoration:underline;text-underline-offset:4px}
   .ism-page{max-width:${doc.breakpoints.mobile.container_max};padding:${doc.breakpoints.mobile.padding}}
   .ism-grid{grid-template-columns:repeat(${doc.breakpoints.mobile.columns},minmax(0,1fr))}
 }
+${storefrontCss(spec.theme)}
 ${templateArtCss(doc)}
 ${doc.template_css ? sanitizeSafeCss(doc.template_css, "template_css", 16000) : ""}
 ${frameworkCompiled.css}

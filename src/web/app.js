@@ -1357,7 +1357,11 @@ function vitrina(products, accent, autoDispose = true) {
   let scene = null, pendingFocus = -1, latest = products, dead = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const why = navigator.connection?.saveData ? "ahorro de datos" : navigator.deviceMemory && navigator.deviceMemory < 4 ? "memoria baja" : null;
-  if (why) el.dataset.mode = "flat:" + why;
+  const useFlat = reason => {
+    el.dataset.mode = "flat:" + reason;
+    hint.textContent = "Vista 2D";
+  };
+  if (why) useFlat(why);
   else {
     const io = new IntersectionObserver(async ([e]) => {
       if (!e?.isIntersecting) return;
@@ -1365,14 +1369,14 @@ function vitrina(products, accent, autoDispose = true) {
       try {
         const mod = await import("/showcase.js");
         if (dead || !el.isConnected) return;
-        if (!mod.webglAvailable()) { el.dataset.mode = "flat:sin WebGL"; return; }
+        if (!mod.webglAvailable()) { useFlat("sin WebGL"); return; }
         const dark = matchMedia("(prefers-color-scheme: dark)").matches;
         scene = mod.mountShowcase(canvas, { products: latest, accent, dark, reducedMotion: reduced });
         el.dataset.mode = reduced ? "3d:estático" : "3d";
         hint.textContent = reduced ? "" : "Arrastra para girar";
         requestAnimationFrame(() => el.classList.add("ready"));
         if (pendingFocus >= 0) scene.focus(pendingFocus);
-      } catch (err) { el.dataset.mode = "flat:error"; console.warn("vitrina 3D no disponible:", err?.message); }
+      } catch (err) { useFlat("error"); console.warn("vitrina 3D no disponible:", err?.message); }
     });
     io.observe(el);
     observer = io;

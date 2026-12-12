@@ -209,6 +209,20 @@ function clearFieldError(input, id) {
   document.getElementById(id)?.remove();
 }
 
+// Pages has no separate /s/<slug> document for browser-created stores.
+async function addStoreCover({ storefront, name }) {
+  const title = $(".shop-title"), sub = $("#shop-sub");
+  if (!title || !sub) return;
+  const theme = ["technical-dark", "editorial-luxury"].includes(storefront.theme) ? storefront.theme : "clean-commerce";
+  const custom = storefront.cover_url || "";
+  const src = /^data:image\/(?:png|jpe?g|webp);base64,/i.test(custom) ? custom : validRemoteImage(custom);
+  const { paperPrint } = await import("./escaparate.js");
+  const cover = h("div", { class: "shop-cover", "data-theme": theme });
+  title.before(cover);
+  cover.append(h("div", { class: "shop-copy" }, title, sub),
+    h("img", { alt: "", referrerpolicy: "no-referrer", src: src || "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(theme, name, storefront.cover_art)) }));
+}
+
 async function store(slug) {
   const cat = await api("GET", `/v1/public/stores/${encodeURIComponent(slug)}`);
   const products = cat.products || [];
@@ -224,6 +238,7 @@ async function store(slug) {
   } catch { setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back"); }
   const sub = $("#shop-sub");
   if (sub) sub.textContent = cat.tagline || "Haz tu pedido y paga con CoDi";
+  if (cat.storefront) addStoreCover(cat).catch(() => {});
 
   const want = new URLSearchParams(location.search).get("sku");
   const cart = new Map();

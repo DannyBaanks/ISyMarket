@@ -1,0 +1,6 @@
+OK home, consent and CoDIA entry
+OK v2 draft and municipality fallback
+OK create, publish, reopen and edit a browser-only store
+OK order, return, simulated CoDi and both receipt formats
+OK Caja, Mi clientela, 50 MXN on account and 20 MXN partial payment
+OK Studio fallback, 360px publication and browser-only catalog

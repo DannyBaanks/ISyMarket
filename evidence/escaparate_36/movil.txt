@@ -1,0 +1,33 @@
+{
+  "w320": {
+    "vw": 320,
+    "sw": 320,
+    "off": []
+  },
+  "w360": {
+    "vw": 360,
+    "sw": 360,
+    "off": []
+  },
+  "w390": {
+    "vw": 390,
+    "sw": 390,
+    "off": []
+  },
+  "privacidad_w320": {
+    "vw": 320,
+    "sw": 320,
+    "off": []
+  },
+  "privacidad_w360": {
+    "vw": 360,
+    "sw": 360,
+    "off": []
+  },
+  "privacidad_w390": {
+    "vw": 390,
+    "sw": 390,
+    "off": []
+  }
+}
+PASS: no horizontal overflow

@@ -10,6 +10,18 @@ Salida verificada el 2026-12-03:
 
 La regla: **guardar o compilar un borrador nunca equivale a publicarlo ni a realizar un pago.** Revisa antes de publicar; los pagos de prueba no demuestran cobros reales.
 
+## Elegir el aspecto de tu tienda
+
+1. Abre la portada, cambia entre **Cafetería**, **Flores** y **Discos** y toca **Usar este estilo**. Si ya tienes un borrador, se conserva. Para cambiarlo abre **Estilo y fotos**.
+2. Elige el estilo de página y el dibujo por separado. **Auto** elige según el nombre del negocio y el estilo. Una foto de portada tiene prioridad. Pulsa **Quitar** para recuperar el dibujo.
+3. Comprueba la vista en **Celular** y **Computadora**. Los productos sin foto aparecen numerados. Revisa el nombre, el precio y el destino de **Pedir** antes de compartir la tienda.
+4. En la portada, **Ver catálogo 3D** abre una muestra interactiva. Si el dispositivo tiene poca memoria, ahorra datos o carece de WebGL, verás la versión en dos dimensiones. La tienda compilada se puede leer sin cargar React ni Three.js.
+5. En Studio con servidor, abre **Plantillas**, busca por nombre o giro y pulsa una miniatura. **Previsualizar** te permite comparar sin modificar el borrador. **Aplicar** cambia el diseño del borrador y conserva los productos. Para mostrarlo a tus clientes debes publicar la versión revisada.
+
+En la demo de GitHub Pages, las tiendas que creas en Modo Fácil se guardan en ese navegador. **Abrir aquí** muestra la portada y el carrito juntos. Para compartir una tienda con otra persona necesitas la publicación del servidor.
+
+## Editar con Studio
+
 Abre http://127.0.0.1:8798/studio y selecciona una tienda. Abre «Ver vista previa» y la pestaña «Editor».
 
 - Toca un bloque. Sus controles aparecen en una franja contextual encima del lienzo, sin tapar el texto. Cambia ancho, esquinas, alineación, sombra o fondo; usa ↑/↓ para ordenar.

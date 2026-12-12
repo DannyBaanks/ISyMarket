@@ -1,3 +1,4 @@
+import { COVER_ART } from "../web/escaparate.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { safeRemoteImageUrl } from "../core/sanitize";
@@ -43,6 +44,7 @@ export interface SiteSpec {
   theme: ThemeName;
   accent: string | null;
   logo_url?: string | null;
+  cover_art?: keyof typeof COVER_ART;
   palette?: PaletteSpec | null;
   animations?: "subtle" | "none";
   shipping?: ShippingSpec | null;
@@ -189,6 +191,10 @@ export function validateSpec(body: Record<string, unknown>): SiteSpec {
       return { q: text(o.q, `faq[${i}].q`, 160, 1), a: text(o.a, `faq[${i}].a`, 600, 1) };
     }),
   };
+  if (body.cover_art != null && body.cover_art !== "") {
+    if (typeof body.cover_art !== "string" || !Object.hasOwn(COVER_ART, body.cover_art)) throw invalid("unknown cover_art");
+    out.cover_art = body.cover_art as keyof typeof COVER_ART;
+  }
   if (logoUrl) out.logo_url = logoUrl;
   if (palette) out.palette = palette;
   if (animRaw !== "subtle") out.animations = animRaw;

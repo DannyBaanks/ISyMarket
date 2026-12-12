@@ -1,0 +1,147 @@
+// Run locally with an in-memory store. Optional argument: new directory for screenshots.
+import { strict as assert } from "node:assert";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { harness } from "../tests/helpers";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
+
+const out = process.argv[2];
+if (out) mkdirSync(out);
+const h = harness(undefined, { webDir: join(import.meta.dir, "../src/web") });
+const account = await h.user("escaparate");
+const provider = await account.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Jacaranda" });
+const store = await account.call("POST", "/v1/sites", {
+  provider_id: provider.json.id, name: "Jacaranda", slug: "jacaranda", tagline: "Flores de temporada",
+});
+const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => h.app(req) });
+const url = server.url.origin;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome",
+  headless: true, args: ["--enable-unsafe-swiftshader"] });
+try {
+  const p = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: "reduce" });
+  const errors: string[] = [];
+  const files: string[] = [];
+  p.on("pageerror", err => errors.push(err.message));
+  p.on("request", req => files.push(new URL(req.url()).pathname));
+  p.setDefaultTimeout(15000);
+  async function picture(name: string) {
+    await p.evaluate(() => document.fonts.ready);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");
+    if (out) await p.screenshot({ path: join(out, name + ".png"), animations: "disabled" });
+  }
+
+  await p.goto(url + "/");
+  await acceptFirstVisitNotice(p);
+  await p.locator(".im-caption").waitFor();
+  await p.waitForFunction(() => document.querySelector<HTMLImageElement>(".im-print img")?.naturalWidth);
+  await picture("inicio");
+  assert(!files.includes("/showcase.js"));
+  await p.getByText("Flores", { exact: true }).first().click();
+  await p.getByText("Ver catálogo 3D", { exact: true }).click();
+  await p.locator(".im-print .vitrina.ready").waitFor();
+  assert.equal(await p.locator(".im-print .vitrina").getAttribute("data-mode"), "3d:estático");
+  await picture("catalogo-3d");
+  await p.getByText("Ver ilustración", { exact: true }).click();
+  await p.setViewportSize({ width: 360, height: 880 });
+  await picture("movil");
+  await p.getByText("Discos", { exact: true }).first().click();
+  await p.locator(".im-caption a").click();
+  await p.locator('#preview-stage[data-theme="technical-dark"]').waitFor({ state: "attached" });
+  console.log("OK React gallery, on-demand WebGL with reduced motion, mobile style link");
+
+  await p.setViewportSize({ width: 1360, height: 900 });
+  const patched = () => p.waitForResponse(r => r.url().endsWith("/document/patch") && r.request().method() === "POST");
+  const initial = patched();
+  await p.locator("#f-name").fill("Café Sol");
+  await p.getByText("Panadería y postres", { exact: true }).first().click();
+  await p.locator("#next-btn").click();
+  await p.locator('#preview-stage[data-theme="technical-dark"]').waitFor();
+  assert.equal((await initial).status(), 201);
+  const recolor = patched();
+  await p.getByText("Cálido artesanal", { exact: true }).click();
+  await p.getByRole("button", { name: "Café", exact: true }).click();
+  const frame = p.frameLocator("#live-preview-frame");
+  await frame.locator(".print-cover").waitFor();
+  await p.waitForFunction(() => document.querySelector<HTMLIFrameElement>("#live-preview-frame")?.srcdoc.includes("#fff0d6"));
+  const changed = await recolor;
+  assert.equal(changed.status(), 201);
+  const doc = (await changed.json()).document;
+  assert.equal(doc.tokens["color-bg"], "#faf7f2");
+  await picture("modo-facil");
+
+  const upload = patched();
+  await p.locator('input[type="file"]').nth(1).setInputFiles(join(import.meta.dir, "../src/web/codi-logo-oficial.png"));
+  const updated = await upload;
+  assert.equal(updated.status(), 201);
+  const hero = (document: { root: { children: Array<{ id: string; props: { image_url: string } }> } }) =>
+    document.root.children.find(n => n.id === "hero_main")!.props;
+  assert.match(hero((await updated.json()).document).image_url, /^\/media\//);
+  await frame.locator("figure.cover img").waitFor();
+  await p.reload();
+  await p.locator("#next-btn").click();
+  await frame.locator("figure.cover img").waitFor();
+  const removed = patched();
+  await p.getByRole("button", { name: "Quitar", exact: true }).click();
+  assert.equal(hero((await (await removed).json()).document).image_url, "");
+  await frame.locator(".print-cover").waitFor();
+  console.log("OK saved palette, custom cover upload and restore illustration");
+  await p.goto(url + "/facil?estilo=technical-dark");
+  assert.equal(await p.locator("#f-name").inputValue(), "Café Sol");
+  assert.equal(await p.locator("#preview-stage").getAttribute("data-theme"), "editorial-luxury");
+  console.log("OK Modo Fácil presets and saved draft take precedence on resume");
+
+  await p.evaluate(({ token, id, providerId }) => {
+    localStorage.setItem("ism.studio.v1", JSON.stringify({ account: { token, handle: "Jacaranda", providerId }, activeSiteId: id }));
+  }, { token: account.token, id: store.json.id, providerId: provider.json.id });
+  await p.goto(url + "/studio");
+  await p.locator("#toggle-artifact").click();
+  await p.locator("#tab-templates").click();
+  const search = p.getByRole("searchbox", { name: "Buscar plantillas" });
+  await search.waitFor();
+  const cards = p.locator("#templates-view .tpl-grid").first().locator(".tpl-card");
+  const total = await cards.count();
+  assert(total > 1);
+  await p.waitForFunction(() => document.querySelector<HTMLImageElement>("#templates-view .tpl-preview-thumb img")?.naturalWidth);
+  await picture("studio");
+  const title = await cards.first().locator("h4").innerText();
+  await search.fill("sin resultados 1234");
+  assert.equal(await cards.count(), 0);
+  await search.fill(title.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  assert.equal(await cards.first().locator("h4").innerText(), title);
+  await cards.first().locator(".tpl-preview-thumb").click();
+  await p.frameLocator("#preview-frame").locator("h1").first().waitFor();
+  await picture("plantilla");
+  await p.locator('#templates-view button', { hasText: "Volver a plantillas" }).click();
+  await search.waitFor();
+  await p.locator("#tab-editor").click();
+  await p.frameLocator("#editor-frame").locator("[data-shop-hero] .print-cover").waitFor();
+
+  const base = "/v1/sites/" + store.json.id;
+  const products = [{ sku: "ROSA", name: "Ramo de rosas", price_cents: 24000 },
+    { sku: "SOL", name: "Girasoles", price_cents: 15000 }];
+  await account.call("POST", base + "/products", { products });
+  const published = await account.call("POST", base + "/publish", {});
+  assert(published.status < 300, "Publish in the isolated test database");
+  await p.goto(url + "/s/jacaranda/");
+  await p.locator("[data-shop-hero] .print-cover").waitFor();
+  assert.equal(await p.locator(".ism-card").count(), 2);
+  await picture("floreria");
+  await p.setViewportSize({ width: 360, height: 820 });
+  await picture("floreria-movil");
+  await p.locator(".ism-card .ism-btn-sm").first().click();
+  await p.getByRole("button", { name: "Agregar Ramo de rosas" }).waitFor();
+  console.log("OK Studio editor, server storefront at 1360 and 360, SKU to checkout");
+  await p.addInitScript(() => Object.defineProperty(navigator, "deviceMemory", { value: 2 }));
+  await p.goto(url + "/");
+  await p.getByText("Ver catálogo 3D", { exact: true }).click();
+  await p.locator(".im-print .vitrina[data-mode='flat:memoria baja']").waitFor();
+  await p.getByText("Vista 2D", { exact: true }).waitFor();
+  console.log("OK 2D fallback with low reported memory");
+  assert.deepEqual(errors, []);
+  console.log("OK Studio catalog, " + total + " published designs, search, empty state and preview");
+} finally {
+  await browser.close();
+  server.stop(true);
+  h.db.close();
+}

@@ -1479,11 +1479,22 @@ async function renderTemplatesBrowser() {
       : h("div", { class: "detail-muted" }, "Espacio reservado para un diseño que aún no existe."),
   );
 
+  const results = h("div", { class: "tpl-grid" }, ...ready.map(cardFor));
+  const search = h("input", { type: "search", placeholder: "Buscar por giro o nombre", "aria-label": "Buscar plantillas" });
+  const counter = h("span", { class: "detail-muted", role: "status" });
+  const simplify = (text) => text.toLocaleLowerCase("es-MX").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  search.addEventListener("input", () => {
+    const term = simplify(search.value.trim());
+    const list = ready.filter(t => simplify([t.title, t.sector, t.description].join(" ")).includes(term));
+    counter.textContent = term ? (list.length ? list.length + " de " + ready.length : "Sin coincidencias. Intenta otro giro.") : "";
+    results.replaceChildren(...list.map(cardFor));
+  });
+
   box.replaceChildren(
     h("div", { class: "detail-box" },
       h("h3", {}, `Disponibles para aplicar (${ready.length})`),
       h("div", { class: "detail-muted" }, "Aplicar una plantilla actualiza solo el borrador visual sin modificar productos, precios, variantes ni envíos."),
-      h("div", { class: "tpl-grid" }, ...ready.map(cardFor)),
+      h("div", { class: "tpl-find" }, search, counter), results,
     ),
     ...(reserved.length ? [h("div", { class: "detail-box" },
       h("h3", {}, `Espacios reservados (${reserved.length})`),

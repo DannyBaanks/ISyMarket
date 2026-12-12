@@ -40,6 +40,9 @@ try {
   await page.locator(".consent-doc-back").click();
   await acceptFirstVisitNotice(page);
   assert.equal(await page.locator(".im-video-note").count(), 0);
+  await page.locator(".im-caption a").waitFor();
+  const styleLink = await page.locator(".im-caption a").evaluate(a => (a as HTMLAnchorElement).href);
+  assert.equal(styleLink, home + "facil.html?estilo=editorial-luxury&arte=coffee");
   await page.getByRole("button", { name: /Probar una compra/ }).click();
   await page.waitForURL(home + "tienda.html?slug=tacos-lupe");
   await page.goto(home);
@@ -190,6 +193,9 @@ try {
   await seller.getByText("Panadería y postres", { exact: true }).first().click();
   await seller.locator("#f-tagline").fill("Pan artesanal del día");
   await seller.locator("#next-btn").click();
+  const art = seller.getByRole("button", { name: "Flores", exact: true });
+  await art.click();
+  const expectedCover = await art.locator("img").getAttribute("src");
   await seller.locator("#next-btn").click();
   await seller.locator("#add-product-btn").click();
   await seller.locator("#p-name").fill("Concha de vainilla");
@@ -210,6 +216,10 @@ try {
   assert.equal(await seller.getByRole("button", { name: /Copiar enlace/ }).count(), 0);
   await seller.goto(target);
   await seller.getByRole("button", { name: "Agregar Concha de vainilla" }).waitFor();
+  await seller.locator('.shop-cover[data-theme="editorial-luxury"] img').waitFor();
+  assert(await seller.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await seller.locator(".shop-cover img").getAttribute("src"), expectedCover);
+  assert.equal(await seller.locator(".shop-cover .shop-name").innerText(), "Pan de prueba");
   assert.deepEqual(errors, []);
   console.log("OK Studio fallback, 360px publication and browser-only catalog");
 } finally {

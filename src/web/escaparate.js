@@ -75,10 +75,14 @@ export function printKey(theme, subject="") {
   if (/tacos?|taquer[ií]a|pastor|suadero/i.test(subject)) return "tacos";
   if (/caf[eé]|panader|reposter|chocolate|bebida|concha/i.test(subject)) return "coffee";
   if (/flor|plantas|jacaranda|jard[ií]n/i.test(subject)) return "garden";
+  if (/vinilo|discos|m[uú]sica|lado b/i.test(subject)) return "orbit";
   return theme === "technical-dark" || theme === "dark" ? "orbit" : theme === "editorial-luxury" ? "coffee" : "shop";
 }
-export function paperPrint(theme, subject="") {
-  const key=printKey(theme,subject);
+export const COVER_ART = Object.freeze({
+  shop: "Local", coffee: "Café", garden: "Flores", tacos: "Tacos", orbit: "Discos",
+});
+export function paperPrint(theme, subject="", choice="") {
+  const key = typeof choice === "string" && Object.hasOwn(COVER_ART, choice) ? choice : printKey(theme,subject);
   return `<svg class="local-print" aria-hidden="true" focusable="false" viewBox="0 0 600 440" xmlns="http://www.w3.org/2000/svg">${plates[key]}</svg>`;
 }
 
@@ -100,7 +104,10 @@ export function storefrontCss(theme) {
 :is(.card,.ism-card):has(.menu-index){border-radius:0;border:none;border-top:2px solid currentColor;background:transparent;box-shadow:none}
 :is(.card-media,.ism-card-media):has(.menu-index){aspect-ratio:auto;background:none;padding:14px 14px 0}
 .menu-index{font:italic 2.25rem Georgia,serif;letter-spacing:-.05em;line-height:1}
-:is(.card,.ism-card) h3{overflow-wrap:anywhere}
+:is(.card,.ism-card) h3,.ism-brand,.brand,.ism-card-body,.card-body{overflow-wrap:anywhere;min-width:0}
+@media(min-width:780px){
+.ism-page:has([data-shop-hero]) .ism-grid:has(>.ism-card:nth-child(2):last-child){grid-template-columns:repeat(min(2, var(--ism-grid-cols, 3)), minmax(0,1fr))}
+}
 ${craft?`
 [data-shop-hero]>figure{border-radius:50% 50% 8px 8px;margin:6% 7% 0;align-self:end}
 :is(.card,.ism-card):has(.menu-index){display:grid;grid-template-columns:auto 1fr}

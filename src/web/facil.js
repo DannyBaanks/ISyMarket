@@ -1,3 +1,4 @@
+import { COVER_ART, paperPrint } from "./escaparate.js";
 import {
   BUSINESS_PRESETS,
   BUTTON_SIZE_OPTIONS,
@@ -103,6 +104,7 @@ const state = {
     promoBanner: "",
     logo_url: "",
     cover_url: "",
+    cover_art: "",
     contact: { whatsapp: "", address: "", hours: "", email: "" },
     framing: {
       logo: { zoom: 1, x: 50, y: 50 },
@@ -140,6 +142,8 @@ function loadLocalState() {
       if (draftRaw.published) state.published = Boolean(draftRaw.published);
       if (isSafePublishedUrl(draftRaw.publishedUrl)) state.publishedUrl = draftRaw.publishedUrl;
       if (draftRaw.payoutSummary?.configured) state.payoutSummary = draftRaw.payoutSummary;
+      state.styleTouched = Boolean(draftRaw.styleTouched);
+      return Boolean(draftRaw.draft);
     }
   } catch {}
 }
@@ -148,6 +152,7 @@ function saveLocalState() {
   try {
     localStorage.setItem(FACIL_DRAFT_KEY, JSON.stringify({
       draft: state.draft,
+      styleTouched: state.styleTouched,
       siteId: state.siteId,
       slug: state.slug,
       published: state.published,
@@ -267,8 +272,16 @@ function buildServerProductsPayload() {
     });
 }
 
+// Track Modo Fácil edits without replacing custom text or colors set in Studio.
+const visualFields = () => {
+  const { name, tagline, theme, accent, cover_url } = state.draft;
+  return { name, tagline, theme, accent, cover_url };
+};
+let previousVisual;
+
 async function syncToServerNow({ createIfMissing = false } = {}) {
-  const name = state.draft.name.trim();
+  const visual = visualFields();
+  const name = visual.name.trim();
   if (name.length < 2) return null;
   const acc = await ensureServerAccount().catch(() => null);
   if (!acc) {
@@ -284,6 +297,7 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       tagline: (state.draft.tagline.trim() || "Pedidos en línea").slice(0, 140),
       about: state.draft.about.trim().slice(0, 800),
       theme: style.id,
+      cover_art: state.draft.cover_art || "",
       accent: state.draft.accent || "#0f766e",
       palette: {
         bg: style.bg,
@@ -298,6 +312,9 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       },
       faq: (state.draft.faq || []).filter((f) => f?.q && f?.a).slice(0, 6),
     };
+    // The static demo has no DocumentIR endpoint. Snapshot its cover with
+    // the published catalog, independently of subsequent local edits.
+    if (state.config.browser_demo) specPayload.cover_url = state.draft.cover_url || "";
     if (state.draft.logo_url && (state.draft.logo_url.startsWith("/media/") || state.draft.logo_url.startsWith("https://"))) {
       specPayload.logo_url = state.draft.logo_url;
     }
@@ -337,10 +354,27 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     try {
       const docRes = await api("GET", `/v1/sites/${state.siteId}/document`);
       const docOps = [];
+      const shop = docRes.document;
+      const hero = !shop?.template_id && shop?.root?.children?.find(n => n.id === "hero_main");
+      const header = !shop?.template_id && shop?.root?.children?.find(n => n.id === "header_main");
+      const changed = key => previousVisual && previousVisual[key] !== visual[key];
+      const palette = {};
+      if (hero && (changed("theme") || changed("accent"))) {
+        const dark = style.id === "technical-dark";
+        Object.assign(palette, {
+          "color-bg": style.bg, "color-surface": style.surface, "color-text": style.text,
+          "color-primary": style.text, "color-accent": specPayload.accent,
+          "color-muted": dark ? "#b1b9c8" : "#596270", "color-border": dark ? "#424956" : "#dededc",
+        });
+      }
+      if (hero && changed("name")) docOps.push({ op: "node.set_text", node_id: hero.id, field: "title", value: name });
+      if (header && changed("name")) docOps.push({ op: "node.set_text", node_id: header.id, field: "brand", value: name });
+      if (hero && changed("tagline")) docOps.push({ op: "node.set_text", node_id: hero.id, field: "tagline", value: specPayload.tagline });
       const btnSpec = BUTTON_SIZE_OPTIONS[state.draft.buttonSize] || BUTTON_SIZE_OPTIONS.md;
       docOps.push({
         op: "tokens.set",
         tokens: {
+          ...palette,
           "btn-pad": btnSpec.pad,
           "btn-font-size": btnSpec.fontSize,
           "btn-radius": btnSpec.radius,
@@ -348,10 +382,10 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
           "btn-sm-font-size": btnSpec.smFontSize,
         },
       });
-      if (state.draft.cover_url && (state.draft.cover_url.startsWith("/media/") || state.draft.cover_url.startsWith("https://"))) {
-        docOps.push({ op: "node.set_asset", node_id: "hero_main", url: state.draft.cover_url, role: "hero", alt: name });
+      if (hero && (changed("cover_url") || (docRes.migrated_on_read && visual.cover_url)) && (!visual.cover_url || /^(\/media\/|https:\/\/)/.test(visual.cover_url))) {
+        docOps.push({ op: "node.set_asset", node_id: hero.id, url: visual.cover_url, role: "hero", alt: name });
       }
-      if (state.draft.promoBanner && state.draft.promoBanner.trim()) {
+      if (hero && state.draft.promoBanner && state.draft.promoBanner.trim()) {
         docOps.push({ op: "node.set_text", node_id: "hero_main", field: "eyebrow", value: state.draft.promoBanner.trim().slice(0, 120) });
       }
       if (docOps.length) {
@@ -360,7 +394,10 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
           ops: docOps,
         });
       }
-    } catch {}
+      previousVisual = visual;
+    } catch (error) {
+      if (!state.config.browser_demo) throw error;
+    }
 
     // Sync optional merchant payout account (CLABE / Pey) without storing full 18-digit CLABE in SiteSpec or localStorage.
     // En el editor posterior sólo se guarda al presionar «Guardar» en Cobro.
@@ -400,6 +437,22 @@ async function handleImageFile(file, role) {
     return "";
   }
   const heic = isHeicFile(file);
+  if (state.config.browser_demo && role === "hero" && !heic && file.size > 160_000) {
+    // Browser-only snapshots live in localStorage alongside the working draft.
+    try {
+      const photo = await createImageBitmap(file);
+      const ratio = Math.min(1, 1200 / Math.max(photo.width, photo.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(photo.width * ratio));
+      canvas.height = Math.max(1, Math.round(photo.height * ratio));
+      canvas.getContext("2d").drawImage(photo, 0, 0, canvas.width, canvas.height);
+      photo.close();
+      return canvas.toDataURL("image/webp", 0.8);
+    } catch {
+      toast("No se pudo leer la foto. Prueba con una imagen JPG o PNG.");
+      return "";
+    }
+  }
   // If we have a live site (or can create one), upload directly to /v1/sites/:id/media.
   // El servidor convierte HEIC/HEIF real a JPEG antes de guardarla.
   let siteId = state.siteId;
@@ -514,8 +567,10 @@ function applyPreset(presetId) {
   state.presetTouched = true;
   const prevPreset = getPresetById(state.draft.presetId);
   state.draft.presetId = p.id;
-  state.draft.theme = p.defaultTheme;
-  state.draft.accent = p.defaultAccent;
+  if (!state.styleTouched) {
+    state.draft.theme = p.defaultTheme;
+    state.draft.accent = p.defaultAccent;
+  }
   if (!state.draft.tagline || state.draft.tagline === prevPreset.tagline) state.draft.tagline = p.tagline;
   if (!state.draft.about || state.draft.about === prevPreset.about) state.draft.about = p.about;
   if (!state.draft.faq?.length || JSON.stringify(state.draft.faq) === JSON.stringify(prevPreset.faq)) {
@@ -1055,15 +1110,31 @@ function renderStep2() {
               renderAll();
             },
           },
-            h("div", { class: "style-swatch", style: `background:${st.bg}` },
-              h("span", { class: "style-bar", style: `background:${st.text}` }),
-              h("span", { class: "style-dot", style: `background:${d.accent}` }),
-            ),
+            h("img", { class: "style-print", alt: "", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(st.id)) }),
             h("strong", {}, st.label),
             h("span", {}, st.desc),
           ),
         ),
       ),
+    ),
+
+    !d.cover_url && h("div", { class: "field" },
+      h("label", {}, "Ilustración de portada"),
+      h("div", { class: "art-grid", role: "group", "aria-label": "Ilustración de portada" },
+        ...[["", "Auto"], ...Object.entries(COVER_ART)].map(([key, label]) =>
+          h("button", {
+            type: "button", "aria-pressed": String((d.cover_art || "") === key),
+            onclick: () => {
+              pushUndoSnapshot();
+              state.draft.cover_art = key;
+              scheduleServerSync();
+              renderAll();
+              $(".art-grid [aria-pressed=true]")?.focus({ preventScroll: true });
+            },
+          }, key ? h("img", { alt: "", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(d.theme, d.name, key)) }) : null, label),
+        ),
+      ),
+      h("span", { class: "field-help" }, "Si subes una foto de portada, aparecerá en lugar del dibujo."),
     ),
 
     h("div", { class: "field" },
@@ -2452,6 +2523,12 @@ async function hydrateExistingSite(siteId) {
     state.published = s.status === "PUBLISHED";
     if (state.published) state.publishedUrl = publishedStoreUrl(s.slug);
     const sp = s.spec || {};
+    let cover = sp.cover_url || "";
+    if (!state.config.browser_demo) {
+      const doc = await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
+      const hero = doc?.document?.root?.children?.find(n => n.id === "hero_main");
+      cover = hero?.props?.image_url || "";
+    }
     state.draft = {
       ...state.draft,
       name: sp.name || state.draft.name,
@@ -2460,6 +2537,8 @@ async function hydrateExistingSite(siteId) {
       theme: sp.theme || state.draft.theme,
       accent: sp.accent || state.draft.accent,
       logo_url: sp.logo_url || state.draft.logo_url,
+      cover_art: sp.cover_art || "",
+      cover_url: cover,
       contact: {
         whatsapp: sp.contact?.whatsapp || "",
         address: sp.contact?.address || "",
@@ -2489,9 +2568,20 @@ async function hydrateExistingSite(siteId) {
 }
 
 async function boot() {
-  loadLocalState();
+  const resumeDraft = loadLocalState();
 
   const params = new URLSearchParams(location.search);
+  const requested = STYLE_OPTIONS.find((style) => style.id === params.get("estilo"));
+  if (requested && !params.has("site") && !params.has("editar")) {
+    if (!resumeDraft && !state.siteId) {
+      state.draft.theme = requested.id;
+      const plate = params.get("arte");
+      if (plate && Object.hasOwn(COVER_ART, plate)) state.draft.cover_art = plate;
+      state.styleTouched = true;
+    } else {
+      toast("Conservamos tu borrador. Puedes cambiar el estilo en el paso 2.");
+    }
+  }
   const paramStep = Number(params.get("paso"));
   if (paramStep >= 1 && paramStep <= 4) state.step = paramStep;
   const paramSite = params.get("site");
@@ -2529,6 +2619,16 @@ async function boot() {
     toast("Abre la edición desde tu tienda para cargar sus datos.");
   }
 
+  previousVisual = visualFields();
+
+  // Enter the next panel at its heading, even from the bottom of a long form.
+  const goToStep = (step) => {
+    state.step = step;
+    renderAll();
+    $(".step-head h1")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  };
+
   // Wire navigation events
   $("#step-nav")?.addEventListener("click", (e) => {
     const editBtn = e.target.closest("[data-edit-section]");
@@ -2543,15 +2643,14 @@ async function boot() {
     }
     const stepBtn = e.target.closest(".step-link");
     if (stepBtn && !state.editMode && stepBtn.dataset.step) {
-      state.step = Number(stepBtn.dataset.step);
-      renderAll();
+      goToStep(Number(stepBtn.dataset.step));
     }
   });
   $("#prev-btn")?.addEventListener("click", () => {
-    if (!state.editMode && state.step > 1) { state.step--; renderAll(); }
+    if (!state.editMode && state.step > 1) goToStep(state.step - 1);
   });
   $("#next-btn")?.addEventListener("click", () => {
-    if (!state.editMode && state.step < 4) { state.step++; renderAll(); }
+    if (!state.editMode && state.step < 4) goToStep(state.step + 1);
   });
   $("#top-publish-cta")?.addEventListener("click", () => {
     if (state.editMode) {
@@ -2560,8 +2659,7 @@ async function boot() {
       return;
     }
     if (state.published && state.publishedUrl) { window.open(state.publishedUrl, "_blank", "noopener"); return; }
-    state.step = 4;
-    renderAll();
+    goToStep(4);
   });
   $("#edit-publish-btn")?.addEventListener("click", publishStoreNow);
   $("#guide-toggle-btn")?.addEventListener("click", () => {

@@ -1166,3 +1166,12 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
   html { scroll-behavior: auto !important; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+.style-print{display:block;width:100%;height:auto;aspect-ratio:600/440;border-radius:8px;margin-bottom:8px}
+
+.art-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.art-grid button{display:grid;place-items:center;align-content:center;gap:4px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.art-grid img{width:100%;aspect-ratio:600/440;border-radius:6px}
+.art-grid button[aria-pressed=true]{outline:2px solid var(--acc-ink);background:var(--tint-mint)}
+.art-grid button:focus-visible{outline:3px solid var(--acc-ink);outline-offset:3px}
+@media(max-width:540px){.art-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

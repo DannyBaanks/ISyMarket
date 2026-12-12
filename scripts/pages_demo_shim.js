@@ -363,7 +363,7 @@
       if (state.sites.some((s) => s.slug === slug)) return jsonRes({ error: "slug_taken" }, 409);
       const id = rnd("sit");
       const created = nowIso();
-      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
+      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", cover_url: body.cover_url || "", cover_art: body.cover_art || "", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
       state.sites.unshift(site); save(state); return jsonRes(site, 201);
     }
     if (p === "/v1/studio/templates" && method === "GET") {
@@ -536,6 +536,8 @@
         slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
         published_version: s.published_version, site_version_id: s.site_version_id,
         site_url: s.url,
+        // Dynamic demo stores share one screen for the shop window and the cart.
+        ...(slug !== "tacos-lupe" ? { storefront: { theme: s.spec.theme, cover_url: s.spec.cover_url, cover_art: s.spec.cover_art } } : {}),
         delivery: { pickup: true, delivery: true, fee_cents: 2500 },
         products: (s.products || []).filter((x) => x.active !== false),
       });
