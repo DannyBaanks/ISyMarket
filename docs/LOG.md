@@ -374,4 +374,5 @@ vivieron solo en variables de entorno fuera del repo.
 
 **Limitaciones**
 - seccomp sólo x86_64. El cgroup depende de systemd --user (en CI puede no haberlo: esas pruebas se saltan y `auto` corre sin cgroup). La imagen Docker sigue sin bwrap (falla cerrado).
+- Visto en CI, previo a este cambio y ajeno al filtro: en el runner `/usr/bin/sort` es uutils (Rust) y abre un hilo; con `NPROC=1` falla con EAGAIN. La operación `sort_lines` no funciona en hosts con uutils coreutils. Queda abierto (opciones: `TasksMax` del cgroup en vez de `NPROC=1` cuando hay cgroup, o fijar GNU sort).
 

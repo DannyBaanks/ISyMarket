@@ -74,9 +74,11 @@ describe("seccomp filter", () => {
   });
 
   test("the fixed operations and python still work under the filter", async () => {
-    const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/sort", "--parallel=1"]), new TextEncoder().encode("b\na\n"), L);
+    // tr, not sort: uutils sort (Rust coreutils, as on the CI runner) opens a thread, which NPROC=1 refuses
+    // with or without this filter. That is the rlimit, not seccomp.
+    const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/tr", "[:lower:]", "[:upper:]"]), new TextEncoder().encode("ab\n"), L);
     expect(`${r.status} ${r.stderrTail}`).toBe("SUCCEEDED ");
-    expect(out(r)).toBe("a\nb\n");
+    expect(out(r)).toBe("AB\n");
     // Same program with and without the filter must give the same result (the filter must not be what breaks it).
     const code = "import json, hashlib; print(json.dumps({'h': hashlib.sha256(b'x').hexdigest()[:8]}))";
     const big: Limits = { ...L, mem_mb: 256 };
