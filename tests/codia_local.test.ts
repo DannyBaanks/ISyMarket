@@ -34,7 +34,7 @@ else console.log(JSON.stringify({text:msg.includes("historial_solo_datos") && ms
   const agy = join(root, "test-agy");
   const agyDump = join(root, "last-agy.json");
   writeFileSync(agy, `#!${process.execPath}
-import { lstatSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 if (process.argv[2] === "models") {
   if (process.env.DBUS_SESSION_BUS_ADDRESS !== "unix:path=/nonexistent") process.exit(2);
@@ -50,8 +50,10 @@ const args = process.argv.slice(2);
 const home = process.env.HOME || "";
 if (process.env.DBUS_SESSION_BUS_ADDRESS !== "unix:path=/nonexistent") process.exit(3);
 if (!home.endsWith("/home") || !home.includes("isym-agent-")) process.exit(4);
-const tokPath = join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
-if (!lstatSync(tokPath).isSymbolicLink() || !readlinkSync(tokPath).includes("/profiles/")) process.exit(5);
+const tokPath = ["antigravity-oauth-token-unified", "antigravity-oauth-token"]
+  .map((n) => join(home, ".gemini", "antigravity-cli", n))
+  .find((p) => existsSync(p));
+if (!tokPath || !lstatSync(tokPath).isSymbolicLink() || !readlinkSync(tokPath).includes("/profiles/")) process.exit(5);
 if (!args.includes("--sandbox") || args.includes("--dangerously-skip-permissions")) process.exit(6);
 const mcpCfg = await Bun.file(join(home, ".gemini", "config", "mcp_config.json")).json();
 if (mcpCfg?.mcpServers?.isymarket?.env?.ISYMARKET_DESIGN_ONLY !== "1") process.exit(7);
@@ -212,7 +214,8 @@ test("AGY personal OAuth profile groups models by effort and runs isolated witho
   const profileId = await connect(a.token, "agy");
   const tokDir = join(profilePath(dbPath, profileId), ".gemini", "antigravity-cli");
   mkdirSync(tokDir, { recursive: true });
-  writeFileSync(join(tokDir, "antigravity-oauth-token"), "fake-token", { mode: 0o600 });
+  writeFileSync(join(tokDir, "antigravity-oauth-token-unified"), "fake-token", { mode: 0o600 });
+  writeFileSync(join(profilePath(dbPath, profileId), ".gemini", "antigravity-unified-session"), "fake-session", { mode: 0o600 });
 
   const backends = (await call("agent/backends", a.token)).data.backends;
   expect(backends.map((x: any) => x.id)).toEqual(["personal-agy"]);

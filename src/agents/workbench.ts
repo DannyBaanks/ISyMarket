@@ -1329,10 +1329,13 @@ export class AgyBackend implements AgentBackend {
     return out;
   }
   run(ctx: RunCtx) {
-    const profileTok = this.profileHome
-      ? join(this.profileHome, ".gemini", "antigravity-cli", "antigravity-oauth-token")
-      : null;
-    if (profileTok && !existsSync(profileTok)) {
+    const profileCliDir = this.profileHome ? join(this.profileHome, ".gemini", "antigravity-cli") : null;
+    const profileTokens = profileCliDir
+      ? ["antigravity-oauth-token-unified", "antigravity-oauth-token"]
+          .map((name) => ({ name, path: join(profileCliDir, name) }))
+          .filter((t) => existsSync(t.path))
+      : [];
+    if (profileCliDir && !profileTokens.length) {
       throw new MarketError(409, "LOCAL_MISSING", "Revisa la instalación o vuelve a vincular tu cuenta.");
     }
     const def = parseAgySpec(this.model, this.profileHome ? "personal" : defaultAgyAccount(), "gemini-4-neon-medium");
@@ -1361,8 +1364,12 @@ export class AgyBackend implements AgentBackend {
           AGY_NO_BROWSER: "1",
           BROWSER: "/bin/true",
         };
-        if (profileTok) {
-          symlinkSync(profileTok, join(cliDir, "antigravity-oauth-token"));
+        if (profileCliDir) {
+          for (const t of profileTokens) symlinkSync(t.path, join(cliDir, t.name));
+          const profInstallId = join(profileCliDir, "installation_id");
+          if (existsSync(profInstallId)) symlinkSync(profInstallId, join(cliDir, "installation_id"));
+          const profUnifiedSession = join(this.profileHome!, ".gemini", "antigravity-unified-session");
+          if (existsSync(profUnifiedSession)) symlinkSync(profUnifiedSession, join(fakeHome, ".gemini", "antigravity-unified-session"));
           env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
           return env;
         }
