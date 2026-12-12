@@ -57,6 +57,9 @@
     getOrder(api, orderId) {
       return req(api, "GET", `/v1/orders/${encodeURIComponent(orderId)}`, undefined, orderId);
     },
+    answerProposal(api, orderId, accept) {
+      return req(api, "POST", `/v1/orders/${encodeURIComponent(orderId)}/answer`, { accept }, orderId);
+    },
     payOrder(api, orderId, opts = {}) {
       const payload = { method: opts.method || "LINK" };
       if (opts.phoneNumber) payload.phone_number = opts.phoneNumber;
@@ -77,7 +80,9 @@
         delivery,
         note,
       });
-      const paid = await PeyHost.payOrder(api, created.order.id, { method, phoneNumber });
+      const paid = created.order.negotiation_required
+        ? created.order
+        : await PeyHost.payOrder(api, created.order.id, { method, phoneNumber });
       if (redirect && paid?.payment?.link_url && /^https:\/\//.test(paid.payment.link_url)) {
         global.location.assign(paid.payment.link_url);
       }

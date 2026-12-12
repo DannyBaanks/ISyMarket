@@ -1626,11 +1626,11 @@ function tillTab(ctx) {
       return h("span", { class: "chip ok" }, FUL.DELIVERED);
     }
     if (o.status === "OPEN" && o.channel === "ONLINE" && (o.negotiation_status === null || o.negotiation_status === "EXPIRED")) {
-      if (s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
+      if (!o.stock_approval_required && s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
       return h("div", {},
         h("div", { class: "order-actions" }, PREP_QUICK.map((m) => h("button", { class: "quick-min", "data-minutes": String(m), onclick: proposeTime(o.id) }, `${m} min`)),
           h("span", { class: "order-actions", style: "display:inline-flex" }, h("input", { class: "min", type: "number", min: "10", max: "240", step: "1", inputmode: "numeric", placeholder: "120", "aria-label": "Minutos personalizados" }), h("button", { class: "quick-min", onclick: proposeTime(o.id) }, "Enviar"))),
-        h("span", { class: "meta" }, o.negotiation_status === "EXPIRED" ? "La propuesta venció: propone de nuevo" : "Nueva solicitud: propón el tiempo"));
+        h("span", { class: "meta" }, o.negotiation_status === "EXPIRED" ? "La propuesta venció. Propón otro tiempo" : o.stock_approval_required ? "Al proponer el tiempo apartas las existencias" : "Nueva solicitud. Propón el tiempo"));
     }
     if (o.status === "OPEN" && o.channel === "ONLINE" && o.negotiation_status) {
       const label = `${NEG[o.negotiation_status] ?? o.negotiation_status}${o.prep_minutes ? ` · ${o.prep_minutes} min` : ""}`;
@@ -1640,7 +1640,7 @@ function tillTab(ctx) {
   };
   const negToggle = h("input", { type: "checkbox", checked: s.negotiation_required === 1, onchange: run(async (e) => {
     await api("POST", `/v1/sites/${id}/negotiation`, { negotiation_required: e.target.checked });
-    toast(e.target.checked ? "Acordar tiempo activado: los pedidos en línea se cobran sólo cuando el cliente acepta el tiempo" : "Negociación apagada: los pedidos en línea se cobran como antes");
+    toast(e.target.checked ? "Acordar tiempo activado: los pedidos en línea se cobran sólo cuando el cliente acepta el tiempo" : "Los pedidos sin control de existencias se pueden cobrar directamente");
     route("site", id, { tab: "till" });
   }) });
   // §9 «De vecinito»: el comerciante declara su disponibilidad de proximidad.

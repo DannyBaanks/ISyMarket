@@ -123,3 +123,9 @@ Tope de 12 llamadas a herramientas por sesión (`422 TOO_MANY_STEPS`).
 Todas las respuestas llevan `x-request-id`. 401 y 403 quedan en `denied_attempts` con ese id. Para 429, cada instancia registra en stderr como máximo una muestra por minuto con el id y el total omitido desde la muestra anterior. No se persiste el rechazo 429 en SQLite. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
 
 Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`, `NEVER_PUBLISHED`, `SESSION_RUNNING`. `422 BUILD_FAILED`, `502 HOSTING_FAILED`. Otros: `503 WORKBENCH_DISABLED`, `422 TOO_MANY_STEPS`, `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
+
+### Confirmación de existencias en pedidos en línea
+
+Si algún artículo tiene control de inventario, el nuevo pedido devuelve `stock_approval_required: true` y `negotiation_required: true` aunque la tienda tenga la negociación desactivada. La solicitud pública comprueba la disponibilidad actual sin descontar unidades. El comerciante humano usa `POST /v1/orders/:id/propose-time` con `prep_minutes` para apartarlas. Si otro pedido se adelantó, recibe `409 OUT_OF_STOCK`. El comprador acepta o rechaza con `POST /v1/orders/:id/answer`, el encabezado `X-Order-Token` y `{ "accept": true }` o `false`. El cobro requiere aceptación.
+
+En sitios estáticos, `PeyHost.checkout` devuelve el pedido en espera. Consulta `PeyHost.getOrder(api, id)`, muestra la propuesta y llama a `PeyHost.answerProposal(api, id, accept)` con la elección del comprador. Tras la aceptación se puede usar `PeyHost.payOrder`. Los pedidos anteriores mantienen sus reservas y los de mostrador conservan su flujo.

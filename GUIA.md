@@ -45,3 +45,9 @@ Ran 173 tests across 25 files. [23.85s]
 | REVISION_CONFLICT | Otro cambio ganó la carrera. El documento se recarga; revisa antes de repetir. |
 
 Trampas: las tres etapas del orquestador son deterministas, no tres agentes independientes. Su auditoría es **estructural**, ligada al hash del build, y declara `visual_verified: false`. El editor mantiene el iframe aislado y carga su puente desde el propio servidor; no habilites `allow-same-origin` ni relajes la CSP para arreglar interacciones. La prueba de Chromium no sustituye una prueba con el dedo en un dispositivo real.
+
+## Apartar productos con existencias controladas
+
+En la lista de pedidos de la tienda, revisa la solicitud y elige los minutos de preparación. **Al proponer el tiempo apartas las unidades** aunque tengas desactivado el acuerdo de tiempo para otros productos. Un pedido recién llegado todavía no descuenta existencias. Si alguien apartó la última unidad antes, revisa el inventario antes de volver a ofrecerla.
+
+El comprador debe aceptar el tiempo en su pedido para poder pagar. Si rechaza la propuesta, se liberan las unidades. Verifica el estado del pago antes de entregar la compra.

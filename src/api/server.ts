@@ -75,7 +75,7 @@ const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
-const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|framework\/(profiles|components)|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/(orders|quote))?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
+const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|framework\/(profiles|components)|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/(orders|quote))?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt|answer))?)$/;
 
 /**
  * Client address for rate limits and the denied-request log. Behind a reverse proxy (trustProxy)

@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 import { FixturePeyClient } from "../src/payments/fixture_pey";
 import { harness } from "./helpers";
 
-test("el comprador recibe y acepta una propuesta en la pestaña abierta antes de pedir QR", async () => {
+for (const tracked of [false, true]) test(`el comprador recibe y acepta una propuesta en la pestaña abierta antes de pedir QR (${tracked ? "existencias" : "negociación"})`, async () => {
   const h = harness({
     mode: "fixture", client: new FixturePeyClient(), webhookSecret: "whsec_" + Buffer.from("isymarket-test-secret-acuerdo").toString("base64"),
     accountOwnerHandle: "tostadas", platformAuthorized: false, qrExpirationS: 900,
@@ -12,9 +12,11 @@ test("el comprador recibe y acepta una propuesta en la pestaña abierta antes de
   const provider = await merchant.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Tostadas" });
   const site = await merchant.call("POST", "/v1/sites", { provider_id: provider.json.id, slug: "tostadas-local", name: "Tostadas" });
   const base = `/v1/sites/${site.json.id}`;
-  await merchant.call("POST", base + "/products", { products: [{ sku: "TOSTADA", name: "Tostada", price_cents: 1500 }] });
+  if (tracked) {
+    await merchant.call("POST", base + "/offers", { sku: "TOSTADA", name: "Tostada", price_cents: 1500, track_inventory: true, stock_qty: 1 });
+  } else await merchant.call("POST", base + "/products", { products: [{ sku: "TOSTADA", name: "Tostada", price_cents: 1500 }] });
   await merchant.call("POST", base + "/publish", {});
-  await merchant.call("POST", base + "/negotiation", { negotiation_required: true });
+  if (!tracked) await merchant.call("POST", base + "/negotiation", { negotiation_required: true });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: h.app });
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" });
   try {
@@ -31,6 +33,8 @@ test("el comprador recibe y acepta una propuesta en la pestaña abierta antes de
     await page.getByText("Pide. Acuerda. Paga. Recoge.").waitFor();
     const pay = page.getByRole("button", { name: /Pagar con CoDi/ });
     expect(await pay.count()).toBe(0);
+    const inbox = await merchant.call("GET", base + "/orders");
+    expect(inbox.json[0].stock_approval_required).toBe(tracked ? 1 : 0);
     await merchant.call("POST", `/v1/orders/${orderId}/propose-time`, { prep_minutes: 20 });
     await page.getByRole("button", { name: /Sí, me espero 20 minutos/ }).click();
     await pay.click();
