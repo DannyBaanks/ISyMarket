@@ -226,12 +226,26 @@ function setSaveStatus(mode, text) {
   }
 }
 
-function updatePreview() {
+let previewEpoch = 0;
+async function updatePreview() {
   const frame = $("#live-preview-frame");
   if (!frame) return;
-  frame.srcdoc = renderLocalPreviewHtml(state.draft);
+  const epoch = ++previewEpoch;
   const titleEl = $("#preview-title");
   if (titleEl) titleEl.textContent = state.draft.name?.trim() ? `Vista previa · ${state.draft.name.trim()}` : "Así se ve tu página";
+  let html;
+  try {
+    if (state.config.browser_demo && state.siteId && localStorage.getItem("ism.pages.editor.v1." + state.siteId)) {
+      const { previewDraft } = await import("./pages_editor.js");
+      if (epoch !== previewEpoch) return;
+      html = previewDraft({ id: state.siteId, slug: state.slug, spec: state.draft, products: state.draft.products });
+    }
+  } catch {
+    if (epoch !== previewEpoch) return;
+    toast("No se pudo cargar el diseño guardado. Abre el editor visual para revisarlo.");
+  }
+  html ??= renderLocalPreviewHtml(state.draft);
+  if (frame.srcdoc !== html) frame.srcdoc = html;
 }
 
 function schedulePreview() {
@@ -2198,6 +2212,8 @@ function renderChrome() {
     studioLink.href = state.editMode && state.siteId
       ? `${studioBase}?site=${encodeURIComponent(state.siteId)}&desde=facil`
       : studioBase;
+    const visual = $("#visual-editor-link");
+    if (visual) visual.href = studioLink.href + "&panel=editor";
   }
   updateChecklistBanner();
 }
@@ -2629,12 +2645,15 @@ async function boot() {
 
   if (state.editMode) {
     const link = $("#studio-link");
+    const visual = h("a", { id: "visual-editor-link", class: "btn-secondary btn-sm" }, "Editor visual");
+    link.before(visual);
     link.textContent = "Edita tu página con CoDiA";
     link.className = "btn-secondary top-cta codia-link";
     $("#edit-publish-btn").before(link);
-    link.addEventListener("click", async (event) => {
+    const openStudio = async (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      const target = event.currentTarget.href;
       if (!state.siteId || !state.account?.token) return toast("Abre la edición desde tu tienda para entrar a Studio.");
       if (state.publishing) return toast("Espera a que termine la publicación.");
       if (state.editingProductIdx !== null) return toast("Guarda o cancela la edición del producto antes de abrir Studio.");
@@ -2648,8 +2667,10 @@ async function boot() {
         return toast("Aún hay cambios sin guardar. Vuelve a intentar abrir Studio.");
       }
       saveLocalState();
-      location.assign(link.href);
-    });
+      location.assign(target);
+    };
+    link.addEventListener("click", openStudio);
+    visual.addEventListener("click", openStudio);
   }
 
   // Enter the next panel at its heading, even from the bottom of a long form.

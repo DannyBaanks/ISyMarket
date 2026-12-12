@@ -162,7 +162,7 @@ async function runDesigner(ctx: RunCtx, channel: CodiaChannel, token: string, ch
     if (info.status === "failed") throw new MarketError(502, "CODIA_FAILED", "CoDiA no pudo terminar la tarea." + link);
     if (info.status === "completed") {
       const after = snapshot()?.revision ?? 0;
-      return "CoDiA terminó la tarea. " + (after > Math.max(1, before)
+      return "CoDiA terminó la tarea. " + (after > before
         ? "El borrador tiene una nueva revisión. Revísala en el editor."
         : "No se detectó una revisión nueva del diseño. Comprueba el acceso a ISyMarket Commerce.") + link;
     }

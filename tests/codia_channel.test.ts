@@ -65,6 +65,15 @@ test("CoDiA uses an opt-in channel and only saves accepted personal tokens in en
   expect(requests[3]!.body).toContain(site.json.id);
   expect(requests[3]!.body).not.toContain(a.token!);
   expect(requests[4]!.url).toBe("https://api.chatgpt.com/v1/workspace_agents/agtch_localtest/runs/apirun_once");
+  // A first real document edit takes a migrated store from revision zero to one.
+  const second = await a.call("POST", route, task);
+  const change = await a.call("POST", "/v1/sites/" + site.json.id + "/document/patch", {
+    expected_revision: 0, ops: [{ op: "node.set_text", node_id: "hero_main", field: "title", value: "Discos locales" }],
+  });
+  expect(change.json.revision).toBe(1);
+  await sessionDone.get(second.json.id);
+  const edited = await a.call("GET", "/v1/agent-sessions/" + second.json.id);
+  expect(edited.json.result).toContain("nueva revisión");
   expect((await a.call("POST", "/v1/codia/disconnect", {})).status).toBe(201);
   expect((await a.call("POST", route, task)).status).toBe(503);
   expect((await b.call("GET", "/v1/agent/backends")).json.backends).toHaveLength(1);

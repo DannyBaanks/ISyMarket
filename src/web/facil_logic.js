@@ -577,7 +577,7 @@ export function renderLocalPreviewHtml(draft) {
       ? `<div class="chips">${p.variants.map((v) => `<span class="chip">${escHtml(v.label)}: ${escHtml((v.options || []).join(" / "))}</span>`).join("")}</div>`
       : "";
     const pickup = p.shippable === false ? `<div class="chips"><span class="chip dash">Solo en tienda</span></div>` : "";
-    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))} MXN</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
+    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))}</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
   }).join("\n");
 
   const faqItems = (Array.isArray(draft?.faq) ? draft.faq : [])

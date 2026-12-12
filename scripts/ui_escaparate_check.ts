@@ -8,7 +8,17 @@ import { acceptFirstVisitNotice } from "./ui_accept_notice";
 
 const out = process.argv[2];
 if (out) mkdirSync(out);
-const h = harness(undefined, { webDir: join(import.meta.dir, "../src/web") });
+const h = harness(undefined, { webDir: join(import.meta.dir, "../src/web"),
+  workbench: { dbPath: ":memory:", backends: [], operatorHandles: [], codia: {
+    id: "agtch_localtest", pollMs: 1, request: async (_url, init) => {
+      const headers = new Headers(init.headers);
+      if (headers.get("authorization") !== "Bearer fake-studio-test-only") return new Response(null, { status: 401 });
+      return init.method === "POST"
+        ? Response.json({ agent_trigger_run_id: "apirun_test" }, { status: 202 })
+        : Response.json({ id: "apirun_test", api_trigger_id: "agtch_localtest", status: "completed" });
+    },
+  } },
+});
 const account = await h.user("escaparate");
 const provider = await account.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Jacaranda" });
 const store = await account.call("POST", "/v1/sites", {
@@ -110,7 +120,28 @@ try {
   await p.getByRole("heading", { name: "CoDiA Diseñador" }).waitFor();
   assert.match(await p.locator(".welcome-sub").innerText(), /Jacaranda/);
   console.log("OK CoDiA handoff selects the requested store over a stale tab");
-  await p.locator("#toggle-artifact").click();
+  await p.locator("#connect-codia").click();
+  const wizard = p.locator("#codia-dialog");
+  await wizard.getByRole("button", { name: "3. Tu token" }).click();
+  await picture("token-personal");
+  await wizard.locator("#cd-token").fill("fake-studio-test-only");
+  await wizard.getByRole("button", { name: "Probar y guardar" }).click();
+  await wizard.getByText(/aceptó la prueba/).waitFor();
+  assert(!await p.evaluate(() => JSON.stringify(localStorage).includes("fake-studio-test-only")));
+  await wizard.getByText("Terminar").click();
+  await p.reload();
+  await p.locator("#prompt").waitFor();
+  assert.equal(await p.locator("#backend-select").inputValue(), "codia");
+  await p.locator(".starter").first().click();
+  assert.match(await p.locator("#prompt").inputValue(), /portada/);
+  await p.locator("#send-btn").click();
+  await p.getByText(/No se detectó una revisión nueva/).first().waitFor();
+  await p.locator("#codia-account").click();
+  await wizard.getByText("Desconectar", { exact: true }).click();
+  await wizard.getByText(/Token retirado/).waitFor();
+  await wizard.getByText("Cerrar", { exact: true }).click();
+  console.log("OK personal CoDiA setup, reconnect, prompt, status and disconnect with mock ChatGPT");
+  if (await p.locator("#shell").getAttribute("data-artifact") !== "open") await p.locator("#toggle-artifact").click();
   await p.locator("#tab-templates").click();
   const search = p.getByRole("searchbox", { name: "Buscar plantillas" });
   await search.waitFor();

@@ -187,6 +187,45 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
   console.log("OK CoDiA Designer opens the same store and returns to edit mode");
 
+  await page.getByRole("link", { name: "Editor visual" }).click();
+  const editor = page.frameLocator("#editor-frame");
+  await editor.locator("h1").first().waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  assert.equal(await page.locator("#tab-editor").getAttribute("aria-selected"), "true");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const blocks = editor.locator(".ism-page > [data-node-id]");
+  const order = () => blocks.evaluateAll(list => list.map(el => el.getAttribute("data-node-id")));
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "hero_main", "catalog_grid"]);
+  await editor.locator("h1").first().click();
+  await page.locator("#editor-floating-bar").getByRole("button", { name: "Bajar sección" }).click();
+  await page.locator("#editor-stage[aria-busy=false]").waitFor();
+  await page.reload();
+  await editor.locator("h1").first().waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "catalog_grid", "hero_main"]);
+  await page.locator("#editor-toolbar").getByRole("button", { name: "Deshacer" }).click();
+  await page.locator("#editor-stage[aria-busy=false]").waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "hero_main", "catalog_grid"]);
+  await page.setViewportSize({ width: 1650, height: 1280 });
+  const catalog = editor.locator('[data-node-id="catalog_grid"]');
+  await catalog.dragTo(editor.locator('[data-node-id="hero_main"]'), {
+    sourcePosition: { x: 12, y: 22 }, targetPosition: { x: 55, y: 20 },
+  });
+  await editor.locator(".ism-page > [data-node-id='catalog_grid']:nth-child(2)").waitFor();
+  const title = editor.locator("h1").first();
+  await title.dblclick();
+  await title.fill("Pan recién horneado");
+  await title.press("Enter");
+  await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("#editor-frame")?.srcdoc.includes("Pan recién horneado"));
+  await page.reload();
+  await editor.locator("h1", { hasText: "Pan recién horneado" }).waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "catalog_grid", "hero_main"]);
+  await page.locator("#tab-preview").click();
+  await preview.locator(".ism-page h1", { hasText: "Pan recién horneado" }).waitFor();
+  await page.getByRole("link", { name: "Volver a Modo Fácil" }).click();
+  await page.frameLocator("#live-preview-frame").locator("h1", { hasText: "Pan recién horneado" }).waitFor();
+  console.log("OK visual editor, mobile entry, reorder, undo, drag, inline text, reload and both previews on Pages");
+  await page.setViewportSize({ width: 360, height: 780 });
+
   await page.goto(home + "tienda.html?slug=tacos-lupe");
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();
   await page.getByRole("button", { name: "Pedir y pagar" }).click();

@@ -3,6 +3,7 @@
 
 import { renderMarkdown } from "/studio_md.js";
 import { renderLocalPreviewHtml } from "./facil_logic.js";
+import { installCodiaSetup } from "./codia_setup.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -10,6 +11,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
 const entryParams = new URLSearchParams(location.search);
 const editSiteId = entryParams.get("desde") === "facil" ? entryParams.get("site") : null;
+const directEditor = !!editSiteId && entryParams.get("panel") === "editor";
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -129,6 +131,7 @@ const TEXT_FIELD_LABELS = {
 };
 
 const BACKEND_LABELS = {
+  codia: "CoDiA Diseñador · ChatGPT",
   agy: "AGY (Antigravity)",
   nim: "NVIDIA NIM",
   "claude-code": "Claude Code",
@@ -230,6 +233,14 @@ function save() {
 }
 
 async function api(method, path, body, tokenOverride) {
+  if (isPagesDemo && state.activeSite) {
+    const match = /^\/v1\/sites\/([^/]+)\/document(?:\/(preview|patch|undo|redo))?$/.exec(path);
+    if (match && match[1] === state.activeSite.id) {
+      const site = state.activeSite;
+      const editor = await import("./pages_editor.js");
+      return editor.editorRequest(site, match[2] || "", body);
+    }
+  }
   const headers = { "content-type": "application/json" };
   const tok = tokenOverride !== undefined ? tokenOverride : state.account?.token;
   if (tok) headers.authorization = `Bearer ${tok}`;
@@ -319,11 +330,13 @@ async function refreshBackends() {
   try {
     const r = await api("GET", "/v1/agent/backends");
     state.backends = r.backends || [];
+    state.codiaAvailable = r.codia_available === true;
     const opts = backendOptions();
     if (!opts.some((o) => o.value === state.selectedBackend)) {
       const agyDef = state.backends.find((b) => b.id === "agy");
       const nimDef = state.backends.find((b) => b.id === "nim");
-      const pref = (agyDef?.models?.length ? `agy::${agyDef.model || agyDef.models[0]}` : null)
+      const pref = opts.find(o => o.value === "codia")?.value
+        || (agyDef?.models?.length ? `agy::${agyDef.model || agyDef.models[0]}` : null)
         || (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
         || opts.find((o) => o.value === "claude-code")?.value
         || opts.find((o) => o.value === "codex")?.value
@@ -386,7 +399,9 @@ async function loadActiveSite(siteId, openArtifact = false) {
   if (state.activeSiteId !== siteId || state.editorSiteId !== siteId) {
     state.editorDoc = null; state.editorNonce = null; state.editorSelectedId = null; state.editorSelectedRect = null;
     editorLoadEpoch++;
-    const frame = $("#editor-frame"); if (frame) frame.srcdoc = "";
+    // Clear the previous store only. An empty navigation at startup can race
+    // the first real document in a sandboxed iframe on reload.
+    const frame = $("#editor-frame"); if (frame?.srcdoc) frame.srcdoc = "";
     const bar = $("#editor-floating-bar"); if (bar) bar.hidden = true;
   }
   state.activeSiteId = siteId;
@@ -410,7 +425,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
     ]);
     let previewUrl = null;
     const activeVersions = Array.isArray(versions) ? versions : [];
-    if (site.status === "PUBLISHED") {
+    if (site.status === "PUBLISHED" && !(editSiteId === siteId && activeVersions[0] && activeVersions[0].id !== site.published_version_id && !isPagesDemo)) {
       previewUrl = `/s/${site.slug}/?v=${encodeURIComponent(site.published_version_id || Date.now())}`;
     } else if (activeVersions.length) {
       const link = await api("POST", `/v1/sites/${siteId}/versions/${activeVersions[0].id}/preview`, {}).catch(() => null);
@@ -451,7 +466,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
         if (repaired) save();
       }
     }
-    if (openArtifact && (isPagesDemo || state.previewUrl || site.status === "PUBLISHED")) {
+    if (openArtifact && (isPagesDemo || state.previewUrl || site.status === "PUBLISHED" || editSiteId === siteId)) {
       setArtifactOpen(true);
     }
   } catch (err) {
@@ -512,6 +527,8 @@ function setArtifactOpen(open) {
 }
 
 function renderRail() {
+  const accountButton = $("#codia-account");
+  if (accountButton) accountButton.textContent = state.backends.some(b => b.id === "codia") ? "Gestionar CoDiA" : "Configurar CoDiA";
   const easyLink = document.querySelector('.rail a[href*="facil"]');
   if (easyLink) {
     const base = isPagesDemo ? "./facil.html" : "/facil";
@@ -600,7 +617,7 @@ function renderMessages(forceScroll = false) {
   const composer = $("#composer");
   if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
-  const editing = Boolean(editSiteId && state.activeSite?.id === editSiteId);
+  const editing = Boolean(state.activeSite && (editSiteId === state.activeSite.id || isPagesDemo || state.selectedBackend === "codia"));
   if (!thread.length || (editing && agentUnavailable)) {
     const facilBase = isPagesDemo ? "./facil.html" : "/facil";
     const facilHref = state.activeSiteId
@@ -608,13 +625,16 @@ function renderMessages(forceScroll = false) {
       : facilBase;
     const shopName = state.activeSite?.spec?.name || state.activeSite?.slug;
     const editIntro = agentUnavailable
-      ? `Abriste «${shopName}» en Studio. El agente de diseño aún no está conectado. Puedes seguir editando tu tienda en Modo Fácil.`
+      ? `Abriste «${shopName}» en Studio. El agente de diseño aún no está conectado. Configura tu acceso para pedir cambios con tus palabras.`
       : `¿Qué quieres cambiar en «${shopName}»? Escribe tu idea o elige una sugerencia y ajústala antes de enviarla.`;
     box.append(h("div", { class: "welcome" },
       h("h1", {}, editing ? "CoDiA Diseñador" : "¿Qué tienda vamos a construir hoy?"),
       h("p", { class: "welcome-sub" }, editing ? editIntro : agentUnavailable
         ? "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
         : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
+      agentUnavailable || !state.backends.some(b => b.id === "codia")
+        ? h("button", { type: "button", class: "primary-btn", id: "connect-codia", onclick: () => codia.open() }, "Conectar CoDiA")
+        : null,
       ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": editing ? "Ideas para editar tu tienda" : "Ejemplos de tienda para empezar" },
         ...(editing ? EDIT_STARTERS : STARTERS).map((st) =>
           h("button", {
@@ -864,12 +884,19 @@ function renderArtifact() {
         for (const key of ["buttonSize", "promoBanner", "framing"]) draft[key] = saved.draft[key];
       }
     } catch {}
-    const html = renderLocalPreviewHtml(draft);
     empty.hidden = true;
     frame.hidden = false;
     frame.removeAttribute("src");
     delete frame.dataset.src;
-    if (frame.srcdoc !== html) frame.srcdoc = html;
+    const show = (html) => {
+      if (site === state.activeSite && state.artifactTab === "preview" && frame.srcdoc !== html) frame.srcdoc = html;
+    };
+    if (localStorage.getItem("ism.pages.editor.v1." + site.id)) {
+      import("./pages_editor.js").then(({ previewDraft }) => show(previewDraft(site))).catch(() => {
+        show(renderLocalPreviewHtml(draft));
+        toast("No se pudo cargar el diseño del borrador.");
+      });
+    } else show(renderLocalPreviewHtml(draft));
     ext.hidden = !isPublished;
     if (isPublished) ext.href = window.isymarketDemoStoreUrl(site.slug);
     status.textContent = "Vista previa del borrador";
@@ -1025,7 +1052,7 @@ function renderAll() {
 function setRunningUI(running) {
   $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
-  $("#stop-btn").textContent = "Detener";
+  $("#stop-btn").textContent = state.selectedBackend === "codia" ? "Dejar de seguir" : "Detener";
   $("#stop-btn").disabled = false;
 }
 
@@ -1244,7 +1271,7 @@ async function sendPrompt(rawText) {
                 agentTurn.photoPicker = agentTurn.photoPickers[agentTurn.photoPickers.length - 1];
               }
             }
-          } else if (ev.kind === "assistant" && ev.data?.text) {
+          } else if ((ev.kind === "assistant" || (ev.kind === "text" && agentTurn.backend === "codia")) && ev.data?.text) {
             agentTurn.text = ev.data.text;
           }
         }
@@ -1256,9 +1283,11 @@ async function sendPrompt(rawText) {
           state.isSubmitting = false;
           agentTurn.status = String(s.status || "UNKNOWN").toUpperCase();
           if (s.status === "DONE" || s.status === "SUCCEEDED") {
-            if (!agentTurn.text) agentTurn.text = s.result || "Listo, actualicé tu tienda.";
+            if (agentTurn.backend === "codia") agentTurn.text = s.result || "Revisa la conversación en ChatGPT.";
+            else if (!agentTurn.text) agentTurn.text = s.result || "Listo, actualicé tu tienda.";
           } else if (s.status === "CANCELLED") {
-            agentTurn.text = agentTurn.text || "Sesión detenida.";
+            agentTurn.text = agentTurn.backend === "codia"
+              ? "Seguimiento detenido. La tarea puede continuar en ChatGPT." : agentTurn.text || "Sesión detenida.";
           } else {
             agentTurn.error = true;
             agentTurn.text = s.result || s.error || "El agente terminó con un error.";
@@ -1378,6 +1407,13 @@ function wireEvents() {
   $("#reset-client-btn").addEventListener("click", async () => {
     if (state.runningSessionId) return toast("Detén la sesión actual antes de reiniciar.");
     if (!await confirmAction("Se borrará lo guardado en este navegador y empezarás como cliente nuevo. ¿Continuar?")) return;
+    if (state.backends.some(b => b.id === "codia")) {
+      try { await api("POST", "/v1/codia/disconnect", {}); }
+      catch { return toast("No se pudo desconectar CoDiA. Intenta de nuevo antes de reiniciar."); }
+    }
+    state.backends = [];
+    state.selectedBackend = "";
+    state.codiaAvailable = false;
     localStorage.removeItem(STORE_KEY);
     state.account = null;
     state.sites = [];
@@ -2599,6 +2635,8 @@ function moveEditorNode(nodeId, delta) {
 }
 function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
+const codia = installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderAll, save, toast });
+
 async function boot() {
   loadSaved();
   wireEvents();
@@ -2619,7 +2657,11 @@ async function boot() {
     // A link from Modo Fácil takes priority over a different tab's saved selection.
     if (editSiteId) state.activeSiteId = editSiteId;
     if (state.activeSiteId && state.sites.some((s) => s.id === state.activeSiteId)) {
-      await loadActiveSite(state.activeSiteId, !isMobileOverlay());
+      if (directEditor) {
+        state.artifactTab = "editor";
+        setRail(false, false);
+      }
+      await loadActiveSite(state.activeSiteId, directEditor || !isMobileOverlay());
     } else {
       state.activeSiteId = null;
       if (editSiteId) toast("Esta tienda no está disponible en tu cuenta.");
@@ -2631,6 +2673,7 @@ async function boot() {
     renderBackends();
     renderAll();
   }
+  codia.ready();
 }
 
 function mountStudioMagneticField() {

@@ -1,0 +1,50 @@
+#connect-codia { min-height: 44px; font-size: 15px; margin: 15px auto 3px; padding-inline: 22px; }
+#codia-account { width: 100%; justify-content: center; color: var(--accent); min-height: 40px; }
+@media (min-width: 1081px) {
+  .shell[data-artifact="open"][data-rail="closed"]:has(#tab-editor[aria-selected="true"]) {
+    grid-template-columns: 0 minmax(340px, 27%) minmax(0, 1fr);
+  }
+}
+#codia-dialog {
+  --cd-edge: clamp(16px, 4.6vw, 30px);
+  color: var(--ink); background: var(--rail); padding: 0 var(--cd-edge) var(--cd-edge);
+  border: 1px solid var(--border-strong); border-radius: 20px;
+  width: min(600px, 96vw); max-width: 96vw; max-height: 94dvh;
+  margin: auto; line-height: 1.55; font: 15px/1.55 var(--sans); overflow-wrap: anywhere;
+  box-shadow: 0 16px 64px #0004;
+}
+#codia-dialog::backdrop { background: #07150ece; backdrop-filter: blur(6px); }
+#codia-dialog header, #codia-dialog footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+#codia-dialog header { padding-block: 14px; }
+#codia-dialog header strong { font: 600 18px var(--serif); }
+#codia-dialog button { min-height: 42px; }
+#codia-dialog nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+#codia-dialog nav button {
+  background: var(--surface); color: var(--muted); display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+  padding: 10px 2px; gap: 5px; font-size: clamp(11px, 2vw, 13px);
+}
+#codia-dialog nav svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#codia-dialog nav button[aria-current] { background: var(--accent); color: var(--accent-ink); }
+#codia-dialog nav button:hover { border-color: var(--accent); color: var(--ink); }
+#codia-dialog nav button[aria-current]:hover { color: var(--accent-ink); }
+#codia-dialog h2 { margin: 23px 0 15px; font: 560 clamp(24px, 4vw, 30px)/1.17 var(--serif); }
+#codia-dialog :is(p,ol) { margin: 12px 0; }
+#codia-dialog ol { padding-inline-start: 22px; }
+#codia-dialog li { padding: 4px; }
+#codia-dialog label { display: block; font-weight: 600; }
+#codia-dialog input { display: block; width: 100%; border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); padding: 13px; margin-top: 8px; border-radius: 10px; font-size: 16px; }
+#codia-dialog section > button { margin: 0 6px 6px 0; }
+#codia-dialog details { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+#codia-dialog summary, #codia-dialog a { cursor: pointer; color: var(--accent); }
+#codia-dialog .cd-command { background: var(--bg); padding: 14px; border-radius: 10px; }
+#codia-dialog code { white-space: pre-wrap; font: 13px/1.5 var(--mono); }
+#codia-dialog .cd-command button { display: block; margin-top: 10px; }
+#codia-dialog .cd-note { color: var(--accent); }
+#codia-dialog .cd-note.cd-error { color: var(--err); }
+#codia-dialog footer:not(:empty) { border-top: 1px solid var(--border); padding-top: 15px; margin-top: 20px; }
+@media (max-width: 460px) {
+  #codia-dialog nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #codia-dialog nav button { grid-template-columns: 28px 1fr; padding-inline: 6px; text-align: left; }
+  #codia-dialog nav svg { width: 24px; height: 24px; }
+}

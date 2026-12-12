@@ -24,11 +24,16 @@ export function installEditorBridge(nonce, parentOrigin = null) {
       e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
     });
     el.addEventListener('dragend', () => { el.removeAttribute('data-ism-dragging'); clearDrop(); dragId = null; });
-    el.addEventListener('dragover', e => {
+    const markDrop = e => {
       if (!dragId || dragId === el.getAttribute('data-node-id')) return;
-      e.preventDefault(); const r = el.getBoundingClientRect(); clearDrop();
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const r = el.getBoundingClientRect(); clearDrop();
       el.setAttribute('data-ism-drop', e.clientY - r.top < r.height / 2 ? 'before' : 'after');
-    });
+    };
+    // A quick release over a nested heading or image can precede dragover.
+    el.addEventListener('dragenter', markDrop);
+    el.addEventListener('dragover', markDrop);
     el.addEventListener('drop', e => {
       const targetId = el.getAttribute('data-node-id');
       if (!dragId || targetId === dragId) return;
