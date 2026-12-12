@@ -395,18 +395,24 @@ export function validateImageBinary(bytes: Uint8Array, declaredMime?: string): {
   if (bytes.byteLength === 0) throw invalid("empty image payload");
   if (bytes.byteLength > MAX_IMAGE_BYTES) throw invalid(`image exceeds ${MAX_IMAGE_BYTES} bytes`);
 
-  // Check for SVG / XML text first and fail closed on active scripts/handlers
-  const headText = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 2048))).toString("utf8");
-  if (declaredMime === "image/svg+xml" || /<svg[\s>]/i.test(headText) || /<\?xml/i.test(headText)) {
+  const rejectSvg = (): never => {
     const full = Buffer.from(bytes).toString("utf8");
     if (/<script\b|on[a-z]+\s*=|javascript:|<foreignObject\b|<iframe\b/i.test(full)) {
       throw invalid("active SVG rejected (script/event-handler/foreignObject detected)");
     }
     throw invalid("SVG uploads are disabled; use PNG, JPEG or WebP");
-  }
+  };
 
+  if (declaredMime === "image/svg+xml") rejectSvg();
+
+  // Check strict binary magic bytes first so valid raster images carrying XMP/C2PA
+  // XML metadata headers (e.g. GPT-Image or camera photos) are not misclassified as SVG.
   let mime = "";
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
     mime = "image/png";
   } else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     mime = "image/jpeg";
@@ -417,6 +423,8 @@ export function validateImageBinary(bytes: Uint8Array, declaredMime?: string): {
   ) {
     mime = "image/webp";
   } else {
+    const headText = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 2048))).toString("utf8");
+    if (/<svg[\s>]/i.test(headText) || /<\?xml/i.test(headText)) rejectSvg();
     throw invalid("unsupported or invalid image binary (magic bytes must be PNG, JPEG or WebP)");
   }
 
