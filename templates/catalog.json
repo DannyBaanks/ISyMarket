@@ -171,14 +171,15 @@
     },
     {
       "id": "tpl_07_electronica",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Circuito",
-      "description": "Electrónica: consola técnica, escaparate de especificaciones y cuadrícula modular",
+      "description": "Electrónica: consola oscura, chip dibujado con pistas, luces de estado y fichas técnicas",
       "sector": "electronica",
       "aesthetic_tags": [
         "catalog",
         "electronica",
+        "tecnico",
         "original"
       ],
       "layout_kind": "catalog_07",
@@ -193,7 +194,7 @@
         "desktop": "templates/contributions/tpl_07_electronica/preview_desktop.png",
         "mobile": "templates/contributions/tpl_07_electronica/preview_mobile.png"
       },
-      "sha256": "096bcb693320d893595a56a107595e30f5add0ee57994537661e8520cb6d28ab"
+      "sha256": "becb8fd76b8d8a9dec4f227dee787b486bdc415b9a34348f07cac4bac24cdf09"
     },
     {
       "id": "tpl_08_moda_editorial",
@@ -303,14 +304,15 @@
     },
     {
       "id": "tpl_12_papeleria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Punto & Línea",
-      "description": "Papelería: composición gráfica, módulos de color y catálogo creativo",
+      "description": "Papelería: hoja punteada, figuras de colores, notas adhesivas, cinta washi y tarjetas de índice",
       "sector": "papeleria",
       "aesthetic_tags": [
         "gallery",
         "papeleria",
+        "ludico",
         "original"
       ],
       "layout_kind": "gallery_12",
@@ -325,7 +327,7 @@
         "desktop": "templates/contributions/tpl_12_papeleria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_12_papeleria/preview_mobile.png"
       },
-      "sha256": "72dce364babadebe6d8d6c893327f6bff41ceae783658e5d43cc3a9822129d03"
+      "sha256": "f1574f1e7d2c100aaed4563aa68fa1e6a4e18f3de9d86b34a5546945f6e01913"
     },
     {
       "id": "tpl_13_mascotas",
@@ -355,14 +357,15 @@
     },
     {
       "id": "tpl_14_ferreteria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Taller 14",
-      "description": "Ferretería: señalética industrial, inventario denso y especificaciones claras",
+      "description": "Ferretería: señalética de obra, franjas de seguridad, placas atornilladas e inventario por clave",
       "sector": "ferreteria",
       "aesthetic_tags": [
         "index",
         "ferreteria",
+        "industrial",
         "original"
       ],
       "layout_kind": "index_14",
@@ -377,7 +380,7 @@
         "desktop": "templates/contributions/tpl_14_ferreteria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_14_ferreteria/preview_mobile.png"
       },
-      "sha256": "f44e79068d24e633cc3f145b693391b310e970d2dc8a0453b4ec193fdcd77f73"
+      "sha256": "0675a423928740d85264b7bfa03b83db1e856e7e2c94a68700c4a2099d53a477"
     },
     {
       "id": "tpl_15_muebles_interiorismo",
@@ -461,14 +464,15 @@
     },
     {
       "id": "tpl_18_deporte_outdoor",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Cota",
-      "description": "Outdoor: cartel cinético, contraste mineral y selección por equipo",
+      "description": "Outdoor: mapa topográfico, montaña con cota, verde lima de señalización y equipo de ruta",
       "sector": "deporte",
       "aesthetic_tags": [
         "feature",
         "deporte",
+        "aventura",
         "original"
       ],
       "layout_kind": "feature_18",
@@ -483,7 +487,7 @@
         "desktop": "templates/contributions/tpl_18_deporte_outdoor/preview_desktop.png",
         "mobile": "templates/contributions/tpl_18_deporte_outdoor/preview_mobile.png"
       },
-      "sha256": "38bfa5ad3d1b2f0e24387c69a4397ed71a0a3c00c81760f9f826a0feb27dbf77"
+      "sha256": "d35bbbd3eed6de9847fcfbf71a6b5d131863f473570afc07514850c2a0147efc"
     },
     {
       "id": "tpl_19_bienestar",

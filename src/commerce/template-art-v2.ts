@@ -7,10 +7,14 @@ import { join } from "node:path";
 import { aurea } from "./template-skins/aurea";
 import { azucar } from "./template-skins/azucar";
 import { bruma } from "./template-skins/bruma";
+import { circuito } from "./template-skins/circuito";
+import { cota } from "./template-skins/cota";
 import { edicion } from "./template-skins/edicion";
 import { fuego } from "./template-skins/fuego";
 import { habitar } from "./template-skins/habitar";
 import { materia } from "./template-skins/materia";
+import { punto } from "./template-skins/punto";
+import { taller } from "./template-skins/taller";
 import { territorio } from "./template-skins/territorio";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -339,6 +343,10 @@ const SKINS_V2: Record<string, { fonts: () => string; css: string }> = {
   tpl_08_moda_editorial: { fonts: bothFaces, css: edicion },
   tpl_10_cosmetica: { fonts: bothFaces, css: materia },
   tpl_15_muebles_interiorismo: { fonts: bothFaces, css: habitar },
+  tpl_07_electronica: { fonts: interFace, css: circuito },
+  tpl_14_ferreteria: { fonts: interFace, css: taller },
+  tpl_18_deporte_outdoor: { fonts: bothFaces, css: cota },
+  tpl_12_papeleria: { fonts: bothFaces, css: punto },
 };
 
 /** Returns the v2 skin (fonts + CSS) when the document was applied from a v1.1+ revision of a hand-made template. */

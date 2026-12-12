@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_14_ferreteria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Taller 14",
-  "description": "Ferretería: señalética industrial, inventario denso y especificaciones claras",
+  "description": "Ferretería: señalética de obra, franjas de seguridad, placas atornilladas e inventario por clave",
   "sector": "ferreteria",
   "aesthetic_tags": [
     "index",
     "ferreteria",
+    "industrial",
     "original"
   ],
   "layout_kind": "index_14",
@@ -29,21 +30,21 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F1F1EA",
+    "color-bg": "#ECEAE3",
     "color-surface": "#FFFFFF",
-    "color-primary": "#252622",
-    "color-accent": "#735110",
-    "color-text": "#252622",
-    "color-muted": "#5A5B54",
-    "color-border": "#CDCEC2",
-    "font-display": "Arial Black, Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "0px"
+    "color-primary": "#1D1E1B",
+    "color-accent": "#F2B705",
+    "color-text": "#1D1E1B",
+    "color-muted": "#5E5F58",
+    "color-border": "#CBC7BA",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "2px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1160px",
-      "columns": 4,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
@@ -98,23 +99,23 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_14_ferreteria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F1F1EA",
+      "color-bg": "#ECEAE3",
       "color-surface": "#FFFFFF",
-      "color-primary": "#252622",
-      "color-accent": "#735110",
-      "color-text": "#252622",
-      "color-muted": "#5A5B54",
-      "color-border": "#CDCEC2",
-      "font-display": "Arial Black, Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "0px"
+      "color-primary": "#1D1E1B",
+      "color-accent": "#F2B705",
+      "color-text": "#1D1E1B",
+      "color-muted": "#5E5F58",
+      "color-border": "#CBC7BA",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "2px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1160px",
-        "columns": 4,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
@@ -169,6 +170,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Por pieza o mayoreo",
+                "body": "Precio especial para obra y talleres."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Asesoría en mostrador",
+                "body": "Trae la pieza y te damos la medida exacta."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Entrega en obra",
+                "body": "Llevamos material pesado a tu domicilio."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -181,7 +225,7 @@
           "type": "text",
           "props": {
             "heading": "Para el trabajo de cada día",
-            "body": ""
+            "body": "Desde un tornillo hasta la herramienta de toda la obra. Te decimos qué medida va, cuánto material necesitas y lo apartamos para que pases por él."
           }
         },
         {
@@ -190,17 +234,36 @@
           "props": {}
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

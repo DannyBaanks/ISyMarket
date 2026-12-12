@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_12_papeleria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Punto & Línea",
-  "description": "Papelería: composición gráfica, módulos de color y catálogo creativo",
+  "description": "Papelería: hoja punteada, figuras de colores, notas adhesivas, cinta washi y tarjetas de índice",
   "sector": "papeleria",
   "aesthetic_tags": [
     "gallery",
     "papeleria",
+    "ludico",
     "original"
   ],
   "layout_kind": "gallery_12",
@@ -29,16 +30,20 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F6F4FF",
+    "color-bg": "#F7F4EC",
     "color-surface": "#FFFFFF",
-    "color-primary": "#30204A",
-    "color-accent": "#6144B1",
-    "color-text": "#30204A",
-    "color-muted": "#6B5B83",
-    "color-border": "#DAD1EA",
-    "font-display": "Arial Black, Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "14px"
+    "color-primary": "#22204A",
+    "color-accent": "#E8553D",
+    "color-blue": "#3A5BD9",
+    "color-yellow": "#F7C844",
+    "color-pink": "#F2A7C3",
+    "color-text": "#22204A",
+    "color-muted": "#6A6788",
+    "color-border": "#E2DCCB",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "font-accent": "\"ISM Fraunces\", Georgia, serif",
+    "radius-card": "6px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +103,22 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_12_papeleria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F6F4FF",
+      "color-bg": "#F7F4EC",
       "color-surface": "#FFFFFF",
-      "color-primary": "#30204A",
-      "color-accent": "#6144B1",
-      "color-text": "#30204A",
-      "color-muted": "#6B5B83",
-      "color-border": "#DAD1EA",
-      "font-display": "Arial Black, Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "14px"
+      "color-primary": "#22204A",
+      "color-accent": "#E8553D",
+      "color-blue": "#3A5BD9",
+      "color-yellow": "#F7C844",
+      "color-pink": "#F2A7C3",
+      "color-text": "#22204A",
+      "color-muted": "#6A6788",
+      "color-border": "#E2DCCB",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "font-accent": "\"ISM Fraunces\", Georgia, serif",
+      "radius-card": "6px"
     },
     "breakpoints": {
       "desktop": {
@@ -169,6 +178,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Papel que aguanta",
+                "body": "Hojas gruesas que no se transparentan."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Envíos con cuidado",
+                "body": "Todo llega protegido y sin doblarse."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Kits armados",
+                "body": "Juntamos lo que necesitas para empezar."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -186,21 +238,40 @@
           "type": "text",
           "props": {
             "heading": "Todo empieza con una línea",
-            "body": ""
+            "body": "Cuadernos, plumas y colores elegidos uno por uno, para que la idea que traes en la cabeza tenga dónde caer."
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

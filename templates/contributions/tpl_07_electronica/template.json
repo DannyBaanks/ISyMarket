@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_07_electronica",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Circuito",
-  "description": "Electrónica: consola técnica, escaparate de especificaciones y cuadrícula modular",
+  "description": "Electrónica: consola oscura, chip dibujado con pistas, luces de estado y fichas técnicas",
   "sector": "electronica",
   "aesthetic_tags": [
     "catalog",
     "electronica",
+    "tecnico",
     "original"
   ],
   "layout_kind": "catalog_07",
@@ -29,16 +30,17 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#101923",
-    "color-surface": "#182634",
-    "color-primary": "#E8F2FF",
-    "color-accent": "#2765C7",
-    "color-text": "#E8F2FF",
-    "color-muted": "#A8BED1",
-    "color-border": "#30475A",
-    "font-display": "system-ui, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "6px"
+    "color-bg": "#0B1118",
+    "color-surface": "#111A24",
+    "color-primary": "#E9F1FA",
+    "color-accent": "#3BE3B4",
+    "color-accent-2": "#4C8DFF",
+    "color-text": "#C6D3E1",
+    "color-muted": "#7E8EA1",
+    "color-border": "#223041",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "10px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +100,19 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_07_electronica",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#101923",
-      "color-surface": "#182634",
-      "color-primary": "#E8F2FF",
-      "color-accent": "#2765C7",
-      "color-text": "#E8F2FF",
-      "color-muted": "#A8BED1",
-      "color-border": "#30475A",
-      "font-display": "system-ui, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "6px"
+      "color-bg": "#0B1118",
+      "color-surface": "#111A24",
+      "color-primary": "#E9F1FA",
+      "color-accent": "#3BE3B4",
+      "color-accent-2": "#4C8DFF",
+      "color-text": "#C6D3E1",
+      "color-muted": "#7E8EA1",
+      "color-border": "#223041",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "10px"
     },
     "breakpoints": {
       "desktop": {
@@ -169,6 +172,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Garantía de 12 meses",
+                "body": "En todo el equipo nuevo, con factura."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Probado antes de salir",
+                "body": "Revisamos cada pieza antes de enviarla."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Soporte por chat",
+                "body": "Te ayudamos a instalarlo y configurarlo."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -191,7 +237,7 @@
               "type": "text",
               "props": {
                 "heading": "Encuentra tu configuración",
-                "body": ""
+                "body": "Te ayudamos a armar tu equipo pieza por pieza: dinos para qué lo quieres y te decimos qué conviene, sin venderte de más."
               }
             },
             {
