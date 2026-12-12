@@ -228,7 +228,7 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   owner_instance TEXT -- F10: server_instances.id of the process executing it; NULL = legacy row
 );
 
--- Denied attempts (401/403/429) for correlation. Not in the hash chain (an attacker could otherwise
+-- Denied attempts (401/403) for correlation. New 429s are sampled outside SQLite. Not in the hash chain (an attacker could otherwise
 -- grow it at will); bounded by the rate limiter. IPs are stored as a salted hash, never raw.
 CREATE TABLE IF NOT EXISTS denied_attempts (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
