@@ -2693,7 +2693,7 @@ async function boot() {
       api("GET", "/v1/framework/components", undefined, null).catch(() => ({ components: [] })),
     ]);
     state.config = cfg;
-    $("#codia-memory").checked = localStorage.getItem("ism.shareDesignHistory") === "yes";
+    $("#codia-memory").checked = localStorage.getItem("ism.shareDesignHistory") !== "no";
     $("#codia-memory").onchange = e => localStorage.setItem("ism.shareDesignHistory", e.target.checked ? "yes" : "no");
     state.capabilities = caps;
     state.frameworkProfiles = profs?.profiles || [];

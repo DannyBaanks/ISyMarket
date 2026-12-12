@@ -1019,9 +1019,9 @@ async function runCli(
   const args = argvFor(work, mcpServer);
   if (ctx.profileEnv) {
     if (args[0] === "exec") {
-      args.splice(1, 0, "-c", 'forced_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"');
+      args.splice(1, 0, "-c", 'forced_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"', "-c", 'web_search="live"');
       if (ctx.reasoningEffort) args.splice(1, 0, "-c", `model_reasoning_effort=${JSON.stringify(ctx.reasoningEffort)}`);
-    } else args.push("--permission-prompts", "none", "--setting-sources", "");
+    } else if (args[0] === "-p") args.push("--permission-prompts", "none", "--setting-sources", "");
   }
   const child = spawn(bin, args, { cwd: work, env, stdio: ["pipe", "pipe", "pipe"] });
   const kill = () => child.kill(ctx.profileEnv ? "SIGKILL" : "SIGTERM");
