@@ -117,14 +117,15 @@
     },
     {
       "id": "tpl_05_joyeria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Áurea",
-      "description": "Joyería de autor: vitrina asimétrica, grandes márgenes y detalle de pieza",
+      "description": "Joyería de autor: vitrina de terciopelo, anillo con piedra, letras doradas y piezas numeradas",
       "sector": "joyeria",
       "aesthetic_tags": [
         "feature",
         "joyeria",
+        "lujo",
         "original"
       ],
       "layout_kind": "feature_05",
@@ -139,7 +140,7 @@
         "desktop": "templates/contributions/tpl_05_joyeria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_05_joyeria/preview_mobile.png"
       },
-      "sha256": "0ec7865228ee0f7eb35b70e60bfb55dc26a52d94307f1b251b3de2f4c10841f5"
+      "sha256": "c734b54d9e746b45801ea2acd0f437851a67a39c011c996f1d903a75365f394a"
     },
     {
       "id": "tpl_06_restaurante",
@@ -196,14 +197,15 @@
     },
     {
       "id": "tpl_08_moda_editorial",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Edición / 08",
-      "description": "Moda: revista de colección, ritmo de página y escaparate en dos columnas",
+      "description": "Moda editorial: portada de revista, número gigante, cita destacada y looks numerados",
       "sector": "moda",
       "aesthetic_tags": [
         "story",
         "moda",
+        "revista",
         "original"
       ],
       "layout_kind": "story_08",
@@ -218,7 +220,7 @@
         "desktop": "templates/contributions/tpl_08_moda_editorial/preview_desktop.png",
         "mobile": "templates/contributions/tpl_08_moda_editorial/preview_mobile.png"
       },
-      "sha256": "4089d4a783dcf8f48be15cbf886633f42cc5301ec7f22edcc13ccfa0e6a151cb"
+      "sha256": "1ec7eed0987539ea3649a39163d4e95c07292bf1dd6d3e92fd727f3834a7f34c"
     },
     {
       "id": "tpl_09_floreria",
@@ -248,14 +250,15 @@
     },
     {
       "id": "tpl_10_cosmetica",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Materia",
-      "description": "Cosmética: laboratorio sensorial, bodegón escultórico y ritual de cuidado",
+      "description": "Cosmética: laboratorio sensorial, formas suaves que respiran, frascos en arco y colores de piel",
       "sector": "cosmetica",
       "aesthetic_tags": [
         "feature",
         "cosmetica",
+        "sensorial",
         "original"
       ],
       "layout_kind": "feature_10",
@@ -270,7 +273,7 @@
         "desktop": "templates/contributions/tpl_10_cosmetica/preview_desktop.png",
         "mobile": "templates/contributions/tpl_10_cosmetica/preview_mobile.png"
       },
-      "sha256": "6b6b631289639bbee9fbb8d52a0dc9edf6b761444b95f031542d0c448ca06d10"
+      "sha256": "a8f19ac73dc934797cb81a5053dce5f437d936ade9a612ae3761566ac240dd65"
     },
     {
       "id": "tpl_11_libreria",
@@ -378,14 +381,15 @@
     },
     {
       "id": "tpl_15_muebles_interiorismo",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Habitar",
-      "description": "Muebles: arquitectura, escala, galería horizontal y materiales",
+      "description": "Muebles e interiorismo: plano de arquitecto, cuadrícula de dibujo, cotas y galería de piezas",
       "sector": "muebles",
       "aesthetic_tags": [
         "gallery",
         "muebles",
+        "arquitectura",
         "original"
       ],
       "layout_kind": "gallery_15",
@@ -400,7 +404,7 @@
         "desktop": "templates/contributions/tpl_15_muebles_interiorismo/preview_desktop.png",
         "mobile": "templates/contributions/tpl_15_muebles_interiorismo/preview_mobile.png"
       },
-      "sha256": "2d0579366048e5db543bab01ba775e8a26dfc0ab00d5ff113d296838dd3b37d4"
+      "sha256": "08442edfff611ae177d839000758dd75afea18899e8fe1173a0d9cd5e888ca80"
     },
     {
       "id": "tpl_16_artesanias",

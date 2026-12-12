@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_10_cosmetica",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Materia",
-  "description": "Cosmética: laboratorio sensorial, bodegón escultórico y ritual de cuidado",
+  "description": "Cosmética: laboratorio sensorial, formas suaves que respiran, frascos en arco y colores de piel",
   "sector": "cosmetica",
   "aesthetic_tags": [
     "feature",
     "cosmetica",
+    "sensorial",
     "original"
   ],
   "layout_kind": "feature_10",
@@ -29,16 +30,19 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F5E8E2",
-    "color-surface": "#EAD4C9",
-    "color-primary": "#412F36",
-    "color-accent": "#844C5C",
-    "color-text": "#412F36",
-    "color-muted": "#725A61",
-    "color-border": "#DEC0B9",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "24px"
+    "color-bg": "#F6ECE6",
+    "color-surface": "#FFF8F4",
+    "color-primary": "#3B2530",
+    "color-accent": "#B5566E",
+    "color-text": "#3B2530",
+    "color-muted": "#7A6068",
+    "color-border": "#EBD3CB",
+    "color-blush": "#F2C6C2",
+    "color-sage": "#C9D6C0",
+    "color-lilac": "#DCCDEB",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "28px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +102,21 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_10_cosmetica",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F5E8E2",
-      "color-surface": "#EAD4C9",
-      "color-primary": "#412F36",
-      "color-accent": "#844C5C",
-      "color-text": "#412F36",
-      "color-muted": "#725A61",
-      "color-border": "#DEC0B9",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "24px"
+      "color-bg": "#F6ECE6",
+      "color-surface": "#FFF8F4",
+      "color-primary": "#3B2530",
+      "color-accent": "#B5566E",
+      "color-text": "#3B2530",
+      "color-muted": "#7A6068",
+      "color-border": "#EBD3CB",
+      "color-blush": "#F2C6C2",
+      "color-sage": "#C9D6C0",
+      "color-lilac": "#DCCDEB",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "28px"
     },
     "breakpoints": {
       "desktop": {
@@ -151,7 +158,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "RITUALES DE CUIDADO",
+            "eyebrow": "LABORATORIO DE CUIDADO",
             "title": "Materia",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +174,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Ingredientes a la vista",
+                "body": "Cada etiqueta dice qué lleva y para qué sirve."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Envase rellenable",
+                "body": "Regresa el frasco y te damos descuento en el siguiente."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Rutina a tu medida",
+                "body": "Cuéntanos tu tipo de piel y te sugerimos por dónde empezar."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "feature_main",
@@ -186,21 +236,40 @@
           "type": "text",
           "props": {
             "heading": "Cuida con intención",
-            "body": ""
+            "body": "Formulamos en lotes pequeños, con ingredientes que puedes leer y entender. Un ritual corto, hecho para la piel de todos los días."
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {
