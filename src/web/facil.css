@@ -565,6 +565,15 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
   word-break: break-all;
   color: var(--ink);
 }
+.publish-confirm-list {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.publish-confirm-list li { min-width: 0; }
 
 /* ---------- Buttons ---------- */
 .btn-primary, .btn-secondary, .btn-danger, .btn-wa {
@@ -1137,6 +1146,9 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 }
 
 @media (max-width: 380px) {
+  .card-box[role="dialog"] { min-width: 0; padding: 14px 12px; }
+  .card-box[role="dialog"] .upload-actions { align-items: stretch; }
+  .card-box[role="dialog"] .upload-actions > button { min-width: 0; white-space: normal; }
   .step-footer button { font-size: 13px; padding: 8px; }
   #prev-btn { padding-inline: 10px; }
   .off-row { flex-wrap: wrap; }

@@ -5,6 +5,8 @@ import { renderMarkdown } from "/studio_md.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+// Pages injects this marker from its static demo shim before the Studio module loads.
+const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -322,6 +324,12 @@ async function refreshBackends() {
     state.backends = [];
   }
   renderBackends();
+  renderMessages();
+}
+
+// A signed-in operator may have access to additional backends.
+function studioUnavailable() {
+  return isPagesDemo || (state.account?.token ? !state.backends.length : state.config.studio_available === false);
 }
 
 function renderBackends() {
@@ -565,19 +573,23 @@ function renderMessages(forceScroll = false) {
   pendingMessagesRender = false;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const thread = state.activeSiteId ? (state.threads[state.activeSiteId] || []) : [];
+  const agentUnavailable = studioUnavailable();
+  const composerWrap = $(".composer-wrap");
+  if (composerWrap) composerWrap.hidden = agentUnavailable;
   box.replaceChildren();
   // The composer is the primary action on a first run; only then does it get the emphasis border.
   const composer = $("#composer");
   if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
   if (!thread.length) {
-    const facilHref = state.activeSiteId ? `/facil?site=${encodeURIComponent(state.activeSiteId)}` : "/facil";
+    const facilBase = isPagesDemo ? "./facil.html" : "/facil";
+    const facilHref = state.activeSiteId ? `${facilBase}?site=${encodeURIComponent(state.activeSiteId)}` : facilBase;
     box.append(h("div", { class: "welcome" },
       h("h1", {}, "¿Qué tienda vamos a construir hoy?"),
-      h("p", { class: "welcome-sub" },
-        "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo.",
-      ),
-      h("div", { class: "examples", role: "group", "aria-label": "Ejemplos de tienda para empezar" },
+      h("p", { class: "welcome-sub" }, agentUnavailable
+        ? "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
+        : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
+      ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": "Ejemplos de tienda para empezar" },
         ...STARTERS.map((st) =>
           h("button", {
             type: "button",
@@ -595,11 +607,11 @@ function renderMessages(forceScroll = false) {
             h("span", { class: "starter-go" }, "Empezar"),
           ),
         ),
-      ),
+      )] : []),
       h("p", { class: "welcome-alt" },
-        "¿Prefieres no conversar? El ",
+        agentUnavailable ? "Continúa en " : "¿Prefieres no conversar? El ",
         h("a", { href: facilHref }, "Modo Fácil"),
-        " arma la tienda en 4 pasos con fotos, productos, WhatsApp y un código QR para imprimir.",
+        agentUnavailable ? " para completar tu tienda." : " arma la tienda en 4 pasos con fotos, productos, WhatsApp y un código QR para imprimir.",
       ),
     ));
     return;

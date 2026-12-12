@@ -9,15 +9,13 @@ la pantalla lo indica. El cobro real que hicimos con Pey está documentado en el
 Abre **https://dannybaanks.github.io/ISyMarket/**. Corre por completo en tu navegador, con datos
 de prueba guardados en tu propio navegador.
 
-1. **Portada** (`/`): qué es ISyMarket y cómo cobra sin custodiar fondos.
-2. **Modo Fácil** (`facil.html`): arma una tienda en cuatro pasos. Cambia el nombre, el estilo o
-   un precio y mira la vista previa de celular actualizarse en vivo.
-3. **Studio** (`studio.html`): pide un cambio a CoDIA en español, por ejemplo «cambia el título a
-   Tacos de la Esquina». CoDIA propone y tú apruebas.
-4. **Tienda publicada** (`s/tacos-lupe/`): la tienda de ejemplo «Tacos Doña Lupe».
-5. **Cobro CoDi simulado** (`tienda.html?slug=tacos-lupe`): agrega productos, haz el pedido y
-   aparece el QR CoDi. Pulsa **Simular pago (modo prueba)**: el pedido cambia a **Pagado** y se genera el recibo.
-6. **Aviso de privacidad** (`privacidad.html`).
+Usa datos ficticios. Para probar el cobro usa solo el botón de simulación y deja cerrada la app del banco.
+
+1. Abre [Tacos Doña Lupe](https://dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe). Agrega un taco al pastor de $25, pulsa **Pedir y pagar**, elige CoDi y luego **Simular pago (modo prueba)**. Descarga el comprobante de prueba.
+2. Vuelve a la portada del mismo navegador y abre **Mi negocio**. Busca los $25 en el total simulado. El total real sigue en cero.
+3. En **Mi clientela** agrega a Rosa. En **Caja y pedidos** agrega dos tacos de $25 y anota la venta a Rosa. Vuelve a la libreta. Elige **Cobrar**, escribe $20 y simula el abono. Ahora debe $30.
+4. Para crear una tienda, usa [Modo Fácil](https://dannybaanks.github.io/ISyMarket/facil.html). Prueba un cambio de precio y revisa la vista previa. Las tiendas creadas aquí quedan en este navegador. El chat de Studio requiere un servidor con agente disponible.
+5. Consulta el [aviso de privacidad](https://dannybaanks.github.io/ISyMarket/privacidad.html).
 
 ## 2. Servidor local (10 minutos)
 
@@ -32,9 +30,9 @@ ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run sr
 ```
 
 Abre `http://127.0.0.1:8787`. En la barra superior verás el aviso **MODO FIXTURE** (cobros
-simulados) y el botón **Nueva cuenta**.
+simulados) y el botón **Crear cuenta de demostración**.
 
-1. Pulsa **Nueva cuenta** para crear un comerciante de prueba.
+1. Pulsa **Crear cuenta de demostración** para crear un comerciante de prueba.
 2. Entra a **Modo Fácil** (`/facil`), llena los cuatro pasos y **publica** la tienda.
 3. Habilita el cobro simulado para el dueño de la tienda. Modo Fácil puede crear una cuenta
    distinta de la seleccionada en la portada. Desde otra terminal en el repositorio, consulta
@@ -51,14 +49,14 @@ simulados) y el botón **Nueva cuenta**.
    PEY_ACCOUNT_OWNER_HANDLE=USUARIO_DE_TU_TIENDA ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run src/api/main.ts
    ```
 
-   Abre la tienda publicada desde el panel y haz un pedido como cliente. Aparece el QR CoDi.
+   Abre la tienda publicada desde el panel y haz un pedido como cliente. Si hay inventario controlado, propón un tiempo desde Caja y acéptalo como comprador antes de solicitar el QR CoDi.
 4. Simula el pago. En el panel **Mi negocio**, el pedido pasa a **Pagado** sin que lo marques tú:
    el servidor recibe el aviso de pago simulado, lo verifica igual que lo haría con Pey y emite el
    recibo.
 5. En **Caja**, cobra una venta de mostrador con QR.
 6. En **Mi clientela**, agrega una clienta, anótale un pedido fiado, revisa su saldo y registra un
    abono: el abono es un cobro CoDi y el saldo baja solo cuando ese cobro se confirma.
-7. En **Studio** (`/studio`), pide un cambio a CoDIA y apruébalo. En el panel del sitio puedes
+7. Si configuraste un agente según `docs/DEPLOY.md`, prueba un cambio en **Studio** (`/studio`) y apruébalo. En el panel del sitio puedes
    ver sus versiones y volver a una anterior.
 
 Pruebas automatizadas y tipos:

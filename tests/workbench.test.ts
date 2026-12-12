@@ -53,6 +53,16 @@ test("AgyBackend: parses account:model spec and stream-json MCP events", () => {
   })).toEqual([{ kind: "text", data: { text: "Listo, tienda actualizada.", final: true }, final: "Listo, tienda actualizada." }]);
 });
 
+test("config only advertises Studio to visitors when a public backend is enabled", async () => {
+  for (const backends of [[], [new CodexBackend()], [new FixtureBackend()]]) {
+    const h = harness(undefined, { workbench: cfg(backends) });
+    try {
+      const config = await h.anon.call("GET", "/v1/config");
+      expect(config.json.studio_available).toBe(backends[0]?.id === "fixture");
+    } finally { h.db.close(); }
+  }
+});
+
 test("disabled by default: no backends, 503", async () => {
   const h = harness();
   const s = await store(h);

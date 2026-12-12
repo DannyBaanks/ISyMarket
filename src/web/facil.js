@@ -35,6 +35,12 @@ const FACIL_GUIDE_KEY = "ism.facil.guide.v1";
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const isSafePublishedUrl = (url) => /^https?:\/\//i.test(String(url || ""));
+function publishedStoreUrl(slug) {
+  if (state.config.browser_demo && typeof window.isymarketDemoStoreUrl === "function") {
+    return window.isymarketDemoStoreUrl(slug);
+  }
+  return `${location.origin}/s/${slug}/`;
+}
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -661,7 +667,7 @@ async function publishStoreNow() {
     const slug = res?.site?.slug || state.slug;
     state.slug = slug;
     state.published = true;
-    state.publishedUrl = `${location.origin}/s/${slug}/`;
+    state.publishedUrl = publishedStoreUrl(slug);
     saveLocalState();
     setSaveStatus("saved", "Publicada");
     renderAll();
@@ -1784,7 +1790,7 @@ function renderStep4() {
     ? h("div", { class: "published-box", id: "published-card" },
         h("h2", {}, state.config.browser_demo ? "Tu tienda de prueba está lista" : "¡Tu página ya está lista y en línea!"),
         h("p", { class: "field-help" }, state.config.browser_demo
-          ? "La tienda y el enlace solo funcionan en este navegador."
+          ? "Esta tienda de prueba se guarda solo en este navegador. El enlace abre aquí; no se puede compartir con otras personas o dispositivos."
           : "Compártela con tus clientes por WhatsApp o imprime este código QR para pegarlo en tu mostrador."),
         h("div", { class: "url-box" }, state.publishedUrl),
         h("div", { class: "qr-wrap" },
@@ -1797,9 +1803,9 @@ function renderStep4() {
           h("div", { class: "share-actions" },
             !state.config.browser_demo && h("a", { class: "btn-wa", href: buildWhatsAppShareUrl(d.name, state.publishedUrl), target: "_blank", rel: "noopener noreferrer" }, "Compartir por WhatsApp"),
             !state.config.browser_demo && h("button", { type: "button", class: "btn-primary", onclick: () => downloadPrintableQrPoster(d.name, state.publishedUrl) }, "Descargar QR para imprimir"),
-            h("a", { class: "btn-secondary", href: state.publishedUrl, target: "_blank", rel: "noopener noreferrer" }, "Abrir mi página"),
+            h("a", { class: "btn-secondary", href: state.publishedUrl, target: "_blank", rel: "noopener noreferrer" }, state.config.browser_demo ? "Abrir aquí" : "Abrir mi página"),
             state.slug ? h("a", { class: "btn-secondary", href: `/tienda/${state.slug}`, target: "_blank", rel: "noopener noreferrer" }, "Ver checkout CoDi / Pey") : null,
-            h("button", {
+            !state.config.browser_demo && h("button", {
               type: "button",
               class: "btn-secondary",
               onclick: async () => {
@@ -1932,10 +1938,14 @@ function renderStep4() {
 
     state.publishConfirmOpen ? h("div", { class: "card-box", role: "dialog", "aria-modal": "true", "aria-labelledby": "publish-confirm-title" },
       h("h2", { id: "publish-confirm-title" }, "Confirma la publicación"),
-      h("p", {}, "Se hará pública esta información:"),
-      h("ul", {},
+      h("p", {}, state.config.browser_demo
+        ? "Esta tienda de prueba se guardará solo en este navegador. No tendrá un enlace público para compartir."
+        : "Se hará pública esta información:"),
+      h("ul", { class: "publish-confirm-list" },
         h("li", {}, `Negocio: ${d.name || "Sin nombre"}`),
-        h("li", {}, `URL: ${state.publishedUrl || `${location.origin}/s/${slugifyStoreName(d.name || "mi-tienda")}/`}`),
+        h("li", {}, state.config.browser_demo
+          ? "Disponible en esta sesión después de publicar"
+          : `URL: ${state.publishedUrl || publishedStoreUrl(slugifyStoreName(d.name || "mi-tienda"))}`),
         h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`),
         h("li", {}, `Cuenta destino CoDi/Pey (privada, 0% custodia): ${!validateClabe(state.payoutInput.clabe).empty && validateClabe(state.payoutInput.clabe).valid ? `CLABE ••••${validateClabe(state.payoutInput.clabe).last4}` : state.payoutSummary?.configured ? (state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`) : "Pendiente (pedidos por WhatsApp)"}`),
       ),
@@ -2440,7 +2450,7 @@ async function hydrateExistingSite(siteId) {
     state.siteId = s.id;
     state.slug = s.slug;
     state.published = s.status === "PUBLISHED";
-    if (state.published) state.publishedUrl = `${location.origin}/s/${s.slug}/`;
+    if (state.published) state.publishedUrl = publishedStoreUrl(s.slug);
     const sp = s.spec || {};
     state.draft = {
       ...state.draft,
@@ -2506,6 +2516,12 @@ async function boot() {
   try {
     state.config = await api("GET", "/v1/config", undefined, null);
   } catch {}
+
+  // Pages storefronts are backed by this browser's local demo data, so rebuild
+  // any saved URL using the shim route rather than the production /s/ route.
+  if (state.config.browser_demo && state.published && state.slug) {
+    state.publishedUrl = publishedStoreUrl(state.slug);
+  }
 
   if (state.siteId && state.account?.token) {
     await hydrateExistingSite(state.siteId);

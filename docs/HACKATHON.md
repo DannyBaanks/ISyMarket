@@ -1,6 +1,6 @@
 # Hackatón México 2026 — estado y realineación
 
-Fechas (CDMX): postulación **10 dic 23:59** · entrega **12 dic 23:59** · resultados **14 dic**. Actualizado: 3 dic 2026.
+Según las [reglas oficiales, §§5, 10 y 11](https://hackatonmexico.com/reglas), postulación y entrega cierran el **15 de diciembre de 2026 a las 23:59 CDMX**. Resultados el **19 de diciembre**. Mantener la versión enviada disponible y estable hasta entonces.
 
 ## Tesis de producto (ISyMarket × Pey)
 - **Nombre de presentación:** **ISyMarket** (no sugiere afiliación oficial con Pey ni con Banxico, §6.8).
@@ -24,11 +24,11 @@ Fechas (CDMX): postulación **10 dic 23:59** · entrega **12 dic 23:59** · resu
 
 ## Requisitos obligatorios (acciones humanas)
 - [ ] Integrante adulto como Integradora con cuenta en `pey.build` — HUMANO
-- [ ] **Solicitar acceso productivo pey ya** (persona moral o física con actividad empresarial, CLABE a su nombre) — HUMANO, ruta crítica
+- [ ] Comprobar que la cuenta propia tenga acceso productivo vigente para la demostración.
 - [ ] Consulta a `legal@pey.mx`: autorización §5.4 de los términos del API (plataforma cuyos proveedores cobran en cuentas propias) (§7.7). Sin ella, sólo la Integradora puede cobrar — HUMANO
 - [x] Código para generar mensajes de cobro CoDi (QR y push) y reaccionar al webhook — verificado en fixture
 - [x] Ejecutar cobro real con credenciales reales — **HECHO el 2026-12-07** con la cuenta demo del operador: $0.01 MXN, confirmados por webhook firmado y transacción verificada (`evidence/golive_20261207/`). Cobrar a nombre de comercios de terceros sigue pendiente de alta productiva y autorización §5.4 — HUMANO
-- [ ] Postular el proyecto antes del 10 dic con integrantes vinculados (§4.3, §5.4) — HUMANO
+- [ ] Verificar postulación, integrantes vinculados y acuse de entrega antes del cierre (§§4, 5 y 10).
 
 ## Entregables (§10.1)
 - [ ] Nombre + descripción ≤500 palabras, explicando el uso del API de pey
