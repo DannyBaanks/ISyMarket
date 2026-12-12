@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   exit_code    INTEGER,
   detail       TEXT NOT NULL DEFAULT '',
   started_at   TEXT NOT NULL,
-  ended_at     TEXT
+  ended_at     TEXT,
+  owner_instance TEXT -- F10: server_instances.id of the process executing it; NULL = legacy row
 );
 
 -- Denied attempts (401/403/429) for correlation. Not in the hash chain (an attacker could otherwise
@@ -402,7 +403,14 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
   tool_calls  INTEGER NOT NULL DEFAULT 0,
   result      TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  owner_instance TEXT -- F10: see worker_runs.owner_instance
+);
+CREATE TABLE IF NOT EXISTS server_instances (
+  id           TEXT PRIMARY KEY,
+  pid          INTEGER NOT NULL,
+  started_at   INTEGER NOT NULL,
+  heartbeat_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, created_at);
 CREATE TABLE IF NOT EXISTS agent_events (
@@ -901,6 +909,11 @@ function migrate(db: DB) {
     db.exec("ALTER TABLE payout_accounts ADD COLUMN ownership_proof TEXT");
     // ACTIVE was previously mistaken for ownership. Legacy flags have no KYC-bound proof.
     db.exec("UPDATE payout_accounts SET owner_verified = 0");
+  }
+  // F10: owner process of RUNNING work. Legacy rows stay NULL and are treated as orphaned, exactly as before.
+  for (const t of ["worker_runs", "agent_sessions"]) {
+    const tc = (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as Array<{ name: string }>).map((c) => c.name);
+    if (tc.length && !tc.includes("owner_instance")) db.exec(`ALTER TABLE ${t} ADD COLUMN owner_instance TEXT`);
   }
   const siteCols = (db.query("SELECT name FROM pragma_table_info('sites')").all() as Array<{ name: string }>).map((c) => c.name);
   if (siteCols.length && !siteCols.includes("published_version_id")) db.exec("ALTER TABLE sites ADD COLUMN published_version_id TEXT REFERENCES site_versions(id)");

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
 import { createApp, MAX_REQUEST_BODY_BYTES, parseFrameAncestors } from "./server";
 import { reapOrphanRuns } from "../worker/runs";
+import { heartbeatInstance, INSTANCE_HEARTBEAT_MS, registerInstance } from "../core/instance";
 import { sandboxAvailable } from "../worker/sandbox";
 import { builderHealthy, builderSocket } from "../commerce/build";
 import { hostingFromEnv } from "../commerce/hosting";
@@ -36,6 +37,8 @@ const payments: PaymentsConfig = {
   qrExpirationS: Math.max(360, Number(process.env.PEY_QR_EXPIRATION_S ?? 900)),
 };
 pinPaymentsMode(db, mode);
+// F10: register this process before reaping, so its liveness is visible to other processes on the same database.
+registerInstance(db);
 const orphans = reapOrphanRuns(db);
 if (orphans) console.error(`closed ${orphans} worker run(s) orphaned by a previous crash`);
 
@@ -57,6 +60,17 @@ if (orphanSessions) console.error(`closed ${orphanSessions} agent session(s) lef
 const sweepProposals = () => { try { const n = expireDueProposals(db); if (n) console.error(`expired ${n} inventory proposal(s)`); } catch (e) { console.error("inventory proposal sweep failed:", e); } };
 sweepProposals();
 setInterval(sweepProposals, 10 * 60_000).unref();
+// F10: heartbeat, then close work whose owner stopped beating (a crashed sibling process). Never keeps the process alive.
+setInterval(() => {
+  try {
+    heartbeatInstance(db);
+    const r = reapOrphanRuns(db);
+    const ss = reapOrphanSessions(db);
+    if (r || ss) console.error(`closed ${r} run(s) and ${ss} session(s) owned by a process that stopped heartbeating`);
+  } catch (e) {
+    console.error("instance heartbeat failed:", e);
+  }
+}, INSTANCE_HEARTBEAT_MS).unref();
 if (workbench.backends.some((b) => b.operatorOnly) && !["127.0.0.1", "localhost", "::1"].includes(hostname))
   throw new Error("operator-only agent backends (codex, claude-code, agy) run on loopback only: set HOST=127.0.0.1");
 // Behind Caddy/nginx every request comes from the proxy: without this, one client's failed logins

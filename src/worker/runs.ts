@@ -6,6 +6,7 @@
 //   - nothing in a task, a delivery, a message or a model output can create or widen a grant.
 // Every run leaves a receipt bound to grant, contract, provider, user and token, in the audit chain.
 
+import { DEAD_OWNER_SQL, deadOwnerArgs, INSTANCE_ID, type ReapOptions } from "../core/instance";
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -93,8 +94,8 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     if (busy.n > 0) throw conflict("a run under this grant is already in progress", "BUSY");
     const id = newId("run");
     db.query(
-      "INSERT INTO worker_runs (id, grant_id, contract_id, provider_id, started_by, via_token_id, status, input_sha256, started_at) VALUES (?,?,?,?,?,?, 'RUNNING', ?, ?)",
-    ).run(id, grantId, contractId, g.provider_id!, p.userId, p.tokenId, sha256Hex(input), nowIso());
+      "INSERT INTO worker_runs (id, grant_id, contract_id, provider_id, started_by, via_token_id, status, input_sha256, started_at, owner_instance) VALUES (?,?,?,?,?,?, 'RUNNING', ?, ?, ?)",
+    ).run(id, grantId, contractId, g.provider_id!, p.userId, p.tokenId, sha256Hex(input), nowIso(), INSTANCE_ID);
     appendEvent(db, { actor: p.userId, type: "worker.run_started", entity: "contract", entityId: contractId, data: { run_id: id, grant_id: grantId, operation } });
     return { runId: id, limits: JSON.parse(g.limits!) as Limits, providerId: g.provider_id! };
   }).immediate();
@@ -170,9 +171,12 @@ export function getRun(db: DB, p: Principal, runId: string) {
   return r;
 }
 
-/** Runs left RUNNING by a crashed process are closed on startup; their sandboxes died with the parent. */
-export function reapOrphanRuns(db: DB) {
-  const rows = db.query("SELECT id, contract_id FROM worker_runs WHERE status = 'RUNNING'").all() as Array<{ id: string; contract_id: string }>;
+/**
+ * Runs left RUNNING by a dead process are closed; their sandboxes died with the parent. F10: a run owned by a live
+ * instance (another process on the same database, or this one) is left alone.
+ */
+export function reapOrphanRuns(db: DB, o: ReapOptions = {}) {
+  const rows = db.query(`SELECT id, contract_id FROM worker_runs WHERE status = 'RUNNING' AND ${DEAD_OWNER_SQL}`).all(...deadOwnerArgs(o)) as Array<{ id: string; contract_id: string }>;
   for (const r of rows) {
     db.transaction(() => {
       db.query("UPDATE worker_runs SET status = 'FAILED', detail = 'orphaned: server restarted', ended_at = ? WHERE id = ? AND status = 'RUNNING'").run(nowIso(), r.id);

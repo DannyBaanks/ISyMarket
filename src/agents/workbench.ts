@@ -1,3 +1,4 @@
+import { DEAD_OWNER_SQL, deadOwnerArgs, INSTANCE_ID, type ReapOptions } from "../core/instance";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1402,7 +1403,7 @@ export function startSession(db: DB, p: Principal, cfg: WorkbenchConfig | undefi
       maxMediaObjects: 3,
       ttlS: TOKEN_TTL_S,
     });
-    db.query("INSERT INTO agent_sessions (id, site_id, user_id, backend, model, task, status, token_id, created_at) VALUES (?,?,?,?,?,?,'RUNNING',?,?)").run(id, siteId, p.userId, backend.id, chosenModel, task, t.id, nowIso());
+    db.query("INSERT INTO agent_sessions (id, site_id, user_id, backend, model, task, status, token_id, created_at, owner_instance) VALUES (?,?,?,?,?,?,'RUNNING',?,?,?)").run(id, siteId, p.userId, backend.id, chosenModel, task, t.id, nowIso(), INSTANCE_ID);
     appendEvent(db, { actor: p.userId, type: "agent.session_started", entity: "site", entityId: siteId, data: { session_id: id, backend: backend.id, model: chosenModel, token_id: t.id } });
     return t;
   }).immediate();
@@ -1503,9 +1504,10 @@ export function cancelSession(db: DB, p: Principal, id: string) {
 }
 
 /** At start-up: sessions left RUNNING by a previous process are closed and their tokens revoked. */
-export function reapOrphanSessions(db: DB) {
+export function reapOrphanSessions(db: DB, o: ReapOptions = {}) {
   return db.transaction(() => {
-    const rows = db.query("SELECT id, token_id FROM agent_sessions WHERE status = 'RUNNING'").all() as Array<{ id: string; token_id: string | null }>;
+    // F10: only sessions whose owner process is gone. A live owner keeps its session and its token.
+    const rows = db.query(`SELECT id, token_id FROM agent_sessions WHERE status = 'RUNNING' AND ${DEAD_OWNER_SQL}`).all(...deadOwnerArgs(o)) as Array<{ id: string; token_id: string | null }>;
     for (const r of rows) {
       if (r.token_id) db.query("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(nowIso(), r.token_id);
       db.query("UPDATE agent_sessions SET status = 'INTERRUPTED', finished_at = ? WHERE id = ?").run(nowIso(), r.id);
