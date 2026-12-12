@@ -209,17 +209,18 @@ describe("S15 logs", () => {
     const e = env();
     await activeContract(e.h);
     const db = e.h.db;
-    const head = (await e.h.anon.call("GET", "/v1/audit/verify")).json;
+    const reader = await e.h.user("auditreader");
+    const head = (await reader.call("GET", "/v1/audit/verify")).json;
     expect(head.ok).toBe(true);
     db.exec("DROP TRIGGER events_no_delete");
     const last = (db.query("SELECT MAX(seq) AS m FROM events").get() as any).m;
     db.query("DELETE FROM events WHERE seq = ?").run(last);
-    const after = (await e.h.anon.call("GET", "/v1/audit/verify")).json;
+    const after = (await reader.call("GET", "/v1/audit/verify")).json;
     // The chain still verifies: only a head anchored elsewhere (count + hash) reveals the truncation.
     expect(after.ok).toBe(true);
     expect(after.count).toBe(head.count - 1);
     expect(after.head).not.toBe(head.head);
     db.query("DELETE FROM events WHERE seq = ?").run(2);
-    expect((await e.h.anon.call("GET", "/v1/audit/verify")).json.ok).toBe(false);
+    expect((await reader.call("GET", "/v1/audit/verify")).json.ok).toBe(false);
   });
 });

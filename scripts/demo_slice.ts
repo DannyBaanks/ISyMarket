@@ -45,7 +45,7 @@ try {
   if (active.status !== "ACTIVE") throw new Error("contract not active");
   const d = await call("deliverable submitted", "POST", `/v1/contracts/${c.id}/deliveries`, ana.token, { content: "Luna, tu café de la mañana…", filename: "letra.txt" });
   const final = await call("buyer accepts", "POST", `/v1/deliveries/${d.delivery_id}/decision`, buyer.token, { decision: "ACCEPT", terms_hash: v1.terms_hash });
-  const chain = await call("audit chain verified", "GET", "/v1/audit/verify");
+  const chain = await call("audit chain verified", "GET", "/v1/audit/verify", buyer.token);
   if (!chain.ok || !verifyChain(db).ok) throw new Error("audit chain broken");
 
   const evidence = {

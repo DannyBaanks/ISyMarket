@@ -73,7 +73,7 @@ Append-only. Lo más nuevo al final.
 - F01 (alta): `devSignup=false` no bloqueaba el registro. `RegExp.source` escapa las barras (`^\/v1\/users$`), así que la comparación con `"^/v1/users$"` nunca era cierta. Venía de la fase 1; la evidencia negativa está en `evidence/security/2026-12-02/F01_signup_gate_bypass_baseline.json`.
 - F04: idempotencia de tipo consultar-luego-ejecutar; con handlers asíncronos (cobro) podía ejecutarse dos veces. Ahora la clave se reserva en la base antes de ejecutar.
 - F05: el Dockerfile no instalaba dependencias. Era inocuo sin dependencias de producción y fatal con el SDK de MCP.
-- Abiertos: F07 (truncado de cola sin ancla externa), F08 (`/v1/audit/verify` público), F09 (lecturas HTTP de contratos/pagos sin `market:read`), F10 (cancelación de runs sólo en el proceso dueño).
+- Abiertos: F07 (truncado de cola sin ancla externa), F09 (lecturas HTTP de contratos/pagos sin `market:read`), F10 (cancelación de runs sólo en el proceso dueño).
 
 **Fallos propios durante el trabajo**
 - La prueba XSS no encontraba tarjetas: el mercado sólo lista encargos OPEN y el mío estaba adjudicado. Se añadió un segundo encargo abierto (fallo del script, no de la app).
