@@ -79,3 +79,7 @@ scripts/security_evidence.sh evidence/security/<fecha>
 
 Respaldo: `scripts/backup_restore_check.ts` documenta y prueba el respaldo en caliente de SQLite;
 el respaldo fuera del host sigue NOT_DEMONSTRATED.
+
+### Agy en el Taller
+
+El backend opcional requiere un operador autorizado, escucha local y una versión de Antigravity CLI compatible con `--settings` y los [permisos de herramientas](https://antigravity.google/docs/cli-permissions/). La sesión solicita aislamiento, permite las herramientas del servidor MCP `isymarket` y deniega comandos, archivos y navegación. Si el CLI informa un intento de comando o de llamada a otro servidor, la sesión falla con `TOOL_FORBIDDEN` y se revoca la delegación. Mantén el backend desactivado si la instalación no aplica estas reglas.
