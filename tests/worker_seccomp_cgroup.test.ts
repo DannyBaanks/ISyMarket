@@ -75,7 +75,7 @@ describe("seccomp filter", () => {
 
   test("the fixed operations and python still work under the filter", async () => {
     const r = await runSandboxed(sandboxArgv(L, ["/usr/bin/sort", "--parallel=1"]), new TextEncoder().encode("b\na\n"), L);
-    expect(r.status).toBe("SUCCEEDED");
+    expect(`${r.status} ${r.stderrTail}`).toBe("SUCCEEDED ");
     expect(out(r)).toBe("a\nb\n");
     // Same program with and without the filter must give the same result (the filter must not be what breaks it).
     const code = "import json, hashlib; print(json.dumps({'h': hashlib.sha256(b'x').hexdigest()[:8]}))";
