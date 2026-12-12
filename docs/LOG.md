@@ -318,3 +318,18 @@ vivieron solo en variables de entorno fuera del repo.
 **Limitaciones**
 - Una base es un host: varios hosts siguen necesitando un almacén en red para los límites.
 - Abiertos: F07 (ancla externa del hash de auditoría) y seccomp/cgroups para el worker.
+
+**Cerrado después (mismo día, CI del PR #30)**
+- CI falló en la prueba de dos procesos de F12. Se reprodujo en local y tenía tres causas:
+  - `openDb` fijaba `busy_timeout` después de `PRAGMA journal_mode = WAL`, así que dos aperturas simultáneas daban `SQLITE_BUSY_RECOVERY` (1 de 30).
+  - `migrate` hacía `DROP INDEX order_payment_one_open` en cada arranque. Eso exigía el lock de escritura y abría una ventana sin el índice único de pagos abiertos hasta que SCHEMA lo recreaba.
+  - Con fsync bajo carga, 400 commits FULL tardaban 20 s y el otro proceso agotaba sus 5 s de espera.
+- Arreglos:
+  - `busy_timeout` va primero.
+  - El índice solo se borra si tiene la definición vieja (con CONFIRMED).
+  - El limitador usa una conexión propia con `synchronous = NORMAL` y 250 ms de espera.
+  - Ante `SQLITE_BUSY`, el limitador cuenta en local (límite por proceso), nunca da 500 ni deja de limitar.
+- Verificado:
+  - 100 rondas de dos procesos × 400 con carga 8: 0 fallos y el conteo exacto (`filas + fallbacks = 800`).
+  - Controles negativos: abrir la base con el `db.ts` anterior mientras otro proceso retiene el lock falla a los 5 s; sin pasar la base al limitador, fallan las pruebas de presupuesto compartido.
+  - Suite: 336 pass, 0 fail.

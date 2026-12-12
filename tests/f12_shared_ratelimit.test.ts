@@ -56,11 +56,48 @@ describe("F12 shared rate limits", () => {
     const f = dbFile();
     openDb(f).close();
     const N = 400;
-    const run = () => Bun.spawn(["bun", join(import.meta.dir, "fixtures/f12_hammer.ts"), f, String(N)], { stdout: "ignore", stderr: "pipe" });
+    const run = () => Bun.spawn(["bun", join(import.meta.dir, "fixtures/f12_hammer.ts"), f, String(N)], { stdout: "pipe", stderr: "pipe" });
     const ps = [run(), run()];
     const codes = await Promise.all(ps.map((p) => p.exited));
-    expect(codes).toEqual([0, 0]);
+    const errs = await Promise.all(ps.map((p) => new Response(p.stderr).text()));
+    expect({ codes, errs }).toEqual({ codes: [0, 0], errs: ["", ""] });
+    const fallbacks = (await Promise.all(ps.map((p) => new Response(p.stdout).text()))).reduce((a, t) => a + Number(t.trim()), 0);
     const row = openDb(f).query("SELECT n FROM rate_buckets WHERE k = ?").get("authFail\n203.0.113.9") as { n: number };
-    expect(row.n).toBe(2 * N);
-  }, 60_000);
+    // Every hit is either in the shared row or was counted locally after SQLITE_BUSY: none lost, none doubled.
+    expect(row.n + fallbacks).toBe(2 * N);
+    expect(fallbacks).toBeLessThan(N); // the shared store does the bulk of the work
+  }, 120_000);
+
+  test("SQLITE_BUSY on the shared store degrades to the per-process limit, never to an error", () => {
+    const f = dbFile();
+    const db = openDb(f);
+    const rl = new RateLimiter({ ...DEFAULT_LIMITS, authFail: { max: 2, windowS: 600 } }, Date.now, db);
+    const holder = openDb(f);
+    holder.exec("BEGIN IMMEDIATE"); // another process holds the write lock
+    expect(rl.hit("authFail", "ip")).toBe(0);
+    expect(rl.hit("authFail", "ip")).toBe(0);
+    expect(rl.hit("authFail", "ip")).toBeGreaterThan(0); // still limited, locally
+    expect(rl.fallbacks).toBe(3);
+    holder.exec("ROLLBACK");
+  });
+
+  test("re-opening a database leaves the one-open payment index in place (no DROP on every start-up)", () => {
+    const f = dbFile();
+    openDb(f).close();
+    const before = openDb(f);
+    const sqlOf = (d: ReturnType<typeof openDb>) => (d.query("SELECT sql FROM sqlite_master WHERE name = 'order_payment_one_open'").get() as { sql: string }).sql;
+    const sql0 = sqlOf(before);
+    const holder = openDb(f);
+    holder.exec("BEGIN IMMEDIATE");
+    // With the write lock held elsewhere, opening must still succeed: start-up no longer needs to write.
+    const again = openDb(f);
+    expect(sqlOf(again)).toBe(sql0);
+    holder.exec("ROLLBACK");
+    // The legacy definition (CONFIRMED in the open set) is still replaced.
+    const legacy = openDb(f);
+    legacy.exec("DROP INDEX order_payment_one_open");
+    legacy.exec("CREATE UNIQUE INDEX order_payment_one_open ON order_payments(order_id) WHERE status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','CONFIRMED')");
+    legacy.close();
+    expect(sqlOf(openDb(f))).not.toContain("CONFIRMED");
+  });
 });

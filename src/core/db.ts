@@ -890,9 +890,11 @@ export type DB = Database;
 
 export function openDb(path = ":memory:"): DB {
   const db = new Database(path, { create: true, strict: true });
+  // busy_timeout FIRST: two processes opening one file at once (F10/F12 topology) made the journal_mode pragma fail
+  // with SQLITE_BUSY_RECOVERY because no busy handler was installed yet (1/30 local, seen in CI).
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
   migrate(db);
   db.exec(SCHEMA);
   migrateTenantIdempotency(db);
@@ -966,7 +968,10 @@ function migrate(db: DB) {
     // Abonos (P0, FASE 2): the one-open index used to include CONFIRMED, which allowed at most one
     // settled payment per order. A tab paid in parts needs any number of CONFIRMED rows, so the old
     // index must go; SCHEMA recreates it below with CONFIRMED excluded from the open set.
-    db.exec("DROP INDEX IF EXISTS order_payment_one_open");
+    // Only the old definition is dropped. Dropping it on every open took the write lock at each start-up and left a
+    // window, until SCHEMA recreated it, in which a sibling process could insert two open payments for one order.
+    const idx = db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'order_payment_one_open'").get() as { sql: string } | null;
+    if (idx && /CONFIRMED/.test(idx.sql)) db.exec("DROP INDEX order_payment_one_open");
   }
   const prodCols = (db.query("SELECT name FROM pragma_table_info('site_products')").all() as Array<{ name: string }>).map((c) => c.name);
   if (prodCols.length) {

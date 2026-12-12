@@ -3,7 +3,22 @@
 // SQLite and are shared by every process on that database, so a brute force cannot multiply its budget by spreading
 // requests across processes. `global` (checked on every request) stays in process memory: it is a per-process flood
 // guard, not a security budget. One database = one host; several hosts still need a network store.
+import { Database } from "bun:sqlite";
 import type { DB } from "./db";
+
+/**
+ * The limiter writes on every guarded request, so its writes must be cheap and must never fail the request.
+ * A file database gets its own connection with synchronous=NORMAL (per connection: payments keep FULL; in WAL mode
+ * NORMAL cannot corrupt, a power cut may only lose the newest counters) and a short busy wait. Under fsync-bound load
+ * 400 FULL commits took 20 s and starved a sibling past its 5 s busy_timeout (SQLITE_BUSY, seen in CI).
+ */
+function limiterConnection(db: DB): DB {
+  if (!db.filename || db.filename === ":memory:") return db;
+  const c = new Database(db.filename, { strict: true });
+  c.exec("PRAGMA busy_timeout = 250;");
+  c.exec("PRAGMA synchronous = NORMAL;");
+  return c;
+}
 
 export interface Limit {
   max: number;
@@ -43,11 +58,16 @@ export const LOCAL_ONLY: ReadonlySet<keyof Limits> = new Set<keyof Limits>(["glo
 export class RateLimiter {
   private buckets = new Map<string, { start: number; n: number }>();
   private sharedHits = 0;
+  /** Shared-store failures (SQLITE_BUSY past the short wait) that fell back to this process's own counters. */
+  public fallbacks = 0;
+  private db: DB | null;
   constructor(
     public readonly limits: Limits = DEFAULT_LIMITS,
     private now: () => number = Date.now,
-    private db: DB | null = null,
-  ) {}
+    db: DB | null = null,
+  ) {
+    this.db = db ? limiterConnection(db) : null;
+  }
 
   private shared(name: keyof Limits) {
     return this.db !== null && !LOCAL_ONLY.has(name);
@@ -96,7 +116,14 @@ export class RateLimiter {
 
   /** Count one hit. Returns seconds to wait when over the limit, else 0. */
   hit(name: keyof Limits, key: string): number {
-    if (this.shared(name)) return this.sharedHit(name, key);
+    if (this.shared(name)) {
+      try {
+        return this.sharedHit(name, key);
+      } catch (e) {
+        if (!isBusy(e)) throw e;
+        this.fallbacks++; // degrade to the per-process limit, never to a 500 and never to no limit
+      }
+    }
     const { b, lim, t } = this.bucket(name, key);
     b.n++;
     return b.n > lim.max ? Math.max(1, Math.ceil((b.start + lim.windowS * 1000 - t) / 1000)) : 0;
@@ -104,7 +131,14 @@ export class RateLimiter {
 
   /** Check without counting (used for the auth-failure gate). */
   blocked(name: keyof Limits, key: string): number {
-    if (this.shared(name)) return this.sharedBlocked(name, key);
+    if (this.shared(name)) {
+      try {
+        return this.sharedBlocked(name, key);
+      } catch (e) {
+        if (!isBusy(e)) throw e;
+        this.fallbacks++;
+      }
+    }
     const { b, lim, t } = this.bucket(name, key);
     return b.n >= lim.max ? Math.max(1, Math.ceil((b.start + lim.windowS * 1000 - t) / 1000)) : 0;
   }
@@ -113,4 +147,9 @@ export class RateLimiter {
     const t = this.now();
     for (const [k, b] of this.buckets) if (t - b.start > 3600_000) this.buckets.delete(k);
   }
+}
+
+function isBusy(e: unknown) {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && (code.startsWith("SQLITE_BUSY") || code.startsWith("SQLITE_LOCKED"));
 }
