@@ -409,17 +409,17 @@ export function adjustInventoryInTx(db: DB, p: Principal, siteId: string, body: 
 }
 
 /**
- * Hold tracked stock for an anonymous ONLINE checkout without recording a SALE. The parent uses
- * an immediate transaction, so competing holds cannot both claim the same available units.
+ * Capture costs and check availability without reserving during public checkout.
+ * Only the merchant's time proposal supplies a hold. Re-check all quantities
+ * inside its immediate transaction so competing proposals cannot oversell.
  */
-export function reserveOnlineOrderInventoryInTx(
+export function onlineInventoryInTx(
   db: DB,
   siteId: string,
-  orderId: string,
   items: Array<{ sku: string; qty: number }>,
-  expiresAt: string,
-  actor: string,
-): Array<{ sku: string; qty: number; cost_cents: number | null }> {
+  hold?: { orderId: string; expiresAt: string; actor: string },
+) {
+  let tracked = false;
   const now = nowIso();
   const quantities = new Map<string, number>();
   for (const it of items) quantities.set(it.sku, (quantities.get(it.sku) ?? 0) + it.qty);
@@ -434,13 +434,15 @@ export function reserveOnlineOrderInventoryInTx(
 
     const next = offer.stock_qty - qty;
     if (next < 0) throw conflict(`insufficient stock for ${offer.sku} (available ${offer.stock_qty}, requested ${qty})`, "OUT_OF_STOCK");
+    tracked = true;
+    if (!hold) continue;
     db.query("UPDATE merchant_offers SET stock_qty = ?, updated_at = ? WHERE id = ?").run(next, now, offer.id);
     db.query(
       `INSERT INTO order_inventory_reservations (order_id, site_id, offer_id, sku, qty, status, expires_at, actor, created_at, updated_at)
        VALUES (?,?,?,?,?,'HELD',?,?,?,?)`,
-    ).run(orderId, siteId, offer.id, offer.sku, qty, expiresAt, actor, now, now);
+    ).run(hold.orderId, siteId, offer.id, offer.sku, qty, hold.expiresAt, hold.actor, now, now);
   }
-  return costInfo;
+  return { costInfo, tracked };
 }
 
 /** Keep a live ONLINE hold aligned with the payment intent's bounded expiry. */

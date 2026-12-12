@@ -91,6 +91,10 @@ describe("PeyHost CORS + NetlifyHosting", () => {
     }, { origin });
     expect(ord.status).toBe(201);
     expect(ord.headers.get("access-control-allow-origin")).toBe(origin);
+    const answer = `/v1/orders/${ord.json.order.id}/answer`;
+    expect((await call("OPTIONS", answer, undefined, { origin })).status).toBe(204);
+    expect((await call("OPTIONS", answer, undefined, { origin: "https://evil.com" })).status).toBe(403);
+    expect((await call("POST", answer, { accept: true }, { origin })).status).not.toBe(201);
 
     const pay = await call("POST", `/v1/orders/${ord.json.order.id}/pay`, { method: "LINK" }, {
       origin,

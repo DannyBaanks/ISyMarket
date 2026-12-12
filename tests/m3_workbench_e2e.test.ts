@@ -141,6 +141,11 @@ describe("M3: Workbench tools & full E2E commerce flow (TOOL-01..TOOL-05)", () =
     });
     expect(ord.status).toBe(201);
     expect(ord.json.order.total_cents).toBe(3600);
+    const orderPath = `/v1/orders/${ord.json.order.id}`;
+    expect((await call("POST", orderPath + "/propose-time", { prep_minutes: 20 }, auth(m.agentToken))).status).toBe(403);
+    expect(((await callTool(db, agAuth, m.site.id, "catalog.get", { sku: "PEPSI600" })) as any).stock_qty).toBe(10);
+    expect((await call("POST", orderPath + "/propose-time", { prep_minutes: 20 }, auth(m.u.token))).status).toBe(201);
+    expect((await call("POST", orderPath + "/answer", { accept: true }, { "x-order-token": ord.json.order_token })).status).toBe(201);
     // Inventory decremented from 10 to 8
     expect(((await callTool(db, agAuth, m.site.id, "catalog.get", { sku: "PEPSI600" })) as any).stock_qty).toBe(8);
 

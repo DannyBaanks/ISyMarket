@@ -1,3 +1,4 @@
+import { eventStream } from "./event_stream";
 import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
@@ -83,7 +84,7 @@ const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
-const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|framework\/(profiles|components)|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/(orders|quote))?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt))?)$/;
+const PEYHOST_CORS_PATH = /^\/v1\/(health|config|capabilities|framework\/(profiles|components)|public\/stores\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9](?:\/(orders|quote))?|orders\/ord_[0-9a-z]{26}(?:\/(pay|refresh|receipt|answer))?)$/;
 
 /**
  * Client address for rate limits and the denied-request log. Behind a reverse proxy (trustProxy)
@@ -126,7 +127,7 @@ export function matchCorsOrigin(origin: string | null, allowlist?: string[]): st
   return null;
 }
 
-type Handler = (ctx: { db: DB; pay: PaymentsConfig; opts: AppOptions; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
+type Handler = (ctx: { ip: string; db: DB; pay: PaymentsConfig; opts: AppOptions; req: Request; url: URL; params: string[]; body: Record<string, unknown>; principal: () => Principal }) => unknown;
 interface Route {
   method: string;
   pattern: RegExp;
@@ -213,7 +214,7 @@ r("GET", "/v1/worker", ({ db, principal, url }) => workerStatus(db, principal(),
 r("POST", "/v1/worker/capabilities", ({ db, principal, body }) => setWorkerCapabilities(db, principal(), body), true, true);
 r("POST", "/v1/worker/availability", ({ db, principal, body }) => setWorkerAvailability(db, principal(), body), true, true);
 r("GET", "/v1/events", ({ db, principal, url }) => listMyEvents(db, principal(), { after: Number(url.searchParams.get("after") ?? 0), limit: Number(url.searchParams.get("limit") ?? 100) }));
-r("GET", "/v1/events/stream", ({ db, principal, req, url }) => eventStream(db, principal(), req, url));
+r("GET", "/v1/events/stream", ({ db, principal, req, url, ip }) => eventStream(db, principal(), req, url, ip));
 
 // ---- phase 3: execution grants (human operator) and sandboxed demo worker runs (provider/agent)
 r("POST", "/v1/providers/:id/grants", ({ db, principal, params, body }) => createGrant(db, principal(), params[0]!, body), true, true);
@@ -562,6 +563,10 @@ export function createApp(db: DB, opts: AppOptions) {
       headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(retry), "cache-control": "no-store" },
     });
   const ipSalt = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+  // No SQL, response cloning, token lookups or client-keyed state on the flood path.
+  // Log one correlation sample per minute, with the previous interval's suppressed count.
+  let nextRateSample = 0;
+  let suppressed = 0;
   const logDenied = (rid: string, ip: string, req: Request, path: string, status: number, code: string) => {
     try {
       let tokenId: string | null = null;
@@ -578,7 +583,14 @@ export function createApp(db: DB, opts: AppOptions) {
     const rid = newId("req");
     const clientIp = clientAddress(req, server, opts.trustProxy);
     const res = await inner(req, server);
-    if (res.status === 401 || res.status === 403 || res.status === 429) {
+    if (res.status === 429) {
+      const now = Date.now();
+      if (now >= nextRateSample) {
+        nextRateSample = now + 60_000;
+        console.warn("[audit] HTTP 429", { request_id: rid, previously_suppressed: suppressed });
+        suppressed = 0;
+      } else suppressed++;
+    } else if (res.status === 401 || res.status === 403) {
       let code = String(res.status);
       try {
         code = ((await res.clone().json()) as any)?.error?.code ?? code;
@@ -786,7 +798,7 @@ export function createApp(db: DB, opts: AppOptions) {
             throw e instanceof MarketError ? e : invalid("body is not valid JSON");
           }
         }
-        const ctx = { db, pay, opts, req, url, params: m.slice(1), body, principal };
+        const ctx = { db, pay, opts, req, url, ip, params: m.slice(1), body, principal };
 
         const key = req.headers.get("idempotency-key");
         if (rt.idempotent && key) return await idempotent(db, principal(), key, `${req.method} ${url.pathname}`, body, () => rt.handler(ctx));
@@ -809,48 +821,6 @@ async function idempotent(db: DB, p: Principal, key: string, route: string, body
     status: 201,
     headers: { "content-type": "application/json; charset=utf-8", ...(r.replayed ? { "idempotent-replayed": "true" } : {}) },
   });
-}
-
-const SSE_MAX_S = 300;
-
-/**
- * Server-Sent Events over the principal's own event view. Resumes after Last-Event-ID (or ?after=),
- * polls the database once a second, and closes after SSE_MAX_S so a revoked or expired token cannot
- * keep a stream open forever: the client reconnects with Last-Event-ID and is re-authenticated.
- */
-function eventStream(db: DB, p: Principal, req: Request, url: URL): Response {
-  const lastId = req.headers.get("last-event-id") ?? url.searchParams.get("after") ?? "0";
-  if (!/^[0-9]{1,15}$/.test(lastId)) throw invalid("Last-Event-ID must be a sequence number");
-  let after = Number(lastId);
-  const enc = new TextEncoder();
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const started = Date.now();
-  const stream = new ReadableStream<Uint8Array>({
-    start(ctrl) {
-      const push = () => {
-        try {
-          // Re-check the token on every tick: revocation/expiry ends the stream.
-          authenticate(db, req.headers.get("authorization"));
-          const { events, next_after } = listMyEvents(db, p, { after, limit: 200 });
-          for (const e of events) ctrl.enqueue(enc.encode(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
-          after = next_after;
-          if (!events.length) ctrl.enqueue(enc.encode(`: keepalive\n\n`));
-          if (Date.now() - started > SSE_MAX_S * 1000) throw new Error("max duration");
-        } catch {
-          clearInterval(timer);
-          try { ctrl.close(); } catch {}
-        }
-      };
-      ctrl.enqueue(enc.encode(`retry: 2000\n\n`));
-      push();
-      timer = setInterval(push, 1000);
-      req.signal?.addEventListener("abort", () => { clearInterval(timer); try { ctrl.close(); } catch {} });
-    },
-    cancel() {
-      clearInterval(timer);
-    },
-  });
-  return new Response(stream, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }
 
 /**

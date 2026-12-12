@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import { invalid } from "./util";
 
 /*
@@ -325,28 +326,34 @@ export function isPrivateOrReservedIp(ipRaw: string): boolean {
   if (isIP(v4) === 4) {
     const parts = v4.split(".").map(Number);
     if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts as [number, number, number, number];
+    const [a, b, c] = parts as [number, number, number, number];
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 192 && ((b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) return true;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
     if (a >= 224) return true;
     return false;
   }
   if (isIP(ip) !== 6) return true;
+  // Normalize long and compressed spellings before classifying IPv6.
+  if (ip.includes("%")) return true;
+  const normalized = new URL("http://[" + ip + "]/").hostname.slice(1, -1);
+  if (normalized !== ip) return isPrivateOrReservedIp(normalized);
   const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
   if (mappedHex) {
     const hi = Number.parseInt(mappedHex[1]!, 16);
     const lo = Number.parseInt(mappedHex[2]!, 16);
     return isPrivateOrReservedIp(`${hi >>> 8}.${hi & 0xff}.${lo >>> 8}.${lo & 0xff}`);
   }
-  if (/^fe[89ab][0-9a-f]:/.test(ip) || /^f[cd][0-9a-f]{2}:/.test(ip) || /^ff[0-9a-f]{2}:/.test(ip)) return true;
-  return false;
+  // Only global unicast, excluding transitional and documentation networks.
+  return !/^[23][0-9a-f]{3}:/.test(ip) || /^(2001:(?:[0-9a-f]{0,2}|1[0-9a-f]{2}|db8):|2002:|3fff:)/.test(ip);
 }
 
-/** Validate a remote URL including DNS resolution to prevent SSRF / DNS rebinding. */
-export async function assertSafeRemoteUrl(rawUrl: string, opts: { allowHttp?: boolean } = {}): Promise<URL> {
+async function resolveDestination(rawUrl: string, opts: { allowHttp?: boolean }) {
   let u: URL;
   try {
     u = new URL(rawUrl);
@@ -356,13 +363,13 @@ export async function assertSafeRemoteUrl(rawUrl: string, opts: { allowHttp?: bo
   const allowedProtocols = opts.allowHttp ? ["https:", "http:"] : ["https:"];
   if (!allowedProtocols.includes(u.protocol)) throw invalid(`remote URL protocol ${u.protocol} is forbidden`);
   if (u.username || u.password) throw invalid("remote URL must not embed credentials");
-  const host = u.hostname.toLowerCase();
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
     throw invalid("remote URL host is forbidden");
   }
   if (isIP(host)) {
     if (isPrivateOrReservedIp(host)) throw invalid("remote URL points to a private/reserved IP");
-    return u;
+    return { u, host, address: host };
   }
   const records = await lookup(host, { all: true });
   if (!records.length) throw invalid("remote URL hostname could not be resolved");
@@ -371,25 +378,53 @@ export async function assertSafeRemoteUrl(rawUrl: string, opts: { allowHttp?: bo
       throw invalid(`remote URL resolved to private/reserved IP (${r.address})`);
     }
   }
-  return u;
+  return { u, host, address: records[0]!.address };
+}
+
+/** Validation alone does not pin a subsequent connection. Use safeFetch for I/O. */
+export async function assertSafeRemoteUrl(rawUrl: string, opts: { allowHttp?: boolean } = {}): Promise<URL> {
+  return (await resolveDestination(rawUrl, opts)).u;
 }
 
 /** SSRF-safe fetch wrapper: validates DNS on initial request and every redirect hop (max 3). */
 export async function safeFetch(
   rawUrl: string,
   init: RequestInit = {},
-  opts: { allowHttp?: boolean; maxRedirects?: number; fetchImpl?: typeof fetch } = {},
+  opts: { allowHttp?: boolean; maxRedirects?: number; fetchImpl?: (url: string, options: BunFetchRequestInit) => Promise<Response> } = {},
 ): Promise<Response> {
   const maxRedirects = opts.maxRedirects ?? 3;
+  if (!Number.isSafeInteger(maxRedirects) || maxRedirects < 0 || maxRedirects > 20) throw invalid("invalid redirect limit");
   const doFetch = opts.fetchImpl ?? fetch;
+  let headers = new Headers(init.headers);
   let current = rawUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    await assertSafeRemoteUrl(current, { allowHttp: opts.allowHttp });
-    const res = await doFetch(current, { ...init, redirect: "manual" });
+    const { u, host, address } = await resolveDestination(current, opts);
+    // Pin the socket to the checked address. Keep the original HTTP and TLS
+    // identity. A fresh direct connection cannot inherit another origin's pool.
+    const target = new URL(u);
+    target.hostname = isIP(address) === 6 ? "[" + address + "]" : address;
+    if (isIP(target.hostname.replace(/^\[|\]$/g, "")) === 0) throw invalid("unresolved remote destination");
+    headers.set("host", u.host);
+    const options: BunFetchRequestInit = {
+      method: init.method, body: init.body, signal: init.signal, headers: new Headers(headers),
+      redirect: "manual", proxy: false, keepalive: false,
+      tls: u.protocol === "https:" ? {
+        serverName: host, rejectUnauthorized: true,
+        checkServerIdentity: (_, cert) => checkServerIdentity(host, cert),
+      } : undefined,
+    };
+    const res = await doFetch(target.href, options);
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       if (!loc) return res;
-      current = new URL(loc, current).toString();
+      await res.body?.cancel();
+      const next = new URL(loc, u);
+      if (next.origin !== u.origin) {
+        // Drop custom authorization headers too, not just the standard names.
+        headers = new Headers();
+        if (init.body != null) throw invalid("cross-origin redirect with request body");
+      }
+      current = next.href;
       continue;
     }
     return res;

@@ -228,7 +228,7 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   owner_instance TEXT -- F10: server_instances.id of the process executing it; NULL = legacy row
 );
 
--- Denied attempts (401/403/429) for correlation. Not in the hash chain (an attacker could otherwise
+-- Denied attempts (401/403) for correlation. New 429s are sampled outside SQLite. Not in the hash chain (an attacker could otherwise
 -- grow it at will); bounded by the rate limiter. IPs are stored as a salted hash, never raw.
 CREATE TABLE IF NOT EXISTS denied_attempts (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -575,6 +575,7 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_id     TEXT REFERENCES customer_accounts(id),-- whose tab this posts to (NULL = anonymous / cash sale)
   due_at          TEXT,                                 -- optional promise date; a word, never money state
   reservation_expires_at TEXT,                          -- ONLINE inventory hold; NULL for merchant-accepted POS orders
+  stock_approval_required INTEGER NOT NULL DEFAULT 0 CHECK (stock_approval_required IN (0,1)),
   inventory_costs TEXT NOT NULL DEFAULT '[]',            -- immutable unit-cost snapshot, booked only after verified payment
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
@@ -719,7 +720,7 @@ CREATE TABLE IF NOT EXISTS merchant_offers (
 );
 CREATE INDEX IF NOT EXISTS merchant_offers_provider ON merchant_offers(provider_id, site_id);
 CREATE INDEX IF NOT EXISTS merchant_offers_gtin ON merchant_offers(site_id, gtin);
--- Anonymous checkout holds are explicit, expiring state. stock_qty represents immediately
+-- Merchant-approved checkout holds are explicit, expiring state. stock_qty represents immediately
 -- available units while HELD; only COMMITTED rows become append-only SALE movements.
 CREATE TABLE IF NOT EXISTS order_inventory_reservations (
   order_id   TEXT NOT NULL REFERENCES orders(id),
@@ -986,6 +987,7 @@ function migrate(db: DB) {
         strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+15 minutes'))
         WHERE channel = 'ONLINE' AND status = 'OPEN' AND paid_cents = 0`);
     }
+    if (!orderCols.includes("stock_approval_required")) db.exec("ALTER TABLE orders ADD COLUMN stock_approval_required INTEGER NOT NULL DEFAULT 0 CHECK (stock_approval_required IN (0,1))");
     if (!orderCols.includes("inventory_costs")) db.exec("ALTER TABLE orders ADD COLUMN inventory_costs TEXT NOT NULL DEFAULT '[]'");
     // Abonos (P0, FASE 2): the one-open index used to include CONFIRMED, which allowed at most one
     // settled payment per order. A tab paid in parts needs any number of CONFIRMED rows, so the old

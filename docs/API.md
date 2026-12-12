@@ -51,7 +51,7 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/deliveries/:id/acceptance-request` ★ | proveedor | `delivery:write` | avisa al comprador; **no acepta ni firma** |
 | `GET /v1/worker` · `POST /v1/worker/capabilities` ★ · `POST /v1/worker/availability` ★ | operador/agente del proveedor | `market:read` / `worker:write` | perfil de enrutamiento y grants |
 | `GET /v1/events?after=&limit=` | sí | `market:read` | eventos visibles para el principal |
-| `GET /v1/events/stream` | sí | `market:read` | SSE; reanuda con `Last-Event-ID`; reautentica cada segundo; cierra a los 300 s |
+| `GET /v1/events/stream` | sí | `market:read` | SSE; reanuda con `Last-Event-ID`; reautentica antes de cada consulta. Pausa con la cola llena y cierra tras 30 s sin progreso o a los 300 s. Por proceso se admiten 2 conexiones por token, 4 por usuario, 12 por IP y 128 en total. Al saturarse responde 429 con Retry-After. Con réplicas, limitar también en el proxy |
 | `POST /v1/providers/:id/grants` ★ | operador humano | `provider:write` | `{contract_id, profile:"text-transform", limits?{wall_s≤10, mem_mb≤256, out_bytes≤65536}, ttl_s?≤7d}`; ligado al `terms_hash` activo |
 | `POST /v1/grants/:id/revoke` | operador humano | `provider:write` | aborta runs en curso de ese grant |
 | `POST /v1/contracts/:id/worker-runs` ★ | proveedor/agente | `worker:write` | `{grant_id, operation: uppercase\|lowercase\|word_count\|line_count\|sha256\|sort_lines, input ≤64 KiB}` ⇒ salida (`untrusted_content`) + recibo |
@@ -120,6 +120,12 @@ Motores: `fixture` (determinista, sin IA), `nim` (NVIDIA NIM, API compatible con
 `codex` y `claude-code` (CLI oficiales con la sesión del propio operador; **sólo operador**).
 Tope de 12 llamadas a herramientas por sesión (`422 TOO_MANY_STEPS`).
 
-Todas las respuestas llevan `x-request-id`. 401/403/429 quedan en `denied_attempts` con ese id. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
+Todas las respuestas llevan `x-request-id`. 401 y 403 quedan en `denied_attempts` con ese id. Para 429, cada instancia registra en stderr como máximo una muestra por minuto con el id y el total omitido desde la muestra anterior. No se persiste el rechazo 429 en SQLite. Límites (429 + `Retry-After`): global por IP, registro por IP, fallos de autenticación por IP (bloqueo), escrituras sensibles por usuario, MCP por usuario, webhook por IP.
 
 Códigos de conflicto: `IDEMPOTENCY_IN_PROGRESS`, `BUSY`, `INVALID_STATE`, `STALE_VERSION`, `TERMS_MISMATCH`, `ALREADY_SIGNED`, `DUPLICATE_BID`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_PAID`, `PAYOUT_NOT_ELIGIBLE`, `STALE_BUILD`, `NEVER_PUBLISHED`, `SESSION_RUNNING`. `422 BUILD_FAILED`, `502 HOSTING_FAILED`. Otros: `503 WORKBENCH_DISABLED`, `422 TOO_MANY_STEPS`, `503 PAYMENTS_DISABLED`, `502 PEY_REJECTED`.
+
+### Confirmación de existencias en pedidos en línea
+
+Si algún artículo tiene control de inventario, el nuevo pedido devuelve `stock_approval_required: true` y `negotiation_required: true` aunque la tienda tenga la negociación desactivada. La solicitud pública comprueba la disponibilidad actual sin descontar unidades. El comerciante humano usa `POST /v1/orders/:id/propose-time` con `prep_minutes` para apartarlas. Si otro pedido se adelantó, recibe `409 OUT_OF_STOCK`. El comprador acepta o rechaza con `POST /v1/orders/:id/answer`, el encabezado `X-Order-Token` y `{ "accept": true }` o `false`. El cobro requiere aceptación.
+
+En sitios estáticos, `PeyHost.checkout` devuelve el pedido en espera. Consulta `PeyHost.getOrder(api, id)`, muestra la propuesta y llama a `PeyHost.answerProposal(api, id, accept)` con la elección del comprador. Tras la aceptación se puede usar `PeyHost.payOrder`. Los pedidos anteriores mantienen sus reservas y los de mostrador conservan su flujo.

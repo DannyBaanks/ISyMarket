@@ -410,3 +410,19 @@ for (const kind of ["codex", "claude-code"] as const) {
     }
   }, 60_000);
 }
+
+test("Agy denies commands before launch and a policy violation fails the session and revokes its token", async () => {
+  const backend = new AgyBackend("primary:gemini-4-neon-medium", join(import.meta.dir, "fixtures/agy_policy.ts"), 10_000, join(import.meta.dir, "fixtures"));
+  const h = harness(undefined, { workbench: cfg([backend], ["danny"]) });
+  const s = await store(h, "danny");
+  const start = await s.u.call("POST", `/v1/sites/${s.siteId}/agent-sessions`, { backend: "agy", task: "ver tienda" });
+  expect(start.status).toBe(201);
+  await finish(start.json.id);
+  const session = (await s.u.call("GET", `/v1/agent-sessions/${start.json.id}`)).json;
+  expect(session.status).toBe("FAILED");
+  expect(session.result).toContain("TOOL_FORBIDDEN");
+  expect(JSON.stringify(session.events)).not.toContain("unexpected success");
+  expect(h.db.query("SELECT COUNT(*) n FROM events WHERE type = 'agent.policy_violation'").get()).toEqual({ n: 1 });
+  expect(h.db.query("SELECT COUNT(*) n FROM api_tokens WHERE label = 'workbench' AND revoked_at IS NULL").get()).toEqual({ n: 0 });
+  h.db.close();
+});

@@ -371,3 +371,54 @@ test("supports $0.01 MXN (1 centavo) product and CoDi QR charge via registered C
   expect(qr.amountCents).toBe(1);
   expect(qr.bankAccountId).toBe(acct.json.pey_bank_account_id);
 });
+
+function expireFixture(env: ReturnType<typeof setup>, id: string) {
+  env.h.db.query("UPDATE payment_requests SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), id);
+}
+
+test("expired pending PN is reconciled before concurrent replacement and late payment is reviewed once", async () => {
+  const env = setup();
+  const s = await acceptedContract(env);
+  const path = `/v1/contracts/${s.contractId}/payments`;
+  const first = (await s.buyer.call("POST", path, { method: "PN", phone_number: "5512345678" })).json;
+  const token = (await s.seller.call("POST", "/v1/tokens/agent", { provider_id: s.providerId })).json.token;
+  const refresh = `/v1/payments/${first.id}/refresh`;
+  expect((await env.h.client(token).call("POST", refresh, {})).json.status).toBe("AWAITING_BANK");
+  expect((await s.buyer.call("POST", path, {})).json.id).toBe(first.id);
+  expireFixture(env, first.id);
+  env.pey.unavailable = true;
+  expect((await s.buyer.call("POST", path, {})).status).toBe(503);
+  expect(env.pey.qrs.size).toBe(0);
+  env.pey.unavailable = false;
+  const [a, b] = await Promise.all([s.buyer.call("POST", path, {}), s.buyer.call("POST", path, {})]);
+  expect(a.json.id).toBeTruthy();
+  expect(a.json.id).not.toBe(first.id);
+  expect(b.json.id).toBe(a.json.id);
+  expect(env.pey.qrs.size).toBe(1);
+  const late = env.pey.payPn(first.pey_transaction_id, SECRET);
+  expect((await post(env, late)).json.outcome).toBe("EXTRA");
+  expect((await post(env, late)).json.duplicate).toBe(true);
+  const old = (await s.buyer.call("POST", refresh, {})).json;
+  expect(old.status).toBe("EXPIRED");
+  expect(old.anomalies[0].kind).toBe("PAYMENT_AFTER_REPLACEMENT");
+  expect((await post(env, env.pey.payQr(a.json.pey_qr_id, SECRET))).json.outcome).toBe("CONFIRMED");
+  expect(env.h.db.query("SELECT COUNT(*) AS n FROM payment_transactions WHERE role = 'SETTLEMENT'").get()).toEqual({ n: 1 });
+});
+
+test("EXTRA-only expired QR frees its slot, but an unreported exact payment wins over a retry", async () => {
+  const env = setup();
+  const s = await acceptedContract(env);
+  const path = `/v1/contracts/${s.contractId}/payments`;
+  const first = (await s.buyer.call("POST", path, {})).json;
+  expect((await post(env, env.pey.payQr(first.pey_qr_id, SECRET, { amountCents: 100 }))).json.outcome).toBe("EXTRA");
+  expireFixture(env, first.id);
+  const next = (await s.buyer.call("POST", path, {})).json;
+  expect(next.id).not.toBe(first.id);
+  expect((await s.buyer.call("GET", `/v1/payments/${first.id}`)).json.transactions[0].role).toBe("EXTRA");
+  env.pey.payQr(next.pey_qr_id, SECRET);
+  expireFixture(env, next.id);
+  const checked = (await s.buyer.call("POST", path, {})).json;
+  expect(checked.id).toBe(next.id);
+  expect(checked.status).toBe("CONFIRMED");
+  expect(env.pey.qrs.size).toBe(2);
+});

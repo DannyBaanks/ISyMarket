@@ -952,7 +952,7 @@ export class NimBackend implements AgentBackend {
   }
 }
 
-type CliEvent = { kind: "text" | "tool_call" | "tool_result" | "error"; data: Record<string, unknown>; final?: string };
+type CliEvent = { policyViolation?: boolean; kind: "text" | "tool_call" | "tool_result" | "error"; data: Record<string, unknown>; final?: string };
 
 /**
  * Runs an official agent CLI (Codex, Claude Code) headless in an empty scratch directory, with the
@@ -996,8 +996,10 @@ async function runCli(
   let buf = "";
   let stderr = "";
   let stepLimitHit = false;
+  let policyViolation = false;
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-4000)));
   child.stdout.on("data", (d) => {
+    if (policyViolation) return;
     buf += d;
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
@@ -1011,6 +1013,23 @@ async function runCli(
         continue;
       }
       for (const e of parse(ev)) {
+        if (e.policyViolation) {
+          // Defense in depth if the CLI ever reports a disallowed action.
+          // Stop the child, ignore any buffered success and revoke before close.
+          policyViolation = true;
+          child.kill("SIGKILL");
+          try {
+            ctx.db.transaction(() => {
+              ctx.db.query("UPDATE api_tokens SET revoked_at = ? WHERE id = (SELECT token_id FROM agent_sessions WHERE id = ?) AND revoked_at IS NULL")
+                .run(nowIso(), ctx.sessionId);
+              appendEvent(ctx.db, { actor: "system", type: "agent.policy_violation", entity: "site", entityId: ctx.siteId, data: { session_id: ctx.sessionId } });
+            }).immediate();
+          } catch {
+            // Session finalization retries revocation even when SQLite is busy.
+            console.error("[workbench] immediate revocation failed", ctx.sessionId);
+          }
+          return;
+        }
         if (e.kind === "tool_call") {
           try {
             ctx.countCall();
@@ -1030,6 +1049,7 @@ async function runCli(
   ctx.signal.removeEventListener("abort", kill);
   rmSync(work, { recursive: true, force: true });
   if (ctx.signal.aborted) throw new MarketError(409, "CANCELLED", "cancelled");
+  if (policyViolation) throw new MarketError(403, "TOOL_FORBIDDEN", "only ISyMarket MCP tools are allowed");
   if (stepLimitHit) throw new MarketError(422, "TOO_MANY_STEPS", `el agente superó el límite de ${MAX_TOOL_CALLS} pasos en un solo turno`);
   if (code !== 0) {
     console.error(`[workbench] ${bin} exited`, code, stderr.replace(/ism_[A-Za-z0-9_-]+/g, "ism_…"));
@@ -1192,6 +1212,17 @@ export function listAgyAccountModels(realHome = process.env.HOME || homedir(), d
   return presets;
 }
 
+// Agy enforces permissions before dispatch, even for sandboxed commands.
+// Use both session settings and the isolated HOME. No automatic permission bypass.
+const AGY_SETTINGS = JSON.stringify({
+  agentMode: "",
+  toolPermission: "request-review",
+  permissions: {
+    allow: ["mcp(isymarket/*)"],
+    deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)"],
+  },
+});
+
 /**
  * Antigravity CLI (`agy`) using an isolated account slot and an ephemeral HOME containing ONLY the
  * isymarket workbench MCP server. Operator-only, loopback-only.
@@ -1209,7 +1240,7 @@ export class AgyBackend implements AgentBackend {
     return [
       "--output-format", "stream-json",
       "--model", modelName,
-      "--dangerously-skip-permissions",
+      "--settings", AGY_SETTINGS,
       "--disable-slash-commands",
       "--sandbox",
       "-p", prompt,
@@ -1238,8 +1269,8 @@ export class AgyBackend implements AgentBackend {
             const isError = !!(parsed && typeof parsed === "object" && "error" in (parsed as object));
             out.push({ kind: "tool_result", data: { name: toolName, result: parsed, ok: !isError } });
           }
-        } else if (su.tool_name === "run_command" && su.state === "ACTIVE") {
-          out.push({ kind: "error", data: { message: "agy attempted a shell command although only isymarket MCP tools are allowed" } });
+        } else if (su.tool_name === "run_command" || su.tool_name === "call_mcp_tool") {
+          out.push({ kind: "error", policyViolation: true, data: { message: "only ISyMarket MCP tools are allowed" } });
         }
       }
     } else if (ev?.event === "result" && ev.result) {
@@ -1271,7 +1302,7 @@ export class AgyBackend implements AgentBackend {
         mkdirSync(cliDir, { recursive: true });
         mkdirSync(cfgDir, { recursive: true });
         writeFileSync(join(cfgDir, "mcp_config.json"), JSON.stringify({ mcpServers: { isymarket: mcpServer } }), { mode: 0o600 });
-        writeFileSync(join(cliDir, "settings.json"), "{}", { mode: 0o600 });
+        writeFileSync(join(cliDir, "settings.json"), AGY_SETTINGS, { mode: 0o600 });
 
         const realInstallId = join(this.realHome, ".gemini", "antigravity-cli", "installation_id");
         if (existsSync(realInstallId)) symlinkSync(realInstallId, join(cliDir, "installation_id"));

@@ -159,12 +159,15 @@ describe("M1: CatalogEngine gates (CAT-01..CAT-06)", () => {
     );
     expect((await call("POST", `/v1/sites/${m.site.id}/publish`, {}, auth(m.u.token))).status).toBe(201);
 
-    // Fire 5 concurrent online orders for qty=1 when stock=3 => exactly 3 succeed, 2 fail with 409 OUT_OF_STOCK
+    // Anonymous requests cannot take units from other buyers. Race merchant approvals instead.
     const orders = await Promise.all(
       Array.from({ length: 5 }, () => call("POST", "/v1/public/stores/stock-tienda/orders", { items: [{ sku: "LIMITED", qty: 1 }] })),
     );
-    const ok = orders.filter((r) => r.status === 201);
-    const out = orders.filter((r) => r.status === 409 && r.json.error.code === "OUT_OF_STOCK");
+    expect(orders.every(r => r.status === 201 && r.json.order.negotiation_required)).toBe(true);
+    expect((await call("GET", `/v1/sites/${m.site.id}/offers/LIMITED`, undefined, auth(m.u.token))).json.stock_qty).toBe(3);
+    const approvals = await Promise.all(orders.map(r => call("POST", `/v1/orders/${r.json.order.id}/propose-time`, { prep_minutes: 20 }, auth(m.u.token))));
+    const ok = orders.filter((_, i) => approvals[i]!.status === 201);
+    const out = approvals.filter((r) => r.status === 409 && r.json.error.code === "OUT_OF_STOCK");
     expect(ok).toHaveLength(3);
     expect(out).toHaveLength(2);
 
@@ -198,7 +201,7 @@ describe("M1: CatalogEngine gates (CAT-01..CAT-06)", () => {
     expect(() => db.query("UPDATE inventory_movements SET delta = 999").run()).toThrow(/append-only/);
   }, 30_000);
 
-  test("anonymous inventory holds expire, while verified payment commits sale and accounting once", async () => {
+  test("only a merchant can hold the last unit, expiry releases it and verified payment books it once", async () => {
     const { db, call, auth, makeMerchant } = setup();
     const m = await makeMerchant("danny", "reservas-seguras");
     await call(
@@ -211,6 +214,13 @@ describe("M1: CatalogEngine gates (CAT-01..CAT-06)", () => {
 
     const abandoned = await call("POST", "/v1/public/stores/reservas-seguras/orders", { items: [{ sku: "UNICA", qty: 1 }] });
     expect(abandoned.status).toBe(201);
+    const propose = (id: string) => call("POST", `/v1/orders/${id}/propose-time`, { prep_minutes: 20 }, auth(m.u.token));
+    const accept = (r: typeof abandoned) => call("POST", `/v1/orders/${r.json.order.id}/answer`, { accept: true }, { "x-order-token": r.json.order_token });
+    expect(abandoned.json.order.stock_approval_required).toBe(true);
+    expect((await call("POST", `/v1/orders/${abandoned.json.order.id}/pay`, { method: "QR" }, { "x-order-token": abandoned.json.order_token })).json.error.code).toBe("NEGOTIATION_REQUIRED");
+    expect(db.query("SELECT COUNT(*) n FROM order_inventory_reservations").get()).toEqual({ n: 0 });
+    expect(db.query("SELECT COUNT(*) n FROM order_payments").get()).toEqual({ n: 0 });
+    expect((await propose(abandoned.json.order.id)).status).toBe(201);
     expect((db.query("SELECT COUNT(*) AS n FROM inventory_movements WHERE reason = 'SALE' AND ref_id = ?").get(abandoned.json.order.id) as { n: number }).n).toBe(0);
     expect((db.query("SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_type = 'order' AND ref_id = ?").get(abandoned.json.order.id) as { n: number }).n).toBe(0);
 
@@ -218,9 +228,12 @@ describe("M1: CatalogEngine gates (CAT-01..CAT-06)", () => {
     db.query("UPDATE orders SET reservation_expires_at = ? WHERE id = ?").run(past, abandoned.json.order.id);
     db.query("UPDATE order_inventory_reservations SET expires_at = ? WHERE order_id = ?").run(past, abandoned.json.order.id);
 
-    // A legitimate checkout sweeps the abandoned hold atomically before claiming the same unit.
+    // A fresh checkout sweeps a previously approved hold without taking the released unit.
     const paidOrder = await call("POST", "/v1/public/stores/reservas-seguras/orders", { items: [{ sku: "UNICA", qty: 1 }] });
     expect(paidOrder.status).toBe(201);
+    expect(db.query("SELECT stock_qty FROM merchant_offers WHERE sku = 'UNICA'").get()).toEqual({ stock_qty: 1 });
+    expect((await propose(paidOrder.json.order.id)).status).toBe(201);
+    expect((await accept(paidOrder)).status).toBe(201);
     expect((db.query("SELECT status FROM orders WHERE id = ?").get(abandoned.json.order.id) as { status: string }).status).toBe("CANCELLED");
     expect((db.query("SELECT status FROM order_inventory_reservations WHERE order_id = ?").get(abandoned.json.order.id) as { status: string }).status).toBe("RELEASED");
     expect((db.query("SELECT COUNT(*) AS n FROM events WHERE type = 'order.expired' AND entity_id = ?").get(abandoned.json.order.id) as { n: number }).n).toBe(1);
@@ -244,6 +257,8 @@ describe("M1: CatalogEngine gates (CAT-01..CAT-06)", () => {
       auth(m.u.token),
     );
     const paymentExpiry = await call("POST", "/v1/public/stores/reservas-seguras/orders", { items: [{ sku: "UNICA", qty: 1 }] });
+    expect((await propose(paymentExpiry.json.order.id)).status).toBe(201);
+    expect((await accept(paymentExpiry)).status).toBe(201);
     await call("POST", `/v1/orders/${paymentExpiry.json.order.id}/pay`, { method: "QR" }, { "x-order-token": paymentExpiry.json.order_token });
     db.query("UPDATE orders SET reservation_expires_at = ? WHERE id = ?").run(past, paymentExpiry.json.order.id);
     db.query("UPDATE order_inventory_reservations SET expires_at = ? WHERE order_id = ?").run(past, paymentExpiry.json.order.id);

@@ -48,6 +48,11 @@ Para la demo A del hackatón: el proveedor que cobra es la Integradora (ruta `OW
 
 No existe ninguna ruta que marque un pago como hecho por declaración de una parte, un agente o un cliente (probado).
 
+### Reintentos de contratos
+Al reintentar tras el vencimiento, el servidor consulta a Pey con la referencia anterior disponible antes de poder generar otro cobro. Una liquidación exacta cierra el contrato, incluso si se perdió el webhook. Si la consulta falla, se devuelve `503 RECONCILIATION_PENDING` y se conserva el intento. Si sigue pendiente o sólo hay movimientos `EXTRA`, el intento vencido queda en `EXPIRED`. Se conserva el historial completo.
+
+Un ingreso tardío de un intento vencido cuando ya hay otro abierto o confirmado queda en `EXTRA` con la anomalía `PAYMENT_AFTER_REPLACEMENT`. El operador debe conciliar esos ingresos con Pey antes de pedir otro pago. La aplicación no hace reembolsos automáticos.
+
 ## Pedidos de tienda y caja (Fase 4)
 Las mismas reglas, aplicadas a `orders`/`order_payments` (`src/commerce/orders.ts`):
 - El importe sale del servidor (precios de `site_products` copiados al pedido); el comprador no

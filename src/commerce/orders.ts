@@ -13,7 +13,7 @@ import {
   commitOnlineOrderInventoryInTx,
   extendOnlineOrderReservationInTx,
   releaseOrderInventoryInTx,
-  reserveOnlineOrderInventoryInTx,
+  onlineInventoryInTx,
   reserveOrderInventoryInTx,
 } from "./catalog_engine";
 import { recordOrderBookedInTx, recordOrderCogsInTx, recordOrderPaymentInTx, reverseOrderEntriesInTx } from "./accounting";
@@ -114,7 +114,8 @@ function publicView(db: DB, o: Record<string, any>) {
     reservation_expires_at: o.reservation_expires_at ?? null,
     status: o.status,
     negotiation: negotiationSnapshot(db, o.id),
-    negotiation_required: o.channel === "ONLINE" ? siteNegotiationRequired(db, o.site_id) : false,
+    stock_approval_required: o.stock_approval_required === 1,
+    negotiation_required: o.channel === "ONLINE" && (o.stock_approval_required === 1 || siteNegotiationRequired(db, o.site_id)),
     fulfillment: (db.query("SELECT status FROM order_fulfillment WHERE order_id = ?").get(o.id) as { status: string } | null)?.status ?? null,
     created_at: o.created_at,
     payment: pay ? { ...pay, live: pay.live === 1, settlement: tx } : null,
@@ -350,8 +351,8 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
       `INSERT INTO orders (id, site_id, site_version_id, channel, currency, items, subtotal_cents, discount_cents, tax_cents, shipping_cents, tip_cents, delivery, total_cents, concept, note, access_hash, status, created_by, reservation_expires_at, inventory_costs, created_at, updated_at)
        VALUES (?,?,?,'ONLINE','MXN',?,?,0,?,?,?,?,?,?,?,?,'OPEN',NULL,?,'[]',?,?)`,
     ).run(id, s.id, snap.versionId, JSON.stringify(items), subtotal, taxCents, shipping_cents, tipCents, JSON.stringify(delivery), total, `${snap.spec.name}`.slice(0, 30), cleanNote(body.note), sha256Hex("isymarket-order:" + token), reservationExpiresAt, now, now);
-    const costInfo = reserveOnlineOrderInventoryInTx(db, s.id, id, items, reservationExpiresAt, "public");
-    db.query("UPDATE orders SET inventory_costs = ? WHERE id = ?").run(JSON.stringify(costInfo), id);
+    const { costInfo, tracked } = onlineInventoryInTx(db, s.id, items);
+    db.query("UPDATE orders SET inventory_costs = ?, stock_approval_required = ? WHERE id = ?").run(JSON.stringify(costInfo), tracked ? 1 : 0, id);
     // Hackatón §4: «¡Te están tocando!» nace con la solicitud; sólo una respuesta
     // efectiva del comerciante (o la muerte de la solicitud) la resuelve.
     pushSiteNotificationInTx(db, s.id, id, "ORDER_REQUEST");
@@ -369,6 +370,7 @@ export function createOnlineOrder(db: DB, slug: string, body: Record<string, unk
         shipping_cents,
         tip_cents: tipCents,
         total_cents: total,
+        stock_approval_required: tracked,
         reservation_expires_at: reservationExpiresAt,
       },
     });
@@ -437,7 +439,7 @@ export function listSiteOrders(db: DB, p: Principal, siteId: string) {
   if (!s || !actsForProvider(db, p, s.provider_id)) throw notFound("site not found");
   return db
     .query(
-      `SELECT o.id, o.channel, o.total_cents, o.concept, o.status, o.customer_id, o.due_at, o.created_at,
+      `SELECT o.id, o.channel, o.total_cents, o.concept, o.status, o.stock_approval_required, o.customer_id, o.due_at, o.created_at,
               n.status AS negotiation_status, n.prep_minutes, f.status AS fulfillment_status
        FROM orders o
        LEFT JOIN order_negotiations n ON n.order_id = o.id
@@ -569,7 +571,7 @@ export async function payOrder(db: DB, cfg: PaymentsConfig, urls: CommerceUrls, 
     if (o.status !== "OPEN") return { closed: String(o.status) };
     // Hackatón §6D: en tiendas con negociación prendida, el cobro sólo existe DESPUÉS de que el
     // comprador aceptó el tiempo propuesto. Antes de eso no hay QR, ni push, ni link — nada.
-    if (o.channel === "ONLINE" && siteNegotiationRequired(db, o.site_id)) {
+    if (o.channel === "ONLINE" && (o.stock_approval_required === 1 || siteNegotiationRequired(db, o.site_id))) {
       expireStaleNegotiationInTx(db, orderId);
       const neg = db.query("SELECT status FROM order_negotiations WHERE order_id = ?").get(orderId) as { status: string } | null;
       if (!neg || neg.status !== "ACCEPTED") return { blocked: "NEGOTIATION_REQUIRED" };
@@ -952,6 +954,15 @@ export function proposeOrderTime(db: DB, p: Principal, orderId: string, body: Re
     ).run(orderId, minutes, p.userId, now, expires);
     // The answer window must fit inside the buyer's inventory hold, or acceptance could die with the hold.
     const hold = new Date(Date.parse(expires) + 60_000).toISOString();
+    if (o.stock_approval_required === 1) {
+      if (p.kind !== "human") throw forbidden("only the merchant can reserve tracked stock");
+      if (Date.parse(o.reservation_expires_at) <= Date.now()) throw conflict("order expired", "INVALID_STATE");
+      if (!cur) {
+        const { tracked } = onlineInventoryInTx(db, o.site_id, JSON.parse(o.items), { orderId, expiresAt: hold, actor: p.userId });
+        if (!tracked) throw conflict("inventory policy changed, request a fresh checkout", "VERSION_MISMATCH");
+        appendEvent(db, { actor: p.userId, type: "order.inventory_reserved", entity: "order", entityId: orderId, data: { expires_at: hold } });
+      }
+    }
     if (!o.reservation_expires_at || Date.parse(hold) > Date.parse(o.reservation_expires_at)) {
       db.query("UPDATE orders SET reservation_expires_at = ?, updated_at = ? WHERE id = ? AND status = 'OPEN'").run(hold, now, orderId);
       extendOnlineOrderReservationInTx(db, orderId, hold);

@@ -19,7 +19,7 @@ import { handleCommerceEvent } from "../commerce/orders";
    CREATING --pey 2xx--> REQUESTED --webhook, tx PENDING--> AWAITING_BANK --tx PAID--> CONFIRMED
    CREATING --pey 4xx/5xx-before-send--> FAILED          (a new request may be made)
    CREATING --timeout / 5xx on create--> UNKNOWN         (blocks a new QR until it expires)
-   REQUESTED|UNKNOWN --expires_at passed, nothing paid--> EXPIRED
+   REQUESTED|AWAITING_BANK|UNKNOWN --expired and reconciled without settlement--> EXPIRED
  CONFIRMED closes the contract when its work is ACCEPTED.
 
  Payout routes allowed by pey's API terms (terminos-api §3.3, §5.2(d), §5.4):
@@ -66,18 +66,16 @@ function payoutRoute(db: DB, cfg: PaymentsConfig, terms: Terms): { route: "OWN_A
   return { route: result.route, ...(result.bankAccountId ? { bankAccountId: result.bankAccountId } : {}) };
 }
 
-function expireStale(db: DB, contractId: string) {
-  const now = nowIso();
-  const stale = db
-    .query(
-      `SELECT id FROM payment_requests WHERE contract_id = ? AND status IN ('REQUESTED','UNKNOWN','CREATING') AND expires_at < ?
-       AND NOT EXISTS (SELECT 1 FROM payment_transactions t WHERE t.payment_request_id = payment_requests.id)`,
-    )
-    .all(contractId, now) as Array<{ id: string }>;
-  for (const s of stale) {
-    db.query("UPDATE payment_requests SET status = 'EXPIRED', updated_at = ? WHERE id = ?").run(now, s.id);
-    appendEvent(db, { actor: "system", type: "payment.expired", entity: "contract", entityId: contractId, data: { payment_request_id: s.id } });
-  }
+// Expire only the exact attempt checked against Pey. A concurrent webhook may
+// have recovered a reference or settled it while the network read was in flight.
+function expireChecked(db: DB, pay: Record<string, any>, checkedAt: string) {
+  const changed = db.query(
+    `UPDATE payment_requests SET status = 'EXPIRED', updated_at = ?
+     WHERE id = ? AND status IN ('REQUESTED','AWAITING_BANK','UNKNOWN','CREATING') AND expires_at <= ?
+       AND pey_qr_id IS ? AND pey_transaction_id IS ?
+       AND NOT EXISTS (SELECT 1 FROM payment_transactions WHERE payment_request_id = ? AND role = 'SETTLEMENT')`,
+  ).run(nowIso(), pay.id, checkedAt, pay.pey_qr_id, pay.pey_transaction_id, pay.id);
+  if (changed.changes) appendEvent(db, { actor: "system", type: "payment.expired", entity: "contract", entityId: pay.contract_id, data: { payment_request_id: pay.id } });
 }
 
 /** Buyer asks to pay an ACCEPTED contract. Returns the existing open request instead of making a second QR. */
@@ -88,6 +86,17 @@ export async function requestPayment(db: DB, cfg: PaymentsConfig, p: Principal, 
   const phone = method === "PN" ? str(body, "phone_number", { min: 10, max: 10 }) : "";
   if (method === "PN" && !/^[0-9]{10}$/.test(phone)) throw invalid("phone_number must be 10 digits");
 
+  // A retry is also a reconciliation point for a missed webhook. Do the
+  // network work outside the writer transaction and re-check all gates below.
+  const stale = db.query(
+    `SELECT id FROM payment_requests WHERE contract_id = ? AND requested_by = ? AND expires_at <= ?
+     AND status IN ('REQUESTED','AWAITING_BANK','UNKNOWN','CREATING')`,
+  ).get(contractId, p.userId, nowIso()) as { id: string } | null;
+  if (stale) {
+    const checked = await refreshPayment(db, cfg, p, stale.id);
+    if (checked.status === "CONFIRMED") return checked;
+  }
+
   const created = db.transaction(() => {
     const c = loadContractForPayment(db, contractId);
     const role = partyRole(db, p, c);
@@ -95,7 +104,6 @@ export async function requestPayment(db: DB, cfg: PaymentsConfig, p: Principal, 
     if (role !== "BUYER") throw forbidden("only the buyer pays");
     if (c.status !== "ACTIVE") throw conflict(`contract is ${c.status}`, "INVALID_STATE");
     if (c.work_status !== "ACCEPTED") throw conflict("payment opens only after the deliverable is accepted", "INVALID_STATE");
-    expireStale(db, contractId);
     const open = db
       .query("SELECT id, status FROM payment_requests WHERE contract_id = ? AND status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','CONFIRMED')")
       .get(contractId) as { id: string; status: string } | null;
@@ -168,7 +176,7 @@ export function getPayment(db: DB, p: Principal, id: string) {
   if (!partyRole(db, p, c)) throw notFound("payment not found");
   const txs = db.query("SELECT transaction_id, role, amount_cents, date_paid, verified_at FROM payment_transactions WHERE payment_request_id = ?").all(id);
   const anomalies = db.query("SELECT kind, detail, created_at FROM payment_anomalies WHERE payment_request_id = ?").all(id);
-  return { ...r, live: r.live === 1, transactions: txs, anomalies };
+  return { ...r, status: String(r.status), live: r.live === 1, transactions: txs, anomalies };
 }
 
 export function listContractPayments(db: DB, p: Principal, contractId: string) {
@@ -238,7 +246,13 @@ function applyPaymentTransaction(db: DB, paymentRequestId: string, transactionId
   }
   const now = nowIso();
   const hasSettlement = db.query("SELECT 1 FROM payment_transactions WHERE payment_request_id = ? AND role = 'SETTLEMENT'").get(paymentRequestId);
-  if (hasSettlement || paidCents !== cur.amount_cents) {
+  // A late callback must not collide with payment_one_open or credit a second
+  // settlement. Keep the verified movement and flag it for manual reconciliation.
+  const replaced = cur.status === "EXPIRED" && db.query(
+    `SELECT 1 FROM payment_requests WHERE contract_id = ? AND id <> ?
+       AND status IN ('CREATING','REQUESTED','AWAITING_BANK','UNKNOWN','CONFIRMED')`,
+  ).get(cur.contract_id, paymentRequestId);
+  if (hasSettlement || replaced || paidCents !== cur.amount_cents) {
     // Extra payment on a multi-pay QR, or a wrong amount: recorded, visible, never treated as a balance.
     db.query("INSERT INTO payment_transactions (transaction_id, payment_request_id, role, amount_cents, date_paid, verified_at) VALUES (?,?,'EXTRA',?,?,?)").run(
       transactionId,
@@ -247,7 +261,7 @@ function applyPaymentTransaction(db: DB, paymentRequestId: string, transactionId
       tx.datePaid ?? null,
       now,
     );
-    anomaly(db, paymentRequestId, hasSettlement ? "EXTRA_PAYMENT" : "AMOUNT_MISMATCH", `transaction ${transactionId} paid ${paidCents} centavos; contract amount ${cur.amount_cents}`);
+    anomaly(db, paymentRequestId, replaced ? "PAYMENT_AFTER_REPLACEMENT" : hasSettlement ? "EXTRA_PAYMENT" : "AMOUNT_MISMATCH", `transaction ${transactionId} paid ${paidCents} centavos; contract amount ${cur.amount_cents}`);
     return "EXTRA";
   }
   db.query("INSERT INTO payment_transactions (transaction_id, payment_request_id, role, amount_cents, date_paid, verified_at) VALUES (?,?,'SETTLEMENT',?,?,?)").run(
@@ -438,13 +452,24 @@ export async function handlePeyWebhook(db: DB, cfg: PaymentsConfig, rawBody: str
 export async function refreshPayment(db: DB, cfg: PaymentsConfig, p: Principal, id: string) {
   const client = requireEnabled(cfg);
   const pay = getPayment(db, p, id) as Record<string, any>;
-  if (pay.method === "PN" && pay.pey_transaction_id) await verifyAndApply(db, client, id, pay.pey_transaction_id);
-  if (pay.method === "QR" && pay.pey_qr_id) {
-    for (const t of await client.listQrTransactions(pay.pey_qr_id)) {
-      if (t.status === "PAID") await verifyAndApply(db, client, id, t.id);
+  const checkedAt = nowIso();
+  try {
+    if (pay.method === "PN" && pay.pey_transaction_id) {
+      const outcome = await verifyAndApply(db, client, id, pay.pey_transaction_id);
+      if (outcome === "REJECTED") throw new MarketError(503, "RECONCILIATION_PENDING", "cannot verify payment");
     }
+    if (pay.method === "QR" && pay.pey_qr_id) {
+      for (const t of await client.listQrTransactions(pay.pey_qr_id)) {
+        if (t.status === "PAID" && await verifyAndApply(db, client, id, t.id) === "REJECTED") {
+          throw new MarketError(503, "RECONCILIATION_PENDING", "cannot verify payment");
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof PeyError) throw new MarketError(503, "RECONCILIATION_PENDING", "payment verification unavailable");
+    throw err;
   }
-  db.transaction(() => expireStale(db, pay.contract_id)).immediate();
+  if (pay.expires_at <= checkedAt) db.transaction(() => expireChecked(db, pay, checkedAt)).immediate();
   return getPayment(db, p, id);
 }
 
