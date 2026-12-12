@@ -993,3 +993,24 @@ a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
 #templates-view .tpl-actions button{padding-inline:10px;min-height:40px}
 #templates-view .tpl-tags{display:none}
 #templates-view .tpl-card .ed-row{flex-wrap:wrap}
+
+/* La bandeja y el formulario comparten los controles de Studio. */
+.shop-view:has(.linq-card) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; }
+.shop-view .linq-card, .linq-card + .shop-card { margin-top: 0; }
+.linq-card .shop-card-content { width: 100%; }
+.linq-card .shop-actions { justify-content: space-between; }
+.linq-card :is(article, details, form) { display: grid; gap: 12px; }
+.linq-card :is(article, details) { border-top: 1px solid var(--border); padding-block: 14px; }
+.linq-card [role="alert"] { color: var(--danger); }
+.linq-card [role="alert"]:empty { display: none; }
+.linq-card .pill, .linq-card summary { color: var(--accent); }
+.linq-card summary { cursor: pointer; font-weight: 600; }
+.linq-card form { margin-block: 14px; }
+.linq-card label { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.linq-card input:not([type=checkbox]) { border-radius: 9px; min-width: 0; width: 100%; padding: 9px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--border-strong); }
+.linq-card article input[type=number] { width: 5em; }
+.linq-card input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; }
+@media (max-width: 520px) {
+  .shop-view:has(.linq-card) { padding: 10px; }
+  .linq-card { padding: 16px; }
+}

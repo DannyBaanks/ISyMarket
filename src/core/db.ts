@@ -583,6 +583,8 @@ CREATE TABLE IF NOT EXISTS orders (
   due_at          TEXT,                                 -- optional promise date; a word, never money state
   reservation_expires_at TEXT,                          -- ONLINE inventory hold; NULL for merchant-accepted POS orders
   stock_approval_required INTEGER NOT NULL DEFAULT 0 CHECK (stock_approval_required IN (0,1)),
+  -- Pedidos por iMessage con «pasa por Studio»: sin cobro hasta que la tienda propone tiempo y el cliente acepta.
+  approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1)),
   inventory_costs TEXT NOT NULL DEFAULT '[]',            -- immutable unit-cost snapshot, booked only after verified payment
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
@@ -912,6 +914,86 @@ CREATE TABLE IF NOT EXISTS giro_requests (
 );
 CREATE INDEX IF NOT EXISTS giro_requests_norm ON giro_requests(giro_norm, status);
 CREATE INDEX IF NOT EXISTS giro_requests_site ON giro_requests(site_id, created_at);
+
+-- ---- Pedidos por iMessage (Linq). docs/LINQ_POR_TIENDA.md.
+-- Ajustes por tienda: opt-in. can_order = el agente puede armar pedidos (si no, sólo dudas).
+-- studio_approval = todo pedido por iMessage espera a que la tienda lo acepte en Studio antes
+-- de que exista un cobro. zone_cp = CP de la tienda para la búsqueda «¿qué tienda cerca tiene X?».
+CREATE TABLE IF NOT EXISTS site_linq_settings (
+  site_id         TEXT PRIMARY KEY REFERENCES sites(id),
+  enabled         INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+  welcome         TEXT NOT NULL DEFAULT '' CHECK (length(welcome) <= 280),
+  can_order       INTEGER NOT NULL DEFAULT 1 CHECK (can_order IN (0,1)),
+  studio_approval INTEGER NOT NULL DEFAULT 1 CHECK (studio_approval IN (0,1)),
+  daily_cap       INTEGER NOT NULL DEFAULT 200 CHECK (daily_cap BETWEEN 10 AND 2000),
+  zone_cp         TEXT CHECK (zone_cp IS NULL OR (length(zone_cp) = 5 AND zone_cp NOT GLOB '*[^0-9]*')),
+  updated_by      TEXT NOT NULL REFERENCES users(id),
+  updated_at      TEXT NOT NULL
+);
+-- Linq propio de la tienda (Fase 4). Llave y secreto sellados (AES-256-GCM, llave maestra del
+-- servidor en archivo, AAD ligado a site_id). Nunca se devuelven: sólo key_hint (últimos 4).
+CREATE TABLE IF NOT EXISTS site_linq_connections (
+  site_id               TEXT PRIMARY KEY REFERENCES sites(id),
+  sealed_api_key        BLOB NOT NULL,
+  sealed_webhook_secret BLOB NOT NULL,
+  key_hint              TEXT NOT NULL,
+  linq_number           TEXT NOT NULL DEFAULT '',
+  subscription_id       TEXT NOT NULL DEFAULT '',
+  status                TEXT NOT NULL CHECK (status IN ('ACTIVE','DISABLED')),
+  created_by            TEXT NOT NULL REFERENCES users(id),
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL
+);
+-- Una conversación = un remitente en un número (scope PLATFORM o SITE:<id>). El handle del
+-- cliente nunca se guarda en claro: sender_hash = HMAC(llave derivada, scope + handle).
+-- chat_id es el id del chat 1 a 1 en Linq (para contestar), no un teléfono.
+CREATE TABLE IF NOT EXISTS linq_conversations (
+  id              TEXT PRIMARY KEY,
+  scope           TEXT NOT NULL,
+  sender_hash     TEXT NOT NULL,
+  chat_id         TEXT NOT NULL,
+  site_id         TEXT REFERENCES sites(id),
+  state           TEXT NOT NULL DEFAULT '{}',
+  blocked         INTEGER NOT NULL DEFAULT 0 CHECK (blocked IN (0,1)),
+  needs_human_at  TEXT,
+  greeted_at      TEXT,
+  last_inbound_at TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  UNIQUE (scope, sender_hash)
+);
+CREATE INDEX IF NOT EXISTS linq_conversations_site ON linq_conversations(site_id, needs_human_at);
+-- Pedido armado por iMessage. El token del comprador va sellado (AAD = site + pedido) para que
+-- el agente pueda consultar, aceptar el tiempo y pedir el link de pago a nombre del comprador.
+-- notified = último estado del pedido que ya se le contó al cliente.
+CREATE TABLE IF NOT EXISTS linq_order_links (
+  order_id        TEXT PRIMARY KEY REFERENCES orders(id),
+  conversation_id TEXT NOT NULL REFERENCES linq_conversations(id),
+  site_id         TEXT NOT NULL REFERENCES sites(id),
+  sealed_token    BLOB NOT NULL,
+  notified        TEXT NOT NULL DEFAULT '',
+  done            INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0,1)),
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS linq_order_links_open ON linq_order_links(done, updated_at);
+CREATE INDEX IF NOT EXISTS linq_order_links_conv ON linq_order_links(conversation_id, created_at);
+-- Salida: el agente sólo contesta a quien le escribió. Cada mensaje pasa por aquí (tope diario
+-- por tienda, reintentos acotados). En modo de prueba se registra y no sale a Linq.
+CREATE TABLE IF NOT EXISTS linq_outbox (
+  id              TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES linq_conversations(id),
+  site_id         TEXT REFERENCES sites(id),
+  body            BLOB NOT NULL CHECK (length(body) BETWEEN 30 AND 8192),
+  status          TEXT NOT NULL CHECK (status IN ('QUEUED','SENT','FAILED','SKIPPED')),
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  detail          TEXT NOT NULL DEFAULT '',
+  mock            INTEGER NOT NULL DEFAULT 0 CHECK (mock IN (0,1)),
+  created_at      TEXT NOT NULL,
+  sent_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS linq_outbox_queue ON linq_outbox(status, created_at);
+CREATE INDEX IF NOT EXISTS linq_outbox_site ON linq_outbox(site_id, status, sent_at);
 `;
 
 export type DB = Database;
@@ -996,6 +1078,7 @@ function migrate(db: DB) {
     }
     if (!orderCols.includes("stock_approval_required")) db.exec("ALTER TABLE orders ADD COLUMN stock_approval_required INTEGER NOT NULL DEFAULT 0 CHECK (stock_approval_required IN (0,1))");
     if (!orderCols.includes("inventory_costs")) db.exec("ALTER TABLE orders ADD COLUMN inventory_costs TEXT NOT NULL DEFAULT '[]'");
+    if (!orderCols.includes("approval_required")) db.exec("ALTER TABLE orders ADD COLUMN approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1))");
     // Abonos (P0, FASE 2): the one-open index used to include CONFIRMED, which allowed at most one
     // settled payment per order. A tab paid in parts needs any number of CONFIRMED rows, so the old
     // index must go; SCHEMA recreates it below with CONFIRMED excluded from the open set.

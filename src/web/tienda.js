@@ -409,6 +409,15 @@ async function store(slug) {
     if (Number.isInteger(c) && c > 0 && c <= 9999999) tipField.value = c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2);
   }
   if (shipping?.delivery_enabled && typeof draft?.delivery?.address === "string") addrInput.value = draft.delivery.address.slice(0, 240);
+  if (config?.linq_mode === "live") {
+    const contact = h("div");
+    sections.push(contact);
+    api("GET", `/v1/public/stores/${encodeURIComponent(slug)}/imessage`).then(info => {
+      if (!info.available || !/^\+[1-9]\d{9,14}$/.test(info.number)) return;
+      contact.append(h("a", { class: "primary", href: `sms:${info.number}&body=${encodeURIComponent(info.text)}` }, "Pedir por iMessage"),
+        h("p", {}, `Envía «${info.text}» al ${info.number} desde Mensajes.`));
+    }).catch(() => {}); // El canal es opcional, el carrito funciona sin él.
+  }
   main.replaceChildren(...sections);
   refresh();
   finish();
@@ -872,6 +881,11 @@ let isOrderPage = false;
   isOrderPage = m?.[1] === "pedido";
   if (!m) { notFoundState(); return; }
   if (isOrderPage) {
+    const incoming = new URLSearchParams(location.hash.slice(1)).get("t");
+    if (incoming && /^ord_tok_[A-Za-z0-9_-]{32}$/.test(incoming)) {
+      saveToken(m[2], incoming);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     main.replaceChildren(orderSkeleton());
     // Respaldo interno hasta conocer la tienda del pedido: la portada. orderPage la
     // sustituye por /tienda/<slug> en cuanto el pedido carga.

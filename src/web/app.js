@@ -1902,7 +1902,7 @@ function tillTab(ctx) {
       return h("span", { class: "chip ok" }, FUL.DELIVERED);
     }
     if (o.status === "OPEN" && o.channel === "ONLINE" && (o.negotiation_status === null || o.negotiation_status === "EXPIRED")) {
-      if (!o.stock_approval_required && s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
+      if (!o.stock_approval_required && !o.approval_required && s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
       return h("div", {},
         h("div", { class: "order-actions" }, PREP_QUICK.map((m) => h("button", { class: "quick-min", "data-minutes": String(m), onclick: proposeTime(o.id) }, `${m} min`)),
           h("span", { class: "order-actions", style: "display:inline-flex" }, h("input", { class: "min", type: "number", min: "10", max: "240", step: "1", inputmode: "numeric", placeholder: "120", "aria-label": "Minutos personalizados" }), h("button", { class: "quick-min", onclick: proposeTime(o.id) }, "Enviar"))),

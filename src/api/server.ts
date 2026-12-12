@@ -40,6 +40,8 @@ import { buildDeploymentCapabilities } from "../core/capabilities";
 import { ComponentRegistry } from "../framework/components";
 import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
 import { listZonas, lookupCp } from "../market/cp";
+import { connectSiteLinq, disconnectSiteLinq, flushLinqOutbox, getSiteLinq, handleLinqWebhook, publicImessageInfo, resolveLinqConversation, updateSiteLinq, type LinqConfig, type LinqDeps } from "../channels/linq_agent";
+
 import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
 
 export interface AppOptions {
@@ -77,11 +79,13 @@ export interface AppOptions {
   frameAncestors?: string[];
   /** Agent workbench backends (fixture, NIM, operator-only CLIs). Undefined = disabled. */
   workbench?: WorkbenchConfig;
+  /** Pedidos por iMessage (Linq). Undefined = apagado. docs/LINQ_POR_TIENDA.md. */
+  linq?: LinqConfig | null;
 }
 const LOCAL_HOSTING = new LocalHosting();
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account(\/refresh)?)$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions|ai-generation-grants)(\/[^/]+)?$|agent-sessions\/[^/]+\/cancel$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account(\/refresh)?)$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions|ai-generation-grants)(\/[^/]+)?$|sites\/[^/]+\/linq\/(connect|disconnect)$|agent-sessions\/[^/]+\/cancel$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
@@ -186,7 +190,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
+r("GET", "/v1/config", ({ pay, opts }) => ({ ...(opts.linq ? { linq_mode: opts.linq.mode } : {}), dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -238,6 +242,14 @@ r("POST", "/v1/sites/:id/negotiation", ({ db, principal, params, body }) => setS
 r("GET", "/v1/sites/:id/notifications", ({ db, principal, params }) => listSiteNotifications(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/notifications/:id/read", ({ db, principal, params }) => markSiteNotificationRead(db, principal(), params[0]!, params[1]!));
 // Hackatón §9 «De vecinito»: el comerciante declara cobertura, horario, capacidad y tiempo.
+// Pedidos por iMessage (Linq): ajustes de la tienda, Linq propio (Fase 4) y atención humana.
+const linqDeps = (c: { db: DB; pay: PaymentsConfig; opts: AppOptions }): LinqDeps | null =>
+  c.opts.linq ? { db: c.db, linq: c.opts.linq, pay: c.pay, publicUrl: c.opts.publicUrl ?? null } : null;
+r("GET", "/v1/sites/:id/linq", (c) => getSiteLinq(linqDeps(c), c.principal(), c.params[0]!));
+r("POST", "/v1/sites/:id/linq", (c) => updateSiteLinq(linqDeps(c), c.principal(), c.params[0]!, c.body));
+r("POST", "/v1/sites/:id/linq/connect", (c) => connectSiteLinq(linqDeps(c), c.principal(), c.params[0]!, c.body));
+r("POST", "/v1/sites/:id/linq/disconnect", (c) => disconnectSiteLinq(linqDeps(c), c.principal(), c.params[0]!));
+r("POST", "/v1/sites/:id/linq/conversations/:id/resolve", (c) => resolveLinqConversation(linqDeps(c), c.principal(), c.params[0]!, c.params[1]!, c.body));
 r("POST", "/v1/sites/:id/vecinito", ({ db, principal, params, body }) => setSiteVecinito(db, principal(), params[0]!, body), true, true);
 // Zona por código postal: catálogo oficial de Correos de México (Sepomex) congelado en
 // src/data. Zona = municipio/estado; jamás una dirección exacta. CP no resuelto => 404
@@ -352,6 +364,7 @@ r("POST", "/v1/sites/:id/customers", ({ db, principal, params, body }) => create
 r("GET", "/v1/sites/:id/customers", ({ db, principal, params }) => ({ customers: listCustomers(db, principal(), params[0]!) }));
 r("GET", "/v1/sites/:id/customers/:id", ({ db, principal, params }) => getCustomer(db, principal(), params[0]!, params[1]!));
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
+routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}/imessage$`), handler: (c) => publicImessageInfo(linqDeps(c), c.params[0]!), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/quote$`), handler: ({ db, params, body }) => quoteOnlineOrder(db, params[0]!, body), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/orders$`), handler: ({ db, params, body }) => createOnlineOrder(db, params[0]!, body), auth: false });
 r("GET", "/v1/orders/:id", ({ db, req, principal, params }) => getOrder(db, params[0]!, buyer(req, principal)), false);
@@ -652,6 +665,22 @@ export function createApp(db: DB, opts: AppOptions) {
           throw e;
         }
         const res = await handlePeyWebhook(db, pay, raw, req.headers);
+        return json(res.status, res.body);
+      }
+      const linqHook = req.method === "POST" ? /^\/v1\/webhooks\/linq(?:\/([a-z]{3}_[0-9a-z]{26}))?$/.exec(url.pathname) : null;
+      if (linqHook) {
+        if ((retry = limiter.hit("webhook", ip))) return tooMany(retry);
+        let raw: string;
+        try {
+          raw = await readBodyText(req, MAX_WEBHOOK_BODY_BYTES);
+        } catch (e) {
+          if (isBodyTooLarge(e)) return json(413, { error: "too large" });
+          throw e;
+        }
+        const deps: LinqDeps | null = opts.linq ? { db, linq: opts.linq, pay, publicUrl: opts.publicUrl ?? null, limiter } : null;
+        const res = await handleLinqWebhook(deps, linqHook[1] ?? null, raw, req.headers);
+        // Contestar va por la cola de salida, fuera de la respuesta al webhook.
+        if (deps && res.status === 200) void flushLinqOutbox(deps).catch(() => {});
         return json(res.status, res.body);
       }
       if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "market");

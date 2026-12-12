@@ -29,6 +29,8 @@ jobs:
         run: bun test
       - name: UI gate · storefront order + CoDi QR
         run: timeout 180 bun run scripts/ui_store_check.ts "$RUNNER_TEMP/ui_store"
+      - name: UI gate · Linq, Studio and simulated Pey
+        run: timeout 90 bun --no-env-file scripts/ui_linq_check.ts 18841
       - name: UI gate · contract payment
         run: timeout 180 bun run scripts/ui_payment_check.ts "$RUNNER_TEMP/ui_payment"
       - name: UI gate · onboarding, preview, publish, rollback

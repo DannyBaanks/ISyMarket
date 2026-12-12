@@ -1,6 +1,19 @@
 # Linq por tienda en ISyMarket: diseño corto
 
-Fecha: 12 dic 2026. Estado: propuesta, sin código. Base revisada: ISyMarket `main` (después del PR de plantillas) e ISyPocket `pocket-server` (commit ec65627).
+Implementación del 12 de diciembre de 2026. La [guía de prueba](../GUIA.md#probar-pedidos-por-imessage-con-linq) reproduce el flujo sin credenciales. Las pruebas usan adaptadores simulados. El tráfico con Linq y los cobros de producción quedan sin verificar.
+
+## Configuración del servidor
+
+- `LINQ_MODE=off` es el valor predeterminado. En Pages estáticas el canal permanece fuera de la interfaz. El servidor con `LINQ_MODE=fixture` usa un emisor local. Con `PEY_MODE=fixture` usa pagos simulados. Para firmar entradas de prueba proporciona `LINQ_WEBHOOK_SECRET`. La demo ya genera sus propias claves en memoria.
+- Para operar una línea real se requieren `LINQ_MODE=live`, `LINQ_NUMBER` en formato E.164, `LINQ_API_KEY`, `LINQ_WEBHOOK_SECRET` e `ISYMARKET_PUBLIC_URL` con HTTPS. Usa una base separada de la demo y la configuración de [Pey](PAYMENTS.md) apropiada. Mantén `ISYMARKET_LINQ_KEY_FILE` fuera del repositorio con permisos 0600 y respáldalo por separado. Si falta, el servidor genera una llave nueva. La llave nueva no recupera datos cifrados con la anterior.
+- Para el número compartido configura en Linq la [suscripción](https://docs.linqapp.com/channel/imessage/guides/webhooks/subscriptions/) a `message.received` con filtro para esa línea y destino `/v1/webhooks/linq?version=2026-02-03` bajo la URL pública. Para una línea propia, Studio crea la suscripción en `/v1/webhooks/linq/<site_id>?version=2026-02-03`. La baja en Studio es local. El operador debe retirar la suscripción externa.
+- Se verifican los [encabezados Standard Webhooks](https://docs.linqapp.com/channel/imessage/guides/webhooks/) sobre el cuerpo original antes de interpretar los datos. La deduplicación usa `webhook-id` por canal. El agente interpreta frases con reglas de catálogo y no requiere un modelo. Pedidos y pagos quedan en las tablas normales de esa instancia, con notificaciones al comercio y avisos al cliente en la cola del canal.
+- La proximidad usa el [catálogo postal de Correos de México](https://www.correosdemexico.gob.mx/SSLServicios/ConsultaCP/CodigoPostal_Exportar.aspx) que procesa `scripts/build_cp_catalog.ts`. Se compara CP, municipio y estado. La distancia GPS, la geocodificación y la entrega a domicilio por chat quedan fuera de esta versión.
+- Para verificar ejecuta `bun test tests/linq.test.ts` y `CHROME=/usr/bin/brave-browser bun --no-env-file scripts/ui_linq_check.ts 18841`. El segundo comando crea su propio servidor temporal. Ajusta `CHROME` a tu navegador Chromium.
+
+## Diseño original y auditoría previa
+
+Las secciones siguientes conservan la propuesta que sirvió de referencia, incluidas sus fases y alternativas. La base revisada fue ISyMarket `main` después del PR de plantillas e ISyPocket `pocket-server` (commit ec65627).
 
 ## La idea
 

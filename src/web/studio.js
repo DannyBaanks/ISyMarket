@@ -964,6 +964,7 @@ function renderShop(site, isPublished) {
       ),
     ),
   );
+  if (!isPagesDemo && state.config?.linq_mode) mountLinq(box, site, isPublished);
 }
 
 function renderDetails(site) {
@@ -2803,3 +2804,126 @@ $("#shell")?.setAttribute("data-artifact", "closed");
 syncInert();
 window.matchMedia?.("(max-width: 1080px)")?.addEventListener?.("change", () => syncInert());
 boot();
+
+// Cada panel pertenece a una tienda. El refresco conserva el formulario y los minutos en edición.
+function mountLinq(box, site, published) {
+  const path = "/v1/sites/" + site.id + "/linq";
+  const btn = (label, onclick, primary = false) => h("button", {
+    type: "button", class: primary ? "primary-btn" : "ghost-btn", onclick,
+  }, label);
+  const row = (...kids) => h("div", { class: "shop-actions" }, ...kids);
+  const metrics = h("p");
+  const inbox = h("div", { class: "linq-inbox", "aria-live": "polite" });
+  const settings = h("details", {}, h("summary", {}, "Configurar canal"));
+  const status = h("span", { class: "pill" }, "Conectando…");
+  const error = h("p", { role: "alert" });
+  const card = h("section", { class: "shop-card linq-card" },
+    h("div", { class: "shop-card-content" },
+      row(h("h2", {}, "Pedidos por iMessage"), status),
+      metrics, error, inbox, settings, btn("Actualizar pedidos", () => sync())));
+  box.prepend(card);
+  let busy = false, last = "", loaded = false;
+  const current = () => card.isConnected && state.activeSiteId === site.id;
+  async function sync(url, data) {
+    if (busy || !current()) return;
+    busy = true;
+    card.setAttribute("aria-busy", "true");
+    try {
+      if (url) await api("POST", url, data);
+      const r = await api("GET", path);
+      if (!current()) return;
+      error.textContent = "";
+      const test = r.mode === "fixture";
+      status.textContent = (test ? "Prueba · " : "En vivo · ") + (r.settings.enabled ? "Activo" : "Apagado");
+      metrics.textContent = `${r.stats.conversations} ${r.stats.conversations === 1 ? "chat" : "chats"} · ${r.stats.orders_7d} ${r.stats.orders_7d === 1 ? "pedido" : "pedidos"} en 7 días · ${r.stats.sent_24h}/${r.settings.daily_cap} mensajes en 24 h`;
+      const signature = JSON.stringify([r.orders, r.needs_human]);
+      if (last !== signature) {
+        const mins = new Map([...inbox.querySelectorAll("input")].map(i => [i.name, i.value]));
+        last = signature;
+        inbox.replaceChildren(...r.needs_human.map(c => {
+          const url = path + "/conversations/" + c.conversation_id + "/resolve";
+          const reply = h("input", { name: c.conversation_id, value: mins.get(c.conversation_id), maxlength: 500, placeholder: "Escribe una respuesta", "aria-label": "Respuesta al cliente" });
+          return h("article", {}, h("strong", {}, "Atención solicitada · " + new Date(c.since).toLocaleTimeString("es-MX")),
+            reply, row(btn("Responder", async () => {
+              const text = reply.value.trim();
+              if (!text) return reply.focus();
+              if (await confirmAction("¿Enviar esta respuesta y cerrar la solicitud de atención?")) sync(url, { reply: text });
+            }, true), btn("Marcar atendida", () => sync(url, {}))));
+        }),
+          ...r.orders.map(o => orderCard(o, mins.get(o.id))));
+        if (!inbox.childElementCount) inbox.append(h("p", {}, published ? "Aquí verás los pedidos y las solicitudes de atención." : "Publica la tienda para recibir pedidos."));
+      }
+      if (!loaded || url?.startsWith(path) && !url.includes("/conversations/")) {
+        configure(r, test);
+        loaded = true;
+        if (url) toast("Ajustes de iMessage guardados");
+      } else if (url?.includes("/conversations/")) toast(data.reply ? "Respuesta en cola" : "Solicitud atendida");
+    } catch (e) { error.textContent = e.message || "No se pudo actualizar el canal."; }
+    finally { busy = false; card.removeAttribute("aria-busy"); }
+  }
+  function orderCard(o, minutes) {
+    const url = "/v1/orders/" + o.id;
+    const actions = row();
+    let label = "Cancelado";
+    if (o.status === "OPEN") {
+      if (o.negotiation === "PROPOSED") label = "Esperando respuesta · " + o.prep_minutes + " min";
+      else if (o.must_approve && o.negotiation !== "ACCEPTED") {
+        label = "Por aceptar";
+        const input = h("input", { type: "number", min: 10, max: 240, required: true, name: o.id, value: minutes ?? 15, "aria-label": "Minutos de preparación" });
+        actions.append(input, "min", btn("Proponer tiempo", () => {
+          if (input.reportValidity()) sync(url + "/propose-time", { prep_minutes: input.valueAsNumber });
+        }, true));
+      } else label = "Pendiente de pago";
+      actions.append(btn("Cancelar pedido", async () => {
+        if (await confirmAction("¿Cancelar este pedido y liberar el apartado?")) sync(url + "/cancel", {});
+      }));
+    } else if (o.status === "PAID") {
+      const step = { PREPARING: 1, READY: 2, DELIVERED: 3 }[o.fulfillment] || 0;
+      label = ["Pago confirmado", "En preparación", "Listo para recoger", "Entregado"][step];
+      if (step < 3) actions.append(btn(["Preparar", "Marcar listo", "Entregar"][step],
+        () => sync(url + "/fulfillment", {status: ["PREPARING", "READY", "DELIVERED"][step]}), true));
+    }
+    return h("article", {}, row(h("strong", {}, "#" + o.id.slice(-6).toUpperCase()), h("span", {}, label)),
+      h("p", {}, o.items.map(i => i.qty + " × " + i.name).join(" · ")), row(h("strong", {}, mxn(o.total_cents)), actions));
+  }
+  function configure(r, test) {
+    const s = r.settings;
+    const field = (key, attrs = {}) => h("input", { name: key, value: s[key] ?? "", ...attrs });
+    const check = (key, label) => h("label", {}, h("input", { type: "checkbox", name: key, checked: s[key] }), label);
+    const form = h("form", { onsubmit(e) {
+      e.preventDefault();
+      const values = new FormData(form);
+      sync(path, { enabled: values.has("enabled"), can_order: values.has("can_order"), studio_approval: values.has("studio_approval"),
+        welcome: values.get("welcome"), daily_cap: Number(values.get("daily_cap")), zone_cp: values.get("zone_cp"), hours: values.get("hours") });
+    } },
+      r.shared_number && h("p", {}, `Número compartido ${r.shared_number.number} · Envía «${r.shared_number.text}»${test ? " en el simulador" : ""}.`),
+      check("enabled", "Activar iMessage"), check("can_order", "Permitir pedidos y enlaces de pago"),
+      check("studio_approval", "Pedir mi aprobación antes de cobrar"),
+      h("p", {}, "Con inventario controlado o negociación obligatoria siempre debes aprobar."),
+      h("label", {}, "Bienvenida", field("welcome", { maxlength: 280 })),
+      row(h("label", {}, "Código postal", field("zone_cp", { pattern: "[0-9]{5}", inputmode: "numeric", maxlength: 5 })),
+          h("label", {}, "Mensajes por día", field("daily_cap", { type: "number", min: 10, max: 2000, required: true }))),
+      h("label", {}, "Horario de De vecinito", field("hours", { maxlength: 120, value: r.hours, placeholder: "08:00-20:00 o 24/7" })),
+      h("p", {}, (r.nearby ? "De vecinito activo. " : "Activa De vecinito para aparecer en búsquedas cercanas. ") + "Usa un horario diario en hora del centro de México."),
+      h("button", { type: "submit", class: "primary-btn" }, "Guardar ajustes"));
+    const own = r.own_connection;
+    const number = h("input", { type: "tel", placeholder: "+52…", required: true });
+    const key = h("input", { type: "password", autocomplete: "off", required: true });
+    settings.replaceChildren(h("summary", {}, "Configurar canal"), form, h("strong", {}, "Número propio"),
+      own?.status === "ACTIVE" ? row(own.linq_number + " · ••••" + own.key_hint, btn("Desconectar", async () => {
+        if (await confirmAction("¿Desconectar este número? Retira también la suscripción en Linq.")) sync(path + "/disconnect", {});
+      })) : test ? h("p", {}, "En esta prueba usamos el número compartido simulado.") :
+        !window.isSecureContext ? h("p", {}, "Abre Studio con HTTPS para conectar tu número.") :
+        h("form", { onsubmit(e) {
+          e.preventDefault();
+          sync(path + "/connect", { linq_number: number.value, api_key: key.value });
+          key.value = "";
+        } }, h("label", {}, "Teléfono de Linq", number), h("label", {}, "Clave de Linq", key), h("button", { class: "ghost-btn" }, "Conectar número")));
+    if (!loaded && !s.enabled) settings.open = true;
+  }
+  sync();
+  const timer = setInterval(() => {
+    if (!current() || box.hidden) return clearInterval(timer);
+    if (!document.hidden && !inbox.querySelector("input:focus")) sync();
+  }, 5000);
+}

@@ -82,3 +82,30 @@ Trampas: las tres etapas del orquestador son deterministas, no tres agentes inde
 En la lista de pedidos de la tienda, revisa la solicitud y elige los minutos de preparación. **Al proponer el tiempo apartas las unidades** aunque tengas desactivado el acuerdo de tiempo para otros productos. Un pedido recién llegado todavía no descuenta existencias. Si alguien apartó la última unidad antes, revisa el inventario antes de volver a ofrecerla.
 
 El comprador debe aceptar el tiempo en su pedido para poder pagar. Si rechaza la propuesta, se liberan las unidades. Verifica el estado del pago antes de entregar la compra.
+
+## Probar pedidos por iMessage con Linq
+
+Desde la raíz de ISyMarket, con Bun y las dependencias del proyecto instaladas, ejecuta
+
+```bash
+bun --no-env-file scripts/demo_linq.ts
+```
+
+Abre [la demo en tu computadora](http://127.0.0.1:18839/demo). La pantalla junta el chat del cliente y la bandeja de **Studio → Tienda y cobro → Pedidos por iMessage**. Usa un perfil ficticio, una base en memoria y una panadería de ejemplo. Tanto Linq como Pey son simulados. No necesitas credenciales. No escribas datos reales.
+
+1. Pulsa **Buscar cerca** para consultar bolillos en el CP 06700. Elige **Elegir Horno** o escribe `tienda:horno`.
+2. Pulsa **Pedir pan · $15**. Revisa dos bolillos a $2.50 y una concha a $10. Pulsa **Sí** para solicitar el pedido.
+3. En Studio, revisa el total, elige entre 10 y 240 minutos y pulsa **Proponer tiempo**. El cliente puede responder **No** para cancelar.
+4. Cuando el chat muestre los minutos, pulsa **Sí**. El enlace `fixture://` identifica la simulación. Pulsa **Simular pago** para que Pey envíe la confirmación de prueba. Escribir «ya pagué» no cambia el estado.
+5. En Studio pulsa **Preparar**, **Marcar listo** y **Entregar**. El chat recibe los avisos. En móvil, desliza hacia abajo para ver Studio.
+6. También puedes escribir `hablar con la tienda` y responder desde Studio. `BAJA` silencia el número y `ALTA` lo reactiva. El número compartido concentra todas sus tiendas en una conversación. Para cambiar usa `tienda:nombre`.
+
+La demo ocupa el puerto 18839 de la interfaz local. Para usar otro puerto agrega el número al comando. Recargar conserva la sesión del simulador mientras el proceso siga vivo. Para reiniciar la demo, detén **ese proceso** con Ctrl+C y vuelve a iniciarlo. Al detenerlo se pierde la tienda de prueba.
+
+### Administrar una tienda
+
+En servidores con Linq habilitado, abre la tienda en Studio, entra a **Tienda y cobro** y abre **Configurar canal**. Activa el canal, define la bienvenida y guarda. Puedes dejar solo consultas, pedir aprobación antes de cobrar o permitir pedidos directos. Si el inventario o la tienda exigen aprobación, se respeta siempre. La bandeja muestra hasta 20 pedidos priorizando los activos. Para apartar, se usa el precio de la versión publicada. Las opciones de talla o sabor se eligen en la web.
+
+Para aparecer en las búsquedas, publica la tienda, activa **De vecinito** en el panel clásico, indica tu CP y define un horario diario como `08:00-20:00` o `24/7`. El horario se comparte con De vecinito. Se usa la hora de Ciudad de México. La búsqueda muestra hasta tres opciones abiertas del mismo municipio y estado, primero las del mismo CP y después por precio. Es una aproximación por zona. El pedido del chat es para recoger en tienda.
+
+Si un aviso tarda, espera el siguiente ciclo del servidor (20 segundos) y pulsa **Actualizar pedidos**. Revisa el límite de mensajes de las últimas 24 horas, el canal y si el comprador solicitó la baja. Si necesitas un número propio, el servidor debe estar en modo real. En Studio conecta la línea y la clave de Linq por HTTPS. Si la desconectas, retira además la suscripción desde Linq. Consulta las [notas para el servidor](docs/LINQ_POR_TIENDA.md) antes de usar líneas reales.
