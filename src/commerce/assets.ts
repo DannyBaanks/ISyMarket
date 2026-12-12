@@ -988,6 +988,12 @@ export function buildSemanticPhotoQueries(query: ProductIdentity | { brand?: str
     if (!queries.some((x) => x.toLowerCase() === clean.toLowerCase())) queries.push(clean);
   };
 
+  // Desambiguar panes mexicanos antes de ampliar la búsqueda.
+  if (/\bbolillos?\b/i.test(folded) && !/encaje/i.test(folded)) push("bolillo bread");
+  if (/\bconchas?\b/i.test(folded) && !/mar|playa/i.test(folded)) push("concha pan dulce");
+  if (/\bdonas?\b/i.test(folded)) push(/chocolate/i.test(folded) ? "chocolate doughnut" : /azucar/i.test(folded) ? "sugar doughnut" : "doughnut");
+  if (/\bbigotes?\b/i.test(folded)) push("bigote pan dulce");
+
   // 1. Concise cleaned query (up to 3 meaningful words)
   if (words.length >= 1 && words.length <= 3) push(words.join(" "));
   else if (words.length > 3) push(words.slice(0, 3).join(" "));
@@ -1240,6 +1246,7 @@ export async function searchAssetCandidates(
   for (const r of settled) {
     if (r.status !== "fulfilled") continue;
     for (const c of r.value) {
+      if (/bolillos?/i.test(target.name) && !/encaje/i.test(target.name) && /encaje|lace|bobbin|bordado/i.test(c.title)) continue;
       if (seenSourceUrls.has(c.source_url)) continue;
       seenSourceUrls.add(c.source_url);
       raw.push(c);
@@ -1309,4 +1316,28 @@ export async function searchAssetCandidates(
       latency_ms: latencyMs,
     },
   };
+}
+
+// Send only a short visual description to the search providers, never the
+// merchant's site, product database, complete request, or chat history.
+export async function searchWebPhotos(query: unknown, count: unknown = 4, sku?: unknown) {
+  const name = typeof query === "string" ? query.trim() : "";
+  if (name.length < 2 || name.length > 90 || !/^[\p{L}\p{M}\d '’&()-]+$/u.test(name)
+    || /(?:\d[ ()-]*){7}|\b(?:bearer|sk-|xai-|ghp-|nvapi-)/i.test(name)) {
+    throw invalid("Describe la foto con palabras breves, sin enlaces, claves ni datos de contacto.");
+  }
+  const limit = Math.max(1, Math.min(5, Math.floor(Number(count) || 4)));
+  const res = await searchAssetCandidates({ name }, [new OpenverseAssetProvider(limit), new WikimediaCommonsAssetProvider(limit)]);
+  const candidates = [];
+  let size = 0;
+  for (const c of res.candidates) {
+    if (!c.publishable || !c.modifications_allowed || !c.source_url.startsWith("https://")) continue;
+    try { validateIngestionUrl(c.source_url); safeImageUrl(c.source_url, "source_url"); } catch { continue; }
+    if (candidates.length >= limit) break;
+    size += JSON.stringify(c).length;
+    if (size > 9700) break; // also fits in the JSON-encoded CLI event
+    candidates.push(c);
+  }
+  return { query: name, candidates, target_sku: typeof sku === "string" ? sku.trim().slice(0,32) : null,
+    illustrative: true, note: candidates.length ? "El comerciante elige la foto y el destino." : "Sin coincidencias verificadas. Prueba otra descripción." };
 }
