@@ -6,6 +6,7 @@
 //   - nothing in a task, a delivery, a message or a model output can create or widen a grant.
 // Every run leaves a receipt bound to grant, contract, provider, user and token, in the audit chain.
 
+import { DEAD_OWNER_SQL, deadOwnerArgs, INSTANCE_ID, markSuspects, type ReapOptions } from "../core/instance";
 import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
@@ -93,8 +94,8 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     if (busy.n > 0) throw conflict("a run under this grant is already in progress", "BUSY");
     const id = newId("run");
     db.query(
-      "INSERT INTO worker_runs (id, grant_id, contract_id, provider_id, started_by, via_token_id, status, input_sha256, started_at) VALUES (?,?,?,?,?,?, 'RUNNING', ?, ?)",
-    ).run(id, grantId, contractId, g.provider_id!, p.userId, p.tokenId, sha256Hex(input), nowIso());
+      "INSERT INTO worker_runs (id, grant_id, contract_id, provider_id, started_by, via_token_id, status, input_sha256, started_at, owner_instance) VALUES (?,?,?,?,?,?, 'RUNNING', ?, ?, ?)",
+    ).run(id, grantId, contractId, g.provider_id!, p.userId, p.tokenId, sha256Hex(input), nowIso(), INSTANCE_ID);
     appendEvent(db, { actor: p.userId, type: "worker.run_started", entity: "contract", entityId: contractId, data: { run_id: id, grant_id: grantId, operation } });
     return { runId: id, limits: JSON.parse(g.limits!) as Limits, providerId: g.provider_id! };
   }).immediate();
@@ -132,17 +133,8 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     ended_at: ended,
   };
   const receiptSha = sha256Hex(canonical(receipt));
-  db.transaction(() => {
-    db.query("UPDATE worker_runs SET status = ?, output_sha256 = ?, exit_code = ?, detail = ?, ended_at = ? WHERE id = ?").run(
-      res.status,
-      outputSha,
-      res.exitCode,
-      res.stderrTail,
-      ended,
-      runId,
-    );
-    appendEvent(db, { actor: "system:worker", type: "worker.run_finished", entity: "contract", entityId: contractId, data: { run_id: runId, status: res.status, receipt_sha256: receiptSha } });
-  }).immediate();
+  const owned = recordRunOutcome(db, { runId, contractId, status: res.status, outputSha, exitCode: res.exitCode, detail: res.stderrTail, ended, receiptSha });
+  if (!owned) throw new MarketError(409, "RUN_REAPED", "the run was closed while this server was unresponsive; its late result was recorded but not applied");
   return {
     run_id: runId,
     status: res.status,
@@ -151,6 +143,30 @@ export async function startRun(db: DB, p: Principal, contractId: string, body: R
     receipt,
     receipt_sha256: receiptSha,
   };
+}
+
+/**
+ * F10 fencing: writes a run's outcome only if this process still owns a RUNNING row. If a reaper closed it while this
+ * process was unresponsive, the closed state stands and the late result is recorded as evidence, not as the outcome.
+ * Returns whether the outcome was applied.
+ */
+export function recordRunOutcome(
+  db: DB,
+  o: { runId: string; contractId: string; status: string; outputSha: string; exitCode: number | null; detail: string; ended: string; receiptSha: string },
+  owner: string = INSTANCE_ID,
+): boolean {
+  return db.transaction(() => {
+    const w = db
+      .query("UPDATE worker_runs SET status = ?, output_sha256 = ?, exit_code = ?, detail = ?, ended_at = ? WHERE id = ? AND status = 'RUNNING' AND owner_instance = ?")
+      .run(o.status, o.outputSha, o.exitCode, o.detail, o.ended, o.runId, owner);
+    const data = { run_id: o.runId, status: o.status, output_sha256: o.outputSha, receipt_sha256: o.receiptSha };
+    if (w.changes === 0) {
+      appendEvent(db, { actor: "system:worker", type: "worker.run_late_result", entity: "contract", entityId: o.contractId, data });
+      return false;
+    }
+    appendEvent(db, { actor: "system:worker", type: "worker.run_finished", entity: "contract", entityId: o.contractId, data: { run_id: o.runId, status: o.status, receipt_sha256: o.receiptSha } });
+    return true;
+  }).immediate();
 }
 
 export function cancelRun(db: DB, p: Principal, runId: string) {
@@ -167,12 +183,35 @@ export function cancelRun(db: DB, p: Principal, runId: string) {
 export function getRun(db: DB, p: Principal, runId: string) {
   const r = db.query("SELECT * FROM worker_runs WHERE id = ?").get(runId) as Record<string, string> | null;
   if (!r || !actsForProvider(db, p, r.provider_id!)) throw notFound("run not found");
+  // F11: acting for the provider is not enough; the token must also be allowed to read. Checked after the lookup so a
+  // stranger still sees 404 (no existence oracle) and only the provider's own under-scoped tokens get 403.
+  requireScope(p, "market:read");
   return r;
 }
 
-/** Runs left RUNNING by a crashed process are closed on startup; their sandboxes died with the parent. */
-export function reapOrphanRuns(db: DB) {
-  const rows = db.query("SELECT id, contract_id FROM worker_runs WHERE status = 'RUNNING'").all() as Array<{ id: string; contract_id: string }>;
+/**
+ * F10 revival check: runs this process is still executing but that the database no longer shows as its own RUNNING
+ * work (a sibling reaped them while this process was frozen) are aborted locally. Returns how many.
+ */
+export function abortReapedRuns(db: DB): number {
+  let n = 0;
+  for (const [id, ac] of running) {
+    const r = db.query("SELECT status, owner_instance FROM worker_runs WHERE id = ?").get(id) as { status: string; owner_instance: string | null } | null;
+    if (!r || r.status !== "RUNNING" || r.owner_instance !== INSTANCE_ID) {
+      ac.abort();
+      n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * Runs left RUNNING by a dead process are closed; their sandboxes died with the parent. F10: a run owned by a live
+ * instance (another process on the same database, or this one) is left alone.
+ */
+export function reapOrphanRuns(db: DB, o: ReapOptions = {}) {
+  markSuspects(db, o);
+  const rows = db.query(`SELECT id, contract_id FROM worker_runs WHERE status = 'RUNNING' AND ${DEAD_OWNER_SQL}`).all(...deadOwnerArgs(o)) as Array<{ id: string; contract_id: string }>;
   for (const r of rows) {
     db.transaction(() => {
       db.query("UPDATE worker_runs SET status = 'FAILED', detail = 'orphaned: server restarted', ended_at = ? WHERE id = ? AND status = 'RUNNING'").run(nowIso(), r.id);

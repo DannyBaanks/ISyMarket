@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   exit_code    INTEGER,
   detail       TEXT NOT NULL DEFAULT '',
   started_at   TEXT NOT NULL,
-  ended_at     TEXT
+  ended_at     TEXT,
+  owner_instance TEXT -- F10: server_instances.id of the process executing it; NULL = legacy row
 );
 
 -- Denied attempts (401/403/429) for correlation. Not in the hash chain (an attacker could otherwise
@@ -402,8 +403,23 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
   tool_calls  INTEGER NOT NULL DEFAULT 0,
   result      TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  owner_instance TEXT -- F10: see worker_runs.owner_instance
 );
+CREATE TABLE IF NOT EXISTS server_instances (
+  id           TEXT PRIMARY KEY,
+  pid          INTEGER NOT NULL,
+  started_at   INTEGER NOT NULL,
+  heartbeat_at INTEGER NOT NULL,
+  suspect_since INTEGER -- F10 debounce: first tick that saw it stale; cleared by its next heartbeat
+);
+-- F12: rate-limit windows shared by every process on this database (brute force spread across processes).
+-- k = bucket name, a newline, then the key (an IP or a user id, never a token). start = window start, epoch ms.
+CREATE TABLE IF NOT EXISTS rate_buckets (
+  k     TEXT PRIMARY KEY,
+  start INTEGER NOT NULL,
+  n     INTEGER NOT NULL
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, created_at);
 CREATE TABLE IF NOT EXISTS agent_events (
   session_id  TEXT NOT NULL REFERENCES agent_sessions(id),
@@ -874,9 +890,11 @@ export type DB = Database;
 
 export function openDb(path = ":memory:"): DB {
   const db = new Database(path, { create: true, strict: true });
+  // busy_timeout FIRST: two processes opening one file at once (F10/F12 topology) made the journal_mode pragma fail
+  // with SQLITE_BUSY_RECOVERY because no busy handler was installed yet (1/30 local, seen in CI).
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
   migrate(db);
   db.exec(SCHEMA);
   migrateTenantIdempotency(db);
@@ -902,6 +920,13 @@ function migrate(db: DB) {
     // ACTIVE was previously mistaken for ownership. Legacy flags have no KYC-bound proof.
     db.exec("UPDATE payout_accounts SET owner_verified = 0");
   }
+  // F10: owner process of RUNNING work. Legacy rows stay NULL and are treated as orphaned, exactly as before.
+  for (const t of ["worker_runs", "agent_sessions"]) {
+    const tc = (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as Array<{ name: string }>).map((c) => c.name);
+    if (tc.length && !tc.includes("owner_instance")) db.exec(`ALTER TABLE ${t} ADD COLUMN owner_instance TEXT`);
+  }
+  const instCols = (db.query("SELECT name FROM pragma_table_info('server_instances')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (instCols.length && !instCols.includes("suspect_since")) db.exec("ALTER TABLE server_instances ADD COLUMN suspect_since INTEGER");
   const siteCols = (db.query("SELECT name FROM pragma_table_info('sites')").all() as Array<{ name: string }>).map((c) => c.name);
   if (siteCols.length && !siteCols.includes("published_version_id")) db.exec("ALTER TABLE sites ADD COLUMN published_version_id TEXT REFERENCES site_versions(id)");
   if (siteCols.length && !siteCols.includes("negotiation_required")) db.exec("ALTER TABLE sites ADD COLUMN negotiation_required INTEGER NOT NULL DEFAULT 0 CHECK (negotiation_required IN (0,1))");
@@ -943,7 +968,10 @@ function migrate(db: DB) {
     // Abonos (P0, FASE 2): the one-open index used to include CONFIRMED, which allowed at most one
     // settled payment per order. A tab paid in parts needs any number of CONFIRMED rows, so the old
     // index must go; SCHEMA recreates it below with CONFIRMED excluded from the open set.
-    db.exec("DROP INDEX IF EXISTS order_payment_one_open");
+    // Only the old definition is dropped. Dropping it on every open took the write lock at each start-up and left a
+    // window, until SCHEMA recreated it, in which a sibling process could insert two open payments for one order.
+    const idx = db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'order_payment_one_open'").get() as { sql: string } | null;
+    if (idx && /CONFIRMED/.test(idx.sql)) db.exec("DROP INDEX order_payment_one_open");
   }
   const prodCols = (db.query("SELECT name FROM pragma_table_info('site_products')").all() as Array<{ name: string }>).map((c) => c.name);
   if (prodCols.length) {

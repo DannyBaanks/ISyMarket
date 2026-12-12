@@ -73,7 +73,7 @@ Append-only. Lo más nuevo al final.
 - F01 (alta): `devSignup=false` no bloqueaba el registro. `RegExp.source` escapa las barras (`^\/v1\/users$`), así que la comparación con `"^/v1/users$"` nunca era cierta. Venía de la fase 1; la evidencia negativa está en `evidence/security/2026-12-02/F01_signup_gate_bypass_baseline.json`.
 - F04: idempotencia de tipo consultar-luego-ejecutar; con handlers asíncronos (cobro) podía ejecutarse dos veces. Ahora la clave se reserva en la base antes de ejecutar.
 - F05: el Dockerfile no instalaba dependencias. Era inocuo sin dependencias de producción y fatal con el SDK de MCP.
-- Abiertos: F07 (truncado de cola sin ancla externa), F08 (`/v1/audit/verify` público), F09 (lecturas HTTP de contratos/pagos sin `market:read`), F10 (cancelación de runs sólo en el proceso dueño).
+- Abiertos: F07 (truncado de cola sin ancla externa).
 
 **Fallos propios durante el trabajo**
 - La prueba XSS no encontraba tarjetas: el mercado sólo lista encargos OPEN y el mío estaba adjudicado. Se añadió un segundo encargo abierto (fallo del script, no de la app).
@@ -300,3 +300,36 @@ vivieron solo en variables de entorno fuera del repo.
 - `expireDueProposals` guarda EXPIRED (actor `system`, evento `inventory.adjustment_expired`) al arrancar y cada 10 min.
 - G1: el fallo «Taller del agente» era un selector obsoleto del script (corregido en `cb1c8b2`); ver `evidence/codia-compose002/G1_NOTE.md`.
 
+
+## 2026-12-11 — F11, F12 y scripts de verificación
+
+**Fallos encontrados y corregidos**
+- F11: `GET /v1/worker-runs/:id` no pedía scope. Un token de agente del proveedor limitado a `bid:write` leía el run (200). Ahora exige `market:read` (403); el scope se comprueba después de la búsqueda, así que un extraño sigue viendo 404. Las sesiones de agente ya exigían `site:write`.
+- F12: los límites de tasa vivían en un `Map` por proceso. Con varios procesos sobre la misma base (topología confirmada en F10), un ataque de fuerza bruta multiplicaba su presupuesto. `signup`, `authFail`, `sensitive`, `shop`, `webhook` y `mcp` viven ahora en la tabla `rate_buckets` con un upsert atómico. `global` sigue siendo por proceso: es freno de inundación, no presupuesto de seguridad.
+- `secret_scan`: los 16 aciertos «no sintéticos» eran decimales de un shader de three.js, placeholders `Ej. …` y una CLABE de demo. La regex ya no toma dígitos tras un punto ni dentro de identificadores.
+- `docker_smoke` B esperaba 422 sin sandbox. Desde `726a480` publicar usa el compilador de documento en proceso (no ejecuta código del comerciante). B ahora verifica publish 201, CSP sandbox y escape en ese camino, que antes no se probaba en Docker.
+
+**Verificado**
+- `bun test`: 334 pass, 0 fail; `tsc --noEmit` limpio. Control negativo de F12: sin pasar la base al limitador, 2 de 4 pruebas fallan.
+- F12 con dos procesos `bun` reales: 2×400 incrementos simultáneos, contador final exacto.
+- `secret_scan`: 86 aciertos, 0 reales, rc=0; una CLABE aislada se sigue detectando.
+- `docker_smoke` sobre la imagen de esta rama: verdict PASS, rc=0.
+
+**Limitaciones**
+- Una base es un host: varios hosts siguen necesitando un almacén en red para los límites.
+- Abiertos: F07 (ancla externa del hash de auditoría) y seccomp/cgroups para el worker.
+
+**Cerrado después (mismo día, CI del PR #30)**
+- CI falló en la prueba de dos procesos de F12. Se reprodujo en local y tenía tres causas:
+  - `openDb` fijaba `busy_timeout` después de `PRAGMA journal_mode = WAL`, así que dos aperturas simultáneas daban `SQLITE_BUSY_RECOVERY` (1 de 30).
+  - `migrate` hacía `DROP INDEX order_payment_one_open` en cada arranque. Eso exigía el lock de escritura y abría una ventana sin el índice único de pagos abiertos hasta que SCHEMA lo recreaba.
+  - Con fsync bajo carga, 400 commits FULL tardaban 20 s y el otro proceso agotaba sus 5 s de espera.
+- Arreglos:
+  - `busy_timeout` va primero.
+  - El índice solo se borra si tiene la definición vieja (con CONFIRMED).
+  - El limitador usa una conexión propia con `synchronous = NORMAL` y 250 ms de espera.
+  - Ante `SQLITE_BUSY`, el limitador cuenta en local (límite por proceso), nunca da 500 ni deja de limitar.
+- Verificado:
+  - 100 rondas de dos procesos × 400 con carga 8: 0 fallos y el conteo exacto (`filas + fallbacks = 800`).
+  - Controles negativos: abrir la base con el `db.ts` anterior mientras otro proceso retiene el lock falla a los 5 s; sin pasar la base al limitador, fallan las pruebas de presupuesto compartido.
+  - Suite: 336 pass, 0 fail.

@@ -1,7 +1,8 @@
 // G08: isolated Docker smoke. Throwaway containers bound to 127.0.0.1 on random ports:
 //   A (defaults): sign-up must be refused, health/web up, /mcp needs a token, Origin refused.
 //   B (ISYMARKET_DEV_SIGNUP=1): sign-up, provider, agent token, MCP initialize + tools/list + a call;
-//     default container profile => bwrap cannot create namespaces => site publish fails closed (422).
+//     default container profile => no bwrap sandbox; publish still works through the in-process document
+//     compiler (no merchant code executes), output escaped and served under CSP sandbox.
 //   C (builder sidecar, same flags as docker-compose.yml): the builder container runs under Docker's
 //     DEFAULT seccomp/AppArmor with --network none, --read-only, cap-drop ALL, pids/memory limits;
 //     the API (also default profile) builds through a Unix socket on a shared volume.
@@ -87,8 +88,15 @@ try {
   const siteB = await makeSite(b, "smoke-b");
   const pubB = await fetch(b + `/v1/sites/${siteB.id}/publish`, { method: "POST", headers: { authorization: "Bearer " + siteB.token } });
   const pubBJson = (await pubB.json()) as any;
-  check("B default profile: publish fails closed 422 BUILD_FAILED", pubB.status === 422 && pubBJson.error?.code === "BUILD_FAILED", { status: pubB.status, code: pubBJson.error?.code });
-  check("B unpublished site not served", (await fetch(b + "/s/smoke-b/")).status === 404);
+  // Since 726a480 the default publish path is the in-process document compiler (no merchant code runs, so no
+  // sandbox is needed); the bwrap/builder webbench is legacy (builder socket or ISYMARKET_LEGACY_WEBBENCH=1).
+  // B therefore proves that compiler path end to end, including escaping, which C (legacy, via socket) cannot.
+  check("B default profile: publish 201 via document compiler (no sandbox needed)", pubB.status === 201 && /^[0-9a-f]{64}$/.test(pubBJson.build_sha256 ?? ""), { status: pubB.status, code: pubBJson.error?.code });
+  const pageB = await fetch(b + "/s/smoke-b/");
+  const htmlB = await pageB.text();
+  check("B /s/<slug>/ 200 with CSP sandbox", pageB.status === 200 && (pageB.headers.get("content-security-policy") ?? "").startsWith("sandbox "), pageB.status);
+  check("B merchant text escaped by the document compiler", htmlB.includes("Smoke &lt;script&gt;alert(1)&lt;/script&gt;") && !htmlB.includes("alert(1)</script>"));
+  check("B unknown site not served", (await fetch(b + "/s/smoke-nadie/")).status === 404);
 
   // ---- C: builder sidecar, nothing unconfined (same flags as docker-compose.yml)
   await startBuilder("isym-smoke-builder");

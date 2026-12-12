@@ -139,7 +139,9 @@ describe("grants and runs through the API (deny by default)", () => {
     // nothing in the run widened any permission
     expect((await agent.call("GET", "/v1/me")).json.scopes).not.toContain("provider:write");
     expect((await agent.call("POST", `/v1/contracts/${s.contractId}/worker-runs`, { grant_id: g.json.id, operation: "bash", input: "id" })).status).toBe(400);
-    expect((await h.anon.call("GET", "/v1/audit/verify")).json.ok).toBe(true);
+    expect((await h.anon.call("GET", "/v1/audit/verify")).status).toBe(401);
+    const auditor = await h.user("auditreader" + Math.random().toString(36).slice(2, 8));
+    expect((await auditor.call("GET", "/v1/audit/verify")).json.ok).toBe(true);
   });
 
   test("revoked or expired grant refuses; foreign agent cannot use someone else's grant", async () => {

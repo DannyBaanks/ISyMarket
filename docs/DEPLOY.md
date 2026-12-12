@@ -14,9 +14,12 @@ Dos servicios con la misma imagen (`Dockerfile`):
 | `api` | `bun run src/api/main.ts` | puerto 8787 sólo en loopback | seccomp/AppArmor por defecto, raíz de solo lectura, `cap-drop ALL`, `no-new-privileges`, pids 128 | `data:/data`, `builder-sock:/run/isymarket` | `PEY_*` desde el entorno |
 | `builder` | `python3 -I -B builder/isymarket_builder.py` | **ninguna** (`network_mode: none`) | igual que `api`, pids 32, 768 MiB, 1 CPU, `/tmp` tmpfs 64 MiB | `builder-sock:/run/isymarket` | ninguno |
 
-Ningún servicio usa `unconfined`. La API construye sitios por el socket
-`/run/isymarket/builder.sock` (`ISYMARKET_BUILDER_SOCKET`); si el constructor no responde,
-publicar devuelve `422 BUILD_FAILED` y los archivos publicados antes no se tocan.
+Ningún servicio usa `unconfined`. Publicar un sitio usa por defecto el compilador de documento, que
+corre dentro de la API y no ejecuta código del comerciante: no necesita sandbox ni constructor. El
+constructor por el socket `/run/isymarket/builder.sock` (`ISYMARKET_BUILDER_SOCKET`) es el camino
+legacy (webbench), que se usa sólo para sitios sin documento cuando el socket existe o con
+`ISYMARKET_LEGACY_WEBBENCH=1`; si en ese camino el constructor no responde, publicar devuelve
+`422 BUILD_FAILED` y los archivos publicados antes no se tocan.
 
 Otras variables: `ISYMARKET_HOSTING=local|netlify-mock` (por defecto `local`; `netlify-mock` es una
 simulación sin red, sólo para pruebas) y el asistente de sitios `ISYMARKET_LLM=off|fixture|claude`
@@ -41,10 +44,11 @@ git y por `.dockerignore`), nunca en la imagen.
 
 ## Contenedor único
 
-`docker run … isymarket:dev` sin constructor: el mercado, los pagos y el MCP funcionan; publicar
-sitios y los runs del worker fallan cerrado (`sandbox=unavailable builder=local-bwrap` en el arranque),
-porque `bwrap` no puede crear espacios de nombres bajo el perfil por defecto de Docker. No relajes el
-perfil para arreglarlo: usa el constructor (ADR-0003).
+`docker run … isymarket:dev` sin constructor: el mercado, los pagos, el MCP y publicar sitios (compilador
+de documento) funcionan. Los runs del worker y el webbench legacy fallan cerrado
+(`sandbox=unavailable builder=local-bwrap` en el arranque), porque `bwrap` no puede crear espacios de
+nombres bajo el perfil por defecto de Docker. No relajes el perfil para arreglarlo: usa el constructor
+(ADR-0003). `scripts/docker_smoke.ts` comprueba los dos caminos.
 
 ## Sin Docker
 

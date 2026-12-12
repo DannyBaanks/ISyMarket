@@ -1,5 +1,5 @@
 import { installEditorBridge } from "../web/editor_bridge.js";
-import { authenticate, hashToken, listTokens, revokeToken, type Principal } from "../core/auth";
+import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "../mcp/tools";
@@ -402,7 +402,11 @@ r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, pa
   return { fixture: true, webhook_status: res.status, webhook: res.body, order: getOrder(db, params[0]!, buyer(req, principal)) };
 }, false);
 
-r("GET", "/v1/audit/verify", ({ db }) => verifyChain(db), false);
+// F08: the chain head (count + hash) is operational data. Anonymous callers get 401; a token needs market:read.
+r("GET", "/v1/audit/verify", ({ db, principal }) => {
+  requireScope(principal(), "market:read");
+  return verifyChain(db);
+});
 
 const SAFE_FRAME_ANCESTOR_RE = /^https:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{2,5})?$/i;
 
@@ -487,7 +491,7 @@ const readBodyText = async (req: Request, maxBytes: number) => new TextDecoder()
 export function createApp(db: DB, opts: AppOptions) {
   const webCsp = buildWebCsp(opts.frameAncestors);
   const pay = opts.payments ?? PAYMENTS_OFF;
-  const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) });
+  const limiter = new RateLimiter({ ...DEFAULT_LIMITS, ...(opts.limits ?? {}) }, Date.now, db);
   const tooMany = (retry: number) =>
     new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "too many requests" } }), {
       status: 429,

@@ -36,7 +36,7 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/webhooks/pey` | firma Standard Webhooks | — | cuerpo crudo ≤64 KiB; 401 firma inválida, 500 si pey no responde (reintentable) |
 | `GET /v1/config` | — | — | `{payments_mode, payments_real}` |
 | `POST /v1/dev/fixture/payments/:id/pay` | parte | — | **sólo `PEY_MODE=fixture`**; en otro modo 404 |
-| `GET /v1/audit/verify` | — | — | recomputa la cadena (público: expone conteo y hash cabeza, F08) |
+| `GET /v1/audit/verify` | token | `market:read` | recomputa la cadena y devuelve conteo y hash cabeza (F08: ya no es público) |
 | `POST /v1/tokens/delegate` | humano | `token:write` | `{scopes?⊆[market:read,task:write], ttl_s?≤7d, label?}` ⇒ token de asistente del comprador |
 | `GET /v1/tokens` | humano | `token:write` | mis tokens (sin valores) |
 | `POST /v1/tokens/:id/revoke` | humano | `token:write` | sólo propios |
