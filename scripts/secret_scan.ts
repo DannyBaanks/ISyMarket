@@ -15,11 +15,15 @@ const PATTERNS: Array<[string, RegExp]> = [
   ["slack_token", /xox[abpr]-[A-Za-z0-9-]{10,}/g],
   ["jwt", /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g],
   ["env_assignment", /(PEY_API_KEY|PEY_WEBHOOK_SECRET|ISYMARKET_TOKEN)\s*[=:]\s*["']?[A-Za-z0-9_+/=-]{12,}/g],
-  ["clabe_like", /\b\d{18}\b/g],
+  // 18 digits standing alone. Not the fraction of a decimal (three.js shader constants such as -0.016493938717834573)
+  // nor part of a longer number or an identifier (del_demo000…01).
+  ["clabe_like", /(?<![\w.])\d{18}(?![\w.])/g],
 ];
 
 // Known synthetic test fixtures: the value is derived in-file from a readable test string.
-const SYNTHETIC = [/isymarket-(test|lab)-secret/, /Buffer\.from\("isymarket-/, /"ism_" \+ "[xy]"\.repeat/, /standardwebhooks reference vector|MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw/];
+// Example CLABEs shown to people: a placeholder ("Ej. ...") or a demo value with a run of 123456789.
+const SYNTHETIC_VALUE: Record<string, RegExp> = { clabe_like: /123456789|^0121800012345678/ };
+const SYNTHETIC = [/\bEj\. \d{18}\b/, /isymarket-(test|lab)-secret/, /Buffer\.from\("isymarket-/, /"ism_" \+ "[xy]"\.repeat/, /standardwebhooks reference vector|MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw/];
 
 interface Hit { source: string; where: string; kind: string; value_sha256_12: string; synthetic: boolean }
 const hits: Hit[] = [];
@@ -30,7 +34,7 @@ function scan(source: string, where: string, text: string) {
       const lineEnd = text.indexOf("\n", m.index!);
       const line = text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
       const lineNo = text.slice(0, m.index!).split("\n").length;
-      hits.push({ source, where: `${where}:${lineNo}`, kind, value_sha256_12: sha256Hex(m[0]).slice(0, 12), synthetic: SYNTHETIC.some((s) => s.test(line)) || /\.test\.ts$|tests\//.test(where) });
+      hits.push({ source, where: `${where}:${lineNo}`, kind, value_sha256_12: sha256Hex(m[0]).slice(0, 12), synthetic: SYNTHETIC.some((s) => s.test(line)) || !!SYNTHETIC_VALUE[kind]?.test(m[0]) || /\.test\.ts$|tests\//.test(where) });
     }
   }
 }
