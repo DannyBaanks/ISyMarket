@@ -7,8 +7,9 @@ import { buildCommerceMcpServer } from "../mcp/commerce";
 import { cancelRun, createGrant, getRun, revokeGrant, startRun } from "../worker/runs";
 import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
+import { AnchorLog, AuditSigner, checkReceipt } from "../core/anchor";
 import type { DB } from "../core/db";
-import { asObject, canonical, conflict, invalid, MarketError, newId, nowIso, sha256Hex } from "../core/util";
+import { asObject, canonical, conflict, invalid, MarketError, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { createProvider, createService, getProvider, listServices } from "../market/catalog";
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
 import { decideDelivery, getDeliveryContent, submitDelivery } from "../market/delivery";
@@ -45,6 +46,8 @@ export interface AppOptions {
   limits?: Partial<Limits>;
   /** Trust X-Forwarded-For from a reverse proxy. Off by default: the header is client-controlled. */
   trustProxy?: boolean;
+  /** F07: signs audit head receipts and, with `log`, checks the anchor file kept outside the database. */
+  auditAnchor?: { signer: AuditSigner; log?: AnchorLog | null };
   /** MCP over HTTP: Origins allowed to call /mcp. Requests with any other Origin header are refused (DNS rebinding). */
   mcpAllowedOrigins?: string[];
   /** Host header values accepted on /mcp. Unset = any (bind to loopback or put a proxy in front). */
@@ -403,9 +406,31 @@ r("POST", "/v1/dev/fixture/orders/:id/pay", async ({ db, pay, req, principal, pa
 }, false);
 
 // F08: the chain head (count + hash) is operational data. Anonymous callers get 401; a token needs market:read.
-r("GET", "/v1/audit/verify", ({ db, principal }) => {
+r("GET", "/v1/audit/verify", ({ db, principal, opts }) => {
   requireScope(principal(), "market:read");
-  return verifyChain(db);
+  const chain = verifyChain(db);
+  const a = opts.auditAnchor;
+  if (!a) return chain;
+  // F07: a signed receipt of the head the caller can keep, and the anchor file checked against the database.
+  // ok stays true only when the chain is intact AND no anchor shows a truncated or rewritten tail.
+  const anchors = a.log ? a.log.check(db, a.signer.publicKeys()) : null;
+  return { ...chain, ok: chain.ok && (anchors?.ok ?? true), chain_ok: chain.ok, anchors, receipt: a.signer.receipt(db) };
+});
+
+// F07: the public key that signs head receipts, so a receipt holder can check one offline. Public on purpose.
+r("GET", "/v1/audit/key", ({ opts }) => {
+  const a = opts.auditAnchor;
+  if (!a) throw notFound("audit anchoring is not configured");
+  return { key_id: a.signer.keyId, alg: "Ed25519", public_key_pem: a.signer.publicKeyPem, receipt_schema: "isymarket.audit-head/v1" };
+}, false);
+
+// F07: hand back a receipt kept earlier; the answer says whether the event it names is still there, unchanged.
+r("POST", "/v1/audit/receipts/verify", ({ db, principal, opts, body }) => {
+  requireScope(principal(), "market:read");
+  const a = opts.auditAnchor;
+  if (!a) throw notFound("audit anchoring is not configured");
+  const c = checkReceipt(db, a.signer.publicKeys(), (body as Record<string, unknown>).receipt);
+  return { ...c, ok: c.status === "OK" };
 });
 
 const SAFE_FRAME_ANCESTOR_RE = /^https:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{2,5})?$/i;

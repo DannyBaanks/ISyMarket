@@ -36,7 +36,9 @@ Toda ruta `POST` marcada con ★ acepta `Idempotency-Key` (8–128 caracteres `[
 | `POST /v1/webhooks/pey` | firma Standard Webhooks | — | cuerpo crudo ≤64 KiB; 401 firma inválida, 500 si pey no responde (reintentable) |
 | `GET /v1/config` | — | — | `{payments_mode, payments_real}` |
 | `POST /v1/dev/fixture/payments/:id/pay` | parte | — | **sólo `PEY_MODE=fixture`**; en otro modo 404 |
-| `GET /v1/audit/verify` | token | `market:read` | recomputa la cadena y devuelve conteo y hash cabeza (F08: ya no es público) |
+| `GET /v1/audit/verify` | token | `market:read` | recomputa la cadena y devuelve conteo y hash cabeza (F08: ya no es público). F07: además `chain_ok`, `anchors` (bitácora de anclas contra la base) y `receipt`, un recibo Ed25519 de la cabeza para guardar; `ok` es falso si una ancla ya no coincide |
+| `GET /v1/audit/key` | público | — | F07: clave pública Ed25519 (`key_id`, `public_key_pem`) para verificar recibos offline |
+| `POST /v1/audit/receipts/verify` | token | `market:read` | F07: cuerpo `{ "receipt": … }`; `status` = `OK`, `TRUNCATED`, `REWRITTEN`, `BAD_SIGNATURE`, `UNKNOWN_KEY` o `MALFORMED` |
 | `POST /v1/tokens/delegate` | humano | `token:write` | `{scopes?⊆[market:read,task:write], ttl_s?≤7d, label?}` ⇒ token de asistente del comprador |
 | `GET /v1/tokens` | humano | `token:write` | mis tokens (sin valores) |
 | `POST /v1/tokens/:id/revoke` | humano | `token:write` | sólo propios |

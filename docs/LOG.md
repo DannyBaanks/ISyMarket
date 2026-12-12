@@ -333,3 +333,27 @@ vivieron solo en variables de entorno fuera del repo.
   - 100 rondas de dos procesos × 400 con carga 8: 0 fallos y el conteo exacto (`filas + fallbacks = 800`).
   - Controles negativos: abrir la base con el `db.ts` anterior mientras otro proceso retiene el lock falla a los 5 s; sin pasar la base al limitador, fallan las pruebas de presupuesto compartido.
   - Suite: 336 pass, 0 fail.
+
+## 2026-12-11 — F07: ancla externa del hash cabeza de auditoría
+
+**Problema**
+- Quien podía escribir la base quitaba el trigger `events_no_delete`, borraba los últimos eventos y la cadena más corta seguía verificando (`security_lab` lo afirmaba).
+
+**Hecho**
+- `src/core/anchor.ts`: recibos Ed25519 de la cabeza (`isymarket.audit-head/v1`: `seq`, `head`, `at`, `key_id`, con separación de dominio). La clave vive en un archivo 0600, nunca en la base. Si dos procesos la crean a la vez, se quedan con la misma.
+- Bitácora de anclas append-only (`O_APPEND` + fsync): se escribe al arrancar, cada 60 s y al apagar (SIGTERM/SIGINT). Al arrancar se contrasta con la base y avisa con `AUDIT ANCHOR MISMATCH`.
+- `GET /v1/audit/verify` devuelve `chain_ok`, `anchors` y `receipt`; `ok` incluye las anclas. Nuevas rutas: `GET /v1/audit/key` (pública) y `POST /v1/audit/receipts/verify`.
+- `scripts/audit_anchor_check.ts`: revisión offline en solo lectura (base + clave pública + anclas + recibos).
+
+**Fallo propio durante el trabajo**
+- En la primera prueba con el servidor real, apagar antes del tick de 60 s dejaba el último evento sin anclar, y tras truncar, `verify` decía `ok=true`. El recibo guardado sí lo detectaba. Arreglado anclando al apagar.
+
+**Verificado**
+- `bun test`: 344 pass, 0 fail (8 nuevas en `tests/f07_audit_anchor.test.ts`); `tsc` limpio.
+- Truncado detectado por recibo y por bitácora mientras la cadena sola sigue `ok`. Truncar y añadir, y reusar `seq`, dan `REWRITTEN`. Recibos falsificados, de otra clave o malformados se rechazan.
+- Servidor real: arrancar, alta, SIGTERM, truncar y rearrancar dan `AUDIT ANCHOR MISMATCH`, `ok=false` con `chain_ok=true`, y el script offline sale con rc=1.
+
+**Limitaciones**
+- Los eventos posteriores al último ancla o recibo no quedan cubiertos (hasta un intervalo ante SIGKILL).
+- Quien tenga la base y la clave puede firmar recibos nuevos, pero no hacer coincidir los que ya guardan terceros.
+- La bitácora por defecto va en el mismo disco que la base; `DEPLOY.md` pide moverla o copiarla fuera.

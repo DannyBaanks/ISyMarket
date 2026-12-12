@@ -205,7 +205,7 @@ describe("S15 logs", () => {
     expect(JSON.stringify(rows)).not.toContain("local");
   });
 
-  test("tampering in the middle is detected; tail truncation is NOT detectable without an external anchor", async () => {
+  test("tampering in the middle is detected; tail truncation is NOT detectable by the chain alone (F07 anchors: f07_audit_anchor.test.ts)", async () => {
     const e = env();
     await activeContract(e.h);
     const db = e.h.db;

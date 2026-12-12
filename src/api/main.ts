@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDb } from "../core/db";
+import { AnchorLog, AuditSigner } from "../core/anchor";
 import { createApp, MAX_REQUEST_BODY_BYTES, parseFrameAncestors } from "./server";
 import { abortReapedRuns, reapOrphanRuns } from "../worker/runs";
 import { heartbeatInstance, INSTANCE_HEARTBEAT_MS, registerInstance } from "../core/instance";
@@ -83,5 +84,22 @@ const corsOrigins = (process.env.ISYMARKET_CORS_ORIGINS ?? "").split(",").map((s
 const isAiStudioPreview = /^ais-(dev|pre)-/.test(process.env.K_SERVICE ?? "");
 const frameAncestors = parseFrameAncestors(process.env.ISYMARKET_FRAME_ANCESTORS, { allowAiStudioPreview: isAiStudioPreview });
 const converseAdapter = createConverseAdapter(process.env);
-const server = Bun.serve({ port, hostname, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, fetch: createApp(db, { devSignup, payments, hosting, siteModel, converseAdapter, frameAncestors, workbench, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null, corsOrigins, trustProxy }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder} hosting=${hosting.name} trust_proxy=${trustProxy} cors=${corsOrigins.length ? corsOrigins.join(",") : "off"} assistant=${siteModel ? siteModel.name : "off"} ai_editor=${converseAdapter ? converseAdapter.model : "local-parser"} agents=${workbench.backends.map((b) => b.id + (b.operatorOnly ? "(operator)" : "")).join(",") || "off"}`);
+// F07: anchor the audit head outside the database. The key and the anchor file default next to the database; put
+// ISYMARKET_AUDIT_ANCHOR_FILE on other storage (or ship it off the host) so a database edit cannot reach it.
+const memoryDb = dbPath === ":memory:";
+const auditSigner = memoryDb ? AuditSigner.ephemeral() : AuditSigner.fromFile(process.env.ISYMARKET_AUDIT_KEY_FILE ?? join(dirname(dbPath), "audit-anchor.key"));
+const anchorPath = process.env.ISYMARKET_AUDIT_ANCHOR_FILE ?? (memoryDb ? "" : join(dirname(dbPath), "audit-anchors.jsonl"));
+const anchorLog = anchorPath && anchorPath !== "off" ? new AnchorLog(anchorPath) : null;
+if (anchorLog) {
+  const c = anchorLog.check(db, auditSigner.publicKeys());
+  // Loud, not fatal: refusing to start would turn a tampered database into an outage; /v1/audit/verify reports ok=false.
+  if (!c.ok) console.error(`AUDIT ANCHOR MISMATCH: ${c.failures.length} anchor(s) in ${anchorPath} no longer match the database`, JSON.stringify(c.failures));
+  const anchorTick = () => { try { anchorLog.anchor(db, auditSigner); } catch (e) { console.error("audit anchor write failed:", e); } };
+  anchorTick();
+  setInterval(anchorTick, Number(process.env.ISYMARKET_AUDIT_ANCHOR_INTERVAL_S ?? 60) * 1000).unref();
+  // A clean stop anchors the final head; otherwise events since the last tick would be uncovered after a restart.
+  // Only a hard kill (SIGKILL, power loss) leaves up to one interval of events outside the file.
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.once(sig, () => { anchorTick(); process.exit(0); });
+}
+const server = Bun.serve({ port, hostname, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, fetch: createApp(db, { devSignup, payments, hosting, siteModel, converseAdapter, frameAncestors, workbench, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null, corsOrigins, trustProxy, auditAnchor: { signer: auditSigner, log: anchorLog } }) });
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder} hosting=${hosting.name} trust_proxy=${trustProxy} audit_key=${auditSigner.keyId} anchors=${anchorLog ? anchorLog.path : "off"} cors=${corsOrigins.length ? corsOrigins.join(",") : "off"} assistant=${siteModel ? siteModel.name : "off"} ai_editor=${converseAdapter ? converseAdapter.model : "local-parser"} agents=${workbench.backends.map((b) => b.id + (b.operatorOnly ? "(operator)" : "")).join(",") || "off"}`);
