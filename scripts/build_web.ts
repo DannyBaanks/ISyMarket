@@ -19,11 +19,19 @@ const res = await Bun.build({ entrypoints: [join(root, "src/web-src/showcase.ts"
 if (!res.success) { console.error(res.logs); process.exit(1); }
 const js = new Uint8Array(await res.outputs[0]!.arrayBuffer());
 
+const gallery = await Bun.build({
+  entrypoints: [join(root, "src/web-src/colecciones.jsx")],
+  target: "browser", format: "esm", minify: true,
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+if (!gallery.success) throw new Error(gallery.logs.join("\n"));
+
 const fonts = [
   { pkg: "@fontsource-variable/fraunces", file: "files/fraunces-latin-opsz-normal.woff2", out: "font-fraunces.woff2" },
   { pkg: "@fontsource-variable/inter", file: "files/inter-latin-wght-normal.woff2", out: "font-inter.woff2" },
 ];
 const outputs: Array<{ out: string; bytes: Uint8Array; from: string }> = [
+  { out: "colecciones.js", bytes: new Uint8Array(await gallery.outputs[0]!.arrayBuffer()), from: "react-dom" },
   { out: "showcase.js", bytes: js, from: "three" },
   ...fonts.map((f) => ({ out: f.out, bytes: new Uint8Array(readFileSync(join(root, "node_modules", f.pkg, f.file))), from: f.pkg })),
 ];
@@ -35,10 +43,15 @@ if (check) {
 }
 mkdirSync(prov, { recursive: true });
 const manifest = outputs.map((o) => {
-  writeFileSync(join(web, o.out), o.bytes);
+  const path = join(web, o.out);
+  if (!Bun.file(path).size || sha(readFileSync(path)) !== sha(o.bytes)) writeFileSync(path, o.bytes);
   const p = pkg(o.from);
   return { file: `src/web/${o.out}`, bytes: o.bytes.length, sha256: sha(o.bytes), package: p.name, version: p.version, license: p.license };
 });
-for (const name of ["three", "@fontsource-variable/fraunces", "@fontsource-variable/inter"]) copyFileSync(join(root, "node_modules", name, "LICENSE"), join(prov, `LICENSE.${name.replace(/[@/]/g, "_")}`));
+for (const name of ["react", "react-dom", "scheduler", "three", "@fontsource-variable/fraunces", "@fontsource-variable/inter"]) {
+  const from = join(root, "node_modules", name, "LICENSE");
+  const to = join(prov, `LICENSE.${name.replace(/[@/]/g, "_")}`);
+  if (!Bun.file(to).size || sha(readFileSync(to)) !== sha(readFileSync(from))) copyFileSync(from, to);
+}
 writeFileSync(join(prov, "PROVENANCE.json"), JSON.stringify(manifest, null, 1) + "\n");
 console.log(JSON.stringify(manifest.map((m) => ({ file: m.file, kb: +(m.bytes / 1024).toFixed(1), v: m.version }))));

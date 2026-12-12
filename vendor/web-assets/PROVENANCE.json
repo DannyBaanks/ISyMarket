@@ -1,8 +1,16 @@
 [
  {
+  "file": "src/web/colecciones.js",
+  "bytes": 190079,
+  "sha256": "2a9136796b8b35b7b8fd92aec41dbc11914bf568104015baae50d4c312bd87cf",
+  "package": "react-dom",
+  "version": "19.2.4",
+  "license": "MIT"
+ },
+ {
   "file": "src/web/showcase.js",
-  "bytes": 560437,
-  "sha256": "114a85e92f459bd6d687766ef0251be1dc16dc5b2305fcea2d70aa17b908578e",
+  "bytes": 560428,
+  "sha256": "a2b97ccbad86b88ff2cabd4371cbc103a66a799d27aeb1cc91e446adef82a036",
   "package": "three",
   "version": "0.187.0",
   "license": "MIT"

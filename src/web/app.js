@@ -776,7 +776,8 @@ async function market() {
           "CoDi permite pagar desde la app de un banco compatible, por ejemplo al escanear un QR."),
         brandChip("pey-codi", h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "im-brand-logo combo", decoding: "async" }),
           "Pey genera el cobro CoDi; tu banco lo autoriza y Pey avisa cuando quedó pagado.")),
-      h("h1", { id: "cover-title", class: "im-cover-title" }, "Compra cerca. Crea tu tienda."),
+      h("h1", { id: "cover-title", class: "im-cover-title" }, "Tu tienda, a la vuelta de un clic."),
+      h("p", { class: "im-intro" }, "Vende en tu colonia, cobra con CoDi y lleva la cuenta de cada abono."),
       h("div", { class: "im-cover-actions" },
         h("button", { type: "button", class: "im-access", onclick: goMarket },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("box")),
@@ -811,6 +812,14 @@ async function market() {
         } }, icon("eye"), h("span", {}, "Ver cómo funciona"))),
     ),
   );
+
+  const gallery = h("div", { class: "im-gallery", "aria-label": "Ejemplos de tiendas" });
+  cover.querySelector(".im-cover-inner").append(gallery);
+  let closed = false, unmount;
+  cleanup.push(() => { closed = true; unmount?.(); });
+  import("./colecciones.js").then(({ mountGallery }) => {
+    if (!closed) unmount = mountGallery(gallery, (products, accent) => vitrina(products, accent, false));
+  }).catch(() => gallery.remove());
 
   const liveMarket = h("section", { class: "im-section", id: "mercado-vivo" },
     h("div", { class: "im-market-head" },
@@ -1336,7 +1345,7 @@ async function site(id, opts = {}) {
 }
 
 /** 3D showcase of the catalog, with a flat CSS fallback that is always rendered first. */
-function vitrina(products, accent) {
+function vitrina(products, accent, autoDispose = true) {
   const flatTags = (list) => (list.length ? list.slice(0, 3) : [{ name: "Tu primer producto", price_cents: 0, category: "" }]).map((p) =>
     h("div", { class: "tag" }, h("span", {}, (p.category || "Producto").toUpperCase()), h("b", {}, p.name), h("span", { class: "p" }, p.price_cents ? fmtMoney(p.price_cents) : "")));
   const flat = h("div", { class: "flat", "aria-hidden": "true" }, flatTags(products));
@@ -1344,6 +1353,7 @@ function vitrina(products, accent) {
   const hint = h("span", {});
   const cap = h("figcaption", { class: "cap" }, h("span", {}, "Vitrina · así se ve tu catálogo"), hint);
   const el = h("figure", { class: "vitrina", style: `--vacc:${accent}`, "data-mode": "flat", "aria-label": `Vitrina con ${products.length} productos del catálogo` }, flat, canvas, cap);
+  let observer;
   let scene = null, pendingFocus = -1, latest = products, dead = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const why = navigator.connection?.saveData ? "ahorro de datos" : navigator.deviceMemory && navigator.deviceMemory < 4 ? "memoria baja" : null;
@@ -1365,11 +1375,12 @@ function vitrina(products, accent) {
       } catch (err) { el.dataset.mode = "flat:error"; console.warn("vitrina 3D no disponible:", err?.message); }
     });
     io.observe(el);
-    cleanup.push(() => io.disconnect());
+    observer = io;
   }
-  cleanup.push(() => { dead = true; scene?.dispose(); scene = null; });
+  const dispose = () => { dead = true; observer?.disconnect(); scene?.dispose(); scene = null; };
+  if (autoDispose) cleanup.push(dispose);
   return {
-    el,
+    el, dispose,
     update(list) { latest = list; fill(flat, flatTags(list)); el.setAttribute("aria-label", `Vitrina con ${list.length} productos del catálogo`); scene?.update(list); },
     focus(i) { pendingFocus = i; scene?.focus(i); },
   };

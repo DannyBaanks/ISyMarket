@@ -1,0 +1,37 @@
+import React, {useEffect, useRef, useState} from "react";
+import {createRoot} from "react-dom/client";
+import {paperPrint} from "../web/escaparate.js";
+
+const shops = [
+  ["Café Canela","Cafetería","editorial-luxury","#bc5125",[["Café de olla",38],["Concha",24],["Chocolate",45]]],
+  ["Jacaranda","Flores","clean-commerce","#ce3252",[["Ramo de estación",230],["Girasoles",160],["Margaritas",95]]],
+  ["Lado B","Discos","technical-dark","#6249ca",[["Salsa",360],["Soul",420],["Jazz",550]]],
+];
+
+function Gallery({vitrina}) {
+  const [index,select]=useState(0);
+  const [spatial,show]=useState(false);
+  const slot=useRef(null);
+  const [name,,theme,accent,items]=shops[index];
+  useEffect(()=>{
+    if(!spatial) return;
+    const {el,dispose}=vitrina(items.map(([name,price])=>({name,price_cents:price*100})),accent);
+    slot.current.replaceChildren(el);
+    return ()=>{dispose();el.remove()};
+  },[index,spatial,vitrina]);
+  return <div className="im-exhibit">
+    <div className="im-print" key={name} ref={slot}>
+      {!spatial && <img className="local-print" alt="" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(theme,name))}/>}
+    </div>
+    <div className="im-caption"><span aria-live="polite">{name}</span>
+    <button type="button" aria-pressed={spatial} onClick={()=>show(!spatial)}>{spatial?"Ver ilustración":"Ver catálogo 3D"}</button></div>
+    <div role="group" aria-label="Tiendas de ejemplo" className="im-choices">
+      {shops.map(([title,label],i)=><button key={title} type="button" aria-pressed={i===index} onClick={()=>select(i)}>{label}</button>)}
+    </div>
+  </div>
+}
+export function mountGallery(host,vitrina){
+  const root=createRoot(host);
+  root.render(<Gallery vitrina={vitrina}/>);
+  return ()=>root.unmount();
+}
