@@ -10,9 +10,9 @@
 
 <p>
   <a href="docs/HACKATHON.md"><img alt="Hackatón México 2026" src="https://img.shields.io/badge/Hackat%C3%B3n-M%C3%A9xico_2026-0d5c50?style=flat-square" /></a>
-  <a href="https://dannybaanks.github.io/ISyMarket/"><img alt="Demo en vivo" src="https://img.shields.io/badge/demo_en_vivo-GitHub_Pages-0d5c50?style=flat-square" /></a>
+  <a href="https://nodannybaanks.github.io/ISyMarket/"><img alt="Demo en vivo" src="https://img.shields.io/badge/demo_en_vivo-GitHub_Pages-0d5c50?style=flat-square" /></a>
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun_%2B_TypeScript-0d5c50?style=flat-square" />
-  <img alt="Pruebas" src="https://img.shields.io/badge/tests-197_pass_%2F_0_fail_(28_files)-1d6f46?style=flat-square" />
+  <a href="https://github.com/nodannybaanks/ISyMarket/actions/workflows/ci.yml"><img alt="Pruebas de ISyMarket" src="https://github.com/nodannybaanks/ISyMarket/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
   <img alt="TypeScript" src="https://img.shields.io/badge/tsc_--noEmit-0_errors-0d5c50?style=flat-square" />
   <img alt="Custodia" src="https://img.shields.io/badge/custodia_de_fondos-0%25_(CoDi_v%C3%ADa_Pey)-0c1411?style=flat-square" />
   <img alt="Seguridad" src="https://img.shields.io/badge/CSP-strict_%2B_SHA--256-a64b2a?style=flat-square" />
@@ -64,15 +64,15 @@ Consulta la [documentación del Hackatón México 2026](docs/HACKATHON.md) para 
 <a id="demo-en-vivo"></a>
 ## Demo interactiva en vivo (GitHub Pages)
 
-Prueba todas las superficies directamente en el navegador sin instalar nada en **[https://dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/)**:
+Abre la **[demo del hackatón](https://nodannybaanks.github.io/ISyMarket/)** en el navegador. Para probar el editor, crea una tienda en Modo Fácil y elige **Editar tienda → Editor visual**. Arrastra una sección o haz doble clic en un título para cambiarlo.
 
 | Superficie | URL directa | Qué puedes probar |
 |---|---|---|
-| **Inicio y mercado abierto** | [dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/) | Portada, publicación de encargos, contratos y telemetría de 0% custodia. |
-| **Modo Fácil (4 pasos)** | [dannybaanks.github.io/ISyMarket/facil.html](https://dannybaanks.github.io/ISyMarket/facil.html) | Constructor guiado con vista previa móvil/escritorio en tiempo real y edición en español. |
-| **Studio IA + CoDIA** | [dannybaanks.github.io/ISyMarket/studio.html](https://dannybaanks.github.io/ISyMarket/studio.html) | Editor conversacional sobre DocumentIR, plantillas rápidas y vista previa dividida. |
-| **Tienda publicada (DocumentIR)** | [dannybaanks.github.io/ISyMarket/s/tacos-lupe/](https://dannybaanks.github.io/ISyMarket/s/tacos-lupe/) | Sitio estático compilado por `compileDocumentToHtml` (Tacos Doña Lupe). |
-| **Checkout y QR CoDi (fixture)** | [dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe](https://dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe) | Carrito → pedido → generación de QR CoDi sintético → **Simular pago** → `Pagado` y recibo JSON. |
+| **Inicio y mercado abierto** | [nodannybaanks.github.io/ISyMarket/](https://nodannybaanks.github.io/ISyMarket/) | Portada, publicación de encargos, contratos y telemetría de 0% custodia. |
+| **Modo Fácil** | [nodannybaanks.github.io/ISyMarket/facil.html](https://nodannybaanks.github.io/ISyMarket/facil.html) | Constructor guiado con vista previa móvil/escritorio en tiempo real y edición en español. |
+| **Studio IA + CoDIA** | [nodannybaanks.github.io/ISyMarket/studio.html](https://nodannybaanks.github.io/ISyMarket/studio.html) | Editor por bloques, vista previa y configuración de CoDiA. El agente requiere un servidor y una conexión autorizada. |
+| **Tienda publicada (DocumentIR)** | [nodannybaanks.github.io/ISyMarket/s/tacos-lupe/](https://nodannybaanks.github.io/ISyMarket/s/tacos-lupe/) | Sitio estático compilado por `compileDocumentToHtml` (Tacos Doña Lupe). |
+| **Checkout y QR CoDi (fixture)** | [nodannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe](https://nodannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe) | Carrito → pedido → generación de QR CoDi sintético → **Simular pago** → `Pagado` y recibo JSON. |
 
 > **Transparencia de la demo estática:** la versión publicada en GitHub Pages se compila con [`scripts/build_pages.ts`](scripts/build_pages.ts) y ejecuta un shim determinista en navegador ([`scripts/pages_demo_shim.js`](scripts/pages_demo_shim.js)) con estado local en `localStorage` y pagos sintéticos (`fixture`); no realiza cobros reales ni requiere backend.
 
@@ -222,7 +222,7 @@ bun run src/mcp/workbench_stdio.ts
 | Interfaz responsive (escritorio `1440×900` y móvil `390×844`) | `PASS` | Verificado en Chromium sobre `/`, `/facil` y `/studio`: `overflow: false`, `0` errores de consola, `prefers-reduced-motion` respetado. |
 | Seguridad XSS / CSP y auditoría | `PASS` | [evidence/audit_fixes_20261203/RESULT.md](evidence/audit_fixes_20261203/RESULT.md) · `evidence/security/xss/` · `scripts/security_evidence.sh`. |
 | Flujo de cobro CoDi sintético (`PEY_MODE=fixture`) | `PASS` | `scripts/demo_payment_fixture.ts` + capturas en `evidence/phase2_ui/` y `evidence/phase4_ui/`. |
-| Demo interactiva estática en GitHub Pages (`github.io`) | `PASS` | Publicada en [`https://dannybaanks.github.io/ISyMarket/`](https://dannybaanks.github.io/ISyMarket/) vía `.github/workflows/pages.yml`; verificada en Chromium sobre las 5 rutas y flujo completo carrito → QR CoDi → `Pagado` (fixture en navegador). |
+| Demo interactiva estática en GitHub Pages (`github.io`) | `PASS` | [Demo del hackatón](https://nodannybaanks.github.io/ISyMarket/) · [Despliegue](https://github.com/nodannybaanks/ISyMarket/actions/workflows/pages.yml) · [Pruebas de la demo estática](evidence/codia_editor/pages.txt). |
 | Cobro CoDi real con Pey (Integradora, cuenta demo) | `DEMONSTRATED` (2026-12-07) | $0.01 MXN cobrados por QR CoDi, aprobados en BBVA y confirmados por **webhook firmado** + transacción `01M99BBWD1J9Y5YAPVRQ113VWP`; recibo con SHA-256 en [`evidence/golive_20261207/`](evidence/golive_20261207/). Cobrar para comercios de terceros sigue pendiente de acceso productivo y autorización §5.4. |
 
 **Documentación técnica completa:**
