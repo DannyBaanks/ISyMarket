@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_17_reposteria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Azúcar de Nube",
-  "description": "Repostería: cartel lúdico, composición suave y galería de ocasiones",
+  "description": "Repostería: vitrina de pastel, bordes de encaje, chispas de colores y pedidos para cada ocasión",
   "sector": "reposteria",
   "aesthetic_tags": [
     "gallery",
     "reposteria",
+    "pasteleria",
     "original"
   ],
   "layout_kind": "gallery_17",
@@ -29,16 +30,18 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#FFF0F3",
+    "color-bg": "#FFF4F6",
     "color-surface": "#FFFFFF",
-    "color-primary": "#652D47",
-    "color-accent": "#A53763",
-    "color-text": "#652D47",
-    "color-muted": "#805B6D",
-    "color-border": "#EFC9D7",
-    "font-display": "Trebuchet MS, Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "32px"
+    "color-primary": "#6B2346",
+    "color-accent": "#E0517F",
+    "color-text": "#4A1F33",
+    "color-muted": "#86606F",
+    "color-border": "#F4D2DD",
+    "color-mint": "#C6EBDC",
+    "color-butter": "#FFE7A3",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "26px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +101,20 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_17_reposteria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#FFF0F3",
+      "color-bg": "#FFF4F6",
       "color-surface": "#FFFFFF",
-      "color-primary": "#652D47",
-      "color-accent": "#A53763",
-      "color-text": "#652D47",
-      "color-muted": "#805B6D",
-      "color-border": "#EFC9D7",
-      "font-display": "Trebuchet MS, Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "32px"
+      "color-primary": "#6B2346",
+      "color-accent": "#E0517F",
+      "color-text": "#4A1F33",
+      "color-muted": "#86606F",
+      "color-border": "#F4D2DD",
+      "color-mint": "#C6EBDC",
+      "color-butter": "#FFE7A3",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "26px"
     },
     "breakpoints": {
       "desktop": {
@@ -151,7 +156,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "DULCES MOMENTOS",
+            "eyebrow": "PASTELERÍA DE OCASIÓN",
             "title": "Azúcar de Nube",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +172,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Pide con 48 horas",
+                "body": "Así lo horneamos el mismo día que lo recoges."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Mensaje a tu gusto",
+                "body": "Escribimos el nombre o la frase que quieras."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Caja de regalo",
+                "body": "Lo entregamos listo para sorprender."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "catalog_grid",
@@ -186,21 +234,40 @@
           "type": "text",
           "props": {
             "heading": "Para compartir",
-            "body": ""
+            "body": "Hacemos cada pastel por encargo, con mantequilla de verdad y fruta de temporada. Cuéntanos qué celebras y lo decoramos contigo."
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

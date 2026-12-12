@@ -63,14 +63,15 @@
     },
     {
       "id": "tpl_03_cafe_especialidad",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Bruma / Café",
-      "description": "Café de especialidad: menú editorial, pausa visual y ritual de origen",
+      "description": "Café de especialidad: niebla de mañana, taza vista desde arriba, notas de cata y carta con precios a la vista",
       "sector": "cafe",
       "aesthetic_tags": [
         "menu",
         "cafe",
+        "cafeteria",
         "original"
       ],
       "layout_kind": "menu_03",
@@ -85,7 +86,7 @@
         "desktop": "templates/contributions/tpl_03_cafe_especialidad/preview_desktop.png",
         "mobile": "templates/contributions/tpl_03_cafe_especialidad/preview_mobile.png"
       },
-      "sha256": "c82ff0d3aaac82a7f6a3119ec4db7d99b1b2cc4375f70ded5c5066202b50004d"
+      "sha256": "b71aca2a848f661b6689a25e509e4a07bfa3fbd025c2066e37ebb04a6d509110"
     },
     {
       "id": "tpl_04_abarrotes",
@@ -142,14 +143,15 @@
     },
     {
       "id": "tpl_06_restaurante",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Fuego & Mesa",
-      "description": "Restaurante: cartel gastronómico, menú en filas y contraste cálido",
+      "description": "Restaurante: brasa encendida, carta numerada con precios claros y horario a la vista",
       "sector": "restaurante",
       "aesthetic_tags": [
         "menu",
         "restaurante",
+        "brasa",
         "original"
       ],
       "layout_kind": "menu_06",
@@ -164,7 +166,7 @@
         "desktop": "templates/contributions/tpl_06_restaurante/preview_desktop.png",
         "mobile": "templates/contributions/tpl_06_restaurante/preview_mobile.png"
       },
-      "sha256": "ae7e3c2c6b0551198bf02df2a2d79b4889dcfb4e16bd3bca19c939304cb5d1eb"
+      "sha256": "40c397254da23c0bb816077e9aa45fc329ed12e0f64043e020a19220d719280b"
     },
     {
       "id": "tpl_07_electronica",
@@ -428,14 +430,15 @@
     },
     {
       "id": "tpl_17_reposteria",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Azúcar de Nube",
-      "description": "Repostería: cartel lúdico, composición suave y galería de ocasiones",
+      "description": "Repostería: vitrina de pastel, bordes de encaje, chispas de colores y pedidos para cada ocasión",
       "sector": "reposteria",
       "aesthetic_tags": [
         "gallery",
         "reposteria",
+        "pasteleria",
         "original"
       ],
       "layout_kind": "gallery_17",
@@ -450,7 +453,7 @@
         "desktop": "templates/contributions/tpl_17_reposteria/preview_desktop.png",
         "mobile": "templates/contributions/tpl_17_reposteria/preview_mobile.png"
       },
-      "sha256": "90526631a72b371870d99fc3d4ea1f8b1620601f6e75e2d8c9fb8dabb54382aa"
+      "sha256": "113815571d6ec6d2a52a01ace08902e2e810f2d12bd8546b9f71849137830ac2"
     },
     {
       "id": "tpl_18_deporte_outdoor",
@@ -506,14 +509,15 @@
     },
     {
       "id": "tpl_20_mercado_local",
-      "revision": "1.0.0",
+      "revision": "1.1.0",
       "status": "PUBLISHED",
       "title": "Territorio",
-      "description": "Mercado local: cartel de productores, mosaico de temporada y catálogo accesible",
+      "description": "Mercado local: papel kraft, letreros de puesto, pizarra de temporada y cajas de productor",
       "sector": "mercado_local",
       "aesthetic_tags": [
         "catalog",
         "mercado_local",
+        "mercado",
         "original"
       ],
       "layout_kind": "catalog_20",
@@ -528,7 +532,7 @@
         "desktop": "templates/contributions/tpl_20_mercado_local/preview_desktop.png",
         "mobile": "templates/contributions/tpl_20_mercado_local/preview_mobile.png"
       },
-      "sha256": "b80db3103d1996141abf6b1c073baf17631446c9f88966b3c28d5aa7c8ab7cc3"
+      "sha256": "c72ed0c66fe59c672129c9088b9d39e488e92dad023d66339b1c96a42e1b3367"
     },
     {
       "id": "fx_dark_streetwear",

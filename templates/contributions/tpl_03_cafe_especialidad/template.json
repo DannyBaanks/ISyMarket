@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_03_cafe_especialidad",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Bruma / Café",
-  "description": "Café de especialidad: menú editorial, pausa visual y ritual de origen",
+  "description": "Café de especialidad: niebla de mañana, taza vista desde arriba, notas de cata y carta con precios a la vista",
   "sector": "cafe",
   "aesthetic_tags": [
     "menu",
     "cafe",
+    "cafeteria",
     "original"
   ],
   "layout_kind": "menu_03",
@@ -29,16 +30,17 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F1EBDE",
-    "color-surface": "#E5DCCB",
-    "color-primary": "#362A21",
-    "color-accent": "#49613A",
-    "color-text": "#362A21",
-    "color-muted": "#65594E",
-    "color-border": "#C8B9A2",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "8px"
+    "color-bg": "#F2EADF",
+    "color-surface": "#FBF7F0",
+    "color-primary": "#2B1D16",
+    "color-accent": "#A8592E",
+    "color-text": "#2B1D16",
+    "color-muted": "#6E5B4E",
+    "color-border": "#E0D3C2",
+    "color-crema": "#E9D3B0",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "6px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +100,19 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_03_cafe_especialidad",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F1EBDE",
-      "color-surface": "#E5DCCB",
-      "color-primary": "#362A21",
-      "color-accent": "#49613A",
-      "color-text": "#362A21",
-      "color-muted": "#65594E",
-      "color-border": "#C8B9A2",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "8px"
+      "color-bg": "#F2EADF",
+      "color-surface": "#FBF7F0",
+      "color-primary": "#2B1D16",
+      "color-accent": "#A8592E",
+      "color-text": "#2B1D16",
+      "color-muted": "#6E5B4E",
+      "color-border": "#E0D3C2",
+      "color-crema": "#E9D3B0",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "6px"
     },
     "breakpoints": {
       "desktop": {
@@ -151,7 +154,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "CAFÉ DE ESPECIALIDAD",
+            "eyebrow": "TOSTADO EN CASA CADA SEMANA",
             "title": "Bruma / Café",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -169,6 +172,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Origen",
+                "body": "Chiapas, Veracruz y Oaxaca, de fincas que conocemos."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Tueste",
+                "body": "Medio y claro, en lotes cortos cada semana."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Método",
+                "body": "Espresso, V60 y prensa francesa, como lo prefieras."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "menu_intro",
           "type": "section",
           "props": {},
@@ -178,7 +224,7 @@
               "type": "text",
               "props": {
                 "heading": "El ritual del café",
-                "body": ""
+                "body": "Cada taza empieza en una finca pequeña. Tostamos en lotes cortos y te contamos de dónde viene lo que tomas."
               }
             }
           ]
@@ -192,17 +238,36 @@
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

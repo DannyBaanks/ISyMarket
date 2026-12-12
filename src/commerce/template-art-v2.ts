@@ -1,9 +1,13 @@
-// Hand-made v2 skins for a few published templates (La Esquina, Miga & Tiempo, Asfalto / 01).
+// Hand-made v2 skins for published templates. The first three live here; the rest are in ./template-skins/.
 // Trusted, versioned CSS: no merchant string is ever interpolated here.
 // Fonts are inlined as data: URIs because the store CSP only allows `font-src data:`,
 // so the same page works in Studio, in /s/<slug>/ and on Netlify without extra files.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { azucar } from "./template-skins/azucar";
+import { bruma } from "./template-skins/bruma";
+import { fuego } from "./template-skins/fuego";
+import { territorio } from "./template-skins/territorio";
 
 const ROOT = join(import.meta.dir, "../..");
 const fontCache = new Map<string, string>();
@@ -38,6 +42,7 @@ function face(family: string, files: readonly string[], style: "normal" | "itali
 
 const interFace = () => face("ISM Inter", FONTS.inter, "normal");
 const frauncesFaces = () => face("ISM Fraunces", FONTS.fraunces, "normal") + face("ISM Fraunces", FONTS.frauncesItalic, "italic");
+const bothFaces = () => interFace() + frauncesFaces();
 
 // Shared rhythm for every v2 skin: open sections instead of identical boxes,
 // sticky header, accessible accordion, full-bleed helpers and reduced motion.
@@ -322,6 +327,10 @@ const SKINS_V2: Record<string, { fonts: () => string; css: string }> = {
   tpl_04_abarrotes: { fonts: interFace, css: esquina },
   tpl_02_panaderia_artesanal: { fonts: frauncesFaces, css: miga },
   tpl_01_streetwear: { fonts: interFace, css: asfalto },
+  tpl_03_cafe_especialidad: { fonts: bothFaces, css: bruma },
+  tpl_06_restaurante: { fonts: bothFaces, css: fuego },
+  tpl_17_reposteria: { fonts: bothFaces, css: azucar },
+  tpl_20_mercado_local: { fonts: bothFaces, css: territorio },
 };
 
 /** Returns the v2 skin (fonts + CSS) when the document was applied from a v1.1+ revision of a hand-made template. */
