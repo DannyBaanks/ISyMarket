@@ -1,0 +1,1167 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "site_get",
+      "description": "Read the site you are working on: its draft spec (name, tagline, about, theme, accent, contact, faq), active products and recent versions.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_update_spec",
+      "description": "Change fields of the draft spec. Pass only the fields to change; they are merged over the current draft and validated. Fields: name (2-60), tagline (<=160), about (<=800), theme (conversion|clean-commerce|minimal|dark|editorial-luxury|industrial-retail|technical-dark), accent (#rrggbb or null), logo_url (/media/... or https URL or null), palette {bg, surface, primary, accent, text} (#rrggbb colors for full brand palette e.g. crema/café/verde olivo), animations ('subtle'|'none'), shipping {pickup_enabled, pickup_address, delivery_enabled, flat_fee_cents, free_over_cents, zones[], notes}, contact {whatsapp, phone, email, address}, faq [{q, a}] (<=12). Never invent phone numbers, emails or addresses. Does not publish.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "patch": {
+            "type": "object",
+            "description": "Fields to change",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tagline": {
+                "type": "string"
+              },
+              "about": {
+                "type": "string"
+              },
+              "theme": {
+                "type": "string",
+                "enum": [
+                  "conversion",
+                  "clean-commerce",
+                  "minimal",
+                  "dark",
+                  "editorial-luxury",
+                  "industrial-retail",
+                  "technical-dark"
+                ]
+              },
+              "accent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "logo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "palette": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "bg": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "surface": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "primary": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "accent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "animations": {
+                "type": "string",
+                "enum": [
+                  "subtle",
+                  "none"
+                ]
+              },
+              "shipping": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "pickup_enabled": {
+                    "type": "boolean"
+                  },
+                  "pickup_address": {
+                    "type": "string"
+                  },
+                  "delivery_enabled": {
+                    "type": "boolean"
+                  },
+                  "flat_fee_cents": {
+                    "type": "integer"
+                  },
+                  "free_over_cents": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "zones": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "contact": {
+                "type": "object",
+                "properties": {
+                  "whatsapp": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "faq": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    },
+                    "a": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "q",
+                    "a"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "patch"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_set_products",
+      "description": "Replace the whole active product list. Each product: sku (A-Z a-z 0-9 _ -, <=32, unique), name (1-80), description (<=600), category (<=40), price_cents (integer pesos x 100, 100..10000000), optional image_url (/media/... uploaded photo or approved https URL), optional variants [{label, options[]}] (e.g. Presentación: ['En grano','Molido'] or Talla: ['25','26','27']), optional shippable (boolean, default true; set false for pickup-only items like hot drinks), optional kind (PRODUCT default, or SERVICE), optional condition (NEW default or USED; products only, never for a SERVICE). Products not listed are deactivated. Never invent prices: keep existing ones unless the merchant gave new ones.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "price_cents": {
+                  "type": "integer"
+                },
+                "image_url": {
+                  "type": "string"
+                },
+                "variants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "options"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "shippable": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "PRODUCT",
+                    "SERVICE"
+                  ]
+                },
+                "condition": {
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "USED"
+                  ]
+                }
+              },
+              "required": [
+                "sku",
+                "name",
+                "price_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "products"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_list_media",
+      "description": "List photos uploaded by the merchant for this site (returns id, url, filename, mime). Use these /media/... URLs in products[].image_url or spec.logo_url.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_build_preview",
+      "description": "Build the current draft into a new private version for the merchant to review. Does NOT publish: the merchant decides.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "studio_capabilities",
+      "description": "Read the server-owned capabilities of this ISyMarket deployment (actual payment provider/mode, hosting, domains, cart, variants, assets, accounting). Always trust this over assumptions.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "catalog_list",
+      "description": "List merchant offers for this site with pagination (tenant-scoped, read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inventory_list_low_stock",
+      "description": "List tracked offers at or below a chosen stock threshold, with pagination; does not change inventory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "threshold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "threshold"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inventory_preview_adjustment",
+      "description": "Preview a stock adjustment against current tracked inventory; no mutation, reservation, or approval is created.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sku",
+          "delta"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inventory_propose_adjustment",
+      "description": "Record a stock adjustment PROPOSAL for the merchant to review. Never changes stock: a human approves the exact parameters (params_hash) and only then it executes. note is shown to the merchant as plain text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "RESTOCK",
+              "ADJUSTMENT"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "sku",
+          "delta"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inventory_get_proposal",
+      "description": "Read one inventory proposal and its decision status (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "proposal_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inventory_list_proposals",
+      "description": "List inventory proposals for this site, optionally by status (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "catalog_get",
+      "description": "Get one merchant offer by SKU including recent inventory movements (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "catalog_search",
+      "description": "Search merchant offers by name, SKU, category or exact GTIN (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "catalog_propose_import",
+      "description": "Validate a CSV catalog import in dry-run mode (never mutates DB; returns preview and exceptions for human approval).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "csv": {
+            "type": "string"
+          },
+          "mapping": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "csv"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "catalog_propose_change",
+      "description": "Validate a proposed offer/price/stock change without mutating the catalog (human approval required to apply).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offer": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "offer"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "assets_search_candidates",
+      "description": "Search licensed image candidates with separate ProductMatcher and RightsGate evaluation (read-only; metadata is UNTRUSTED_DATA). Pass include_web=true and query/name (plus optional sku) to search Wikimedia Commons licensed photos and show a 1-click visual photo picker in Studio chat.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "include_web": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "gtin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "content_value": {
+            "type": "number"
+          },
+          "content_unit": {
+            "type": "string"
+          },
+          "packaging": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "is_artisanal": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "assets_generate_image",
+      "description": "Generate an original editorial or product photograph using NVIDIA NIM FLUX.1-schnell under this token's site-bound ai:generate grant, save it into this site's media library (/media/...), and display it in Studio chat with a 1-click button so the merchant can assign it to the hero banner, logo, or any product.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "hero",
+              "product",
+              "logo"
+            ]
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "assets_suggest_external_prompt",
+      "description": "Prepare one or multiple interactive image placeholder cards in Studio chat (pass `items: [{title, prompt, sku?, role?}, ...]` for multiple products/hero/logo in ONE call, or a single `prompt`). Studio shows a single 'Abrir Gemini' button plus per-card 'Copiar prompt' buttons and drag/drop/paste placeholders with OK/Save so the merchant can fill all images without opening multiple tabs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "hero",
+              "product",
+              "logo"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "description": "List of image placeholders (hero, logo, and/or each product SKU) to show together in one grid.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "sku": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "hero",
+                    "product",
+                    "logo"
+                  ]
+                }
+              },
+              "required": [
+                "prompt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "assets_get_rights",
+      "description": "Inspect the server-evaluated rights, license, provenance and publishable status of one asset belonging to this site.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "assets_propose_assign",
+      "description": "Propose assigning an ALLOWED asset to a SKU. Never assigns or approves: merchant human confirmation is required.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku",
+          "asset_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "accounting_summary",
+      "description": "Read-only operational accounting summary (MXN centavos). Distinguishes ordered, confirmed cash, simulated cash, receivables and known costs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "accounting_list_entries",
+      "description": "Read-only paginated list of operational ledger entries for this site.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "accounting_reconcile_preview",
+      "description": "Read-only reconciliation preview comparing orders and settlements against the operational ledger.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_recommend_templates",
+      "description": "Recommend the best matching PUBLISHED visual templates for the merchant's store type or style. Studio automatically renders the returned templates as interactive 1-click visual cards with thumbnails inside the chat so the merchant can preview or pick one without copying IDs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "sector": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_list_templates",
+      "description": "List available ISyMarket templates with compact metadata, sector/style/status filters and pagination (never returns raw HTML).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sector": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PUBLISHED",
+              "RESERVED",
+              "TECHNICAL_FIXTURE"
+            ]
+          },
+          "include_fixtures": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_get_template",
+      "description": "Get detailed metadata, slots, tokens, breakpoints and asset requirements for one template ID (no raw HTML).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_preview_template",
+      "description": "Generate a reproducible preview link and HTML hash for a template using this store's read-only catalog (draft-safe, no mutation).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "site_apply_template",
+      "description": "Instantiate a template onto this site's editable draft document. Preserves 100% of products, SKUs, prices, variants, shipping and payments. Requires expected_revision if known. Never publishes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "isymarket_design",
+      "description": "ISyMarket Design Engine: choose a trusted framework (`build_mode`: editorial, storefront, spa, showcase_3d), design custom 3D/kinetic GPU backdrops (grid_3d, aurora_mesh, floating_orbs, kinetic_stripes, radial_pulse, particles_3d), entrance animations (curtain_reveal, hero_rise, zoom_3d, kinetic_slide), design tokens (colors/fonts/radius), custom sanitized CSS (@keyframes, 3D transforms, glassmorphism, hover effects, glow), and optional custom decorative HTML/SVG blocks — then automatically rebuilds the live draft preview. Preserves 100% of products, prices, variants, shipping and payments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "build_mode": {
+            "type": "string",
+            "enum": [
+              "editorial",
+              "storefront",
+              "spa",
+              "showcase_3d"
+            ]
+          },
+          "backdrop": {
+            "type": "object",
+            "properties": {
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "grid_3d",
+                  "aurora_mesh",
+                  "floating_orbs",
+                  "kinetic_stripes",
+                  "radial_pulse",
+                  "particles_3d"
+                ]
+              },
+              "intensity": {
+                "type": "string",
+                "enum": [
+                  "subtle",
+                  "medium",
+                  "bold"
+                ]
+              },
+              "speed": {
+                "type": "string",
+                "enum": [
+                  "slow",
+                  "normal",
+                  "fast"
+                ]
+              },
+              "accent_color": {
+                "type": "string"
+              },
+              "secondary_color": {
+                "type": "string"
+              }
+            }
+          },
+          "intro_animation": {
+            "type": "string",
+            "enum": [
+              "none",
+              "curtain_reveal",
+              "hero_rise",
+              "zoom_3d",
+              "kinetic_slide"
+            ]
+          },
+          "tokens": {
+            "type": "object"
+          },
+          "custom_css": {
+            "type": "string"
+          },
+          "custom_block_html": {
+            "type": "string"
+          },
+          "custom_block_id": {
+            "type": "string"
+          },
+          "merge": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "studio_orchestrate",
+      "description": "Hyperframes-style multi-stage Studio orchestrator: runs 3 bounded deterministic stages (1. Architect: chooses framework editorial/storefront/spa/showcase_3d + template + design layer + asset briefs; 2. Art Director: generates bounded images via NVIDIA NIM FLUX when available and creates interactive Gemini placeholders for remaining products/hero; 3. Structural Auditor: checks immutable build bytes, blocks critical findings, and returns READY_FOR_REVIEW or BLOCKED; visual quality requires human review). Never publishes or alters prices/payments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "What visual/commercial upgrade to orchestrate for this store."
+          },
+          "build_mode": {
+            "type": "string",
+            "enum": [
+              "editorial",
+              "storefront",
+              "spa",
+              "showcase_3d"
+            ]
+          },
+          "generate_images": {
+            "type": "boolean",
+            "description": "Try NVIDIA NIM FLUX.1-schnell under the site-bound ai:generate grant for up to max_flux_images briefs (default true)."
+          },
+          "max_flux_images": {
+            "type": "integer",
+            "description": "Max FLUX images to generate in this run (0-3, default 1)."
+          },
+          "audit_rounds": {
+            "type": "integer",
+            "description": "Maximum build/audit attempts on concurrent edits (1-2, default 1)."
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "document_get",
+      "description": "Read the site's editable Visual Document IR (isymarket.document/v1), revision, undo/redo state and SHA-256.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "document_patch",
+      "description": "Atomically apply 1-25 validated operations (node.insert, node.remove, node.move, node.resize, node.set_text, node.set_style, node.set_asset, layout.set_breakpoint, tokens.set) to the draft document. Pass expected_revision for optimistic concurrency.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "document_undo",
+      "description": "Undo the last document edit on the site draft.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "document_redo",
+      "description": "Redo a previously undone document edit on the site draft.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "framework_list_profiles",
+      "description": "Discover available ISyMarket capability profiles (editorial, storefront, spa, showcase_3d), their security envelope, JS budget, visual editing level, compute cost, and compatibility paths (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "framework_list_components",
+      "description": "Discover registered reusable commercial components (isymarket.component/v1) that can be inserted into DocumentIR as type 'component' with component_id and component_props (read-only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  }
+]

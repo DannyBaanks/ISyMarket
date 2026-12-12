@@ -155,6 +155,23 @@ try {
   await page.locator("#edit-publish-btn").waitFor();
   assert(page.url().startsWith(home + "facil.html?site="));
   console.log("OK create, publish, reopen and edit a browser-only store");
+  const editedId = new URL(page.url()).searchParams.get("site");
+  assert(editedId);
+  const designer = page.getByRole("link", { name: "Edita tu página con CoDiA" });
+  await designer.waitFor();
+  for (const width of [320, 390, 768, 990, 1360, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    assert(await page.locator(".top-bar").evaluate(el => el.scrollWidth <= el.clientWidth), `Header at ${width}px`);
+    assert(await designer.isVisible());
+  }
+  await designer.click();
+  await page.getByRole("heading", { name: "CoDiA Diseñador" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  assert.match(await page.locator(".welcome-sub").innerText(), /Pan del Barrio.*aún no está conectado/);
+  await page.getByRole("link", { name: "Volver a Modo Fácil" }).click();
+  await page.locator("#edit-publish-btn").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  console.log("OK CoDiA Designer opens the same store and returns to edit mode");
 
   await page.goto(home + "tienda.html?slug=tacos-lupe");
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();

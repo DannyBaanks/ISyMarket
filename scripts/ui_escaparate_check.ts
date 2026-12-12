@@ -94,7 +94,22 @@ try {
   await p.evaluate(({ token, id, providerId }) => {
     localStorage.setItem("ism.studio.v1", JSON.stringify({ account: { token, handle: "Jacaranda", providerId }, activeSiteId: id }));
   }, { token: account.token, id: store.json.id, providerId: provider.json.id });
-  await p.goto(url + "/studio");
+  await p.goto(url + "/facil?editar=1&site=" + store.json.id);
+  await p.getByRole("link", { name: "Edita tu página con CoDiA" }).waitFor();
+  await p.frameLocator("#live-preview-frame").getByText("Jacaranda", { exact: true }).first().waitFor();
+  await picture("editar-codia");
+  await p.getByRole("link", { name: "Edita tu página con CoDiA" }).click();
+  await p.getByRole("heading", { name: "CoDiA Diseñador" }).waitFor();
+  assert.equal(new URL(p.url()).searchParams.get("site"), store.json.id);
+  assert.match(await p.locator(".welcome-sub").innerText(), /Jacaranda/);
+  await p.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("ism.studio.v1")!);
+    localStorage.setItem("ism.studio.v1", JSON.stringify({ ...saved, activeSiteId: "otra-pestana" }));
+  });
+  await p.reload();
+  await p.getByRole("heading", { name: "CoDiA Diseñador" }).waitFor();
+  assert.match(await p.locator(".welcome-sub").innerText(), /Jacaranda/);
+  console.log("OK CoDiA handoff selects the requested store over a stale tab");
   await p.locator("#toggle-artifact").click();
   await p.locator("#tab-templates").click();
   const search = p.getByRole("searchbox", { name: "Buscar plantillas" });

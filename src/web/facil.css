@@ -604,6 +604,31 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 }
 .btn-secondary:hover:not(:disabled) { background: var(--sunken); border-color: var(--ink-2); }
 .btn-secondary:active:not(:disabled) { transform: translateY(1px); }
+.top-actions:has(.codia-link) { gap: 8px; }
+.top-actions .codia-link {
+  color: var(--acc-ink);
+  background: var(--tint-mint);
+  border-color: color-mix(in srgb, var(--acc-ink) 38%, transparent);
+}
+.top-actions .codia-link:hover { border-color: var(--acc-ink); }
+@media (max-width: 1110px) {
+  .top-bar:has(.codia-link) { gap: 8px; padding-inline: 14px; }
+  .top-actions:has(.codia-link) .top-cta { padding-inline: 10px; font-size: 14px; }
+}
+@media (max-width: 740px) {
+  html:has(.codia-link) { scroll-padding-top: 176px; }
+  .top-bar:has(.codia-link) { gap: 4px 8px; }
+  .top-actions:has(.codia-link) { display: contents; }
+  .top-actions:has(.codia-link) .top-cta {
+    flex: 1 1 40%;
+    font-size: 13px;
+    padding: 8px 4px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .top-actions:has(.codia-link) .codia-link { flex: 0 1 54%; }
+}
 .btn-danger {
   background: color-mix(in srgb, var(--danger) 8%, var(--surface));
   color: var(--danger);

@@ -416,6 +416,7 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
 let syncTimer = null;
 function syncToServer(options = {}) {
   clearTimeout(syncTimer);
+  syncTimer = null;
   const run = syncQueue.then(() => syncToServerNow(options));
   syncQueue = run.catch(() => null);
   return run;
@@ -2192,7 +2193,12 @@ function renderChrome() {
   }
 
   const studioLink = $("#studio-link");
-  if (studioLink) studioLink.href = state.siteId ? `/studio` : "/studio";
+  if (studioLink) {
+    const studioBase = "/studio";
+    studioLink.href = state.editMode && state.siteId
+      ? `${studioBase}?site=${encodeURIComponent(state.siteId)}&desde=facil`
+      : studioBase;
+  }
   updateChecklistBanner();
 }
 
@@ -2620,6 +2626,31 @@ async function boot() {
   }
 
   previousVisual = visualFields();
+
+  if (state.editMode) {
+    const link = $("#studio-link");
+    link.textContent = "Edita tu página con CoDiA";
+    link.className = "btn-secondary top-cta codia-link";
+    $("#edit-publish-btn").before(link);
+    link.addEventListener("click", async (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (!state.siteId || !state.account?.token) return toast("Abre la edición desde tu tienda para entrar a Studio.");
+      if (state.publishing) return toast("Espera a que termine la publicación.");
+      if (state.editingProductIdx !== null) return toast("Guarda o cancela la edición del producto antes de abrir Studio.");
+      if (state.payoutInput.clabe || state.payoutInput.peyAccountId) return toast("Guarda o borra los datos pendientes de Cobro antes de abrir Studio.");
+      // Finish pending edits without publishing or rewriting a store just to navigate.
+      await syncQueue;
+      if (syncTimer !== null || state.syncStatus === "error") {
+        await syncToServer({ createIfMissing: false });
+      }
+      if (state.syncStatus !== "saved" || syncTimer !== null) {
+        return toast("Aún hay cambios sin guardar. Vuelve a intentar abrir Studio.");
+      }
+      saveLocalState();
+      location.assign(link.href);
+    });
+  }
 
   // Enter the next panel at its heading, even from the bottom of a long form.
   const goToStep = (step) => {

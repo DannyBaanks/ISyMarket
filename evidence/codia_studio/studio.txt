@@ -1,0 +1,7 @@
+OK React gallery, on-demand WebGL with reduced motion, mobile style link
+OK saved palette, custom cover upload and restore illustration
+OK Modo Fácil presets and saved draft take precedence on resume
+OK CoDiA handoff selects the requested store over a stale tab
+OK Studio editor, server storefront at 1360 and 360, SKU to checkout
+OK 2D fallback with low reported memory
+OK Studio catalog, 20 published designs, search, empty state and preview

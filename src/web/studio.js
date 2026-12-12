@@ -7,6 +7,8 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 // Pages injects this marker from its static demo shim before the Studio module loads.
 const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
+const entryParams = new URLSearchParams(location.search);
+const editSiteId = entryParams.get("desde") === "facil" ? entryParams.get("site") : null;
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -140,6 +142,15 @@ const AGY_MODEL_SHORT = {
   "gemini-4-hydrogen-medium": "Hydrogen Medium",
   "gemini-4-hydrogen-low": "Hydrogen Low",
 };
+
+const EDIT_STARTERS = [
+  { title: "Renovar la portada", desc: "Foto, título y botón de pedido",
+    prompt: "Renueva la portada con mis fotos y un título breve. Haz que el botón de pedido se vea bien en celular. Muéstrame el borrador sin publicar." },
+  { title: "Ordenar el catálogo", desc: "Productos y precios fáciles de comparar",
+    prompt: "Mejora la presentación de mi catálogo para comparar los productos desde el celular. Conserva mis precios y existencias. Muéstrame el borrador sin publicar." },
+  { title: "Probar otro estilo", desc: "Colores y tipografía para tu marca",
+    prompt: "Revisa el estilo de mi tienda y sugiéreme dos combinaciones de colores y tipografías que vayan con mi negocio. Espera a que elija antes de hacer cambios." },
+];
 
 const STARTERS = [
   {
@@ -581,40 +592,49 @@ function renderMessages(forceScroll = false) {
   const composer = $("#composer");
   if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
-  if (!thread.length) {
+  const editing = Boolean(editSiteId && state.activeSite?.id === editSiteId);
+  if (!thread.length || (editing && agentUnavailable)) {
     const facilBase = isPagesDemo ? "./facil.html" : "/facil";
-    const facilHref = state.activeSiteId ? `${facilBase}?site=${encodeURIComponent(state.activeSiteId)}` : facilBase;
+    const facilHref = state.activeSiteId
+      ? `${facilBase}?site=${encodeURIComponent(state.activeSiteId)}${editing ? "&editar=1&guia=0" : ""}`
+      : facilBase;
+    const shopName = state.activeSite?.spec?.name || state.activeSite?.slug;
+    const editIntro = agentUnavailable
+      ? `Abriste «${shopName}» en Studio. El agente de diseño aún no está conectado. Puedes seguir editando tu tienda en Modo Fácil.`
+      : `¿Qué quieres cambiar en «${shopName}»? Escribe tu idea o elige una sugerencia y ajústala antes de enviarla.`;
     box.append(h("div", { class: "welcome" },
-      h("h1", {}, "¿Qué tienda vamos a construir hoy?"),
-      h("p", { class: "welcome-sub" }, agentUnavailable
+      h("h1", {}, editing ? "CoDiA Diseñador" : "¿Qué tienda vamos a construir hoy?"),
+      h("p", { class: "welcome-sub" }, editing ? editIntro : agentUnavailable
         ? "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
         : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
-      ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": "Ejemplos de tienda para empezar" },
-        ...STARTERS.map((st) =>
+      ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": editing ? "Ideas para editar tu tienda" : "Ejemplos de tienda para empezar" },
+        ...(editing ? EDIT_STARTERS : STARTERS).map((st) =>
           h("button", {
             type: "button",
             class: "starter",
             onclick: () => {
               $("#prompt").value = st.prompt;
               autoSizePrompt();
-              sendPrompt(st.prompt);
+              if (editing) $("#prompt").focus();
+              else sendPrompt(st.prompt);
             },
           },
             h("span", { class: "starter-copy" },
               h("strong", {}, st.title),
               h("span", {}, st.desc),
             ),
-            h("span", { class: "starter-go" }, "Empezar"),
+            h("span", { class: "starter-go" }, editing ? "Usar idea" : "Empezar"),
           ),
         ),
       )] : []),
+      editing ? h("p", { class: "welcome-alt" }, h("a", { href: facilHref }, "Volver a Modo Fácil")) :
       h("p", { class: "welcome-alt" },
         agentUnavailable ? "Continúa en " : "¿Prefieres no conversar? El ",
         h("a", { href: facilHref }, "Modo Fácil"),
         agentUnavailable ? " para completar tu tienda." : " arma la tienda en 4 pasos con fotos, productos, WhatsApp y un código QR para imprimir.",
       ),
     ));
-    return;
+    if (!thread.length) return;
   }
 
   for (const turn of thread) {
@@ -2565,10 +2585,13 @@ async function boot() {
   } catch {}
   if (state.account?.token) {
     await Promise.all([refreshBackends(), refreshSites()]);
+    // A link from Modo Fácil takes priority over a different tab's saved selection.
+    if (editSiteId) state.activeSiteId = editSiteId;
     if (state.activeSiteId && state.sites.some((s) => s.id === state.activeSiteId)) {
       await loadActiveSite(state.activeSiteId, !isMobileOverlay());
     } else {
       state.activeSiteId = null;
+      if (editSiteId) toast("Esta tienda no está disponible en tu cuenta.");
       setArtifactOpen(false);
       renderAll();
     }
