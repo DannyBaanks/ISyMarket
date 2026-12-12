@@ -12,7 +12,7 @@ como mejor se oiga en tu voz. Lo único que no se negocia son los hechos marcado
 | [`DESCRIPCION.md`](DESCRIPCION.md) | Nombre + descripción del proyecto, explicando el uso del API de Pey | ≤ 500 palabras |
 | [`INSTRUCCIONES_PRUEBA.md`](INSTRUCCIONES_PRUEBA.md) | Cómo prueba el jurado la demo pública y el repo | ≤ 1000 palabras |
 
-Fechas (CDMX): postulación **10 dic 23:59** · entrega **12 dic 23:59** · resultados **14 dic**.
+Según las [reglas oficiales, §§5, 10 y 11](https://hackatonmexico.com/reglas), postulación y entrega cierran el **15 de diciembre de 2026 a las 23:59 CDMX**. Resultados el **19 de diciembre**. Mantener la versión enviada disponible y estable hasta entonces.
 Pesos: CoDi/API de Pey 30 % · impacto 25 % · ejecución técnica 15 % · experiencia y diseño 15 % · originalidad 15 %.
 
 ## Instrucciones para tus agentes

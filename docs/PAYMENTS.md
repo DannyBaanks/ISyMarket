@@ -11,7 +11,7 @@ Decisión: ADR-0002. Hechos del API y de los términos: `docs/RESEARCH.md` §2 y
 | Verificador Standard Webhooks | VERIFIED contra el vector de la spec y contra la librería oficial `standardwebhooks` 1.3.0 en ambas direcciones |
 | E2E HTTP en fixture (`scripts/demo_payment_fixture.ts`) | PASS, evidencia en `evidence/phase2_payment_fixture/` |
 | UI de cobro en Chrome (`scripts/ui_payment_check.ts`) | PASS, capturas en `evidence/phase2_ui/` |
-| Cobro real en producción | NOT_DEMONSTRATED — bloqueado por acceso productivo y autorización del operador |
+| Cobro real en producción | [2026-12-07, QR por $0.01 MXN](../evidence/golive_20261207/RESULTADO.md) en cuenta propia de la Integradora. Cobro real para otro comercio pendiente de demostración. |
 
 ## Rutas de cobro permitidas (términos del API de pey)
 - §3.3: prohibido generar mensajes de cobro a favor de cuentas de terceros sin autorización previa y por escrito.

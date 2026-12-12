@@ -101,6 +101,8 @@ const state = {
   editDraft: "",
   editError: "",
   zoneAlt: false, // editor de ubicación: estado + municipio en vez de CP
+  altEstado: "",
+  altMunicipio: "",
   contact: { email: "", phone: "" },
   contactError: "",
   created: null, // { siteId, slug, account, draft, published, publishedUrl, publishing, error }
@@ -176,6 +178,8 @@ function resetAll() {
   state.editDraft = "";
   state.editError = "";
   state.zoneAlt = false;
+  state.altEstado = "";
+  state.altMunicipio = "";
   state.created = null;
   state.namePicks = [];
   state.qError = "";
@@ -394,7 +398,8 @@ function openAltZone() {
 }
 
 async function confirmAltZone(estado, municipio) {
-  if (!estado || !municipio) {
+  const selected = ZONAS_MX.find((e) => e.label === estado);
+  if (!selected || !municipio || !selected.municipios.includes(municipio)) {
     state.qError = "Elige estado y municipio.";
     render();
     return;
@@ -566,6 +571,10 @@ function startEdit(field) {
   state.zoneAlt = false;
   const a = state.answers;
   state.editDraft = field === "name" ? a.name || "" : field === "what" ? a.what || "" : field === "slogan" ? a.sloganText || "" : a.zone?.cp || "";
+  if (field === "zone") {
+    state.editEstado = ZONAS_MX.find((e) => e.label === a.zone?.estado || e.id === a.zone?.estado)?.id || "";
+    state.editMunicipio = a.zone?.municipio || "";
+  }
   render();
   const input = document.querySelector(".dz-edit input, .dz-edit select");
   if (input) input.focus();
@@ -635,10 +644,10 @@ function applyEdit() {
 
 async function saveZoneEdit() {
   if (state.zoneAlt) {
-    const estado = state.editEstado || "";
+    const selected = ZONAS_MX.find((e) => e.id === state.editEstado);
     const municipio = state.editMunicipio || "";
-    if (!estado || !municipio) { state.editError = "Elige estado y municipio."; render(); return; }
-    state.answers.zone = { cp: "", municipio, estado };
+    if (!selected || !municipio || !selected.municipios.includes(municipio)) { state.editError = "Elige estado y municipio."; render(); return; }
+    state.answers.zone = { cp: "", municipio, estado: selected.label };
     finishEdit();
     return;
   }
@@ -1191,13 +1200,23 @@ function renderAltZone() {
     h("option", { value: "" }, "Elige tu municipio…"),
   );
   selEstado.addEventListener("change", () => {
+    state.altEstado = selEstado.value;
+    state.altMunicipio = "";
     const e = estados.find((x) => x.id === selEstado.value);
     selMunicipio.replaceChildren(
       h("option", { value: "" }, "Elige tu municipio…"),
-      (e?.municipios || []).map((m) => h("option", { value: m }, m)),
+      ...(e?.municipios || []).map((m) => h("option", { value: m }, m)),
     );
     selMunicipio.disabled = !e;
   });
+  selMunicipio.addEventListener("change", () => { state.altMunicipio = selMunicipio.value; });
+  selEstado.value = state.altEstado;
+  if (state.altEstado) {
+    const e = estados.find((x) => x.id === state.altEstado);
+    selMunicipio.replaceChildren(h("option", { value: "" }, "Elige tu municipio…"), ...(e?.municipios || []).map((m) => h("option", { value: m }, m)));
+    selMunicipio.disabled = !e;
+    selMunicipio.value = state.altMunicipio;
+  }
   box.append(h("p", { class: "dz-qhelp" }, "Elige estado y municipio; sin código postal no hay problema."));
   box.append(selEstado, selMunicipio);
   if (state.qError) box.append(h("p", { class: "dz-qerror" }, state.qError));
@@ -1206,7 +1225,7 @@ function renderAltZone() {
     h("button", {
       class: "btn primary",
       type: "button",
-      onclick: () => confirmAltZone(selEstado.selectedOptions[0]?.textContent || "", selMunicipio.selectedOptions[0]?.textContent || ""),
+      onclick: () => confirmAltZone(selEstado.selectedOptions[0]?.value ? selEstado.selectedOptions[0].textContent : "", selMunicipio.value),
     }, "Continuar"),
   ));
   return box;
@@ -1396,7 +1415,7 @@ function renderZoneSelects() {
     const e = ZONAS_MX.find((x) => x.id === selEstado.value);
     selMunicipio.replaceChildren(
       h("option", { value: "" }, "Elige tu municipio…"),
-      (e?.municipios || []).map((m) => h("option", { value: m }, m)),
+      ...(e?.municipios || []).map((m) => h("option", { value: m }, m)),
     );
     selMunicipio.disabled = !e;
     if (state.editMunicipio && e?.municipios?.includes(state.editMunicipio)) selMunicipio.value = state.editMunicipio;

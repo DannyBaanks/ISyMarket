@@ -120,14 +120,21 @@ const TONE = { ACTIVE: "live", PUBLISHED: "live", PAID: "ok", ACCEPTED: "ok", CO
 const state = (s) => h("span", { class: "chip " + (TONE[s] || ""), title: s }, STATE[s] || s);
 const rtf = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
 function rel(iso) {
-  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  const time = iso == null || iso === "" ? NaN : new Date(iso).getTime();
+  if (!Number.isFinite(time)) return "fecha no disponible";
+  const s = (time - Date.now()) / 1000;
   const a = Math.abs(s);
   if (a < 45) return "hace un momento";
   if (a < 3600) return rtf.format(Math.round(s / 60), "minute");
   if (a < 86400) return rtf.format(Math.round(s / 3600), "hour");
   return rtf.format(Math.round(s / 86400), "day");
 }
-const when = (iso) => h("time", { datetime: iso, title: new Date(iso).toLocaleString("es-MX") }, rel(iso));
+const when = (iso) => {
+  const time = iso == null || iso === "" ? NaN : new Date(iso).getTime();
+  return Number.isFinite(time)
+    ? h("time", { datetime: new Date(time).toISOString(), title: new Date(time).toLocaleString("es-MX") }, rel(iso))
+    : h("span", { class: "meta" }, "Fecha no disponible");
+};
 
 let toastTimer = null;
 function toast(msg, kind = "") {
@@ -186,7 +193,8 @@ const appPath = (p) => { const v = String(p || ""); return /^\/[^/\\]/.test(v) &
 // Links the API hands back: absolute https (external hosting) or a path on this same origin.
 const linkUrl = (u) => safeUrl(u) || appPath(u);
 const openAppPath = (p, fallback) => { const safe = appPath(p); if (safe) window.open(safe, "_blank", "noopener"); else toast(fallback || "Ese enlace todavía no existe", "error"); };
-const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${v.n}: abrí su vista previa en otra pestaña` : `Versión ${v.n} lista: se abrió la vista previa en otra pestaña`);
+const versionNumber = (v) => v?.n ?? v?.version ?? v?.published_version ?? "—";
+const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${versionNumber(v)}: abrí su vista previa en otra pestaña` : `Versión ${versionNumber(v)} lista: se abrió la vista previa en otra pestaña`);
 
 // ---------- Hackatón §4+§8: notificaciones persistentes y sonidos oficiales ----------
 // Sonidos oficiales (assets del repo; los originales viven en FRONTED/…/AUDIOS del propietario).
@@ -747,7 +755,6 @@ async function market() {
   cleanup.push(() => document.body.classList.remove("home-cover"));
   const demoStore = CONFIG.demo_store;
   const goMarket = () => {
-    // Demo: «Comprar» abre el catálogo público sembrado (sin tocar autenticación).
     if (demoStore) { location.assign(`/tienda/${encodeURIComponent(demoStore)}`); return; }
     const target = document.getElementById("mercado-vivo");
     if (!target) return;
@@ -774,7 +781,7 @@ async function market() {
         h("button", { type: "button", class: "im-access", onclick: goMarket },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("box")),
           h("span", { class: "im-access-copy" },
-            h("strong", {}, "Comprar"),
+            h("strong", {}, demoStore ? "Probar una compra" : "Comprar"),
             h("span", {}, demoStore ? "Catálogo de prueba" : "Encuentra productos y servicios de comercios cercanos")),
           icon("arrow", "sm")),
         h("button", { type: "button", class: "im-access", onclick: () => route("business") },
@@ -786,7 +793,7 @@ async function market() {
         h("a", { class: "im-access is-create", href: "/descubre" },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("bot")),
           h("span", { class: "im-access-copy" },
-            h("strong", {}, "Crea tu tienda en línea desde 3 minutos"),
+            h("strong", {}, "Crea tu tienda en línea"),
             h("span", {}, "Cuéntale a CoDIA qué vendes")),
           icon("arrow", "sm")),
       ),
@@ -794,9 +801,14 @@ async function market() {
         h("details", { class: "im-cover-chip" },
           h("summary", {}, "¿Qué es CoDIA?", h("span", { class: "chip-plus", "aria-hidden": "true" }, "¿?")),
           h("p", {}, "CoDIA es el asistente que arma tu tienda a partir de lo que vendes: le cuentas y la construye contigo.")),
-        CONFIG.video_url
-          ? h("button", { type: "button", class: "im-video-slot", onclick: () => { if (videoNeedsConsent() && !readCookies().media) { toast("Activa «Opcionales: video» en Preferencias de privacidad"); openLegal("cookies"); return; } openVideo(null); } }, icon("eye"), h("span", {}, "Ver cómo funciona"))
-          : h("p", { class: "im-video-note" }, h("b", {}, "Ver cómo funciona: "), "el video del comercial aparecerá aquí cuando esté listo.")),
+        CONFIG.video_url && h("button", { type: "button", class: "im-video-slot", onclick: () => {
+          if (videoNeedsConsent() && !readCookies().media) {
+            toast("Activa «Opcionales: video» en Preferencias de privacidad");
+            openLegal("cookies");
+            return;
+          }
+          openVideo(null);
+        } }, icon("eye"), h("span", {}, "Ver cómo funciona"))),
     ),
   );
 
@@ -832,7 +844,7 @@ async function market() {
   page(
     cover,
     h("div", { class: "im-afterground" },
-      liveMarket,
+      !demoStore && liveMarket,
       downloadsSection(),
       h("footer", { class: "im-footer" },
         h("div", {}, h("strong", {}, "ISyMarket"), " · Plataforma abierta de comercio y mercado con cobro CoDi vía Pey."),
@@ -992,7 +1004,7 @@ const slugify = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowe
 function businessEmpty(opts = {}) {
   return page(h("div", { class: "business-empty" },
     icon("store", "lg"),
-    h("h1", {}, "Crea tu tienda en línea desde 3 minutos"),
+    h("h1", {}, "Crea tu tienda en línea"),
     h("p", { class: "business-empty-lead" }, opts.otroEntorno
       ? "Esta cuenta no tiene tienda en este entorno de ISyMarket: si la abriste en otro servidor, sigue ahí. Aquí puedes empezar una nueva."
       : "Cuéntale a CoDIA qué vendes y revisa tu tienda antes de publicarla."),
@@ -1260,10 +1272,13 @@ function createSite(me) {
 // ---------- site ----------
 let siteTab = "catalog";
 async function site(id, opts = {}) {
-  const [s, versions, orders] = await Promise.all([api("GET", `/v1/sites/${id}`), api("GET", `/v1/sites/${id}/versions`), api("GET", `/v1/sites/${id}/orders`)]);
+  const [s, versionResponse, orderResponse] = await Promise.all([api("GET", `/v1/sites/${id}`), api("GET", `/v1/sites/${id}/versions`), api("GET", `/v1/sites/${id}/orders`)]);
+  const versions = Array.isArray(versionResponse) ? versionResponse : Array.isArray(versionResponse?.versions) ? versionResponse.versions : [];
+  const orders = Array.isArray(orderResponse) ? orderResponse : Array.isArray(orderResponse?.orders) ? orderResponse.orders : [];
   if (opts.tab) siteTab = opts.tab;
   const newest = versions[0]; // listVersions orders by n DESC
-  const pending = newest && !newest.live && !newest.deploys && newest.n > (s.published_version ?? 0) ? newest : null;
+  const newestN = Number(versionNumber(newest));
+  const pending = newest && !newest.live && !newest.deploys && Number.isFinite(newestN) && newestN > (s.published_version ?? 0) ? newest : null;
   const ctx = { id, s, versions, orders, pending, highlight: opts.highlight };
   const accent = s.spec.accent || getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#0e5e55";
 
@@ -1271,12 +1286,12 @@ async function site(id, opts = {}) {
     const v = await api("POST", `/v1/sites/${id}/versions`);
     openPreview(v.preview_url);
     previewToast(v);
-    route("site", id, { tab: "versions", highlight: v.n });
+    route("site", id, { tab: "versions", highlight: versionNumber(v) });
   });
   const stage = pending ? 1 : s.published_version ? 2 : 0;
   const flow = h("div", { class: "flow", role: "group", "aria-label": "Estado del sitio" },
-    h("div", { class: stage === 0 ? "now" : "" }, h("span", { class: "k" }, "Borrador"), h("b", {}, "Editable"), h("span", {}, "cambiado ", rel(s.updated_at))),
-    h("div", { class: stage === 1 ? "now" : "" }, h("span", { class: "k" }, "Vista previa"), h("b", {}, newest ? `Versión ${newest.n}` : "Ninguna"), h("span", {}, pending ? "lista para revisar" : newest ? rel(newest.created_at) : "genera la primera")),
+    h("div", { class: stage === 0 ? "now" : "" }, h("span", { class: "k" }, "Borrador"), h("b", {}, "Editable"), h("span", {}, "cambiado ", rel(s.updated_at ?? s.created_at))),
+    h("div", { class: stage === 1 ? "now" : "" }, h("span", { class: "k" }, "Vista previa"), h("b", {}, newest ? `Versión ${versionNumber(newest)}` : "Ninguna"), h("span", {}, pending ? "lista para revisar" : newest ? rel(newest.created_at) : "genera la primera")),
     h("div", { class: stage === 2 ? "now" : "" }, h("span", { class: "k" }, "En línea"), h("b", {}, s.published_version ? `Versión ${s.published_version}` : "Nada publicado"), h("span", {}, s.published_version ? "lo que ven tus clientes" : "tú decides cuándo")));
   const vit = vitrina(s.products, accent);
   const bellWrap = h("div", { class: "notify-bell", "aria-live": "polite" });
@@ -1291,7 +1306,7 @@ async function site(id, opts = {}) {
       flow,
       h("div", { class: "actions" },
         h("button", { class: "primary", onclick: generate }, icon("eye"), "Generar vista previa"),
-        pending && h("button", { onclick: () => publishVersion(ctx, pending) }, icon("publish"), `Publicar versión ${pending.n}`)),
+        pending && h("button", { onclick: () => publishVersion(ctx, pending) }, icon("publish"), `Publicar versión ${versionNumber(pending)}`)),
       h("div", { class: "links" },
         s.published_version && linkUrl(s.url) ? h("a", { href: linkUrl(s.url), target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : h("span", { class: "meta" }, "Tu sitio y tu página de pedidos aparecen al publicar."),
         s.published_version && linkUrl(s.order_url) && h("a", { href: linkUrl(s.order_url), target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"))),
@@ -1545,11 +1560,12 @@ function textsTab(ctx) {
 
 // ---- versions
 async function publishVersion(ctx, v) {
-  const ok = await confirmDialog({ title: `¿Publicar la versión ${v.n}?`, body: `Tu sitio en línea pasará a mostrar esta versión${ctx.s.published_version ? ` en lugar de la versión ${ctx.s.published_version}` : ""}. Podrás volver a la anterior cuando quieras.`, confirm: `Publicar versión ${v.n}` });
+  const n = versionNumber(v);
+  const ok = await confirmDialog({ title: `¿Publicar la versión ${n}?`, body: `Tu sitio en línea pasará a mostrar esta versión${ctx.s.published_version ? ` en lugar de la versión ${ctx.s.published_version}` : ""}. Podrás volver a la anterior cuando quieras.`, confirm: `Publicar versión ${n}` });
   if (!ok) return;
   try {
     await api("POST", `/v1/sites/${ctx.id}/publish`, { version_id: v.id });
-    toast(`v${v.n} publicada`);
+    toast(`v${n} publicada`);
     route("site", ctx.id, { tab: "versions" });
   } catch (err) { toast(err.message, "error"); }
 }
@@ -1558,7 +1574,7 @@ function versionsTab(ctx) {
   const hosting = CONFIG.hosting ? `${CONFIG.hosting.name}${CONFIG.hosting.mock ? " (simulado)" : ""}` : "local";
   if (!versions.length) return h("section", {}, h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"))),
     h("div", { class: "empty" }, icon("layers", "lg"), h("b", {}, "Aún no hay versiones"), h("span", {}, "Una versión es una foto fija de tu borrador. La revisas en privado y decides si se publica."),
-      h("button", { class: "primary", onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); openPreview(v.preview_url); previewToast(v); route("site", id, { tab: "versions", highlight: v.n }); }) }, icon("eye"), "Generar vista previa")));
+      h("button", { class: "primary", onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); openPreview(v.preview_url); previewToast(v); route("site", id, { tab: "versions", highlight: versionNumber(v) }); }) }, icon("eye"), "Generar vista previa")));
   return h("section", {},
     h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"), h("p", {}, `Cada versión es inmutable. Publicar cambia lo que ven tus clientes; nada se publica solo. Destino: ${hosting}.`))),
     h("ol", { class: "vlist" }, versions.map((v) => {
@@ -1566,19 +1582,20 @@ function versionsTab(ctx) {
       const tag = v.live ? h("span", { class: "chip live" }, "En línea")
         : isPending ? h("span", { class: "chip warn" }, "Lista para revisar")
         : v.deploys ? h("span", { class: "chip" }, "Estuvo en línea") : h("span", { class: "chip" }, "Sin publicar");
-      return h("li", { class: `vitem ${v.live ? "live" : ""} ${ctx.highlight === v.n ? "fresh" : ""}` },
+      const n = versionNumber(v);
+      return h("li", { class: `vitem ${v.live ? "live" : ""} ${ctx.highlight === n ? "fresh" : ""}` },
         h("span", { class: "dot", "aria-hidden": "true" }),
         h("div", { style: "display:grid;gap:4px;min-width:0" },
-          h("div", { class: "title" }, h("b", {}, `Versión ${v.n}`), tag),
+          h("div", { class: "title" }, h("b", {}, `Versión ${n}`), tag),
           h("div", { class: "meta" }, "Generada ", when(v.created_at), ` · construida en ${v.build_ms} ms`),
           h("details", {}, h("summary", {}, "Detalles técnicos"), h("div", { class: "hash" }, "build sha256 ", v.build_sha256))),
         h("div", { class: "ops" },
           h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); openPreview(pl.preview_url); }) }, icon("ext"), "Ver"),
           !v.live && !v.deploys && h("button", { class: isPending ? "primary" : "ghost", onclick: () => publishVersion(ctx, v) }, icon("publish"), "Publicar esta versión"),
           !v.live && v.deploys > 0 && h("button", { class: "ghost", onclick: async () => {
-            const ok = await confirmDialog({ title: `¿Volver a la versión ${v.n}?`, body: `Tu sitio en línea dejará de mostrar la versión ${s.published_version} y mostrará la ${v.n}, tal como estuvo publicada.`, confirm: `Volver a la versión ${v.n}` });
+            const ok = await confirmDialog({ title: `¿Volver a la versión ${n}?`, body: `Tu sitio en línea dejará de mostrar la versión ${s.published_version} y mostrará la ${n}, tal como estuvo publicada.`, confirm: `Volver a la versión ${n}` });
             if (!ok) return;
-            try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a v${v.n}`); route("site", id, { tab: "versions" }); } catch (err) { toast(err.message, "error"); }
+            try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a v${n}`); route("site", id, { tab: "versions" }); } catch (err) { toast(err.message, "error"); }
           } }, icon("rollback"), "Volver a esta versión")));
     })));
 }
@@ -1840,7 +1857,7 @@ function tillTab(ctx) {
       qr && o.status === "OPEN" ? h("img", { class: "qr", src: qr, alt: "QR CoDi" }) : null,
       p.method === "PN" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Se envió la solicitud CoDi al celular del cliente.") : null,
       p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Link de pago con tarjeta: ", p.link_url) : null,
-      o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), "Pago confirmado por pey") : h("div", { class: "row" },
+      o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), p.live ? "Pago confirmado por pey" : "Pago simulado · modo prueba") : h("div", { class: "row" },
         h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, "Consultar a pey"),
         !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (modo prueba)"))));
   };
@@ -1984,7 +2001,8 @@ function tillTab(ctx) {
 async function clientelaTab(ctx) {
   const { id } = ctx;
   const off = CONFIG.payments_mode === "off";
-  const list = (await api("GET", `/v1/sites/${id}/customers`).catch(() => ({ customers: [] }))).customers;
+  const customerResponse = await api("GET", `/v1/sites/${id}/customers`).catch(() => null);
+  const list = Array.isArray(customerResponse) ? customerResponse : Array.isArray(customerResponse?.customers) ? customerResponse.customers : [];
   const host = h("div");
 
   // ---------- alta de clienta (details plegado: dar de alta es lo menos frecuente) ----------
@@ -2014,9 +2032,9 @@ async function clientelaTab(ctx) {
       fill(box,
         h("div", { class: "spread" }, done ? state(o.status === "PAID" ? "PAID" : "CONFIRMED") : expired ? h("span", { class: "chip warn" }, "Código vencido") : p ? state(p.status === "REQUESTED" ? "PENDING" : p.status) : null,
           h("b", { class: "money" }, fmtMoney(o.balance_cents))),
-        h("p", { class: "meta" }, done ? (o.status === "PAID" ? "Pago confirmado por Pey. Nada se cobró de más." : `Abono de ${fmtMoney(p.amount_cents)} confirmado. Saldo pendiente: ${fmtMoney(o.balance_cents)}.`) : expired
+        h("p", { class: "meta" }, done ? (o.status === "PAID" ? (p?.live ? "Pago confirmado por Pey." : "Pago simulado. Saldo cubierto.") : `Abono de ${fmtMoney(p.amount_cents)} confirmado. Saldo pendiente: ${fmtMoney(o.balance_cents)}.`) : expired
           ? "Venció el código, no la deuda: puedes generar otro por lo que aún debe."
-          : "El cobro llega a la cuenta Pey de quien opera la tienda; el saldo baja cuando Pey confirma el pago."),
+          : CONFIG.payments_mode === "fixture" ? "Simula el abono para descontarlo del saldo de prueba." : "El saldo baja cuando Pey confirma el pago."),
         qr && !done && !expired ? h("img", { class: "qr", src: qr, alt: "QR CoDi para el cobro" }) : null,
         h("div", { class: "row" },
           done ? null : expired
@@ -2049,7 +2067,7 @@ async function clientelaTab(ctx) {
 
   // ---------- la libreta: lista con los tercios pactados ----------
   const today = new Date().toISOString().slice(0, 10);
-  const dueToday = (c) => c.next_due_at && c.next_due_at.slice(0, 10) <= today;
+  const dueToday = (c) => typeof c.next_due_at === "string" && /^\d{4}-\d{2}-\d{2}/.test(c.next_due_at) && Number.isFinite(new Date(c.next_due_at).getTime()) && c.next_due_at.slice(0, 10) <= today;
   const renderList = (filter = "all") => {
     const inGroup = (c) => filter === "all" || (filter === "owe" && c.outstanding_cents > 0) || (filter === "today" && dueToday(c)) || (filter === "ok" && c.outstanding_cents === 0);
     const rows = list.filter(inGroup);
@@ -2073,7 +2091,8 @@ async function clientelaTab(ctx) {
     api("GET", `/v1/sites/${id}/customers/${customerId}`).then((c) => {
       const summary = list.find((item) => item.id === customerId);
       if (summary) Object.assign(summary, { outstanding_cents: c.outstanding_cents, open_orders: c.open_orders, next_due_at: c.next_due_at });
-      const open = c.orders.filter((o) => o.status === "OPEN");
+      const customerOrders = Array.isArray(c.orders) ? c.orders : [];
+      const open = customerOrders.filter((o) => o.status === "OPEN");
       const balanceOf = (o) => (o.status === "OPEN" ? o.total_cents - (o.paid_cents || 0) : 0);
       const swapAsk = (o) => { const b = { ...o, balance_cents: balanceOf(o) }; fill(host, askAbono(b, () => renderCustomer(customerId), () => renderCustomer(customerId))); };
       const openRow = (o) => h("div", { class: "cl-fiado" },
@@ -2090,10 +2109,10 @@ async function clientelaTab(ctx) {
           h("div", { class: "cl-totals" },
             h("div", {}, h("span", { class: "eyebrow" }, c.outstanding_cents > 0 ? "Le faltan" : "Estado"), h("p", { class: "cl-total money" }, c.outstanding_cents > 0 ? fmtMoney(c.outstanding_cents) : "Al corriente")),
             h("div", {}, h("span", { class: "eyebrow" }, "Anotaciones abiertas"), h("p", { class: "cl-total" }, String(c.open_orders))),
-            c.next_due_at ? h("div", {}, h("span", { class: "eyebrow" }, "Prometió pagar"), h("p", { class: "cl-total" }, new Date(c.next_due_at).toLocaleDateString("es-MX", { day: "numeric", month: "long" }))) : null),
+            c.next_due_at && Number.isFinite(new Date(c.next_due_at).getTime()) ? h("div", {}, h("span", { class: "eyebrow" }, "Fecha de pago"), h("p", { class: "cl-total" }, new Date(c.next_due_at).toLocaleDateString("es-MX", { day: "numeric", month: "long" }))) : null),
           h("h3", {}, "Por cobrar"),
           open.length ? h("div", { class: "cl-list" }, open.map(openRow)) : h("p", { class: "meta" }, "Nada pendiente: está al corriente."),
-          c.orders.length > open.length ? h("details", { class: "cl-history" }, h("summary", {}, "Historial completo"), h("div", { class: "cl-list" }, c.orders.filter((o) => o.status !== "OPEN").map((o) =>
+          customerOrders.length > open.length ? h("details", { class: "cl-history" }, h("summary", {}, "Historial completo"), h("div", { class: "cl-list" }, customerOrders.filter((o) => o.status !== "OPEN").map((o) =>
             h("div", { class: "cl-fiado cl-fiado-done" },
               h("div", { class: "cl-fiado-main" }, h("b", {}, o.concept || "Fiado"), h("span", { class: "meta" }, `Pagó ${fmtMoney(o.paid_cents || o.total_cents)} · `, when(o.created_at))),
               state(o.status), h("span", { class: "cl-balance money" }, fmtMoney(o.total_cents)))))) : null));
