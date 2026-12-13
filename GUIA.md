@@ -1,3 +1,47 @@
+<a id="jurado"></a>
+# Probar ISyMarket desde cero
+
+Descomprime el ZIP y abre una terminal en la carpeta que contiene `wizard` y `requirements.txt`. Usa una cuenta del sistema y un perfil de navegador propios. Necesitas internet y Python 3.10 o posterior. El asistente usa la biblioteca estándar. Lee las versiones de `requirements.txt`, verifica las descargas de Bun y Codex mediante SHA-512 y prepara las dependencias de `bun.lock`.
+
+```bash
+python3 wizard setup
+```
+
+Mantén abierta la terminal. Si el navegador no aparece, entra en [Configuración](http://127.0.0.1:18842/setup). Si el puerto está ocupado, usa `python3 wizard setup --no-browser --port 18850` y abre la dirección que imprime. Puedes omitir la descarga de Codex con `--no-codex`. Para instalar las dependencias y comprobar qué clientes están disponibles, usa `python3 wizard doctor`.
+
+## Autorizar tus asistentes
+
+1. En **Cuentas**, marca los servicios que quieras. Con uno basta. Para ir directo al pedido, elige **Mensajes** en la barra lateral. **Crear sin IA** abre Modo Fácil.
+2. Pulsa **Conectar**, revisa el aviso de Studio y elige el primer cliente. Confirma que el nombre de tu sesión en la terminal coincide con el de Studio. Escribe allí los seis caracteres que ves en pantalla. Si la terminal no muestra la solicitud, despliega la ayuda de Studio y ejecuta el comando que aparece en otra terminal desde la misma carpeta.
+3. Completa el acceso en el cliente oficial. Con [Codex](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan), elige **Iniciar sesión con ChatGPT**. Puedes usar el plan Free sujeto a sus límites. Si tu cuenta usa Google, selecciona **Continuar con Google**. Con [Antigravity](https://antigravity.google/docs/install/) abre el enlace mostrado en la terminal, elige tu cuenta Google y sigue sus instrucciones. [Claude Code](https://code.claude.com/docs/es/quickstart) y [Grok](https://docs.grok.com/build/cli/reference) también usan sus clientes locales. Cada proveedor gestiona el acceso, los planes y las cuotas. Reinicia el asistente después de instalar un cliente opcional.
+4. Cuando el cliente confirme la sesión, Studio pasa al siguiente servicio seleccionado. Puedes pulsar **Omitir**. La pestaña recuerda los pasos durante la sesión. Si se interrumpe un acceso, termina o cancela el proceso pendiente en la terminal y vuelve a intentarlo. Evita pegar contraseñas, códigos de autorización o claves en el chat.
+5. En Studio, elige el modelo y pide un cambio sobre un borrador de ejemplo. El modelo puede recibir el texto y los datos de tienda que consulte. Comprueba la vista previa antes de publicar.
+
+## Del chat al recibo
+
+En **Mensajes**, pulsa **Probar ahora**. Se abre una panadería de ejemplo independiente de tus tiendas. En el chat pulsa **Buscar cerca**, **Elegir Horno**, **Pedir pan · $15** y **Sí**. En la bandeja del comercio propone un tiempo. Acepta con **Sí** en el chat, pulsa **Simular pago** y comprueba la confirmación. Termina en la bandeja con **Preparar**, **Marcar listo** y **Entregar**. El pedido y el cobro de esta panadería son ficticios. Los datos del ejemplo se reinician al cerrar el servidor.
+
+## Comprobar tus cuentas de Linq y Pey
+
+Son pasos opcionales. El acceso al portal con Google, si aparece, solo inicia sesión en ese portal. La API de cada proveedor requiere una credencial independiente. Usa **Verificar Linq** o **Verificar Pey** y escribe los datos solo en tu terminal. Se hacen consultas de lectura y la demo sigue en simulación. Si no hay terminal interactiva, abre otra en la misma carpeta y utiliza el comando del servicio elegido.
+
+- `python3 wizard linq` consulta las líneas y suscripciones de [tu panel de Linq](https://dashboard.linqapp.com/api-tooling). Puedes empezar por el [entorno de prueba](https://linqapp.com/s/sandbox). El acceso a una línea y los permisos de la [API de Linq](https://docs.linqapp.com/channel/imessage/getting-started/authentication/) dependen de tu cuenta.
+- `python3 wizard pey` pide el ID de la cuenta bancaria en Pey y tu [clave de API de Pey](https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/). Usa el identificador del portal. Nunca introduzcas la CLABE en este paso.
+
+### Recibir un evento de tu propia línea
+
+Para una prueba de entrada real necesitas una línea dedicada de Linq y un origen HTTPS que controles. Configura tu túnel **solo al puerto 18844** (puerto elegido + 2). Mantén privados Studio y la panadería en 18842 y 18843. En Linq crea una suscripción activa a `message.received` con filtro exclusivo para esa línea y destino `https://TU-DOMINIO/v1/webhooks/linq?version=2026-02-03`. Conserva el secreto de firma en privado. Evita líneas de otras aplicaciones.
+
+Detén el asistente con Ctrl+C y ejecuta `python3 wizard setup --linq`. Introduce tu clave, el número internacional, el origen HTTPS sin ruta y el secreto cuando se soliciten. El asistente verifica la línea y la suscripción. Consulta **Mensajes** para ver cuántos eventos procesó. Solo se abre el receptor de Linq. Las respuestas al comprador y los pagos siguen simulados. Utiliza datos de prueba porque los eventos pueden quedar registrados localmente. Al terminar detén el túnel y desactiva la suscripción de prueba en Linq.
+
+## Al terminar
+
+En Studio abre **Gestionar CoDiA** y usa **Desvincular** en las cuentas que quieras dejar de usar. El cliente oficial conserva su sesión local. Para cerrar el acceso en el proveedor, sigue sus opciones de cierre de sesión o revocación. Ctrl+C detiene los servidores locales. Tus tiendas y perfiles locales permanecen en `$XDG_DATA_HOME/isymarket/jurado` o `~/.local/share/isymarket/jurado`. Vuelve con el mismo navegador y puerto para retomar tu sesión. El asistente omite los archivos `.env` del proyecto.
+
+Probado en Linux x64 con perfiles aislados y clientes de prueba. **NO PROBADO** con credenciales externas reales, un túnel público, macOS ni Windows.
+
+## Comprobar el servidor de desarrollo clásico
+
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8798/studio
 ```

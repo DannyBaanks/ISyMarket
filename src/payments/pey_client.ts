@@ -105,6 +105,7 @@ export class HttpPeyClient implements PeyClient {
     try {
       res = await fetch(this.baseUrl + path, {
         method,
+        redirect: "error",
         headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", accept: "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeoutMs),

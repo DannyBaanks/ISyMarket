@@ -49,6 +49,32 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     grok: ["Grok", "Grok CLI", "https://grok.com/build"],
     agy: ["Google", "Antigravity", "https://antigravity.google"],
   };
+  // A queue contains provider names only. The native clients own every login.
+  let queue = null;
+  function advance() {
+    clearTimeout(linkTimer);
+    queue = queue.filter(p => !state.backends.some(b => b.id === "personal-" + p));
+    sessionStorage.setItem("ism.jury.queue", queue.join(","));
+    if (!queue.length) {
+      sessionStorage.setItem("ism.jury.step","1");
+      location.replace("/setup");
+      return;
+    }
+    const provider = queue[0];
+    const [name,client] = providers[provider];
+    title.textContent = "Conecta " + name;
+    nav.replaceChildren();
+    inform("");
+    const hint = provider === "codex" ? "Elige Iniciar sesión con ChatGPT. Si usas Google, selecciona Continuar con Google y tu cuenta habitual."
+      : provider === "agy" ? "Abre el enlace de Antigravity y elige tu cuenta de Google."
+      : "Usa el método de acceso que elegiste al crear tu cuenta de " + name + ".";
+    panel.replaceChildren(text(queue.length === 1 ? "Queda una autorización." : "Quedan " + queue.length + " autorizaciones."),
+      text(hint), text("Confirma el código en la terminal. " + client + " gestiona el acceso. Las otras integraciones se autorizan por separado."));
+    footer.replaceChildren(button("Omitir", () => { queue.shift(); advance(); }),
+      button("Conectar " + name, () => perform(() => pair(provider)), true));
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+  }
   let popup;
   let transfer;
   const inform = (message, error = false) => {
@@ -59,6 +85,7 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     clearTimeout(linkTimer);
     panel.replaceChildren();
     inform("");
+    if (queue) location.replace("/setup");
   });
   function command(value) {
     const code = h("code", {}, value);
@@ -137,17 +164,20 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     const [name, client] = providers[provider];
     title.textContent = "Conecta " + name;
     panel.replaceChildren(
-      text("Verifica que la terminal muestre @" + state.account.handle + ". Escribe este código en la terminal de CoDiA."),
+      text((state.config.jury ? (terminal ? "Regresa a la terminal donde iniciaste el asistente. " : "Ejecuta el comando de abajo en otra terminal. ") : "") + "Verifica que la terminal muestre @" + state.account.handle + ". Escribe este código en la terminal de CoDiA."),
       h("strong", { class: "cd-pin" }, profile.slice(-6).toUpperCase()),
       h("details", { open: !terminal }, h("summary", {}, terminal ? "¿No se abrió la terminal?" : "Abre una terminal"),
         text("Ejecuta este comando desde la carpeta de ISyMarket. El vínculo vence en 10 minutos."),
-        command("bun --no-env-file run scripts/codia-login.ts " + profile)),
+        command((state.config.jury ? "python3 wizard login " : "bun --no-env-file run scripts/codia-login.ts ") + profile)),
       text("Completa el inicio de sesión en " + client + " con tu cuenta personal. Vuelve aquí cuando termines. Studio no recibe tu contraseña."));
     const until = Date.now() + 600_000;
     const back = () => perform(async () => {
       await api("POST", "/v1/codia/local/unlink", { provider });
       await refreshBackends();
-      accounts();
+      if (queue) {
+        advance();
+        if (terminal) inform("Si la terminal aún espera un código, pulsa Intro allí antes de volver a empezar.");
+      } else accounts();
     });
     let checking = false;
     const pin = panel.querySelector(".cd-pin");
@@ -156,6 +186,12 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
       checking = true;
       clearTimeout(linkTimer);
       try {
+        // The next provider needs the same terminal. Wait for the previous client to release it.
+        if (terminal && state.config.jury && (await api("GET", "/setup/status", undefined, null)).busy) {
+          if (pin.isConnected && dialog.open && Date.now() < until) linkTimer = setTimeout(check, 1500);
+          else if (pin.isConnected) inform("El vínculo caducó. Vuelve a empezar.", true);
+          return;
+        }
         const r = await api("GET", "/v1/agent/backends");
         if (!pin.isConnected || !dialog.open) return;
         const id = "personal-" + provider;
@@ -165,8 +201,14 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
           save();
           if (!pin.isConnected || !dialog.open) return;
           renderAll();
+          if (queue) return advance();
           accounts();
           inform(name + " está vinculado. Pulsa Continuar para diseñar tu tienda.");
+          return;
+        }
+        if (terminal && state.config.jury) {
+          panel.querySelector("details").open = true;
+          inform("El cliente terminó sin confirmar el acceso. Revisa la terminal. Pulsa Cancelar para pedir un código nuevo.", true);
           return;
         }
       } catch { inform("No se pudo comprobar el acceso. Volveremos a intentarlo.", true); }
@@ -323,6 +365,12 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     }
     if (!query.has("conectar") && !query.has("importar")) return;
     function start() {
+      if (state.config.jury && local() && query.get("jurado") === "1") {
+        const saved = (sessionStorage.getItem("ism.jury.queue") || "").split(",");
+        queue = [...new Set(saved.filter(p => Object.hasOwn(providers,p) &&
+          state.config.codia_local.some(c => c.provider === p && c.installed)))];
+        return advance();
+      }
       if (location.origin === LOCAL && query.has("importar") && window.opener) {
         const sender = window.opener;
         const receive = e => {

@@ -46,6 +46,16 @@
 
 ---
 
+## Prueba local para el jurado
+
+Desde la carpeta de ISyMarket, con Python 3.10 o posterior e internet, ejecuta
+
+```bash
+python3 wizard setup
+```
+
+El asistente instala Bun y prepara Codex cuando hacen falta. En [Configuración](http://127.0.0.1:18842/setup) puedes elegir varios clientes, confirmar cada acceso por separado y probar un pedido completo con Linq y Pey simulados. Puedes ir directamente a **Mensajes** sin tener cuentas. La [guía de la demo](GUIA.md#jurado) explica qué se guarda, cómo comprobar tus propias cuentas y cómo salir.
+
 <a id="hackaton-mexico-2026"></a>
 ## Hackatón México 2026: origen y propósito
 
