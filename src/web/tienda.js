@@ -4,6 +4,7 @@
 
 const $ = (s) => document.querySelector(s);
 const main = $("#shop");
+const directoryHref = new URL("./#comprar", import.meta.url).href;
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -50,12 +51,21 @@ async function api(method, path, body, orderId) {
 }
 const safe = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (err) { if (!err?.silent) toast(err?.message || "No se pudo completar la acción.", true); } };
 const setBusy = (button, busy) => { button.disabled = busy; button.setAttribute("aria-busy", busy ? "true" : "false"); };
-const validSiteUrl = (value) => { try { const u = new URL(value, location.href); return ["http:", "https:"].includes(u.protocol) ? u.toString() : ""; } catch { return ""; } };
+const validSiteUrl = (value) => { if (!value) return ""; try { const u = new URL(value, location.href); return ["http:", "https:"].includes(u.protocol) ? u.toString() : ""; } catch { return ""; } };
 const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? value : "";
+/** Video del producto: sólo /media/ propio con el patrón exacto <id>.mp4|.webm; una URL externa jamás pasa. */
+const validLocalVideo = (value) => typeof value === "string" && /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/.test(value) ? value : "";
 const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/|data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(value) ? value : "";
 
 let config = { payments_mode: "off" };
 const PROMISE = "Pagas desde tu banco y Pey confirma el pago. ISyMarket no recibe ni guarda tu dinero.";
+/** Cobro simulado (modo fixture, demo estática de Pages): ninguna promesa de pago bancario
+ *  real; el texto deja claro que ningún banco cobra ni mueve dinero. */
+const PROMISE_SIM = "Modo prueba: el cobro se simula aquí. Ningún banco cobra ni mueve dinero real.";
+const promiseText = (order) => {
+  const live = order?.payment ? order.payment.live === true : config.payments_mode !== "fixture";
+  return live ? PROMISE : PROMISE_SIM;
+};
 
 /* ---------- borrador del carrito (por negocio) ------------------------------------------
    Volver de /pedido a /tienda para corregir debe encontrar la selección intacta: productos,
@@ -76,6 +86,26 @@ function clearCartDraft(slug) {
   try { sessionStorage.removeItem(lastOrderKey(slug)); } catch {}
 }
 
+/* ---------- corrección del pedido pendiente de esta pestaña --------------------------------
+   La demo estática de Pages corre sin servidor: el pedido vive en este navegador. Al volver
+   del resumen para corregir el carrito, «Pedir y pagar» actualiza ESE mismo pedido en lugar
+   de crear otro. sólo aplica al pedido de esta misma sesión (pestaña) cuyo token vive en
+   este navegador, que sigue abierto y SIN ningún cobro iniciado. Pedidos pagados,
+   cancelados, ajenos (otra tienda u otro navegador) o con un cobro ya generado nunca se
+   editan: en esos casos se conserva el flujo de siempre y se crea un pedido nuevo. */
+const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
+const orderEditableInThisSession = async (slug) => {
+  if (!isPagesDemo) return null;
+  let id = "";
+  try { id = sessionStorage.getItem(lastOrderKey(slug)) || ""; } catch { return null; }
+  if (!id || !tokenFor(id)) return null;
+  let o = null;
+  try { o = await api("GET", `/v1/orders/${encodeURIComponent(id)}`, null, id); } catch { return null; }
+  if (!o || o.store?.slug !== slug || o.status !== "OPEN") return null;
+  if (o.payment || (o.payments || []).length || (o.paid_cents || 0) > 0) return null;
+  return id;
+};
+
 /* ---------- shared chrome ---------------------------------------------------------------- */
 
 function setBack(href, label, iconName) {
@@ -93,27 +123,6 @@ function setBack(href, label, iconName) {
   if (l) l.textContent = label;
 }
 
-/* «Atrás» sigue el recorrido del comprador: si llegó navegando dentro del sitio regresa al
-   paso anterior con el historial; si abrió un enlace directo (sin referidor interno) usa el
-   destino interno útil que quedó en href. «Volver al menú» (#menu-link) es un enlace normal
-   a la portada: siempre visible, sin historial. */
-const cameFromInside = (() => {
-  try { return Boolean(document.referrer) && new URL(document.referrer).origin === location.origin; }
-  catch { return false; }
-})();
-/** En /pedido el paso anterior es siempre la tienda (se llega a ella desde ella), así que el
- *  historial es el camino corto. En /tienda el destino se fija por href: la vitrina por
- *  defecto, o el pedido en curso de esta pestaña mientras está abierto (bucle de corrección). */
-function wireBack(interceptHistory) {
-  const a = $("#back-link");
-  if (!a || a.dataset.wired) return;
-  a.dataset.wired = "1";
-  a.addEventListener("click", (e) => {
-    if (!interceptHistory || !cameFromInside || history.length <= 1) return; // enlace directo: usa el href
-    e.preventDefault();
-    history.back();
-  });
-}
 
 function setTitle(el, text) {
   const a = $("#site-link");
@@ -229,16 +238,23 @@ async function store(slug) {
   const siteUrl = validSiteUrl(cat.site_url);
   document.title = cat.name + " · Pedido";
   setTitle(siteUrl || null, cat.name);
-  // Paso anterior del recorrido: la vitrina pública de este negocio. Si esta pestaña tiene un
-  // pedido en curso (creado con «Pedir y pagar»), «Atrás» lleva a corregir ese pedido.
-  try {
-    const lastOrder = sessionStorage.getItem(lastOrderKey(slug));
-    if (lastOrder) setBack("/pedido/" + encodeURIComponent(lastOrder), "Volver al pedido", "back");
-    else setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back");
-  } catch { setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back"); }
+  setBack(directoryHref, "Atrás", "back");
   const sub = $("#shop-sub");
   if (sub) sub.textContent = cat.tagline || "Haz tu pedido y paga con CoDi";
-  if (cat.storefront) addStoreCover(cat).catch(() => {});
+  // Portada y avatar de la versión publicada (nunca del borrador): la portada como
+  // banda ancha y el logo encima; sin fotos no se dibuja nada inventado.
+  const brand = $("#shop-brand");
+  if (brand) {
+    const logo = validRemoteImage(cat.logo_url);
+    const cover = validRemoteImage(cat.cover_url);
+    const kids = [];
+    if (cover) kids.push(h("img", { class: "shop-cover", src: cover, alt: "", referrerpolicy: "no-referrer" }));
+    if (logo) kids.push(h("img", { class: "shop-avatar" + (cover ? " over" : " solo"), src: logo, alt: "", referrerpolicy: "no-referrer" }));
+    brand.replaceChildren(...kids);
+    brand.classList.toggle("overhang", Boolean(cover) && Boolean(logo));
+    brand.hidden = kids.length === 0;
+  }
+  if (cat.storefront && !cat.cover_url) addStoreCover(cat).catch(() => {});
 
   const want = new URLSearchParams(location.search).get("sku");
   const cart = new Map();
@@ -348,6 +364,17 @@ async function store(slug) {
     const img = validRemoteImage(p.image_url) ? h("img", { src: validRemoteImage(p.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
     const meta = [h("b", {}, p.name), p.description || p.category ? h("small", {}, p.description || p.category) : null, h("span", {}, mxn(p.price_cents))];
     if (p.shippable === false) meta.push(h("span", { class: "badge-pickup" }, "Solo en tienda"));
+    // Video público del producto: desplegable compacto «Ver video», controles nativos, sin autoplay.
+    const videoUrl = validLocalVideo(p.video_url);
+    if (videoUrl) {
+      const videoAttrs = { src: videoUrl, controls: true, playsinline: true, preload: "metadata", "aria-label": "Video de " + p.name, title: "Video de " + p.name };
+      const posterUrl = validRemoteImage(p.image_url);
+      if (posterUrl) videoAttrs.poster = posterUrl;
+      meta.push(h("details", { class: "prod-video" },
+        h("summary", {}, "Ver video"),
+        h("video", videoAttrs),
+        p.description ? h("small", { class: "prod-video-desc" }, p.description) : null));
+    }
     if (p.variants?.length) meta.push(h("div", { class: "variants" }, ...p.variants.map((g) => {
       const sel = h("select", { "aria-label": `${p.name}, ${g.label}`, onchange: (e) => { selected[g.label] = e.target.value; sync(); refresh(); saveDraftNow(); } }, ...g.options.map((opt) => h("option", { value: opt }, opt)));
       if (selected[g.label] && g.options.includes(selected[g.label])) sel.value = selected[g.label];
@@ -373,9 +400,19 @@ async function store(slug) {
     } else if (shipping?.delivery_enabled) payload.delivery = { mode: "PICKUP" };
     setBusy(go, true);
     try {
-      const r = await api("POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
-      saveToken(r.order.id, r.order_token);
-      try { sessionStorage.setItem(lastOrderKey(slug), r.order.id); } catch {}
+      // Corrección desde un resumen pendiente: si el pedido abierto de esta sesión es
+      // editable (propio, de esta tienda y sin cobro iniciado), «Pedir y pagar» actualiza
+      // ese mismo pedido con la selección nueva y el importe recalculado por la demo:
+      // nunca queda un duplicado. En cualquier otro caso se crea un pedido nuevo, como
+      // siempre; el borrador del carrito se conserva en ambos caminos.
+      const fixable = await orderEditableInThisSession(slug);
+      let r;
+      if (fixable) r = await api("PUT", `/v1/orders/${encodeURIComponent(fixable)}`, payload, fixable);
+      else {
+        r = await api("POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
+        saveToken(r.order.id, r.order_token);
+        try { sessionStorage.setItem(lastOrderKey(slug), r.order.id); } catch {}
+      }
       location.assign("/pedido/" + encodeURIComponent(r.order.id));
     } finally { setBusy(go, false); }
   }));
@@ -498,7 +535,8 @@ async function renderReceiptPng(order, receiptData) {
   const settlement = order.payment?.settlement || {};
   const paidAt = settlement.verified_at || order.updated_at || new Date().toISOString();
   const dateStr = new Date(paidAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
-  const methodLabel = settlement.payment_method === "CARD" ? "Tarjeta (pey)" : "CoDi directo (pey)";
+  // Recibo simulado (demo / fixture: live !== true): sin mención de Pey; producción igual.
+  const methodLabel = simulated ? (settlement.payment_method === "CARD" ? "Tarjeta · prueba" : "CoDi · prueba") : settlement.payment_method === "CARD" ? "Tarjeta (pey)" : "CoDi directo (pey)";
   const txId = settlement.transaction_id || receiptData?.receipt?.pey?.transaction_id || "—";
   const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 16);
   const rows = (order.items || []).map((it) => {
@@ -550,7 +588,7 @@ async function renderReceiptPng(order, receiptData) {
   ctx.fillStyle = "#64748b";
   ctx.font = "500 11px Inter, system-ui, sans-serif";
   ctx.fillText("MÉTODO", pad, y);
-  ctx.fillText("TRANSACCIÓN PEY", pad + 170, y);
+  ctx.fillText(simulated ? "TRANSACCIÓN DE PRUEBA" : "TRANSACCIÓN PEY", pad + 170, y);
   y += 18;
   ctx.fillStyle = "#0f172a";
   ctx.font = "600 13px Inter, system-ui, sans-serif";
@@ -625,9 +663,9 @@ function receiptShareText(order, receiptData) {
     order.payment?.live ? "" : "Modo prueba · sin movimiento de dinero",
     receiptData?.verified_by === "browser_simulation" ? "Recibo de prueba · simulación de Pages" : "",
     `Folio: ${folio(order.id)}`,
-    `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : "CoDi / Pey"})`,
+    `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : order.payment?.live ? "CoDi / Pey" : "CoDi · pago simulado"})`,
     order.tip_cents > 0 ? `Chesco 😊: ${mxn(order.tip_cents)}` : "",
-    s.transaction_id ? `Transacción pey: ${s.transaction_id}` : "",
+    s.transaction_id ? `${order.payment?.live ? "Transacción pey" : "Transacción de prueba"}: ${s.transaction_id}` : "",
     hash ? `SHA-256: ${hash}…` : "",
     items ? `\nDetalle:\n${items}` : "",
   ].filter(Boolean).join("\n");
@@ -701,7 +739,7 @@ async function orderPage(id, latest) {
     parts.push(h("div", { class: "pay-facts" },
       h("p", { class: "pay-store" }, "Le estás pagando a ", h("strong", {}, o.store.name)),
       h("p", { class: "pay-amount" }, mxn(o.total_cents)),
-      h("p", { class: "pay-where" }, PROMISE)));
+      h("p", { class: "pay-where" }, promiseText(o))));
   }
 
   if (o.status === "PAID") {
@@ -766,7 +804,7 @@ async function orderPage(id, latest) {
           setTimeout(() => URL.revokeObjectURL(url), 0);
         } finally { setBusy(button, false); }
       }),
-    }, config.browser_demo ? "Recibo de prueba (JSON)" : "Recibo verificable (JSON)");
+    }, (config.browser_demo || config.payments_mode === "fixture") ? "Recibo de prueba (JSON)" : "Recibo verificable (JSON)");
     parts.push(h("div", { class: "receipt-actions" }, dlPng, shareWa, dlJson));
   } else if (o.status === "OPEN") {
     const p = o.payment, open = p && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(p.status);
@@ -818,8 +856,11 @@ async function orderPage(id, latest) {
           }));
           return button;
         };
-        const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
-        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con tarjeta"), h("span", { class: "choice-desc" }, "Si tu banco no tiene CoDi. Se abre el sitio seguro de Pey"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
+        // Demo estática: ningún banco interviene y no se abre ningún sitio de pago real.
+        // Los textos de producción se conservan íntegros fuera de la demo.
+        const demoPay = config.browser_demo === true || config.payments_mode === "fixture";
+        const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: se simula aquí, sin banco." : "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
+        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con tarjeta"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: no se abre el sitio de Pey. Se simula aquí." : "Si tu banco no tiene CoDi. Se abre el sitio seguro de Pey"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
         parts.push(h("div", { class: "pay-choices" }, qr, link));
       }
     } else if (open) {
@@ -842,11 +883,11 @@ async function orderPage(id, latest) {
         parts.push(h("div", { class: "notice notice-warn" }, icon("alert"), h("div", {}, h("b", {}, "¿Se pasó el tiempo?"), " Este código ya venció y ningún banco puede cobrarlo. Generamos otro para el mismo pedido.")));
         parts.push(h("button", { type: "button", class: "primary", onclick: safe(async (e) => { const button = e.currentTarget; setBusy(button, true); try { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id); await orderPage(id); } finally { setBusy(button, false); } }) }, "Generar un código nuevo"));
       }
-      if (p.method === "PN") parts.push(h("p", {}, "Te mandamos una solicitud de cobro CoDi a tu celular. Ábrela en la app de tu banco y apruébala."), h("p", { class: "qr-where" }, PROMISE));
+      if (p.method === "PN") parts.push(h("p", {}, "Te mandamos una solicitud de cobro CoDi a tu celular. Ábrela en la app de tu banco y apruébala."), h("p", { class: "qr-where" }, promiseText(o)));
       if (p.method === "LINK") {
         if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Ir a pagar con tarjeta")));
         else parts.push(h("p", { class: "qr-state" }, "Link de pago en modo prueba: ", p.link_url || "sin link"));
-        parts.push(h("p", { class: "qr-where" }, PROMISE));
+        parts.push(h("p", { class: "qr-where" }, promiseText(o)));
       }
       if (!p.live) {
         parts.push(h("div", { class: "notice notice-warn" }, icon("alert"), h("div", {}, h("b", {}, "Modo prueba."), " Este pago es simulado: ningún banco cobra de verdad.")));
@@ -877,11 +918,16 @@ let isOrderPage = false;
     // sustituye por /tienda/<slug> en cuanto el pedido carga.
     setBack("/", "Atrás", "back");
   } else {
-    setBack(`/s/${encodeURIComponent(m[2])}/`, "Atrás", "back");
+    setBack(directoryHref, "Atrás", "back");
   }
-  wireBack(isOrderPage);
   try { config = await api("GET", "/v1/config"); } catch {}
   applyMode();
+  // En las dos demostraciones el pie de la tienda tampoco promete Pey ni
+  // banca real. Fuera de la demo (integración real) el texto de tienda.html queda íntegro.
+  if (config.browser_demo === true || config.payments_mode === "fixture") {
+    const foot = document.querySelector(".shop-foot p");
+    if (foot) foot.textContent = "Demo de ISyMarket: los cobros se simulan aquí. Ningún banco cobra ni mueve dinero.";
+  }
   try {
     if (isOrderPage) await orderPage(m[2]); else await store(m[2]);
   } catch (err) {

@@ -245,3 +245,24 @@ body.shop button:disabled:not([aria-busy="true"]):hover { border-color: var(--li
   .shop-cover[data-theme] { grid-template-columns: minmax(0, 1fr); }
   .shop-cover[data-theme] img { width: 100%; height: auto; max-height: 190px; order: -1; border-radius: 0; }
 }
+
+
+/* ---- video p�blico del producto: desplegable compacto �Ver video�, sin autoplay ---- */
+.prod-video { border: 1px solid rgba(0,0,0,.14); border-radius: 12px; padding: 8px 10px; margin: 2px 0; }
+.prod-video summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--acc, #0d5c50); min-height: 44px; display: flex; align-items: center; }
+.prod-video video { width: 100%; max-height: 360px; border-radius: 8px; background: #000; display: block; margin-top: 6px; }
+.prod-video-desc { display: block; margin-top: 6px; color: var(--mute, #6d716b); }
+
+/* ---------- portada y avatar: solo fotos de la version publicada, encuadre ancho ---------- */
+.shop-brand { position: relative; display: grid; }
+.shop-brand .shop-cover { width: 100%; aspect-ratio: 5 / 2; max-height: 216px; object-fit: cover; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--sunken); display: block; }
+.shop-brand .shop-avatar { width: 64px; height: 64px; border-radius: 18px; object-fit: cover; border: 3px solid var(--paper); background: var(--sunken); box-shadow: var(--shadow-2); }
+.shop-brand .shop-avatar.over { position: absolute; left: var(--s-3); bottom: -30px; }
+.shop-brand .shop-avatar.solo { justify-self: start; margin-bottom: var(--s-2); }
+.shop-brand.overhang { margin-bottom: calc(var(--s-2) + 30px); }
+@media (max-width: 520px) {
+  .shop-brand .shop-cover { aspect-ratio: 9 / 5; }
+  .shop-brand .shop-avatar { width: 56px; height: 56px; border-radius: 16px; }
+  .shop-brand .shop-avatar.over { bottom: -26px; }
+  .shop-brand.overhang { margin-bottom: calc(var(--s-2) + 26px); }
+}

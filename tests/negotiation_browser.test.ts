@@ -19,10 +19,11 @@ for (const tracked of [false, true]) test(`el comprador recibe y acepta una prop
   await merchant.call("POST", base + "/publish", {});
   if (!tracked) await merchant.call("POST", base + "/negotiation", { negotiation_required: true });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: h.app });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "/usr/bin/google-chrome") });
   try {
     const page = await browser.newPage();
-    page.setDefaultTimeout(10_000);
+    // Windows: el arranque frío de Chrome puede comer buena parte del primer goto.
+    page.setDefaultTimeout(process.platform === "win32" ? 30_000 : 10_000);
     // La tienda de demostration también muestra la capa de primera visita: pre-aceptarla aquí.
     await page.addInitScript(({ consentVersion }) => {
       localStorage.setItem("ism.consent", JSON.stringify({ version: consentVersion, terms: true, cookies: { essential: true, analytics: false, media: false } }));
@@ -52,4 +53,4 @@ for (const tracked of [false, true]) test(`el comprador recibe y acepta una prop
     server.stop(true);
     h.db.close();
   }
-}, 30_000);
+}, 120_000);

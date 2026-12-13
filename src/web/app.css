@@ -349,6 +349,8 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
 .prow .sku { max-width: 170px; font-family: var(--font-mono); text-transform: uppercase; }
 .prow .ops { display: flex; gap: 2px; justify-content: flex-end; }
 .prow .more { grid-column: 2 / -1; display: grid; gap: var(--s-2); grid-template-columns: 1fr 1fr; }
+/* #13: Descripción en fila completa y compacta; Foto/Video comparten la fila de abajo (1 col en móvil). */
+.prow .more > label { grid-column: 1 / -1; align-content: start; }
 .prow .more[hidden] { display: none; }
 .prow .err, .prow .removed-note { grid-column: 2 / -1; }
 .prow .removed-note { font-size: var(--t-sm); color: var(--mute); display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
@@ -361,13 +363,65 @@ dialog.confirm .actions { display: flex; justify-content: flex-end; gap: var(--s
   .prow .ops { grid-column: 3; grid-row: 1 / 3; flex-direction: column; }
   .prow .more { grid-template-columns: 1fr; }
 }
+/* fotos del catálogo (#13): editor compacto dentro de la ficha (.more) */
+.photo-ed { display: grid; gap: var(--s-2); align-content: start; }
+.photo-ed .row { flex-wrap: wrap; }
+.photo-title { font-weight: 600; font-size: var(--t-sm); color: var(--ink-2); }
+.photo-stage { display: flex; gap: var(--s-3); align-items: flex-start; flex-wrap: wrap; }
+.photo-shot { position: relative; width: 120px; height: 120px; flex: none; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line); overflow: hidden; }
+.photo-shot img { position: absolute; left: 0; top: 0; display: block; max-width: none; }
+.photo-shot img.fit { width: 100%; height: 100%; object-fit: cover; }
+.photo-shot .ph-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); }
+.photo-shot .ph-empty .i { width: 30px; height: 30px; }
+.photo-side { display: grid; gap: var(--s-2); flex: 1 1 200px; min-width: 0; }
+.photo-sliders { display: grid; gap: 2px; }
+.photo-sliders label { display: grid; grid-template-columns: 4.5ch 1fr 4ch; gap: 6px; align-items: center; margin: 0; font-size: var(--t-xs); color: var(--mute); }
+.photo-sliders input[type="range"] { width: 100%; accent-color: var(--acc); }
+.photo-val { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink-2); text-align: right; }
+.photo-file { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.photo-guide summary, .photo-adv summary { cursor: pointer; color: var(--mute); font-size: var(--t-sm); }
+.photo-guide ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--t-sm); color: var(--mute); }
+.photo-adv label { margin-top: 4px; }
+
+/* «Foto con IA» (#foto-ia): acceso directo en la fila del catálogo, junto al nombre y
+   la miniatura — sin abrir «Más detalles». Pastilla verde petróleo clara (18% del acento
+   sobre la superficie) y texto oscuro: se ve sobre la fila sin gritar. Los tokens giran
+   solos en modo oscuro. Táctil si el puntero es grueso. */
+.prow .photo-ia { justify-self: start; align-self: center; padding: 2px 14px; min-height: 34px; font-size: var(--t-sm); font-weight: 600; color: var(--acc-ink); background: color-mix(in srgb, var(--acc) 18%, var(--surface)); border-color: color-mix(in srgb, var(--acc) 30%, transparent); border-radius: var(--r-pill); }
+.prow .photo-ia:hover { background: color-mix(in srgb, var(--acc) 26%, var(--surface)); }
+@media (pointer: coarse) { .prow .photo-ia { min-height: var(--hit); padding: 2px 16px; } }
+/* «Video» junto a «Foto con IA» en la fila: pastilla neutra del mismo alto, píldora
+   con icono a la izquierda, sobria. Juntas van en .media-cta: a 390 caben lado a
+   lado, a 320 se apilan sin desbordar la columna. */
+.prow .media-cta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.prow .video-ia { padding: 2px 14px; min-height: 34px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); border-color: var(--line); border-radius: var(--r-pill); align-self: center; }
+.prow .video-ia:hover { background: var(--sunken); }
+@media (pointer: coarse) { .prow .video-ia { min-height: var(--hit); padding: 2px 16px; } }
+/* Scroll honesto al abrir «Foto con IA»/«Video»: la cabecera (.app-header, top:0) y
+   las pestañas (.tabs, top:var(--head-h)) son sticky; el JS mide su altura real, y
+   este margen reserva el hueco por si el navegador o el foco hacen scroll propio. */
+.prow .photo-ed, .prow .video-ed { scroll-margin-top: calc(var(--head-h) + 60px); }
+/* Lo que CoDIA puede hacer, visible ANTES de cargar la foto (después ya están los
+   botones reales). Una línea, letra pequeña, sin robar sitio en móvil. */
+.photo-codia-hint { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-2); }
+.photo-codia-hint .i { width: 16px; height: 16px; margin-top: 1px; }
+.photo-codia-hint[hidden] { display: none; }
+/* Carga visible de la foto dentro del preview de 120 px. */
+.photo-shot .ph-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--t-xs); color: var(--mute); }
+
+/* CoDIA: asistente de foto contiguo a la imagen, dentro de la ficha (sólo con foto preparada). */
+.photo-editbox { display: grid; gap: var(--s-2); }
+.photo-codia { display: grid; gap: var(--s-1); padding: var(--s-2); border: 1px dashed var(--line); border-radius: var(--r-sm); }
+.photo-codia .row { flex-wrap: wrap; }
+.photo-codia .meta { margin: 0; }
+.photo-codia-status { display: block; min-height: 1.2em; font-size: var(--t-xs); color: var(--mute); }
+
 .savebar { position: sticky; bottom: var(--s-4); z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5); margin-top: var(--s-4); background: var(--ink); color: var(--paper); border-radius: var(--r-lg); box-shadow: var(--shadow-2); flex-wrap: wrap; }
 .savebar[hidden] { display: none; }
 .savebar .row { gap: var(--s-1); }
 .savebar button.ghost { color: var(--paper); }
 .savebar button.ghost:hover { background: rgb(255 255 255 / .12); color: var(--paper); }
 @media (prefers-color-scheme: dark) { .savebar { background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); } .savebar button.ghost, .savebar button.ghost:hover { color: var(--ink-2); } }
-.bulk textarea { font-family: var(--font-mono); font-size: var(--t-sm); }
 
 /* texts editor */
 .texts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); align-items: start; }
@@ -1117,6 +1171,76 @@ html.im-scroll-reveal .im-reveal.is-in {
 .dash-range button[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc-ink); font-weight: 600; }
 @media (pointer: coarse) { .dash-range button { min-height: var(--hit); } }
 
+/* Cronómetro (Mi negocio): pedidos en línea pagados con tiempo aceptado, aún sin recoger.
+   Panel instrumental de vidrio oscuro: una sola base azul petróleo casi negra (#061b22)
+   para los cuatro tonos, borde interior fino con un brillo suave y un reflejo oscuro
+   en diagonal muy discreto. El color del estado (menta petróleo, amarillo, naranja,
+   coral rojo) vive sólo en el pequeño indicador luminoso y en el carril segmentado del
+   borde inferior, cuyo ancho es el tiempo restante real del plazo — no una rejilla
+   decorativa. El reloj a la derecha es el foco: Inter con cifras tabulares en blanco
+   tibio, alineado y de peso moderado (nada de monoespaciada). Fila compacta, ~60 px.
+   El latido queda reservado al indicador del atraso: no mueve el texto ni la fila.
+   Umbrales del tono: verde (menta) >15 min, amarillo ≤15, naranja ≤10, rojo al llegar
+   a 0 (atraso). */
+.dash-crono { display: grid; gap: var(--s-2); margin: var(--s-5) 0 var(--s-2); }
+.dash-crono:empty { display: none; }
+.crono-bar {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-4);
+  padding: 10px var(--s-4) 12px; border-radius: var(--r-sm); overflow: hidden;
+  color: #fff; font-size: var(--t-sm);
+  background: color-mix(in srgb, #061b22 93%, transparent); /* vidrio petróleo casi negro, común a los 4 tonos */
+  box-shadow:
+    inset 0 0 0 1px rgb(127 199 214 / .18), /* borde interior fino */
+    inset 0 0 14px rgb(127 199 214 / .05),  /* brillo suave del vidrio */
+    inset 0 1px 0 rgb(255 255 255 / .05),
+    0 6px 16px -10px rgb(4 20 26 / .6);    /* elevación discreta sobre el papel */
+}
+/* Reflejo oscuro en diagonal, muy discreto: queda bajo el texto (por eso info y timer
+   ganan position) y bajo el carril, que se pinta después en el orden del DOM. */
+.crono-bar::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(112deg, rgb(0 0 0 / .22) 0%, rgb(0 0 0 / .05) 30%, transparent 52%);
+}
+.crono-info { position: relative; display: grid; gap: 1px; min-width: 0; line-height: 1.35; }
+.crono-name { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.crono-concept { min-width: 0; font-size: var(--t-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crono-ref { flex: none; font-size: var(--t-xs); font-weight: 500; letter-spacing: .02em; color: rgb(216 233 236 / .75); }
+.crono-agreed { font-size: var(--t-xs); color: rgb(216 233 236 / .75); }
+.crono-agreed b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.crono-timer { position: relative; flex: none; display: grid; justify-items: end; gap: 2px; text-align: right; }
+.crono-clock { font-family: var(--font-ui); font-size: var(--t-xl); font-weight: 550; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: #f6f3ea; } /* blanco tibio: el foco de la fila */
+.crono-caption { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-xs); font-weight: 500; line-height: 1; color: rgb(216 233 236 / .75); }
+/* Indicador luminoso: aquí vive el color de cada estado, distinguible por tono. */
+.crono-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #47e59a; box-shadow: 0 0 7px rgb(71 229 154 / .55); } /* menta petróleo */
+.crono-bar.crono-warn .crono-dot { background: #e6cb5c; box-shadow: 0 0 7px rgb(230 203 92 / .55); }
+.crono-bar.crono-hot .crono-dot { background: #f09a4e; box-shadow: 0 0 7px rgb(240 154 78 / .55); }
+.crono-bar.crono-late .crono-dot { background: #ff8d7d; box-shadow: 0 0 7px rgb(255 141 125 / .55); animation: crono-latido 1.2s var(--ease) infinite; } /* latido: sólo el indicador, no la fila */
+/* Carril segmentado de tiempo restante en el borde inferior: su ancho es la fracción
+   que queda del plazo; los huecos lo cortan en segmentos, no es una rejilla decorativa. */
+.crono-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / .10); }
+.crono-fill { height: 100%; width: 0; background: #47e59a; box-shadow: 0 0 6px rgb(71 229 154 / .45); transition: width .4s linear;
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
+  mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); }
+.crono-bar.crono-warn .crono-fill { background: #e6cb5c; box-shadow: 0 0 6px rgb(230 203 92 / .45); }
+.crono-bar.crono-hot .crono-fill { background: #f09a4e; box-shadow: 0 0 6px rgb(240 154 78 / .45); }
+.crono-bar.crono-late .crono-fill { background: #ff8d7d; box-shadow: 0 0 6px rgb(255 141 125 / .45); }
+/* El latido del indicador rojo se desactiva con movimiento reducido (además del apagado global de :root). */
+@media (prefers-reduced-motion: reduce) { .crono-bar.crono-late .crono-dot { animation: none; } }
+@keyframes crono-latido {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(255 141 125 / .5), 0 0 7px rgb(255 141 125 / .5); opacity: 1; }
+  50% { box-shadow: 0 0 0 5px rgb(255 141 125 / 0), 0 0 7px rgb(255 141 125 / .18); opacity: .72; }
+}
+
+/* Punto 11: el cronómetro también vive en la Caja — línea viva sobre el ticket de
+   cobro — para ver la cuenta regresiva y cobrar/recoger sin alternar de vista. */
+.till-crono { display: grid; gap: var(--s-2); margin: 0 0 var(--s-2); }
+.till-crono:empty { display: none; }
+/* Punto 5: ticket del pedido elegido en «Últimos pedidos»; sólo las operaciones que
+   ya existían (nunca un cobro extra). Se distingue con el acento del comercio. */
+.till-focus { border-color: color-mix(in srgb, var(--acc) 40%, var(--line)); margin: 0 0 var(--s-4); }
+
+
+
 .dash-lead { padding: var(--s-5) 0 var(--s-4); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .dash-lead-inner { display: grid; gap: var(--s-4); }
 .dash-label { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
@@ -1150,14 +1274,21 @@ html.im-scroll-reveal .im-reveal.is-in {
 .dash-hint { color: var(--warn); font-size: var(--t-sm); }
 
 .dash-orders { list-style: none; margin: 0; padding: 0; display: grid; }
-.dash-orders li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "concept money state" "meta money state"; align-items: center; gap: 2px var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.dash-orders li { border-top: 1px solid var(--line); }
 .dash-orders li:first-child { border-top: 0; }
+/* Punto 5: la fila completa de «Últimos pedidos» es un botón — un toque abre su
+   ticket en la Caja. La parrilla se muda del li al botón con el mismo encuadre;
+   el chevron del final es la única seña nueva, discreto y en color secundario. */
+.dash-order-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "concept money state" "meta money state"; align-items: center; gap: 2px var(--s-3); width: 100%; padding: var(--s-2) 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.dash-order-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.dash-order-row:active .dash-order-concept { color: var(--acc); }
 .dash-order-concept { grid-area: concept; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-order-meta { grid-area: meta; font-size: var(--t-xs); }
 .dash-order-money { grid-area: money; font-variant-numeric: tabular-nums; font-weight: 600; }
-.dash-orders .chip { grid-area: state; justify-self: end; }
+.dash-order-state { grid-area: state; justify-self: end; display: flex; align-items: center; gap: 6px; }
+.dash-order-state .i-chev { color: var(--mute); }
 @media (max-width: 460px) {
-  .dash-orders li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "concept state" "meta money"; }
+  .dash-order-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "concept state" "meta money"; }
   .dash-order-money { justify-self: end; }
 }
 .dash-idle { margin: 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--ink-2); }
@@ -1180,8 +1311,11 @@ html.im-scroll-reveal .im-reveal.is-in {
 .notify-bell .bell.ringing { border-color: var(--danger, #b3261e); color: var(--danger, #b3261e); font-weight: 700; animation: bell-ring 1.2s ease-in-out infinite; }
 .notify-bell .bell.quiet { opacity: .5; cursor: default; }
 @keyframes bell-ring { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(12deg); } 40% { transform: rotate(-10deg); } 60% { transform: rotate(6deg); } 80% { transform: rotate(-4deg); } }
-.notify-bell .bell-list { position: absolute; right: 0; top: 110%; z-index: 70; list-style: none; margin: 0; padding: 8px; min-width: 250px; background: var(--card, #fff); border: 1px solid rgba(0,0,0,.14); box-shadow: 0 10px 28px rgba(0,0,0,.16); }
-.notify-bell .bell-list:not(:empty) { display: block; }
+.notify-bell .bell-list { display: none; position: absolute; right: 0; top: 110%; z-index: 70; list-style: none; margin: 0; padding: 8px; min-width: 250px; background: var(--card, #fff); border: 1px solid rgba(0,0,0,.14); box-shadow: 0 10px 28px rgba(0,0,0,.16); }
+.notify-bell[data-open="true"] .bell-list:not(:empty) { display: block; } /* cerrada por defecto: se despliega al tocar la campana y sólo con avisos */
+/* En móvil la campana vive a la izquierda de la fila: anclar la lista a su borde izquierdo para
+   que no cuelgue fuera de la pantalla; cota al ancho del viewport menos el aire del contenido. */
+@media (max-width: 620px) { .notify-bell .bell-list { left: 0; right: auto; min-width: 0; width: min(250px, calc(100vw - 2 * var(--s-4))); } }
 .notify-bell .bell-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 6px; border-bottom: 1px dashed rgba(0,0,0,.08); }
 .notify-bell .bell-item:last-child { border-bottom: none; }
 .notify-bell .bell-item b { font-size: var(--t-sm, 13px); }
@@ -1328,8 +1462,6 @@ body.home-cover .banner.fixture, body.home-cover .banner.off, body.home-cover .b
 .im-video-slot { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .16); background: transparent; color: #dfeee7; font: inherit; font-size: .9rem; cursor: pointer; }
 .im-video-slot em { font-style: normal; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: #47e59a; border: 1px solid rgba(71, 229, 154, .35); border-radius: 999px; padding: 1px 8px; }
 .im-video-slot:hover { background: rgba(255, 255, 255, .06); }
-.im-video-note { margin: 0; font-size: .82rem; line-height: 1.4; color: #9fb8ac; max-width: 40ch; }
-.im-video-note b { color: #cfe5da; }
 
 .im-afterground { background: var(--paper); color: var(--ink); padding: var(--s-7) var(--s-5) var(--s-8); border-top: 1px solid rgba(71, 229, 154, .18); }
 .im-afterground > * { max-width: 1120px; margin-inline: auto; }
@@ -1344,6 +1476,7 @@ body.home-cover .banner.fixture, body.home-cover .banner.off, body.home-cover .b
 .business-empty-sep { margin: 4px 0 0; font-size: var(--t-sm); color: var(--mute); }
 .business-empty .ghost { min-height: 44px; }
 .business-empty-advanced { width: 100%; margin-top: 6px; text-align: left; }
+.business-empty-new { display: grid; justify-items: center; gap: 10px; margin-top: 18px; padding-top: 14px; width: 100%; border-top: 1px dashed var(--line-strong); }
 .business-empty-advanced summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--mute); font-size: var(--t-sm); }
 .business-retake { display: grid; gap: 12px; max-width: 560px; }
 .business-retake h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; }
@@ -1455,7 +1588,6 @@ body.home-cover .banner.fixture, body.home-cover .banner.off, body.home-cover .b
   .im-access-copy span { font-size: .78rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .im-cover-foot { gap: 7px; }
   .im-cover-chip summary { min-height: 34px; padding: 5px 10px; font-size: .8rem; }
-  .im-video-note { font-size: .7rem; line-height: 1.3; }
   .im-cover-chip p { font-size: .8rem; }
 }
 @media (min-width: 900px) {
@@ -1525,3 +1657,132 @@ body.home-cover .menu-extra a, body.home-cover .menu-extra button { color: #b9cb
 .im-caption a{display:flex;gap:6px;align-items:center;width:fit-content;min-height:32px;font:600 14px var(--font-ui);letter-spacing:0;color:#184f42;text-decoration:underline;text-underline-offset:4px}
 .im-caption a:hover{color:#9c3119}
 .im-caption a:focus-visible{outline:3px solid #b73100;outline-offset:2px}
+
+.section-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 0 20px; }
+.section-navigation a { padding: 8px 10px; }
+.store-directory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; padding: 0; list-style: none; }
+.store-directory-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 112px; padding: 16px; height: 100%; color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.store-directory-link:hover { border-color: var(--acc, #47e59a); }
+.store-directory-link h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.store-directory-link p { margin: 4px 0 0; color: var(--mute); overflow-wrap: anywhere; }
+.store-directory-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--acc-soft); color: var(--acc-ink); }
+/* Comprar en dos pasos: 1) Productos/Servicios, 2) categorías reales de lo publicado. */
+.store-browse-kinds { display: grid; gap: 12px; margin: 6px 0 22px; }
+@media (min-width: 720px) { .store-browse-kinds { grid-template-columns: 1fr 1fr; } }
+.store-browse-kind { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 92px; padding: 16px; text-align: left; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; }
+.store-browse-kind:hover { border-color: var(--acc, #47e59a); }
+.store-browse-kind-copy strong { display: block; font-size: 1.15rem; }
+.store-browse-kind-copy span { display: block; margin-top: 2px; color: var(--mute); font-size: var(--t-sm, .9rem); }
+.store-browse-toggle { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.store-browse-toggle-btn { border-radius: 999px; }
+.store-browse-toggle-btn.on { border-color: var(--acc); background: var(--acc-soft); color: var(--acc-ink); }
+.store-browse-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.store-browse-chip { border-radius: 999px; padding: 6px 13px; font-size: var(--t-sm, .9rem); }
+.store-browse-chip.on { border-color: var(--acc); background: var(--acc-soft); color: var(--acc-ink); }
+/* Filtro por nombre de tienda (paso 2): en vivo sobre el directorio ya cargado. */
+.store-browse-filter { display: flex; align-items: stretch; gap: 8px; margin: 0 0 18px; }
+.store-browse-filter input[type="search"] { flex: 1; min-width: 0; border-radius: 999px; }
+.store-browse-filter .store-filter-clear { flex: none; width: var(--hit); min-height: var(--hit); padding: 0; border-radius: 999px; }
+.business-access { text-align: left; width: min(100%, 480px); padding: 18px; margin: 18px auto; border: 1px solid var(--line, #30423d); border-radius: 16px; overflow-wrap: anywhere; }
+.business-access h2 { font-size: 1.2rem; margin: 0 0 12px; }
+.business-access select { min-width: 0; flex: 1 0 160px; }
+.business-access details { margin-top: 12px; }
+.business-access form { margin-top: 12px; }
+
+/* video del catálogo: ficha compacta dentro de .more — clases propias, segura a 390px. */
+.video-ed { display: grid; gap: var(--s-2); align-content: start; }
+.video-ed .row { flex-wrap: wrap; }
+.video-title { font-weight: 600; font-size: var(--t-sm); color: var(--ink-2); }
+.video-preview:has(video) { display: grid; }
+.video-player { width: 100%; max-width: 320px; aspect-ratio: 16 / 9; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--sunken); }
+.video-error { color: var(--danger); font-size: var(--t-sm); }
+.video-guide summary { cursor: pointer; color: var(--mute); font-size: var(--t-sm); }
+.video-guide ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--t-sm); color: var(--mute); }
+.i-video { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3 5h18v14H3zM10 9l5 3-5 3z%22/%3E%3C/svg%3E"); }
+
+/* acciones de foto CoDIA (patrón .i-video): mejora local y fondo de estudio */
+.i-spark { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3l5.8 1.9-5.8 1.9a2 2 0 0 0-1.3 1.3l-1.9 5.8-1.9-5.8a2 2 0 0 0-1.3-1.3L5 12l5.8-1.9a2 2 0 0 0 1.3-1.3z%22/%3E%3C/svg%3E"); }
+.i-sun { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%224%22/%3E%3Cpath d=%22M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41%22/%3E%3C/svg%3E"); }
+
+/* ---- diálogos del editor (Historial, CoDIA) y CoDIA local ---- */
+dialog.site-dialog { border: 0; border-radius: var(--r-lg); padding: var(--s-5); max-width: min(560px, calc(100vw - 24px)); width: 100%; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); margin: auto; }
+dialog.site-dialog::backdrop { background: rgb(12 15 14 / .5); }
+dialog.site-dialog h3 { font-family: var(--font-display); font-size: var(--t-xl); margin: 0 0 var(--s-2); }
+dialog.site-dialog .meta { margin: 0 0 var(--s-4); }
+dialog.site-dialog .actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-4); flex-wrap: wrap; }
+dialog.site-dialog .actions .codia-close { margin: 0; }
+.dlg-scroll { max-height: min(58vh, 520px); overflow: auto; display: grid; gap: var(--s-4); }
+/* historial compacto dentro del diálogo */
+dialog.site-dialog .historial .vlist { margin: 0; }
+dialog.site-dialog .historial .vitem { padding: var(--s-3) 0; }
+dialog.site-dialog .historial .vitem .ops { flex-wrap: wrap; gap: var(--s-1); }
+/* CoDIA local: registro corto (crece con las respuestas), pedido de una línea y accesos rápidos */
+.codia-chat { min-height: 40px; max-height: 36vh; }
+.codia-local-box { display: grid; gap: var(--s-2); }
+.codia-local .composer input[type="text"] { border: 0; box-shadow: none !important; padding: var(--s-1) var(--s-2); background: transparent; min-height: 36px; }
+.codia-local .composer .bar { justify-content: flex-end; }
+.codia-quick { flex-wrap: wrap; margin: 0; }
+button.listening, .codia-local .listening { color: var(--acc-ink); border-color: var(--acc); background: var(--acc-soft); animation: codia-pulse 1.2s ease-in-out infinite; }
+@keyframes codia-pulse { 50% { box-shadow: 0 0 0 4px var(--acc-soft); } }
+/* CoDIA junto al encabezado del hero: siempre visible, fuera de las pestañas. */
+.site-hero .hero-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.site-hero .hero-top .codia-open { white-space: nowrap; }
+/* «Más opciones»: enlaces, Estado de la versión y Vitrina plegados; Perfil y CoDIA nunca se esconden. */
+.site-hero .more-options summary { min-height: 40px; }
+.site-hero .more-options .fold-body { display: grid; gap: var(--s-4); margin-top: var(--s-2); }
+.site-hero .more-options .fold-sub { display: grid; gap: var(--s-2); }
+.site-hero .more-options .fold-sub .eyebrow { margin: 0; }
+/* Móvil: las 4 pestañas se ven completas sin scroll (Caja y Libro pasan a segunda fila). */
+@media (max-width: 760px) {
+  .tabs { flex-wrap: wrap; }
+  .tabs [role="tab"] { flex: 0 0 auto; }
+  .codia-quick { justify-content: flex-start; }
+}
+/* Perfil como botón estilizado en el hero y estados destacados */
+.site-hero .actions .btn-link { display: inline-flex; gap: 6px; align-items: center; justify-content: center; text-decoration: none; }
+.i-mic { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z%22/%3E%3Cpath d=%22M19 10v1a7 7 0 0 1-14 0v-1M12 18v4%22/%3E%3C/svg%3E"); }
+
+/* ---------- §10 Barra inferior móvil: Inicio · Comprar · Busco · Mi negocio ----------
+   Sólo se pinta ≤760px (escritorio sin cambio). Fija abajo, sobria, con filete superior
+   en la pestaña activa (el mismo acento del menú). Con el teclado abierto
+   (html.tabbar-kb) se aparta para no tapar el campo en uso. El contenido que vive
+   pegado al borde (main#view, .savebar, #toast) sube lo que mide la barra + safe area. */
+.tabbar { display: none; }
+@media (max-width: 760px) {
+  :root { --tabbar-h: 54px; }
+  /* Scroll hacia el fondo: los campos y botones que queden al borde no aterrizan
+     debajo de la barra (scrollIntoView reserva su altura). Va con §10. */
+  html { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+  .tabbar {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html.tabbar-kb .tabbar { display: none; }
+  .tabbar button {
+    position: relative; display: grid; justify-items: center; align-content: center; gap: 3px;
+    min-height: var(--tabbar-h); padding: 6px 2px 4px; border: 0; border-radius: 0;
+    background: none; box-shadow: none; color: var(--ink-2);
+    font: inherit; font-size: var(--t-xs); font-weight: 600; letter-spacing: .01em; white-space: nowrap;
+  }
+  .tabbar button .i { width: 20px; height: 20px; vertical-align: 0; }
+  .tabbar button .tab-mark { width: 20px; height: 20px; }
+  .tabbar button.on { color: var(--acc-ink); }
+  .tabbar button.on::after { content: ""; position: absolute; top: -1px; left: 24%; right: 24%; height: 2px; background: var(--acc); border-radius: 0 0 2px 2px; }
+  /* Portada (fondo petróleo): la barra sigue la paleta del encabezado, igual que el panel. */
+  body.home-cover .tabbar { background: color-mix(in srgb, #07130f 92%, transparent); border-top-color: rgba(71, 229, 154, .22); }
+  body.home-cover .tabbar button { color: #b9cbc2; }
+  body.home-cover .tabbar button.on { color: #f4faf7; }
+  body.home-cover .tabbar button.on::after { background: #47e59a; }
+  /* El contenido respira por encima de la barra (safe area de iPhone incluida). */
+  main#view { padding-bottom: calc(var(--s-8) + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+  body.home-cover main#view { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+  /* La botonera de guardado pegada al pie nunca queda debajo de la barra. */
+  .savebar { bottom: calc(var(--s-4) + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+  html.tabbar-kb .savebar { bottom: var(--s-4); }
+  /* El aviso (toast) flota por encima de la barra, no encima. */
+  body #toast { bottom: calc(var(--s-5) + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+}
