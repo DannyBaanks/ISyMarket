@@ -12,6 +12,7 @@ import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
 import { AnchorLog, AuditSigner, checkReceipt } from "../core/anchor";
 import type { DB } from "../core/db";
+import { photoResponse, staticFile, webResponse } from "./web_delivery";
 import { asObject, canonical, conflict, invalid, MarketError, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { createProvider, createService, getProvider, listServices } from "../market/catalog";
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
@@ -693,7 +694,8 @@ export function createApp(db: DB, opts: AppOptions) {
       if (req.method === "GET" && url.pathname.startsWith("/media/")) {
         const m = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
         const res = m ? serveSiteMedia(db, m[1]!, m[2]!) : null;
-        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        if (res) return photoResponse(req, res, url.searchParams.get("w"));
+        return new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
       if (req.method === "POST" && /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.test(url.pathname)) {
         const m = /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.exec(url.pathname)!;
@@ -759,6 +761,9 @@ export function createApp(db: DB, opts: AppOptions) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
         if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });
         const res = m && !(m[3] ?? "").includes("..") ? servePublicFile(db, m[1]!, m[3] ?? "") : null;
+        if (res && /^(text\/|application\/javascript)/.test(res.headers.get("content-type") ?? "")) {
+          return webResponse(req, new Uint8Array(await res.arrayBuffer()), new Headers(res.headers));
+        }
         return maybeHead(res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } }));
       }
       if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
@@ -769,46 +774,15 @@ export function createApp(db: DB, opts: AppOptions) {
       if (isGetOrHead && url.pathname === "/editor_bridge_runtime.js") {
         return maybeHead(new Response(`(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`, { headers: { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-cache" } }));
       }
-      if (isGetOrHead && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/descubre\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/descubre.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/privacidad\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/privacidad.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/facil\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/facil.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
       if (isGetOrHead && opts.webDir && !url.pathname.startsWith("/v1/")) {
-        const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-        // Un nivel de subcarpeta para assets propios (/voz/*.wav). Sin «.» ni «..»:
-        // nada de recorrer fuera de webDir.
-        const safe = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?$/i.test(name) && !name.split("/").some((seg) => seg === "." || seg === "..");
+        const page = /^\/(studio|descubre|privacidad|facil)\/?$/.exec(url.pathname);
+        const store = /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname);
+        const name = page ? page[1] + ".html" : store ? "tienda.html" : url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+        // Only the web root and a single subdirectory (e.g. /voz/*.wav).
+        const safe = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?$/i.test(name) && !name.split("/").some(seg => seg === "." || seg === "..");
         if (safe) {
           const f = Bun.file(`${opts.webDir}/${name}`);
-          if (await f.exists()) {
-            const acceptEnc = req.headers.get("accept-encoding") ?? "";
-            const compressible = req.method === "GET" && /\.(html|css|js|mjs|json|svg)$/i.test(name) && f.size > 1024;
-            if (compressible && acceptEnc.includes("gzip")) {
-              const gz = Bun.gzipSync(new Uint8Array(await f.arrayBuffer()));
-              return new Response(gz, {
-                headers: {
-                  "content-type": f.type || "application/octet-stream",
-                  "content-encoding": "gzip",
-                  vary: "Accept-Encoding",
-                  "content-security-policy": webCsp,
-                  "x-content-type-options": "nosniff",
-                  "referrer-policy": "no-referrer",
-                },
-              });
-            }
-            return maybeHead(new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-          }
+          if (await f.exists()) return staticFile(req, f, webCsp);
         }
       }
       for (const rt of routes) {

@@ -1028,6 +1028,13 @@ function nodeInlineCss(layout?: NodeLayout, style?: NodeStyle): string {
   return decls.join(";");
 }
 
+// Only uploaded media has local derivatives. Keep src for exports and older clients.
+function imageWidths(url: string, sizes: string) {
+  if (!/^\/media\/med_[0-9a-z]{26}\.(jpg|png|webp)$/.test(url)) return "";
+  const srcset = [480, 960, 1600].map(width => `${url}?w=${width} ${width}w`).join(", ");
+  return ` srcset="${srcset}" sizes="${sizes}"`;
+}
+
 function renderNodeHtml(
   node: DocNode,
   spec: SiteSpec,
@@ -1088,7 +1095,7 @@ function renderNodeHtml(
       const eyebrow = p.eyebrow ? `<div class="ism-eyebrow" data-edit-field="eyebrow">${esc(p.eyebrow)}</div>` : "";
       const title = esc(p.title || spec.name);
       const tagline = p.tagline ? `<p class="ism-lead" data-edit-field="tagline">${esc(p.tagline)}</p>` : "";
-      const img = typeof p.image_url === "string" && p.image_url ? `<figure class="ism-hero-media"><img src="${esc(p.image_url)}" alt="${esc(p.alt || title)}" loading="eager"></figure>` : shopHero ? `<figure class="print-cover">${paperPrint(spec.theme, spec.name, spec.cover_art)}</figure>` : "";
+      const img = typeof p.image_url === "string" && p.image_url ? `<figure class="ism-hero-media"><img src="${esc(p.image_url)}"${imageWidths(p.image_url, "(max-width: 740px) 100vw, 50vw")} fetchpriority="high" alt="${esc(p.alt || title)}" loading="eager"></figure>` : shopHero ? `<figure class="print-cover">${paperPrint(spec.theme, spec.name, spec.cover_art)}</figure>` : "";
       return `<section id="inicio" class="ism-hero" ${attrs}${shopHero ? " data-shop-hero" : ""}><div class="ism-hero-copy">${eyebrow}<h1 data-edit-field="title">${title}</h1>${tagline}<div class="ism-actions"><a class="ism-btn" href="${esc(orderPath)}" target="_top">${esc(p.cta_label || "Hacer pedido")}</a><a class="ism-btn-ghost" href="#productos">${esc(p.cta2_label || "Ver productos")}</a></div></div>${img}${kidsHtml}</section>`;
     }
     case "section":
@@ -1099,7 +1106,7 @@ function renderNodeHtml(
       const url = typeof p.image_url === "string" ? p.image_url : typeof p.url === "string" ? p.url : "";
       const alt = esc(p.alt || p.caption || "Imagen");
       const role = esc(p.role || "placeholder");
-      const inner = url ? `<img src="${esc(url)}" alt="${alt}" loading="lazy">` : `<div class="ism-ph"><span>Sin foto (${role})</span></div>`;
+      const inner = url ? `<img src="${esc(url)}"${imageWidths(url, "100vw")} alt="${alt}" loading="lazy">` : `<div class="ism-ph"><span>Sin foto (${role})</span></div>`;
       return `<figure class="ism-figure" data-asset-role="${role}" ${attrs}>${inner}${p.caption ? `<figcaption data-edit-field="caption">${esc(p.caption)}</figcaption>` : ""}</figure>`;
     }
     case "cta":
@@ -1108,7 +1115,7 @@ function renderNodeHtml(
       const cards = products
         .map((prod, index) => {
           const media = prod.image_url
-            ? `<img class="ism-prod-img" src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">`
+            ? `<img class="ism-prod-img" src="${esc(prod.image_url)}"${imageWidths(prod.image_url, "(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 360px")} alt="${esc(prod.name)}" loading="lazy">`
             : `<div class="menu-index" aria-hidden="true">${String(index + 1).padStart(2, "0")}</div>`;
           const varBadges = prod.variants?.length
             ? `<div class="ism-var-list">${prod.variants.map((v) => `<span class="ism-chip">${esc(v.label)}: ${esc(v.options.join(" / "))}</span>`).join("")}</div>`

@@ -2,9 +2,7 @@
 // Everything from the server or agent is inserted as text (no innerHTML).
 
 import { renderMarkdown } from "/studio_md.js";
-import { renderLocalPreviewHtml } from "./facil_logic.js";
 import { installModelPicker } from "./model_picker.js";
-import { installCodiaSetup } from "./codia_setup.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -1044,12 +1042,15 @@ function renderArtifact() {
     const show = (html) => {
       if (site === state.activeSite && state.artifactTab === "preview" && frame.srcdoc !== html) frame.srcdoc = html;
     };
+    const showLocal = () => import("./facil_logic.js")
+      .then(({ renderLocalPreviewHtml }) => show(renderLocalPreviewHtml(draft)))
+      .catch(() => toast("No se pudo cargar la vista previa local."));
     if (localStorage.getItem("ism.pages.editor.v1." + site.id)) {
       import("./pages_editor.js").then(({ previewDraft }) => show(previewDraft(site))).catch(() => {
-        show(renderLocalPreviewHtml(draft));
+        showLocal();
         toast("No se pudo cargar el diseño del borrador.");
       });
-    } else show(renderLocalPreviewHtml(draft));
+    } else showLocal();
     ext.hidden = !isPublished;
     if (isPublished) ext.href = window.isymarketDemoStoreUrl(site.slug);
     status.textContent = "Vista previa del borrador";
@@ -2913,7 +2914,7 @@ function moveEditorNode(nodeId, delta) {
 function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
 const picker = installModelPicker({ h, state, options: backendOptions, labels: BACKEND_LABELS, manage: () => codia.open() });
-const codia = installCodiaSetup({
+const setupOptions = {
   state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderBackends, renderAll, save, toast,
   openChat() {
     if (isMobileOverlay()) {
@@ -2922,7 +2923,22 @@ const codia = installCodiaSetup({
     }
     $("#prompt")?.focus();
   },
-});
+};
+let setupPromise;
+function setupCodia() {
+  return setupPromise ??= import("./codia_setup.js").then(({ installCodiaSetup }) => {
+    const setup = installCodiaSetup(setupOptions);
+    setup.ready();
+    return setup;
+  }).catch(() => {
+    setupPromise = null;
+    toast("No se pudo cargar la configuración de CoDiA. Vuelve a intentarlo.");
+  });
+}
+const codia = { open: async () => (await setupCodia())?.open() };
+document.querySelector(".account-card").before(h("button", {
+  id: "codia-account", class: "pill-btn", type: "button", onclick: codia.open,
+}, "Configurar CoDiA"));
 
 async function boot() {
   loadSaved();
@@ -2962,7 +2978,8 @@ async function boot() {
     renderBackends();
     renderAll();
   }
-  codia.ready();
+  const query = new URLSearchParams(location.search);
+  if (query.has("conectar") || query.has("importar")) await setupCodia();
 }
 
 function mountStudioMagneticField() {

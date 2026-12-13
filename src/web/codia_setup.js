@@ -37,9 +37,6 @@ export function installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAcco
     h("header", {}, h("strong", {}, "CoDiA Diseñador"), button("Cerrar", () => dialog.close())),
     nav, title, panel, note, footer);
   document.body.append(dialog);
-  const entry = button("Configurar CoDiA", () => open());
-  entry.id = "codia-account";
-  document.querySelector(".account-card").before(entry);
   let busy = false;
   let linkTimer;
   const local = () => !isPagesDemo && Array.isArray(state.config.codia_local);

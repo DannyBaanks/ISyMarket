@@ -194,3 +194,17 @@ bun --env-file="/ruta/privada/market.env" scripts/linq_check.ts --online
 ```
 
 Ambas consultas remotas usan solo GET. El diagnóstico oculta teléfonos, claves y destinos privados. El secreto de firma debe corresponder a la suscripción de ISyMarket. Solo una entrega firmada permite comprobar ese secreto y la accesibilidad del webhook. La prueba local en memoria sigue disponible sin configurar una línea real.
+
+## Medir el rendimiento en local
+
+Con Bun 1.4.2, Node 24 y Chrome instalados, ejecuta desde la raíz del proyecto
+
+```bash
+bun install --frozen-lockfile --ignore-scripts
+bun run perf:install
+bun run perf:audit
+```
+
+La auditoría abre un servidor temporal en tu PC y crea una panadería de prueba en memoria. Mide la primera visita móvil al inicio, Studio, Modo Fácil, Descubre y la tienda publicada. No necesita tus cuentas ni modifica tus tiendas. Muestra la mediana de tres ejecuciones y la carpeta de informes, con `summary.json` y los reportes completos en `.lighthouseci/`. En GitHub Actions se conservan como artefacto durante siete días.
+
+Usa `PERF_RUNS=1 bun run perf:audit` para una revisión rápida. Con `CHROME` puedes indicar la ruta del navegador y con `PERF_DIR` la carpeta de informes. La prueba falla si la mediana de JavaScript transferido supera 95 000 bytes en alguna ruta. Las puntuaciones y el tiempo de carga del contenido principal generan avisos porque dependen del equipo. La primera visita puede mostrar el aviso de privacidad. Esta medición no reproduce una sesión de edición.
