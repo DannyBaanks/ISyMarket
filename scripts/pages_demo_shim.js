@@ -249,7 +249,7 @@
     save(s);
     return s;
   }
-  function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+  function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; } }
 
   // Pre-seed accounts so judges can click around immediately
   try {
@@ -279,6 +279,53 @@
     order.channel ||= order.customer_id ? "POS" : (order.store ? "ONLINE" : "POS");
     order.payments ||= order.payment ? [order.payment] : [];
     return order;
+  }
+
+  // Guardar únicamente referencias pequeñas en el catálogo. Los archivos de
+  // prueba viven en este navegador. Los blob: se reconstruyen al volver a entrar.
+  const mediaUrls = new Map();
+  window.isymarketDemoMediaUrl = path => mediaUrls.get(path) || path;
+  async function catalogFile(siteId, path, file) {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(KEY + ".catalog." + BASE, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("files");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      const blob = await new Promise((resolve, reject) => {
+        const tx = db.transaction("files", file ? "readwrite" : "readonly");
+        const files = tx.objectStore("files");
+        const req = file ? files.put(file, [siteId, path]) : files.get([siteId, path]);
+        tx.oncomplete = () => resolve(file || req.result);
+        tx.onabort = () => reject(tx.error);
+      });
+      if (blob && !mediaUrls.has(path)) mediaUrls.set(path, URL.createObjectURL(blob));
+    } finally { db.close(); }
+  }
+  async function loadCatalogFiles(site) {
+    const paths = new Set((site.products || []).flatMap(x => [x.image_url, x.video_url]));
+    for (const path of paths) {
+      if (!/^\/media\/med_[a-zA-Z0-9_-]{8,40}\.(jpg|png|webp|mp4|webm)$/.test(path) || mediaUrls.has(path)) continue;
+      // Un archivo borrado por el navegador no impide abrir los demás productos.
+      await catalogFile(site.id, path).catch(() => {});
+    }
+  }
+  async function uploadCatalogFile(siteId, role, file) {
+    const video = role === "product_video";
+    const types = video ? { "video/mp4": "mp4", "video/webm": "webm" }
+      : { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+    const ext = Object.hasOwn(types, file?.type) && types[file.type];
+    if (!ext || !file.size || file.size > (video ? 7 : 5) * 1024 * 1024)
+      return jsonRes({ error: { message: "Revisa el tipo y el tamaño del archivo." } }, 400);
+    const id = rnd("med");
+    const url = "/media/" + id + "." + ext;
+    try {
+      await catalogFile(siteId, url, file);
+      return jsonRes({ id, url }, 201);
+    } catch {
+      return jsonRes({ error: { message: "No se pudo guardar el archivo en este navegador. Revisa el espacio disponible." } }, 507);
+    }
   }
 
   const origFetch = window.fetch.bind(window);
@@ -488,12 +535,15 @@
     }
     if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);
+      if (s) await loadCatalogFiles(s);
       return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/products$/.exec(p)) && method === "POST") {
       const s = state.sites.find((x) => x.id === m[1]);
       if (!s) return jsonRes({ error: "not_found" }, 404);
-      s.products = body.products || []; s.updated_at = nowIso(); save(state); return jsonRes({ products: s.products });
+      s.products = body.products || []; s.updated_at = nowIso();
+      if (!save(state)) return jsonRes({ error: { message: "No hay espacio para guardar el catálogo en el navegador." } }, 507);
+      return jsonRes({ products: s.products });
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/spec$/.exec(p)) && method === "POST") {
       const s = state.sites.find((x) => x.id === m[1]);
@@ -547,6 +597,7 @@
     }
     if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);
+      if (s) await loadCatalogFiles(s);
       return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
     }
     // The dashboard's numbers. Everything here derives from the orders this demo already
@@ -623,8 +674,17 @@
       state.orders[order.id] = order; site.updated_at = order.created_at; save(state);
       return jsonRes({ order: orderView(order), order_token: "otok_demo_" + order.id }, 201);
     }
+    if (/^\/v1\/sites\/[^/]+\/media\/assist$/.test(p) && method === "POST") {
+      // Sólo el visor local provee el modelo. Nunca enviar la sesión o la foto original.
+      if (location.hostname === "127.0.0.1" && document.querySelector('meta[name="ism-local-assist"]'))
+        return origFetch("/__preview/assist", { method, credentials: "omit", redirect: "error",
+          headers: { "content-type": "application/octet-stream" }, body: init.body });
+      return jsonRes({ error: { message: "Para el encuadre automático y quitar el fondo necesitas la demo con CoDIA local. Aquí puedes recortar y mejorar la foto." } }, 503);
+    }
     if ((m = /^\/v1\/sites\/([^/]+)\/media$/.exec(p)) && method === "POST") {
       const fd = init?.body;
+      const role = fd?.get?.("role");
+      if (role === "product" || role === "product_video") return uploadCatalogFile(m[1], role, fd.get("file"));
       const f = fd && typeof fd.get === "function" ? fd.get("file") : null;
       if (f && typeof f.arrayBuffer === "function") {
         const buf = await f.arrayBuffer();
@@ -654,6 +714,7 @@
       const slug = decodeURIComponent(m[1]);
       const s = publishedStore(state, slug);
       if (!s) return jsonRes({ error: { message: "Tienda no encontrada" } }, 404);
+      await loadCatalogFiles(s);
       return jsonRes({
         slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
         published_version: s.published_version, site_version_id: s.site_version_id,

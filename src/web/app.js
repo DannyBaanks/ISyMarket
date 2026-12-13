@@ -2218,6 +2218,7 @@ function vitrina(products, accent, autoDispose = true) {
 // ---- fotos del catálogo (#13): subida con vista previa, encuadre y optimización local
 // Un solo editor por producto (la ficha «más detalles» de cada fila). El canvas nunca
 // llama a IA: sólo recorta/Escala determinista conel encuadre elegido (zoom y X/Y).
+const catalogMediaSrc = path => globalThis.isymarketDemoMediaUrl?.(path) ?? path;
 const previewableImage = (u) => /^https:\/\//.test(u) || MEDIA_URL_RE.test(u);
 
 /** Sube la foto por la API existente de medios, con role product (la única que consume la ficha). */
@@ -2310,8 +2311,8 @@ function productVideoBlock(r, { siteId, onChange }) {
   const preview = h("div", { class: "video-preview" });
   const paintPreview = () => {
     if (!r.video_url) { fill(preview); return; }
-    fill(preview, h("video", { class: "video-player", src: r.video_url, controls: true, playsinline: true, preload: "metadata",
-      poster: previewableImage(r.image_url) ? r.image_url : null,
+    fill(preview, h("video", { class: "video-player", src: catalogMediaSrc(r.video_url), controls: true, playsinline: true, preload: "metadata",
+      poster: previewableImage(r.image_url) ? catalogMediaSrc(r.image_url) : null,
       onerror: () => showError("Tu navegador no puede reproducir este video (contenedor o códec no compatible).") }));
   };
   const removeBtn = h("button", { class: "ghost danger", hidden: !r.video_url, onclick: () => {
@@ -2332,7 +2333,7 @@ function productVideoBlock(r, { siteId, onChange }) {
     removeBtn.disabled = true;
     try {
       const url = await uploadProductVideo(siteId, f, f.name);
-      if (!(await videoPlayable(url))) { showError("Tu navegador no puede reproducir este video (códec no compatible): se conserva el video anterior."); return; }
+      if (!(await videoPlayable(catalogMediaSrc(url)))) { showError("Tu navegador no puede reproducir este video (códec no compatible): se conserva el video anterior."); return; }
       r.video_url = url;
       paintPreview();
       removeBtn.hidden = false;
@@ -2416,7 +2417,7 @@ function catalogTab(ctx, vit) {
     const label = r.name || "producto nuevo";
     let skuEl = null;
     const thumb = h("div", { class: "thumb", "aria-hidden": "true" });
-    const paintThumb = () => fill(thumb, previewableImage(r.image_url) ? h("img", { src: r.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
+    const paintThumb = () => fill(thumb, previewableImage(r.image_url) ? h("img", { src: catalogMediaSrc(r.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
     const inp = (k, attrs) => {
       const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null, "aria-describedby": err(k) ? errorId(k) : null });
       el.addEventListener("input", () => {
@@ -2447,7 +2448,7 @@ function catalogTab(ctx, vit) {
       const st = r.stage;
       if (!st) {
         fill(shot, previewableImage(r.image_url)
-          ? h("img", { class: "fit", src: r.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+          ? h("img", { class: "fit", src: catalogMediaSrc(r.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
           : h("span", { class: "ph-empty" }, icon("image")));
         return;
       }

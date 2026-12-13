@@ -52,9 +52,10 @@ async function api(method, path, body, orderId) {
 const safe = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (err) { if (!err?.silent) toast(err?.message || "No se pudo completar la acción.", true); } };
 const setBusy = (button, busy) => { button.disabled = busy; button.setAttribute("aria-busy", busy ? "true" : "false"); };
 const validSiteUrl = (value) => { if (!value) return ""; try { const u = new URL(value, location.href); return ["http:", "https:"].includes(u.protocol) ? u.toString() : ""; } catch { return ""; } };
-const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? value : "";
+const catalogMediaSrc = path => globalThis.isymarketDemoMediaUrl?.(path) ?? path;
+const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? catalogMediaSrc(value) : "";
 /** Video del producto: sólo /media/ propio con el patrón exacto <id>.mp4|.webm; una URL externa jamás pasa. */
-const validLocalVideo = (value) => typeof value === "string" && /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/.test(value) ? value : "";
+const validLocalVideo = (value) => typeof value === "string" && /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/.test(value) ? catalogMediaSrc(value) : "";
 const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/|data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(value) ? value : "";
 
 let config = { payments_mode: "off" };
