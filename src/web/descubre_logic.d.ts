@@ -5,6 +5,10 @@ export interface WizardOption {
   label: string;
 }
 
+export const CUSTOMER_OPTIONS: Array<WizardOption & { match: RegExp }>;
+export function parseCustomers(text: string): string[];
+export function spokenConfirmation(text: string): "yes" | "no" | null;
+
 export interface WizardQuestion {
   id: string;
   title: string;

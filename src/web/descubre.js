@@ -7,6 +7,7 @@
 
 import { allCategoryChoices, prohibitedMatch } from "./taxonomy.js";
 import { BUTTON_SIZE_OPTIONS, STYLE_OPTIONS, generateSku, renderLocalPreviewHtml, slugifyStoreName } from "./facil_logic.js";
+import { hasConsent } from "./avisos.js";
 import { ZONAS_MX } from "./zonas_mx.js";
 import {
   BREATH_AFTER,
@@ -19,6 +20,7 @@ import {
   CREATE_CTA,
   CREATE_ERROR,
   CREATED_TEXT,
+  CUSTOMER_OPTIONS,
   DESIRED_QUESTION,
   EDIT_CTA,
   MIN_CHARS_REPLY,
@@ -48,6 +50,7 @@ import {
   notSelling,
   needsHelp,
   parseCp,
+  parseCustomers,
   parseGoals,
   parsePayments,
   paymentsEcho,
@@ -58,6 +61,7 @@ import {
   runCreateAttempt,
   sloganEcho,
   sloganProposal,
+  spokenConfirmation,
   validEmail,
   validPhoneMx,
   validateQuestion,
@@ -66,12 +70,13 @@ import {
   zoneEchoCp,
   zoneDisplay,
 } from "./descubre_logic.js";
-import { codiaSay, codiaStop, codiaTrack, codiaVisual, voiceButton, voiceSupported } from "./voz.js";
+import { codiaSay, codiaStop, codiaTrack, codiaVisual, continuousDictation, voiceSupported } from "./voz.js";
 
 const PROGRESS_KEY = "ism.descubre.progress.v2";
 const STUDIO_STORE_KEY = "ism.studio.v1";
 const FACIL_DRAFT_KEY = "ism.facil.draft.v1";
 const ATTEMPT_KEY = "ism.descubre.attempt.v1";
+const CREATED_KEY = "ism.descubre.created.v1";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -101,8 +106,7 @@ const state = {
   editDraft: "",
   editError: "",
   zoneAlt: false, // editor de ubicación: estado + municipio en vez de CP
-  altEstado: "",
-  altMunicipio: "",
+  zoneSelection: { estado: "", municipio: "" },
   contact: { email: "", phone: "" },
   contactError: "",
   created: null, // { siteId, slug, account, draft, published, publishedUrl, publishing, error }
@@ -113,17 +117,129 @@ const state = {
   config: { dev_signup: false },
   proposal: null,
   // Turnos reales: CoDIA pregunta -> persona responde -> CoDIA repite lo entendido.
-  phase: "answering", // answering | echo. La voz nunca bloquea el teclado.
+  phase: "asking", // asking | answering | echo
   draft: "", // transcripción editable del turno actual
   submode: null, // null | "desired" | "examples" | "channel"
   examples: [],
   examplePicks: [],
+  choiceOverrides: new Map(),
   followup: "",
+  voiceMode: voiceSupported() ? "listen" : "type",
+  voicePermissionPending: false,
+  voiceStatus: "paused",
+  voiceError: "",
   breathDone: false,
 };
 
-// Núcleo de píxeles: vive durante todo el recorrido.
 const visual = codiaVisual({ size: 210 });
+let speaking = false;
+let silenceTimer = 0;
+const DIGIT_WORDS = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"];
+
+const dictation = continuousDictation({
+  onText: (text, { interim }) => {
+    clearTimeout(silenceTimer);
+    if (state.phase === "echo") {
+      const choice = spokenConfirmation(text);
+      if (choice) afterSpeech(interim, choice === "yes" ? confirmEcho : correctEcho);
+      else if (text.trim()) afterSpeech(interim, retrySpokenConfirmation);
+      return;
+    }
+    const input = $("[data-dz-dictation]");
+    if (!input) return;
+    const question = WIZARD_QUESTIONS[state.qIndex];
+    if (question.id === "zone") {
+      if (needsHelp(text)) { afterSpeech(interim, openAltZone); return; }
+      text = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).map(word => {
+        if (/^\d+$/.test(word)) return word;
+        const digit = DIGIT_WORDS.indexOf(word);
+        return digit < 0 ? "" : String(digit);
+      }).join("").slice(0, 5);
+    }
+    input.value = text.slice(0, 160);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const transcript = $("[data-dz-transcript]");
+    if (transcript) transcript.textContent = input.value || "Tu respuesta aparecerá aquí.";
+    const response = input.value.trim();
+    if (response && (question.id !== "zone" || isValidCp(response))) {
+      afterSpeech(interim, confirmTranscription);
+    }
+  },
+  onStatus: setVoiceStatus,
+  onError: (code) => {
+    state.voiceMode = "type";
+    state.voiceError = code === "not-allowed" || code === "service-not-allowed"
+      ? "El micrófono está bloqueado. Puedes responder escribiendo."
+      : "El dictado se interrumpió. Puedes escribir o volver a tocar Hablar.";
+    render();
+    focusAnswer(); // Nodo 6: al caer a modo texto, el campo toma el foco
+  },
+});
+
+function voiceStatusLabel() {
+  if (speaking) return "CoDIA está hablando";
+  if (state.voiceMode !== "listen") return "Micrófono apagado";
+  if (state.voicePermissionPending) return "Activando micrófono";
+  return { listening: "Micrófono activo", starting: "Activando micrófono", paused: "Micrófono en pausa" }[state.voiceStatus];
+}
+
+function setVoiceStatus(status) {
+  state.voiceStatus = status;
+  const label = $("#dz-voice-status");
+  if (label) {
+    label.textContent = voiceStatusLabel();
+    label.dataset.live = String(status === "listening");
+  }
+  if (!speaking) visual.setState(status === "listening" ? "listening" : "rest");
+}
+
+function syncDictation() {
+  const echo = state.phase === "echo";
+  const canListen = echo || (state.phase === "answering" && $("[data-dz-dictation]"));
+  if (state.voiceMode === "listen" && state.screen === "q" && canListen && !state.voicePermissionPending && !speaking && !document.hidden) {
+    dictation.listen(`${state.qIndex}:${state.submode || ""}:${state.phase}`, echo ? "" : state.draft);
+  } else {
+    clearTimeout(silenceTimer);
+    dictation.pause();
+    setVoiceStatus("paused");
+  }
+}
+
+function afterSpeech(interim, action) {
+  const index = state.qIndex;
+  const phase = state.phase;
+  const submode = state.submode;
+  silenceTimer = setTimeout(() => {
+    if (state.voiceMode !== "listen" || state.screen !== "q" || speaking || document.hidden ||
+        state.qIndex !== index || state.phase !== phase || state.submode !== submode) return;
+    dictation.pause();
+    action();
+    syncDictation();
+  }, interim ? 2700 : 1900);
+}
+
+function retrySpokenConfirmation() {
+  say("Puedes decir sí, estoy de acuerdo, o no, quiero corregirlo.", "confirm-help");
+}
+
+async function requestInitialMic() {
+  if (state.voiceMode !== "listen" || !navigator.mediaDevices?.getUserMedia) return;
+  state.voicePermissionPending = true;
+  syncDictation();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((track) => track.stop());
+  } catch {
+    if (state.voiceMode === "listen") {
+      state.voiceMode = "type";
+      state.voiceError = "El micrófono no está disponible. Puedes escribir o volver a tocar Hablar.";
+    }
+  } finally {
+    state.voicePermissionPending = false;
+    if (state.screen === "q" && state.voiceError) render();
+    else syncDictation();
+  }
+}
 
 let toastTimer = null;
 function toast(msg) {
@@ -154,7 +270,7 @@ function loadProgress() {
     const old = Number(raw.qIndex) || 0;
     // Sólo v1 usa los índices anteriores a la pregunta del eslogan.
     state.qIndex = current === null ? migrateQIndex(old) : (WIZARD_QUESTIONS[old] ? old : 0);
-    if (old >= 6 && readyForSummary(answers) && (answers.goals.length || answers.goalsNote)) {
+    if (old >= 6 && readyForSummary(answers) && (answers.goals?.length || answers.goalsNote)) {
       state.screen = "proposal";
       state.proposal = buildProposal(state.answers, state.resolvedWhat, state.queueDecision);
       return true;
@@ -178,14 +294,15 @@ function resetAll() {
   state.editDraft = "";
   state.editError = "";
   state.zoneAlt = false;
-  state.altEstado = "";
-  state.altMunicipio = "";
   state.created = null;
   state.namePicks = [];
   state.qError = "";
   state.proposal = null;
+  state.phase = "asking";
   state.draft = "";
   state.submode = null;
+  state.followup = "";
+  state.choiceOverrides.clear();
   state.breathDone = false;
   try { localStorage.removeItem(PROGRESS_KEY); localStorage.removeItem("ism.descubre.progress.v1"); } catch {}
   restartAttempt();
@@ -213,12 +330,15 @@ let speakToken = 0;
 const SILENT_KEY = "ism.descubre.silent";
 let silent = false;
 try { silent = sessionStorage.getItem(SILENT_KEY) === "1"; } catch {}
+if (silent) state.voiceMode = "type";
 
 /** CoDIA dice `text` (pista local si existe; síntesis dinámica si no). No toca fases. */
 async function say(text, trackId = null) {
-  if (silent) return false;
   const token = ++speakToken;
+  if (silent) return false;
   codiaStop();
+  speaking = true;
+  syncDictation();
   visual.setState("speaking");
   const track = trackId ? await codiaTrack(trackId) : null;
   if (token !== speakToken) return false;
@@ -238,69 +358,83 @@ async function say(text, trackId = null) {
   }
   visual.setState("rest");
   visual.setLevel(0);
+  speaking = false;
+  syncDictation();
   return played;
 }
 
-// Renderizar una sola vez. La pista puede tardar, quedar bloqueada o terminar
-// durante la edición. Ningún evento de audio debe reconstruir los controles.
-function readPrompt() {
-  if (state.phase === "echo") return say(state.lastEcho);
+/** CoDIA pregunta y habilita la respuesta al terminar. */
+async function askCurrent() {
   const q = WIZARD_QUESTIONS[state.qIndex];
-  if (state.submode === "examples") return say([state.followup, ...state.examples].join(". "));
-  if (state.submode && state.followup) return say(state.followup);
-  if (q.id === "name" && state.namePicks.length) return say([q.title, ...state.namePicks].join(". "));
-  return say(questionSpeech(q, state.answers), `q-${q.id}`);
-}
-
-function askCurrent(followup = "") {
+  const turn = speakToken + 1;
   state.qError = "";
+  state.followup = "";
+  if (silent || state.voiceMode === "type") {
+    state.phase = "answering";
+    render();
+    focusAnswer();
+    if (!silent) replayQuestion(q);
+    return;
+  }
+  state.phase = "asking";
+  render();
+  await say(questionSpeech(q, state.answers), `q-${q.id}`);
+  if (turn !== speakToken || state.screen !== "q" || WIZARD_QUESTIONS[state.qIndex]?.id !== q.id) return;
+  // Audio bloqueado o terminado: se habilita el turno de la persona.
   state.phase = "answering";
-  state.followup = followup;
   render();
-  readPrompt().catch(() => {});
+  focusAnswer(); // Nodo 6: en modo texto el campo llega enfocado
 }
 
-function stopPrompt() {
-  speakToken++;
-  codiaStop();
-  visual.setState("rest");
-  visual.setLevel(0);
+/** Pregunta de seguimiento (público deseado, ejemplos, canal). */
+async function askFollowup(text) {
+  const turn = speakToken + 1;
+  state.followup = text;
+  if (silent || state.voiceMode === "type") {
+    state.phase = "answering";
+    render();
+    focusAnswer();
+    if (!silent) await say(text);
+    return;
+  }
+  state.phase = "asking";
+  render();
+  await say(text, null);
+  if (turn !== speakToken || state.screen !== "q") return;
+  state.phase = "answering";
+  render();
+  focusAnswer();
 }
 
-/** CoDIA repite lo que entendió y espera confirmación (o avanza sola en la primera). */
-async function echoThen(text, { advanceAfter = false } = {}) {
+/** CoDIA repite lo que entendió y abre el turno de confirmación al terminar. */
+function echoThen(text) {
   state.phase = "echo";
-  state.lastEcho = text;
+  state.lastEcho = `${text.replace(/\s*¿Así es\?$/, "")} ¿Estás de acuerdo con esto?`;
   state.draft = "";
+  const playback = say(state.lastEcho);
   render();
-  const echoQ = state.qIndex;
-  const playback = say(text, null);
-  const token = speakToken;
-  const played = await playback;
-  if (token !== speakToken || !advanceAfter) return played;
-  // Si la persona ya confirmó (o corrigió) mientras CoDIA hablaba, no avanzar dos veces.
-  if (state.phase !== "echo" || state.qIndex !== echoQ) return played;
-  if (played) advance();
-  else setTimeout(() => { if (token === speakToken && state.phase === "echo" && state.qIndex === echoQ) advance(); }, 1600);
-  return played;
+  return playback;
 }
 
 // ---------- Navegación del recorrido ----------
 
 function advance() {
   state.qError = "";
+  state.choiceOverrides.clear();
   saveProgress();
   if (!silent && state.qIndex === BREATH_AFTER - 1) { state.screen = "breath"; state.breathDone = false; render(); return; }
   if (state.qIndex === WIZARD_QUESTIONS.length - 1) { startBuilding(); return; }
   state.qIndex++;
-  saveProgress();
+  state.phase = "asking";
   state.draft = "";
   state.submode = null;
   state.examplePicks = [];
+  saveProgress();
   askCurrent();
 }
 
 function confirmTranscription() {
+  clearTimeout(silenceTimer);
   const q = WIZARD_QUESTIONS[state.qIndex];
   const text = String(state.draft || "").trim();
   state.qError = "";
@@ -311,7 +445,7 @@ function confirmTranscription() {
     state.answers.what = text;
     saveProgress();
     // Sin sugerencias de giro en pantalla: CoDIA confirma con las palabras de la persona.
-    echoThen(whatEcho(text), { advanceAfter: true });
+    echoThen(whatEcho(text));
     return;
   }
   if (q.id === "slogan") {
@@ -328,7 +462,8 @@ function confirmTranscription() {
   if (q.id === "name") {
     state.answers.name = text;
     saveProgress();
-    advance();
+    if (text) echoThen(`Entendí que tu negocio se llama ${text}.`);
+    else advance();
     return;
   }
   if (q.id === "zone") {
@@ -340,9 +475,13 @@ function confirmTranscription() {
     return;
   }
   if (q.id === "payments") {
-    // El texto libre puede nombrar métodos: «en efectivo y por transferencia».
-    const parsed = parsePayments(text);
-    if (parsed) state.answers.payments = parsed;
+    const selection = selectedChoices(q);
+    if (text && !parsePayments(text) && !selection.length) {
+      state.qError = "No identifiqué la forma de pago. Puedes tocar una opción o dejar la respuesta en blanco.";
+      render();
+      return;
+    }
+    state.answers.payments = selection;
     saveProgress();
     if (state.answers.payments.length) echoThen(paymentsEcho(state.answers.payments));
     else advance(); // sin selección: sigue (dato opcional)
@@ -358,7 +497,9 @@ function confirmTranscription() {
       state.answers.goalsNote = text;
     }
     saveProgress();
-    advance();
+    const goals = (q.options || []).filter(({ id }) => state.answers.goals.includes(id)).map(({ label }) => label.toLowerCase());
+    if (goals.length || text) echoThen(`Entendí que primero quieres ${goals.join(", ") || text}.`);
+    else advance();
     return;
   }
   advance();
@@ -379,7 +520,7 @@ async function confirmZone(text) {
     hit = await api("GET", `/v1/cp/${cp}`, undefined, null);
   } catch (e) {
     if (e?.status === 404) {
-      state.qError = "Ese código postal no está en el catálogo oficial. Revísalo o elige tu estado y municipio.";
+      state.qError = "Ese código postal no está en el catálogo oficial de SEPOMEX. Revísalo o elige tu estado y municipio.";
       render();
       return;
     }
@@ -397,20 +538,16 @@ async function confirmZone(text) {
 function openAltZone() {
   state.submode = "altzone";
   state.draft = "";
-  state.qError = "";
-  askCurrent("Elige tu estado y después tu municipio o alcaldía.");
+  state.zoneSelection = savedZoneSelection();
+  askFollowup("¿No lo sabes? Elige tu estado y tu municipio.");
 }
 
-async function confirmAltZone(estado, municipio) {
-  const selected = ZONAS_MX.find((e) => e.label === estado);
-  if (!selected || !municipio || !selected.municipios.includes(municipio)) {
-    state.qError = "Elige estado y municipio.";
-    render();
-    return;
-  }
-  state.answers.zone = { cp: "", municipio, estado };
+function confirmAltZone() {
+  const zone = zoneFromSelection(state.zoneSelection);
+  if (!zone) return;
+  state.answers.zone = zone;
   saveProgress();
-  echoThen(zoneEchoAlt(municipio, estado));
+  echoThen(zoneEchoAlt(zone.municipio, zone.estado));
 }
 
 /** Clientes: turno abierto, público deseado, «no sé» con ejemplos, canales aparte. */
@@ -436,7 +573,13 @@ function confirmCustomers(text) {
     echoThen(customersEcho(text, true));
     return;
   }
-  if (!text) { state.qError = "Cuéntame quiénes son tus clientes, o continúa sin dato."; render(); return; }
+  if (state.choiceOverrides.size) {
+    const relevant = selectedChoices(WIZARD_QUESTIONS[state.qIndex]);
+    const labels = CUSTOMER_OPTIONS.filter(({ id }) => relevant.includes(id)).map(({ label }) => label.toLowerCase());
+    if (text && !parseCustomers(text).length) labels.push(text);
+    text = labels.join(", ");
+  }
+  if (!text) { advance(); return; }
   const channel = channelOnly(text);
   if (channel) {
     // WhatsApp y Facebook son canales, no tipos de cliente: CoDIA aclara.
@@ -444,7 +587,8 @@ function confirmCustomers(text) {
     saveProgress();
     state.submode = "channel";
     state.draft = "";
-    askCurrent(`¿Quién te compra por ${channel}? Por ejemplo: vecinos, negocios, familias.`);
+    state.choiceOverrides.clear();
+    askFollowup(`¿Quién te compra por ${channel}? Por ejemplo: vecinos, negocios, familias.`);
     return;
   }
   if (notSelling(text)) {
@@ -453,7 +597,8 @@ function confirmCustomers(text) {
     saveProgress();
     state.submode = "desired";
     state.draft = "";
-    askCurrent(`${DESIRED_QUESTION} Dilo como te gustaría que llegaran.`);
+    state.choiceOverrides.clear();
+    askFollowup(`${DESIRED_QUESTION} Dilo como te gustaría que llegaran.`);
     return;
   }
   if (needsHelp(text)) {
@@ -461,7 +606,7 @@ function confirmCustomers(text) {
     state.examples = customerExamples(state.answers.what);
     state.examplePicks = [];
     state.draft = "";
-    askCurrent("No pasa nada. Te doy ideas parecidas a lo que ofreces: toca las que te sirvan o escribe otra.");
+    askFollowup("No pasa nada. Te doy ideas parecidas a lo que ofreces: toca las que te sirvan o escribe otra.");
     return;
   }
   state.answers.customersText = text;
@@ -477,18 +622,39 @@ function confirmEcho() {
 }
 
 function correctEcho() {
-  stopPrompt();
-  // «Corregir»: vuelve el campo con lo dicho, editable.
   state.phase = "answering";
   const q = WIZARD_QUESTIONS[state.qIndex];
-  if (q.id === "customers") state.draft = state.answers.customersText || "";
-  else state.draft = draftFor(q);
+  state.choiceOverrides.clear();
+  if (state.voiceMode === "listen") {
+    state.draft = "";
+    if (q.id === "payments") state.answers.payments = [];
+    if (q.id === "goals") state.answers.goals = [];
+    say("Va, dímelo de nuevo.", "correction");
+  } else {
+    state.draft = q.id === "customers" ? state.answers.customersText || "" : draftFor(q);
+  }
   render();
 }
 
 function back() {
-  stopPrompt();
+  codiaStop();
+  speakToken++;
+  speaking = false;
+  dictation.pause();
   state.qError = "";
+  state.choiceOverrides.clear();
+  state.followup = "";
+  if (state.screen === "created") {
+    state.screen = "proposal";
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (state.screen === "proposal" && state.created) {
+    state.screen = "created";
+    render();
+    return;
+  }
   if (state.screen === "proposal") {
     state.screen = "q";
     state.qIndex = WIZARD_QUESTIONS.length - 1;
@@ -573,12 +739,9 @@ function startEdit(field) {
   state.editing = field;
   state.editError = "";
   state.zoneAlt = false;
+  if (field === "zone") state.zoneSelection = savedZoneSelection();
   const a = state.answers;
   state.editDraft = field === "name" ? a.name || "" : field === "what" ? a.what || "" : field === "slogan" ? a.sloganText || "" : a.zone?.cp || "";
-  if (field === "zone") {
-    state.editEstado = ZONAS_MX.find((e) => e.label === a.zone?.estado || e.id === a.zone?.estado)?.id || "";
-    state.editMunicipio = a.zone?.municipio || "";
-  }
   render();
   const input = document.querySelector(".dz-edit input, .dz-edit select");
   if (input) input.focus();
@@ -648,10 +811,9 @@ function applyEdit() {
 
 async function saveZoneEdit() {
   if (state.zoneAlt) {
-    const selected = ZONAS_MX.find((e) => e.id === state.editEstado);
-    const municipio = state.editMunicipio || "";
-    if (!selected || !municipio || !selected.municipios.includes(municipio)) { state.editError = "Elige estado y municipio."; render(); return; }
-    state.answers.zone = { cp: "", municipio, estado: selected.label };
+    const zone = zoneFromSelection(state.zoneSelection);
+    if (!zone) { state.editError = "Elige estado y municipio."; render(); return; }
+    state.answers.zone = zone;
     finishEdit();
     return;
   }
@@ -663,7 +825,7 @@ async function saveZoneEdit() {
   try {
     hit = await api("GET", `/v1/cp/${cp}`, undefined, null);
   } catch (e) {
-    state.editError = e?.status === 404 ? "Ese código postal no está en el catálogo oficial. Revísalo." : "No pude consultar el catálogo ahora. Inténtalo de nuevo.";
+    state.editError = e?.status === 404 ? "Ese código postal no está en el catálogo oficial de SEPOMEX. Revísalo." : "No pude consultar el catálogo ahora. Inténtalo de nuevo.";
     render();
     return;
   }
@@ -693,7 +855,7 @@ function contactReady() {
 
 function buildSpec(draft, style) {
   const spec = {
-    name: String(draft.name).slice(0, 80),
+    name: String(draft.name).slice(0, 60),
     tagline: (String(draft.tagline || "Pedidos en línea").trim() || "Pedidos en línea").slice(0, 140),
     about: String(draft.about || "").slice(0, 800),
     theme: style.id,
@@ -784,8 +946,45 @@ function persistHandoff(draft, siteId, slug, account) {
 }
 
 /** Dueño de la tienda recién creada: entra directo a editar (sin guía). */
-function editUrl(siteId) {
-  return `/facil?site=${encodeURIComponent(siteId)}&guia=0&editar=1`;
+function editUrl(siteId, section) {
+  const url = new URL("./facil", import.meta.url);
+  url.search = new URLSearchParams({ site: siteId, guia: "0", editar: "1", desde: "codia" });
+  if (section) url.searchParams.set("seccion", section);
+  return url.pathname + url.search;
+}
+
+function rememberCreated(siteId) {
+  const url = new URL(location.href);
+  url.searchParams.set("tienda", siteId);
+  history.replaceState(null, "", url);
+  try {
+    sessionStorage.setItem(CREATED_KEY, JSON.stringify({ siteId, answers: state.answers, resolvedWhat: state.resolvedWhat }));
+  } catch {}
+}
+
+async function restoreCreated() {
+  const siteId = new URL(location.href).searchParams.get("tienda");
+  if (!siteId) return false;
+  try {
+    const receipt = JSON.parse(sessionStorage.getItem(CREATED_KEY) || "null");
+    const account = readStudioAccount();
+    if (receipt?.siteId !== siteId || !account?.token) return false;
+    const site = await api("GET", `/v1/sites/${encodeURIComponent(siteId)}`, undefined, account.token);
+    if (site.id !== siteId) return false;
+    state.answers = migrateAnswers(receipt.answers);
+    state.resolvedWhat = receipt.resolvedWhat || null;
+    state.proposal = buildProposal(state.answers, state.resolvedWhat);
+    const saved = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
+    const draft = saved?.siteId === siteId ? saved.draft : state.proposal.draft;
+    const published = site.status === "PUBLISHED";
+    state.created = { siteId, slug: site.slug, account, draft, published,
+      publishedUrl: published ? new URL(`./s/${encodeURIComponent(site.slug)}/`, import.meta.url).href : null,
+      publishing: false, error: "" };
+    state.screen = "created";
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function markFacilPublished(url) {
@@ -832,7 +1031,7 @@ async function createMyPage() {
     const { siteId, slug, account } = await runCreateAttempt(loadAttempt(), {
       api,
       save: saveAttempt,
-      existingAccount: state.config?.dev_signup ? readStudioAccount() : null,
+      existingAccount: readStudioAccount(),
       signup: !!state.config?.dev_signup,
       createUser: async () => {
         const suffix = Math.random().toString(36).slice(2, 7);
@@ -868,9 +1067,11 @@ async function createMyPage() {
     }
     state.created = { siteId, slug, account, draft, published: false, publishedUrl: null, publishing: false, error: "" };
     state.screen = "created";
+    rememberCreated(siteId);
     render();
+    window.scrollTo(0, 0);
     // Texto y voz de éxito: la vista queda abierta, sin redirección ni pasos extra.
-    say(CREATED_TEXT, null).catch(() => {});
+    say(CREATED_TEXT, "created").catch(() => {});
   } catch (err) {
     state.creating = false;
     state.createError = err?.status ? `${CREATE_ERROR} (${err.status})` : CREATE_ERROR;
@@ -904,37 +1105,76 @@ function coreEl() {
   return visual.el;
 }
 
-function voiceControls(q) {
-  const choices = q.options || state.submode === "examples" || (q.id === "name" && state.namePicks.length);
-  const label = state.phase === "echo" ? "Escuchar respuesta"
-    : choices ? "Escuchar pregunta y opciones" : "Escuchar pregunta";
-  const hint = h("span", { class: "dz-voice-hint", role: "status" });
-  const replay = h("button", { class: "dz-hear", type: "button", onclick: () => readPrompt().catch(() => {}) },
-    h("span", { "aria-hidden": "true" }, "🔊"), label);
-  const toggle = h("button", { class: "dz-silence", type: "button" });
-  const sync = () => {
-    replay.hidden = silent;
-    hint.textContent = silent ? "La lectura de CoDIA está desactivada." : "Si no oyes a CoDIA, sube el volumen.";
-    toggle.textContent = silent ? "Activar voz" : "Seguir sin voz";
-  };
-  toggle.addEventListener("click", () => {
-    silent = !silent;
-    try { sessionStorage.setItem(SILENT_KEY, silent ? "1" : "0"); } catch {}
-    sync();
-    if (silent) stopPrompt();
-    else readPrompt().catch(() => {});
-  });
-  sync();
-  return h("div", { class: "dz-voice-controls" }, hint, replay, toggle);
+function replayQuestion(q) {
+  if (state.phase === "asking") {
+    if (state.followup) askFollowup(state.followup);
+    else askCurrent();
+  } else if (state.phase === "echo" && state.lastEcho) {
+    say(state.lastEcho);
+  } else if (state.followup) {
+    say(state.followup);
+  } else {
+    say(questionSpeech(q, state.answers), `q-${q.id}`);
+  }
 }
 
-function micRow(input) {
+function chooseVoiceMode(mode, focus = false) {
+  if (mode === "type" && state.phase === "asking") return skipAudioWait();
+  state.voiceMode = mode;
+  state.voiceError = "";
+  render();
+  if (focus) $("[data-dz-dictation]")?.focus();
+}
+
+/** Nodo 6: en modo texto el campo real siempre visible y con el foco. */
+function focusAnswer() {
+  if (state.voiceMode === "type" && state.screen === "q" && state.phase === "answering") $("[data-dz-dictation]")?.focus();
+}
+
+/**
+ * Nodo 9: corta la espera del audio de la pregunta y habilita el turno ya.
+ * El token invalida el `say` en curso (askCurrent/askFollowup no tocan fases);
+ * el dictado posterior y la confirmación sí/no quedan intactos.
+ */
+function skipAudioWait() {
+  if (state.phase !== "asking") return;
+  codiaStop();
+  speakToken++;
+  speaking = false;
+  visual.setState("rest");
+  visual.setLevel(0);
+  state.phase = "answering";
+  state.voiceError = "";
+  if (state.voiceMode === "listen") state.voiceMode = "type"; // «Escribir»: teclado al instante
+  render();
+  focusAnswer();
+}
+
+/** Nodo 9: la respuesta se pinta desde que suena la pregunta, deshabilitada,
+ * con salida para escribir sin esperar el audio. */
+function waitingAnswer(q, a) {
+  const box = renderAnswer(q, a);
+  for (const control of box.querySelectorAll("button, input, select")) control.disabled = true;
+  box.prepend(h("button", { class: "dz-write-now", type: "button", onclick: skipAudioWait }, "Escribir sin esperar"));
+  return box;
+}
+
+function micControls() {
   if (!voiceSupported()) return null;
-  const mic = voiceButton(input, { disabledReason: "" });
-  if (!mic) return null;
-  mic.addEventListener("click", stopPrompt, { capture: true });
-  // voiceButton() devuelve el elemento <button> (compatible con Modo Fácil).
-  return h("div", { class: "dz-voice-row" }, mic);
+  const armed = state.voiceMode === "listen";
+  return h("div", { class: "dz-mic-controls" },
+    h("button", { class: `btn ${armed ? "dz-stop" : "primary"}`, type: "button",
+      disabled: !armed && state.phase === "asking",
+      onclick: () => chooseVoiceMode(armed ? "type" : "listen", armed),
+    }, armed ? "Detener" : "Hablar"));
+}
+
+function dictationField(input) {
+  input.setAttribute("data-dz-dictation", "");
+  if (state.voiceMode === "type") return input;
+  input.hidden = true;
+  return [input, h("output", { class: "dz-transcript", "data-dz-transcript": "", "aria-live": "polite", "aria-label": "Transcripción de tu respuesta" },
+    state.draft || "Tu respuesta aparecerá aquí.")];
 }
 
 /** Bocina independiente por opción: la escucha no cambia la selección. */
@@ -949,20 +1189,64 @@ function hearButton(text) {
     onclick: (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (label) say(label, null).catch(() => {});
+      if (label) say(label, label === "CoDi" ? "opt-codi" : null).catch(() => {});
     },
   }, "🔊");
 }
 
 function multiChips(q, selection, onToggle) {
-  return h("div", { class: "dz-chips" },
-    (q.options || []).map((o) => h("button", {
-      class: `dz-chip${selection.includes(o.id) ? " on" : ""}`,
-      type: "button",
-      "aria-pressed": String(selection.includes(o.id)),
-      onclick: () => onToggle(o.id),
-    }, o.label)),
+  return h(
+    "div",
+    { class: "dz-chips" },
+    (q.options || []).map((o) =>
+      h("div", { class: "dz-chip-wrap" },
+        h("button", {
+          class: `dz-chip${selection.includes(o.id) ? " on" : ""}`,
+          type: "button",
+          "data-dz-choice": o.id,
+          "aria-pressed": selection.includes(o.id) ? "true" : "false",
+          onclick: () => onToggle(o.id),
+        }, o.label),
+        hearButton(o.label),
+      ),
+    ),
   );
+}
+
+function selectionOptions(q) {
+  return q.id === "customers" ? CUSTOMER_OPTIONS : q.options;
+}
+
+function selectedChoices(q) {
+  const parsed = q.id === "customers" ? parseCustomers(state.draft) : parsePayments(state.draft);
+  const base = parsed || state.answers.payments || [];
+  const picked = selectionOptions(q).filter(({ id }) => state.choiceOverrides.get(id) ?? base.includes(id)).map(({ id }) => id);
+  return picked.includes("ninguna") ? ["ninguna"] : picked;
+}
+
+function syncChoiceButtons(q) {
+  const selection = selectedChoices(q);
+  for (const button of document.querySelectorAll("[data-dz-choice]")) {
+    const picked = selection.includes(button.dataset.dzChoice);
+    button.setAttribute("aria-pressed", String(picked));
+    button.classList.toggle("on", picked);
+  }
+}
+
+function conversationalChoices(q) {
+  const options = selectionOptions(q);
+  return multiChips({ options }, selectedChoices(q), (id) => {
+    const picked = selectedChoices(q).includes(id);
+    if (q.id === "payments" && !picked) {
+      if (id === "ninguna") {
+        for (const option of options) state.choiceOverrides.set(option.id, false);
+      } else {
+        state.choiceOverrides.set("ninguna", false);
+      }
+    }
+    state.choiceOverrides.set(id, !picked);
+    syncChoiceButtons(q);
+  });
 }
 
 function suggestionChips(items, onPick) {
@@ -988,28 +1272,56 @@ function suggestionChips(items, onPick) {
 
 // ---------- Pantalla de pregunta ----------
 
+function toggleNarration() {
+  silent = !silent;
+  try { sessionStorage.setItem(SILENT_KEY, silent ? "1" : "0"); } catch {}
+  if (silent) {
+    state.voiceError = "";
+    codiaStop();
+    speakToken++;
+    speaking = false;
+    visual.setState("rest");
+    visual.setLevel(0);
+    state.voiceMode = "type";
+    if (state.phase === "asking") state.phase = "answering";
+  }
+  render();
+  if (silent) focusAnswer();
+  else replayQuestion(WIZARD_QUESTIONS[state.qIndex]);
+}
+
 function renderQuestion() {
   const q = WIZARD_QUESTIONS[state.qIndex];
   const a = state.answers;
   const wrap = h("div", { class: "dz-qwrap", "data-phase": state.phase });
 
-  wrap.append(h("div", { class: "dz-core-row" }, coreEl(), voiceControls(q)));
-  const manual = state.submode === "altzone" && state.phase !== "echo";
-  wrap.append(h("h2", { class: "dz-qtitle" }, manual ? "¿Dónde está tu negocio?" : q.title));
-  if (state.phase === "echo") {
-    wrap.append(renderEcho());
-  } else {
-    const help = q.options ? "Puedes elegir varias opciones o escribir tu respuesta." : q.help;
-    if (!manual) wrap.append(h("p", { class: "dz-qhelp" }, state.submode ? state.followup : help));
-    wrap.append(renderAnswer(q, a));
-  }
+  wrap.append(h("div", { class: "dz-voice-stage" },
+    h("div", { class: "dz-stage-name" }, "CoDIA"),
+    h("div", { class: "dz-core-row" }, coreEl()),
+    h("span", { id: "dz-voice-status", class: "dz-voice-status", role: "status",
+      "data-live": String(state.voiceStatus === "listening" && !speaking) }, voiceStatusLabel())));
+  const panel = h("section", { class: "dz-conversation", "aria-labelledby": "dz-question" },
+    h("div", { class: "dz-question-header" },
+      h("h2", { id: "dz-question", class: "dz-qtitle" }, state.followup || q.title),
+      h("button", { hidden: silent, class: "dz-hear", type: "button", "aria-label": "Volver a escuchar", title: "Volver a escuchar", onclick: () => replayQuestion(q) },
+        h("span", { "aria-hidden": "true" }, "🔊"))));
+  if (state.phase === "asking" && !state.followup) panel.append(h("p", { class: "dz-qhelp" }, q.help));
+  if (state.phase === "echo") panel.append(renderEcho());
+  else if (state.phase === "answering") panel.append(renderAnswer(q, a));
+  else panel.append(waitingAnswer(q, a)); // Nodo 9: campo anticipado mientras CoDIA pregunta
+  if (state.voiceError) panel.append(h("p", { class: "dz-qerror", role: "status" }, state.voiceError));
+  const controls = micControls();
+  const voiceBar = controls || h("div", { class: "dz-mic-controls" });
+  voiceBar.append(h("button", { type: "button", class: "dz-toggle-voice", onclick: toggleNarration }, silent ? "Activar voz" : "Seguir sin voz"));
+  panel.append(voiceBar);
+  wrap.append(panel);
   $("#dz-app").replaceChildren(wrap);
 }
 
 function renderEcho() {
   const box = h("div", { class: "dz-echo" });
   box.append(h("p", { class: "dz-echo-text" }, state.lastEcho || ""));
-  // El texto del eco lo fija echoThen antes de renderizar; lo volcamos aquí:
+  if (state.voiceMode === "listen") box.append(h("p", { class: "dz-transcribe-note" }, "Di «sí, así es» o «no, quiero corregirlo»."));
   box.append(h("div", { class: "dz-echo-actions" },
     h("button", { class: "btn primary", type: "button", onclick: confirmEcho }, "Sí, así es"),
     h("button", { class: "btn ghost", type: "button", onclick: correctEcho }, "Corregir"),
@@ -1030,10 +1342,14 @@ function renderAnswer(q, a) {
 
   if (q.id === "zone" && state.submode === "altzone") {
     box.append(renderAltZone());
+    box.append(h("p", { class: "dz-qhelp" }, "Fuente: Catálogo Nacional de Códigos Postales (SEPOMEX)."));
     return box;
   }
 
   if (q.kind === "what" || q.kind === "slogan" || q.kind === "name" || q.id === "customers" || (q.id === "zone" && state.submode !== "altzone")) {
+    if (q.id === "customers" && state.submode !== "examples" && state.submode !== "desired") {
+      box.append(conversationalChoices(q));
+    }
     const input = h("input", {
       class: "dz-input",
       type: "text",
@@ -1043,17 +1359,18 @@ function renderAnswer(q, a) {
         : q.id === "name" ? "Escribe el nombre de tu negocio" : "Escribe lo que vendes u ofreces",
       "aria-label": q.title,
       inputmode: q.id === "zone" ? "numeric" : undefined,
-      maxlength: q.id === "zone" ? 5 : 160,
+      maxlength: q.id === "zone" ? 5 : q.id === "name" ? 60 : 160,
       oninput: (e) => {
         state.draft = e.target.value;
         state.qError = "";
         syncConfirm();
+        if (q.id === "customers" && state.submode !== "examples" && state.submode !== "desired") syncChoiceButtons(q);
         // al editar, la siguiente confirmación lee el texto corregido (el eco se genera al confirmar)
       },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmTranscription(); } },
     });
-    box.append(input);
-    box.append(micRow(input));
+    box.append(...[dictationField(input)].flat());
+    if (q.id === "zone") box.append(h("p", { class: "dz-qhelp" }, "Fuente: Catálogo Nacional de Códigos Postales (SEPOMEX)."));
 
     if (q.id === "customers" && state.submode === "examples") {
       box.append(h("p", { class: "dz-sug-title" }, "Toca uno o varios, o escribe otro:"));
@@ -1071,6 +1388,7 @@ function renderAnswer(q, a) {
                 render();
               },
             }, ex),
+            hearButton(ex),
           ),
         ),
       ));
@@ -1108,6 +1426,7 @@ function renderAnswer(q, a) {
                 type: "button",
                 onclick: () => { state.draft = n; state.namePicks = []; syncConfirm(); render(); },
               }, n, h("span", { class: "dz-sug-sub" }, "Toca para usarlo")),
+              hearButton(n),
             ),
           ),
         ));
@@ -1123,31 +1442,17 @@ function renderAnswer(q, a) {
       }, "No sé mi código postal"));
     }
   } else if (q.kind === "payments") {
-    box.append(multiChips(q, a.payments || [], (id) => {
-      const list = [...(a.payments || [])];
-      if (id === "ninguna") {
-        a.payments = list.includes("ninguna") ? [] : ["ninguna"];
-      } else {
-        const i = list.indexOf(id);
-        if (i >= 0) list.splice(i, 1);
-        else list.push(id);
-        a.payments = list.filter((x) => x !== "ninguna");
-      }
-      state.draft = "";
-      saveProgress();
-      render();
-    }));
+    box.append(conversationalChoices(q));
     const input = h("input", {
       class: "dz-input",
       type: "text",
       value: state.draft,
-      placeholder: "O escribe cómo te pagan…",
+      placeholder: "O dime cómo te pagan…",
       "aria-label": q.title,
-      oninput: (e) => { state.draft = e.target.value; state.qError = ""; },
+      oninput: (e) => { state.draft = e.target.value; state.qError = ""; syncChoiceButtons(q); },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmTranscription(); } },
     });
-    box.append(input);
-    box.append(micRow(input));
+    box.append(...[dictationField(input)].flat());
     box.append(h("p", { class: "dz-transcribe-note" }, TRANSCRIBE_NOTE));
   } else if (q.kind === "multi") {
     box.append(multiChips(q, a[q.id] || [], (id) => {
@@ -1168,8 +1473,7 @@ function renderAnswer(q, a) {
       oninput: (e) => { state.draft = e.target.value; state.qError = ""; },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmTranscription(); } },
     });
-    box.append(input);
-    box.append(micRow(input));
+    box.append(...[dictationField(input)].flat());
     box.append(h("p", { class: "dz-transcribe-note" }, TRANSCRIBE_NOTE));
     box.append(h("p", { class: "dz-skip" }, "Si algo no aplica, sigue nomás."));
   }
@@ -1190,18 +1494,13 @@ function renderAnswer(q, a) {
 }
 
 function renderAltZone() {
-  const box = h("div", { class: "dz-altzone-box" },
-    h("p", { class: "dz-qhelp" }, "Elige tu estado y después tu municipio o alcaldía."),
-    renderZoneSelects("altEstado", "altMunicipio"),
-  );
+  const box = h("div", { class: "dz-altzone-box" });
+  const next = h("button", { class: "btn primary", type: "button", onclick: confirmAltZone }, "Continuar");
+  box.append(renderZoneSelects((valid) => { next.disabled = !valid; }));
   if (state.qError) box.append(h("p", { class: "dz-qerror" }, state.qError));
   box.append(h("nav", { class: "dz-nav" },
-    h("button", { class: "btn ghost", type: "button", onclick: () => { stopPrompt(); state.submode = null; state.phase = "answering"; state.qError = ""; render(); } }, "Atrás"),
-    h("button", {
-      class: "btn primary",
-      type: "button",
-      onclick: () => confirmAltZone(ZONAS_MX.find(e => e.id === state.altEstado)?.label, state.altMunicipio),
-    }, "Continuar"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => { state.submode = null; state.followup = ""; state.phase = "answering"; state.qError = ""; render(); } }, "Atrás"),
+    next,
   ));
   return box;
 }
@@ -1225,14 +1524,15 @@ function renderBreath() {
     if (state.screen !== "breath" || state.breathDone) return;
     state.breathDone = true;
     state.qIndex++;
-    saveProgress();
     state.screen = "q";
+    state.phase = "asking";
     state.draft = "";
     state.submode = null;
+    saveProgress();
     askCurrent();
   };
-  // La pausa también se puede saltar si la reproducción queda pendiente.
-  box.append(h("button", { type: "button", class: "btn ghost", onclick: advanceOnce }, "Continuar"));
+  // Sin acciones en pantalla: habla y avanza sola. Si el audio está bloqueado o
+  // falla, un intervalo breve alcanza para leer el mensaje y avanza igual.
   say(BREATH_LINES.join(". ") + ".", "breath").then((played) => {
     if (state.screen !== "breath" || state.breathDone) return;
     breathTimer = setTimeout(advanceOnce, played ? 700 : BREATH_FALLBACK_MS);
@@ -1263,6 +1563,7 @@ function codiaPreviewHtml(draft) {
 }
 
 function renderProposal() {
+  const review = Boolean(state.created);
   const p = state.proposal;
   const frame = h("iframe", { title: "Vista previa de tu página", srcdoc: codiaPreviewHtml(p.draft) });
 
@@ -1280,17 +1581,17 @@ function renderProposal() {
     if (row.v) cell.append(h("span", { class: "dz-plan-v" }, row.v));
     if (row.lines?.length) cell.append(h("div", { class: "dz-plan-lines" }, row.lines.map((l) => h("span", {}, l))));
     if (row.note) cell.append(h("span", { class: `dz-tag${row.pending ? " pending" : ""}` }, row.note));
-    if (row.k === "Eslogan") {
+    if (!review && row.k === "Eslogan") {
       cell.append(state.editing === "slogan"
         ? renderEditBox("slogan", { maxlength: 140, "aria-label": "Editar eslogan" })
         : editButton("slogan", "Editar eslogan"));
     }
-    if (row.k === "Tu página se llama") {
+    if (!review && row.k === "Tu página se llama") {
       cell.append(state.editing === "name"
-        ? renderEditBox("name", { maxlength: 80, "aria-label": "Editar nombre" })
+        ? renderEditBox("name", { maxlength: 60, "aria-label": "Editar nombre" })
         : editButton("name", "Editar nombre"));
     }
-    if (row.k === "Lo tuyo es") {
+    if (!review && row.k === "Lo tuyo es") {
       cell.append(state.editing === "what"
         ? renderEditBox("what", { maxlength: 160, "aria-label": "Editar lo que ofreces" })
         : editButton("what", "Editar giro declarado"));
@@ -1298,13 +1599,13 @@ function renderProposal() {
     if (row.help) cell.append(h("span", { class: "dz-plan-help" }, row.help));
     if (row.entregaLocal) cell.append(h("span", { class: "dz-plan-extra" }, row.entregaLocal));
     if (row.payoutNote) cell.append(h("span", { class: "dz-plan-help" }, row.payoutNote));
-    if (row.k === "Ubicación") {
+    if (!review && row.k === "Ubicación") {
       cell.append(state.editing === "zone"
         ? renderEditBox("zone", { inputmode: "numeric", maxlength: 5, "aria-label": "Editar código postal" })
         : editButton("zone", "Editar ubicación"));
     }
     if (row.k === "Giro en ISyMarket") {
-      cell.append(h("button", { class: "dz-mini-link", type: "button", onclick: () => { state.showChoices = !state.showChoices; render(); } }, "Editar clasificación"));
+      if (!review) cell.append(h("button", { class: "dz-mini-link", type: "button", onclick: () => { state.showChoices = !state.showChoices; render(); } }, "Editar clasificación"));
       if (row.pending) cell.append(h("span", { class: "dz-plan-help" }, "Tu giro queda declarado con tus palabras y el equipo de ISyMarket lo revisará para asignarle su lugar."));
     }
     return cell;
@@ -1312,16 +1613,16 @@ function renderProposal() {
 
   const plan = h("section", { class: "dz-plan" },
     rows,
-    state.showChoices
+    !review && state.showChoices
       ? h("div", { class: "dz-plan-choices" },
           h("p", { class: "dz-sug-title" }, SUGGEST_CHIPS_TITLE),
           suggestionChips(allCategoryChoices(), pickSuggestion),
         )
       : null,
-    h("p", { class: "dz-plan-note" }, PROPOSAL_NOTE),
-    renderContactBlock(),
+    !review ? h("p", { class: "dz-plan-note" }, PROPOSAL_NOTE) : null,
+    !review ? renderContactBlock() : null,
     h("div", { class: "dz-plan-ctas" },
-      h("button", {
+      review ? h("button", { class: "btn primary", type: "button", onclick: back }, "Volver a mi tienda") : h("button", {
         class: "btn primary big",
         id: "dz-create",
         type: "button",
@@ -1350,7 +1651,7 @@ function renderProposal() {
 function renderEditBox(field, attrs = {}) {
   const box = h("div", { class: "dz-edit" });
   if (field === "zone" && state.zoneAlt) {
-    box.append(renderZoneSelects("editEstado", "editMunicipio"));
+    box.append(renderZoneSelects());
   } else {
     box.append(h("input", {
       class: "dz-input",
@@ -1376,12 +1677,27 @@ function renderEditBox(field, attrs = {}) {
   return box;
 }
 
-// Listas en la página para que el navegador no cierre un menú emergente al
-// cambiar el foco. La pregunta y el resumen comparten el mismo selector.
-function renderZoneSelects(stateKey, townKey) {
+function zoneFromSelection({ estado, municipio }) {
+  const region = ZONAS_MX.find((entry) => String(entry.id) === estado);
+  return region?.municipios.includes(municipio) ? { cp: "", municipio, estado: region.label } : null;
+}
+
+function savedZoneSelection() {
+  const existing = state.answers.zone;
+  const region = ZONAS_MX.find((entry) => entry.label === existing?.estado || String(entry.id) === existing?.estado);
+  return {
+    estado: region ? String(region.id) : "",
+    municipio: region?.municipios.includes(existing?.municipio) ? existing.municipio : "",
+  };
+}
+
+function renderZoneSelects(onValidity = () => {}) {
+  const selection = state.zoneSelection;
+  const stateKey = "estado", townKey = "municipio";
+  const validate = () => onValidity(Boolean(zoneFromSelection(selection)));
   const normalize = text => text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const states = [...ZONAS_MX].sort((a, b) => a.label.localeCompare(b.label, "es-MX"));
-  const towns = () => states.find(e => e.id === state[stateKey])?.municipios || [];
+  const towns = () => states.find(e => e.id === selection[stateKey])?.municipios || [];
 
   function list(label, key, items, onChange) {
     const search = h("input", {
@@ -1392,22 +1708,23 @@ function renderZoneSelects(stateKey, townKey) {
     function fill() {
       const term = normalize(search.value);
       const matches = items().filter(item => normalize(item.label).includes(term));
+      select.style.setProperty("--rows", String(Math.max(1, Math.min(4, matches.length))));
       select.replaceChildren(
         h("option", { value: "", hidden: true }, "Elige una opción"),
         ...matches.map(item => h("option", { value: item.id }, item.label)),
       );
       if (!matches.length) select.append(h("option", { disabled: true },
         search.disabled ? "Elige primero el estado" : "Sin coincidencias"));
-      const prev = state[key] || "";
+      const prev = selection[key] || "";
       select.value = prev;
       if (prev && !select.value) {
-        state[key] = "";
+        selection[key] = "";
         onChange?.();
       }
     }
     const update = () => {
-      if (state[key] === select.value) return;
-      state[key] = select.value;
+      if (selection[key] === select.value) return;
+      selection[key] = select.value;
       onChange?.();
     };
     select.addEventListener("change", update);
@@ -1430,13 +1747,15 @@ function renderZoneSelects(stateKey, townKey) {
       },
     };
   }
-  const town = list("Municipio o alcaldía", townKey, () => towns().map(m => ({ id: m, label: m })));
+  const town = list("Municipio o alcaldía", townKey, () => towns().map(m => ({ id: m, label: m })), validate);
   const region = list("Estado", stateKey, () => states, () => {
-    state[townKey] = "";
-    town.reset(!state[stateKey]);
+    selection[townKey] = "";
+    town.reset(!selection[stateKey]);
+    validate();
   });
   region.reset();
-  town.reset(!state[stateKey]);
+  validate();
+  town.reset(!selection[stateKey]);
   return h("div", { class: "dz-zones" }, region.el, town.el);
 }
 
@@ -1518,63 +1837,79 @@ function renderCreated() {
   const frame = h("iframe", { title: "Vista previa de tu tienda", srcdoc: codiaPreviewHtml(c.draft) });
   const viewUrl = c.publishedUrl || null;
   const actions = h("div", { class: "dz-created-actions" },
+    h("a", { class: "btn primary big", href: editUrl(c.siteId) }, EDIT_CTA),
     viewUrl
-      ? h("a", { class: "btn primary big", href: viewUrl, target: "_blank", rel: "noopener" }, "Ver mi tienda")
+      ? h("a", { class: "btn ghost", href: viewUrl, target: "_blank", rel: "noopener" }, "Ver mi tienda")
       : h("button", {
-          class: "btn primary big",
+          class: "btn ghost",
           id: "dz-publish",
           type: "button",
           disabled: c.publishing || !c.account?.token,
           onclick: publishStore,
         }, c.publishing ? "Publicando…" : PUBLISH_CTA),
-    h("a", { class: "btn ghost", href: editUrl(c.siteId) }, EDIT_CTA),
   );
   const box = h("section", { class: "dz-created" },
-    h("div", { class: "dz-core-row" }, coreEl()),
+    h("nav", { class: "dz-created-actions", "aria-label": "Navegación de tu tienda" },
+      h("button", { class: "btn ghost", type: "button", onclick: back }, "← Atrás"),
+      h("a", { class: "btn ghost", href: new URL("./", import.meta.url).pathname }, "Volver al menú")),
     h("h2", {}, CREATED_TEXT),
-    h("p", { class: "dz-qhelp" }, state.config?.browser_demo
-      ? "En esta demo, tu tienda y su enlace solo funcionan en este navegador."
-      : c.published ? "Tu tienda está publicada." : "Tu página quedó guardada en borrador. Ábrela, publícala o edítala cuando quieras."),
     actions,
+    h("nav", { class: "dz-created-actions", "aria-label": "Editar datos de la tienda" },
+      // «Perfil»: mismo parámetro fotos para no romper compatibilidad con el editor.
+      h("a", { class: "btn ghost", href: editUrl(c.siteId, "fotos") }, "Perfil"),
+      h("a", { class: "btn ghost", href: editUrl(c.siteId, "productos") }, "Productos"),
+      h("a", { class: "btn ghost", href: editUrl(c.siteId, "cobro") }, "Cobro")),
     c.publishedUrl ? h("p", { class: "dz-created-url" }, h("a", { href: c.publishedUrl, target: "_blank", rel: "noopener" }, c.publishedUrl)) : null,
     h("p", { class: "dz-plan-note" }, c.published
-      ? "Los cambios que hagas después se guardan como borrador antes de publicarse."
+      ? "Ya está publicada. Los cambios que hagas después se guardan como borrador antes de publicarse."
       : "Puedes publicar sin fotos, sin catálogo y sin cobro configurado."),
     c.error ? h("p", { class: "dz-plan-error" }, c.error) : null,
-    h("div", { class: "dz-created-preview" },
-      h("div", { class: "dz-phone" }, frame),
-      h("p", { class: "mini" }, "Así se ve en el celular. El catálogo empieza vacío: lo llenas en el editor."),
-    ),
+    h("div", { class: "dz-created-preview" }, h("div", { class: "dz-phone" }, frame)),
   );
   $("#dz-app").replaceChildren(box);
 }
 
 function render() {
   renderChrome();
+  $("#dz-app").dataset.screen = state.screen;
   if (state.screen === "q") renderQuestion();
   else if (state.screen === "breath") renderBreath();
   else if (state.screen === "building") renderBuilding();
   else if (state.screen === "proposal") renderProposal();
   else if (state.screen === "created") renderCreated();
+  syncDictation();
 }
 
 // ---------- Arranque ----------
 
 window.addEventListener("pagehide", () => {
-  stopPrompt();
+  clearTimeout(silenceTimer);
+  dictation.pause();
+  if (state.voiceMode === "listen") state.voiceMode = "type";
+  speaking = false;
+  codiaStop();
   cancelBreath();
 });
+document.addEventListener("visibilitychange", syncDictation);
+window.addEventListener("pageshow", (event) => { if (event.persisted) render(); });
 
 async function boot() {
   try { state.config = await api("GET", "/v1/config", undefined, null); } catch {}
+  if (await restoreCreated()) { render(); return; }
   const restored = loadProgress();
   if (!restored) {
     // Entrada directa: la primera pregunta de CoDIA, sin pantalla previa.
     state.screen = "q";
     state.qIndex = 0;
   }
-  if (state.screen === "q") askCurrent();
-  else render();
+  // Precalienta la pista de la primera pregunta visible.
+  codiaTrack(state.screen === "q" ? `q-${WIZARD_QUESTIONS[state.qIndex]?.id}` : "breath").catch(() => {});
+  render();
+  if (state.screen === "q") {
+    const begin = () => { requestInitialMic(); askCurrent(); };
+    if (hasConsent()) begin();
+    else document.addEventListener("isymarket:consent-accepted", begin, { once: true });
+  }
 }
 
 boot();

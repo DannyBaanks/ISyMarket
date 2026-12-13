@@ -1,19 +1,23 @@
 // ISyMarket — voz de CoDIA + visual del núcleo de píxeles.
 //
 // Dos proveedores de voz, sin servicios externos y sin alta:
-//  1. Pistas locales (src/web/voz/*.wav) para las preguntas fijas y la pausa,
-//     generadas con las voces locales de Windows (ver docs/LOG). Se reproducen con
-//     Web Audio, así que el núcleo de píxeles recibe la señal REAL (AnalyserNode).
+//  1. Pistas locales (src/web/voz/*.wav) para las preguntas fijas y la pausa:
+//     voz neuronal es-MX-DaliaNeural («Dalia», femenina mexicana, cálida y
+//     conversacional), generada sin costo con edge-tts desde el guion del
+//     repo (scripts/dump_codia_tracks.ts; regeneración documentada en
+//     voz-qa, fuera del repo). Se reproducen con Web Audio, así que el
+//     núcleo de píxeles recibe la señal REAL (AnalyserNode).
 //  2. Síntesis del navegador (speechSynthesis, es-MX) para textos dinámicos
 //     (ecos, confirmaciones) y como respaldo. El navegador no entrega el audio
 //     sintetizado a Web Audio: el núcleo sigue el RITMO de los eventos de palabra
 //     (start/boundary/end). Alcance reportado en la demo.
 //
-// Voces preferidas (configurables en localStorage «ism.codia.voice»): Dalia y
-// Ximena (es-MX, naturales cuando el navegador las expone — Edge), Sabina/Paulina
-// (locales de Windows) y cualquier es-MX/es como respaldo. El estilo «cheerful» de
-// Dalia es propio de Azure Speech con llave: fuera de alcance sin alta; la cadencia
-// amable se logra con puntuación y pausas del texto.
+// Voces preferidas (configurables en localStorage «ism.codia.voice»; la elección
+// manual SIEMPRE gana): 1) Dalia (es-MX, la voz del recorrido), 2) otras mexicanas
+// (Sabina/Ximena/Paulina), 3) latinoamericana natural (es-US Paloma, es-CO Salome,
+// es-419), 4) español de España y 5) motores robóticos al final. El estilo
+// «cheerful» de Dalia es propio de Azure Speech con llave: fuera de alcance sin
+// alta; la cadencia amable se logra con puntuación y pausas del texto.
 //
 // Invariantes: texto siempre por textContent/value, nunca innerHTML. El micrófono
 // nunca se usa para medir la voz de CoDIA.
@@ -28,9 +32,91 @@ export function voiceSupported() {
   return !!REC;
 }
 
+/** One active recognizer. React to renders without starting a second microphone session. */
+export function continuousDictation({ onText, onStatus, onError }) {
+  let turn = null;
+  let active = null;
+  let restart = null;
+  const join = (parts) => parts.filter(Boolean).join(" ").trim();
+
+  function pause() {
+    turn = null;
+    clearTimeout(restart);
+    restart = null;
+    const previous = active;
+    active = null;
+    try { previous?.abort(); } catch {}
+  }
+
+  function start() {
+    if (!turn || active || !REC) return;
+    const session = turn;
+    const rec = new REC();
+    const base = session.confirmed;
+    active = rec;
+    rec.lang = "es-MX";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onstart = () => { if (active === rec) onStatus("listening"); };
+    rec.onresult = (event) => {
+      if (active !== rec) return;
+      const final = [], interim = [];
+      for (const result of Array.from(event.results)) {
+        const text = result[0]?.transcript?.trim();
+        if (text) (result.isFinal ? final : interim).push(text);
+      }
+      session.confirmed = join([base, ...final]);
+      onText(join([session.confirmed, ...interim]), { interim: Boolean(interim.length) });
+    };
+    rec.onerror = ({ error }) => {
+      if (active !== rec || error === "no-speech") return;
+      pause();
+      onError(error);
+    };
+    rec.onend = () => {
+      if (active !== rec) return;
+      active = null;
+      if (turn === session) {
+        onStatus("starting");
+        restart = setTimeout(start, 360);
+      }
+    };
+    onStatus("starting");
+    try { rec.start(); } catch { pause(); onError("audio-capture"); }
+  }
+
+  return {
+    listen(key, value) {
+      if (!REC || turn?.key === key) return;
+      pause();
+      turn = { key, confirmed: value.trim() };
+      start();
+    },
+    pause,
+  };
+}
+
+// Voces cálidas preferidas por nombre (Dalia es la voz del recorrido).
 const VOICE_PREFS = [
-  "dalia", "ximena", "sabina", "paulina", "sabina", "mónica", "monica", "elvira",
+  "dalia", "ximena", "sabina", "paulina", "paloma", "mónica", "monica", "elvira",
 ];
+
+// Sólo «es» o «es-*» / «es_*» (anclado al inicio): el viejo filtro /es/i dejaba
+// pasar cualquier etiqueta que contuviera «es» en cualquier posición. Aquí nada
+// que no arranque en español pasa.
+const SPANISH_LANG = /^es([_-]|$)/i;
+
+// Latinoamérica: es-419 (genérico) más variantes regionales.
+const LATAM_LANG = /^es[-_](419|us|ar|bo|cl|co|cr|do|ec|gt|hn|ni|pa|py|pe|pr|sv|uy|ve)$/;
+
+// Motores robóticos / hablado sintético: últimos en la fila, aunque sean es-MX.
+const ROBOTIC_MARK = /espeak|mbrola|festival|pico|flite|piper|compact/;
+
+export function codiaVoiceText(text) {
+  // «CoDi» se dice Codi (Kó-di), nunca se deletrea; «Pey» se lee Pey en
+  // español por reglas de grafo-fonema (p-ey -> pei), no hace cambio.
+  return String(text || "").replace(/\bcodi\b/gi, "Códi");
+}
 
 function speechVoices() {
   try {
@@ -40,33 +126,50 @@ function speechVoices() {
   }
 }
 
+/**
+ * Orden de preferencia del respaldo (todas las voces son españolas):
+ *  1. Dalia (es-MX, la voz del recorrido) · 2. otras mexicanas ·
+ *  3. latinoamericana natural · 4. español de España · 5. robóticas al final.
+ * La región domina: los bonus de nombre/calidad suman menos que el hueco entre
+ * regiones, así ninguna voz de España o sintética se cuela antes de una mexicana.
+ */
 function scoreVoice(v) {
   const name = String(v.name || "").toLowerCase();
-  const lang = String(v.lang || "").toLowerCase();
+  const lang = String(v.lang || "").toLowerCase().replace("_", "-");
   let score = 0;
-  if (lang.startsWith("es-mx") || lang === "es_mx") score += 100;
-  else if (lang.startsWith("es")) score += 40;
-  if (VOICE_PREFS.some((p) => name.includes(p))) score += 50;
-  if (name.includes("natural") || name.includes("online")) score += 10;
-  if (name.includes("female") || name.includes("mujer")) score += 5;
+  if (lang === "es-mx") score += 320; // México primero
+  else if (LATAM_LANG.test(lang)) score += 200; // resto de Latinoamérica
+  else if (SPANISH_LANG.test(lang)) score += 60; // España y demás «es-*»
+  if (name.includes("dalia")) score += 70; // la voz del recorrido
+  else if (VOICE_PREFS.some((p) => name.includes(p))) score += 50; // nombre cálido
+  if (name.includes("natural") || name.includes("online")) score += 40; // neuronal
+  if (name.includes("female") || name.includes("mujer")) score += 10;
+  if (ROBOTIC_MARK.test(name)) score -= 400; // robótica: última opción aunque sea es-MX
   return score;
 }
 
 /** La voz es-MX femenina cálida disponible, o null. Respeta la elección guardada. */
+let cachedVoice = null; // se limpia cuando el navegador agrega voces (carga tardía)
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  try {
+    window.speechSynthesis.addEventListener?.("voiceschanged", () => { cachedVoice = null; });
+  } catch {}
+}
+
 export function pickCodiaVoice() {
+  if (cachedVoice) return cachedVoice;
   const cfg = codiaVoiceConfig();
-  const voices = speechVoices().filter((v) => /es/i.test(String(v.lang || "")));
-  if (!voices.length) return null;
-  if (cfg.voiceName) {
-    const chosen = voices.find((v) => v.name === cfg.voiceName);
-    if (chosen) return chosen;
-  }
-  return voices.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
+  const voices = speechVoices().filter((v) => SPANISH_LANG.test(String(v.lang || "")));
+  if (!voices.length) return null; // voces aún no cargadas: se reintenta en la próxima locución
+  let chosen = null;
+  if (cfg.voiceName) chosen = voices.find((v) => v.name === cfg.voiceName) || null;
+  cachedVoice = chosen || voices.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
+  return cachedVoice;
 }
 
 export function listCodiaVoices() {
   return speechVoices()
-    .filter((v) => /es/i.test(String(v.lang || "")))
+    .filter((v) => SPANISH_LANG.test(String(v.lang || "")))
     .map((v) => ({ name: v.name, lang: v.lang }));
 }
 
@@ -88,15 +191,22 @@ export function setCodiaVoiceConfig(patch) {
   try {
     localStorage.setItem(CONFIG_KEY, JSON.stringify({ ...codiaVoiceConfig(), ...patch }));
   } catch {}
+  cachedVoice = null; // la elección cambió: se vuelve a escoger en la próxima locución
 }
 
 // ---------- Pistas locales (preguntas fijas y pausa) ----------
+
+// Versión de las pistas: al regenerar la voz se sube este número para que el
+// caché HTTP del navegador no entregue WAVs de la voz anterior tras desplegar.
+// (La caché en memoria `trackCache` sólo guarda EXISTENCIA por sesión y no
+// necesita invalidación: cada carga de página vuelve a preguntar al servidor.)
+const TRACK_VERSION = "dalia-v1";
 
 const trackCache = new Map(); // id -> true | false
 
 /** ¿Existe la pista local de este turno? (HEAD una sola vez, luego caché) */
 export async function codiaTrack(id) {
-  const url = new URL(`./voz/${id}.wav`, import.meta.url).href;
+  const url = `${new URL(`./voz/${id}.wav`, import.meta.url).href}?v=${TRACK_VERSION}`;
   if (trackCache.has(id)) return trackCache.get(id) ? url : null;
   try {
     const res = await fetch(url, { method: "HEAD" });
@@ -238,12 +348,12 @@ function sayWithSpeech(text, { voice, onLevel, onState }) {
       onLevel(Math.min(1, level));
       raf = requestAnimationFrame(decay);
     };
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(codiaVoiceText(text));
     u.lang = "es-MX";
     const v = voice || pickCodiaVoice();
     if (v) u.voice = v;
-    u.rate = 1.0;
-    u.pitch = 1.05;
+    u.rate = .94;
+    u.pitch = 1.02;
     u.onstart = () => {
       clearTimeout(timeout);
       timeout = setTimeout(() => finish(false), Math.max(7000, text.length * 170));
@@ -291,8 +401,8 @@ export function codiaVisual({ size = 230 } = {}) {
   const W = size * 2;
   const cx = W / 2;
   const cy = W / 2;
-  const coreR = size * 0.30;
-  const ringR = size * 0.46;
+  const coreR = size * 0.49;
+  const ringR = size * 0.67;
   const N = 110;
   const pixels = [];
   let seed = 7;
@@ -323,20 +433,33 @@ export function codiaVisual({ size = 230 } = {}) {
   function draw(t) {
     g.clearRect(0, 0, W, W);
     // Núcleo oscuro
-    const grd = g.createRadialGradient(cx, cy, coreR * 0.2, cx, cy, coreR * 1.25);
-    grd.addColorStop(0, "#0b120f");
-    grd.addColorStop(0.82, "#0b120f");
-    grd.addColorStop(1, "rgba(11, 18, 15, 0)");
+    const grd = g.createRadialGradient(cx - coreR * .24, cy - coreR * .45, 0, cx, cy, coreR * 1.22);
+    grd.addColorStop(0, "#163c50");
+    grd.addColorStop(0.48, "#0a2134");
+    grd.addColorStop(0.86, "#040e1a");
+    grd.addColorStop(1, "rgba(4, 14, 26, 0)");
     g.fillStyle = grd;
     g.beginPath();
     g.arc(cx, cy, coreR * 1.25, 0, Math.PI * 2);
     g.fill();
-    // Halo del núcleo cuando habla
-    if (smooth > 0.05) {
-      g.strokeStyle = `rgba(71, 229, 154, ${0.12 + smooth * 0.5})`;
-      g.lineWidth = 2.4;
+    const listening = state === "listening";
+    const light = smooth * .55 + (listening ? .22 : .06);
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(-Math.PI / 7);
+    for (const [radius, alpha] of [[1, .48], [1.24, .28], [1.52, .17]]) {
+      g.strokeStyle = `rgba(120, 255, 224, ${alpha + light})`;
+      g.lineWidth = radius === 1 ? 2 : 1.2;
       g.beginPath();
-      g.arc(cx, cy, coreR * (1.18 + smooth * 0.12), 0, Math.PI * 2);
+      g.ellipse(0, 0, coreR * (radius + smooth * .13), coreR * (radius === 1 ? .96 : radius * .43), 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.restore();
+    g.strokeStyle = `rgba(129, 230, 255, ${.2 + light})`;
+    g.lineWidth = 1.2;
+    for (const band of [-.54, -.28, 0, .28, .54]) {
+      g.beginPath();
+      g.ellipse(cx, cy + coreR * band, coreR * Math.sqrt(1 - band * band) * .96, coreR * .16, 0, 0, Math.PI);
       g.stroke();
     }
     // Píxeles claros alrededor
@@ -345,16 +468,14 @@ export function codiaVisual({ size = 230 } = {}) {
       // En reposo: brillo tenue y lento. Al hablar: la señal manda.
       const energy = state === "speaking"
         ? Math.min(1, smooth * 1.25 * (0.35 + 0.65 * breathe))
-        : breathe * 0.16;
+        : breathe * (listening ? .44 : .26);
       const a = Math.max(0, Math.min(1, energy)) * (p.tone > 0.75 ? 0.95 : 0.65);
       if (a <= 0.02) continue;
       const r = p.size * (0.6 + energy * 0.9);
       const x = cx + Math.cos(p.angle) * p.dist * (0.94 + energy * 0.14);
       const y = cy + Math.sin(p.angle) * p.dist * (0.94 + energy * 0.14);
-      g.fillStyle = p.tone > 0.55 ? `rgba(246, 242, 234, ${a})` : `rgba(71, 229, 154, ${a})`;
-      g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
-      g.fill();
+      g.fillStyle = p.tone > .91 ? `rgba(255, 154, 146, ${a})` : `rgba(139, 255, 222, ${a})`;
+      g.fillRect(x, y, r * .9, r * .9);
     }
   }
 
@@ -387,7 +508,7 @@ export function codiaVisual({ size = 230 } = {}) {
     el,
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     setState(next) {
-      state = next === "speaking" ? "speaking" : "rest";
+      state = next === "speaking" || next === "listening" ? next : "rest";
       el.dataset.state = state;
       if (reduced) draw(0);
     },

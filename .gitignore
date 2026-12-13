@@ -1,5 +1,8 @@
 node_modules/
 data/
+!src/data/
+src/data/*
+!src/data/cp_catalog.txt
 dist-pages/
 *.sqlite
 *.sqlite-wal
