@@ -3016,8 +3016,8 @@ async function boot() {
 
   if (state.editMode) {
     const link = $("#studio-link");
-    const visual = h("a", { id: "visual-editor-link", class: "btn-secondary btn-sm" }, "Editor visual");
-    link.before(visual);
+    const visual = h("a", { id: "visual-editor-link", class: "text-action" }, "Editor visual");
+    $(".meta-info").after(visual);
     link.textContent = "Edita tu página con CoDiA";
     link.className = "btn-secondary top-cta codia-link";
     $("#edit-publish-btn").before(link);
