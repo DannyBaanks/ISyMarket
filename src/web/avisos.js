@@ -39,7 +39,7 @@ function avisosToast(msg) {
 const LEGAL = {
   terms: {
     title: "Términos de uso",
-    intro: "El texto definitivo está pendiente de aprobación. Este espacio queda preparado para incorporarlo; el resumen de abajo es de trabajo y no sustituye al documento aprobado.",
+    intro: "Estos puntos describen el uso de la plataforma y la revisión del modo de operación antes de confirmar un cobro.",
     points: [
       "Consulta el modo de pagos antes de confirmar un cobro. En modo real, autorizar un pago en tu banco puede mover dinero.",
       "En modo de prueba los cobros son simulados. Si los cobros están desactivados, el servidor no puede generarlos.",
