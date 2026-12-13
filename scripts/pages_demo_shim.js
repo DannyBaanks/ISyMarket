@@ -554,20 +554,35 @@
       const s = state.sites.find((x) => x.id === m[1]);
       if (!s) return jsonRes({ error: "not_found" }, 404);
       if (method === "GET") return jsonRes(s.versions || []);
-      const n = Math.max(0, ...(s.versions || []).map((x) => x.n || x.version || 0)) + 1;
-      const v = { id: rnd("ver"), version: n, n, live: false, status: "DRAFT", build_sha256: "demo" + Date.now().toString(16), preview_url: publicStoreUrl(s.slug), created_at: nowIso() };
+      const n = Math.max(s.n || 0, ...(s.versions || []).map((x) => x.n || x.version || 0)) + 1;
+      const v = { id: rnd("ver"), version: n, n, live: false, status: "DRAFT", build_sha256: "demo" + Date.now().toString(16), created_at: nowIso() };
+      v.preview_url = BASE + "/tienda.html?slug=" + encodeURIComponent(s.slug) + "&preview=" + v.id;
+      state.previews ||= {};
+      if (s.published_version_id && s.published_catalog) state.previews[s.published_version_id] ||= s.published_catalog;
+      state.previews[v.id] = { spec: s.spec, products: s.products };
       s.n = v.n; s.updated_at = v.created_at;
-      s.versions = [v, ...(s.versions || [])]; save(state); return jsonRes(v, 201);
+      s.versions = [v, ...(s.versions || [])];
+      if (!save(state)) return jsonRes({ error: { message: "No hay espacio para guardar esta vista previa." } }, 507);
+      return jsonRes(v, 201);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/versions\/([^/]+)\/preview$/.exec(p)) && method === "POST") {
+      const s = state.sites.find(x => x.id === m[1]);
+      if (!s.versions.some(v => v.id === m[2]) || !state.previews?.[m[2]])
+        return jsonRes({ error: { message: "Esta versión aún no tiene una vista previa guardada." } }, 404);
+      return jsonRes({ preview_url: BASE + "/tienda.html?slug=" + encodeURIComponent(s.slug) + "&preview=" + m[2] });
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/publish$/.exec(p)) && method === "POST") {
       const s = state.sites.find((x) => x.id === m[1]);
       if (!s) return jsonRes({ error: "not_found" }, 404);
+      // El editor publica la copia elegida. El alta rápida publica su borrador directamente.
+      const selected = s.versions.find(v => v.id === body.version_id);
+      if (body.version_id && (!selected || !state.previews?.[selected.id]))
+        return jsonRes({ error: { message: "Genera otra vista previa antes de publicar." } }, 409);
       s.status = "PUBLISHED";
-      s.live_version = (s.live_version || 0) + 1;
-      s.published_version = s.versions?.find((v) => v.status === "DRAFT")?.n || s.live_version;
-      s.n = Math.max(s.n || 0, s.published_version);
-      s.published_catalog = { spec: s.spec, products: s.products };
-      const published = s.versions?.find((v) => v.status === "DRAFT") || { id: rnd("ver"), version: s.live_version, status: "PUBLISHED", created_at: nowIso() };
+      const next = (s.n || 0) + 1;
+      const published = selected || { id: rnd("ver"), n: next, version: next, status: "PUBLISHED", created_at: nowIso() };
+      s.n = Math.max(s.n || 0, published.n);
+      s.published_catalog = selected ? state.previews[selected.id] : { spec: s.spec, products: s.products };
       for (const version of s.versions || []) version.live = version.id === published.id;
       published.status = "PUBLISHED";
       published.n ||= s.published_version || s.live_version;
@@ -579,7 +594,7 @@
       s.updated_at = nowIso();
       s.url = publicStoreUrl(s.slug);
       s.order_url = u("tienda.html?slug=" + encodeURIComponent(s.slug));
-      save(state);
+      if (!save(state)) return jsonRes({ error: { message: "No hay espacio para publicar estos cambios." } }, 507);
       return jsonRes({ status: "PUBLISHED", version: s.live_version, n: s.n, published_version: s.published_version, published_version_id: s.published_version_id, url: s.url, order_url: s.order_url, build_sha256: "9cd80c3demo" }, 201);
     }
     // La campana del panel consulta notificaciones cada 10 s. La demo no genera avisos
@@ -712,11 +727,18 @@
     }
     if ((m = /^\/v1\/public\/stores\/([^/]+)$/.exec(p)) && method === "GET") {
       const slug = decodeURIComponent(m[1]);
-      const s = publishedStore(state, slug);
+      const previewId = new URL(location.href).searchParams.get("preview");
+      let s = publishedStore(state, slug);
+      if (previewId) {
+        const site = state.sites.find(x => x.slug === slug);
+        const version = site?.versions.find(v => v.id === previewId);
+        if (!version || !state.previews?.[previewId]) return jsonRes({ error: { message: "Vista previa no disponible" } }, 404);
+        s = { ...state.previews[previewId], id: site.id, slug, preview: version.n };
+      }
       if (!s) return jsonRes({ error: { message: "Tienda no encontrada" } }, 404);
       await loadCatalogFiles(s);
       return jsonRes({
-        slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
+        catalog_preview: s.preview, slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
         published_version: s.published_version, site_version_id: s.site_version_id,
         logo_url: publishedMediaUrl(s.spec.logo_url), cover_url: publishedMediaUrl(s.spec._hero_url),
         site_url: s.url,

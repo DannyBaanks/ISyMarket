@@ -268,7 +268,8 @@ async function store(slug) {
 
   // Restaurar el borrador de este negocio: sólo lo que sigue en el catálogo, cantidades
   // válidas y variantes vigentes; los precios siempre son los actuales, nunca los guardados.
-  const draft = loadCartDraft(slug);
+  const preview = isPagesDemo && cat.catalog_preview;
+  const draft = preview ? null : loadCartDraft(slug);
   if (draft && Array.isArray(draft.items)) {
     for (const it of draft.items) {
       const p = bySku.get(String(it?.sku || ""));
@@ -380,6 +381,7 @@ async function store(slug) {
         h("video", videoAttrs),
         p.description ? h("small", { class: "prod-video-desc" }, p.description) : null));
     }
+    if (preview) return h("div", { class: "prod" }, img, h("div", { class: "meta" }, ...meta));
     if (p.variants?.length) meta.push(h("div", { class: "variants" }, ...p.variants.map((g) => {
       const sel = h("select", { "aria-label": `${p.name}, ${g.label}`, onchange: (e) => { selected[g.label] = e.target.value; sync(); refresh(); saveDraftNow(); } }, ...g.options.map((opt) => h("option", { value: opt }, opt)));
       if (selected[g.label] && g.options.includes(selected[g.label])) sel.value = selected[g.label];
@@ -432,6 +434,12 @@ async function store(slug) {
       hint: "Puedes ver su tienda publicada o escribirle directamente.",
       actions: siteUrl ? [h("a", { class: "btn", href: siteUrl }, "Ver la tienda publicada")] : [],
     }));
+  }
+  if (preview) {
+    document.title = cat.name + " · Vista previa";
+    main.replaceChildren(h("p", { class: "notice notice-info" }, "Vista previa · Versión " + preview + ". Vuelve al editor para publicarla."), ...sections);
+    finish();
+    return;
   }
   if (shipping?.delivery_enabled) sections.push(h("div", { class: "delivery-box" }, h("strong", {}, "Entrega"), h("div", { class: "delivery-modes" }, pickupBtn, deliveryBtn), deliveryWarn, addrWrap));
   // §9: badge «De vecinito» cuando el comerciante activó su disponibilidad de proximidad.

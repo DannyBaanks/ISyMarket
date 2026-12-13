@@ -1,0 +1,88 @@
+// bun run scripts/ui_pages_media_check.ts [carpeta generada por scripts/build_pages.ts]
+import { strict as assert } from "node:assert";
+import { join } from "node:path";
+import { chromium, type Page } from "playwright-core";
+import { previewPages } from "./preview_pages";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
+
+const server = previewPages(process.argv[2] || "dist-pages");
+const home = server.url.href;
+const fixtures = join(import.meta.dir, "../tests/fixtures");
+const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" });
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  context.on("page", tab => tab.on("pageerror", e => errors.push(e.message)));
+  page.on("pageerror", e => errors.push(e.message));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const openStore = async (tab: Page) => {
+    await tab.goto(home);
+    await tab.locator(".im-access").first().click();
+    await tab.locator(".store-browse-kind").first().click();
+    await tab.locator(".store-directory-link").first().click();
+    await tab.locator(".prod").first().waitFor();
+  };
+  const checkMedia = async (tab: Page) => {
+    await tab.locator(".prod img").first().scrollIntoViewIfNeeded();
+    await tab.locator(".prod img").first().evaluate(img => (img as HTMLImageElement).decode());
+    await tab.getByText("Ver video", { exact: true }).click();
+    await tab.waitForFunction(() => (document.querySelector("video")?.videoWidth || 0) > 0);
+    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  await page.goto(home);
+  await acceptFirstVisitNotice(page);
+  // Preparar dos fichas con datos que el editor de imágenes no debe borrar.
+  await page.evaluate(() => {
+    const key = "ism.pages_demo.v1";
+    const state = JSON.parse(localStorage.getItem(key)!);
+    const products = state.sites[0].products;
+    Object.assign(products[0], { condition: "USED", stock_qty: 5, shippable: false,
+      variants: [{ label: "Tamaño", options: ["Normal", "Grande"] }] });
+    products[1].kind = "SERVICE";
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.locator(".im-access").nth(1).click();
+  await page.getByText("Abrir su panel y pedidos", { exact: true }).first().click();
+  await page.locator(".dash-ops").waitFor();
+  assert.equal(await page.getByRole("link", { name: "Perfil", exact: true }).count(), 1);
+  assert.equal(await page.locator(".dash-fold").evaluate(x => (x as HTMLDetailsElement).open), false);
+  await page.locator(".dash-ops").getByRole("button", { name: "Catálogo" }).click();
+  const row = page.locator(".prow").first();
+  await row.getByRole("button", { name: /Foto con IA/ }).click();
+  await row.locator('input.photo-file[accept*="image/jpeg"]').setInputFiles(join(fixtures, "catalog_photo/whisk.png"));
+  await row.getByText("Quitar fondo", { exact: true }).click();
+  await row.getByText(/Fondo quitado/).waitFor();
+  await row.getByText("Aplicar", { exact: true }).click();
+  await row.locator('img[src^="blob:"]').first().waitFor();
+  await row.locator('input.photo-file[accept*="video"]').setInputFiles(join(fixtures, "sample-bbb-10s.webm"));
+  await row.getByText("Quitar video", { exact: true }).waitFor();
+  await button("Guardar catálogo").click();
+  await page.getByText(/Catálogo guardado/).waitFor();
+  const [product, service] = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("ism.pages_demo.v1")!).sites[0].products);
+  assert.equal(service.kind, "SERVICE");
+  assert.equal(product.stock_qty, 5);
+  assert.equal(product.shippable, false);
+  assert.equal(product.condition, "USED");
+  assert.deepEqual(product.variants, [{ label: "Tamaño", options: ["Normal", "Grande"] }]);
+  const popup = context.waitForEvent("page");
+  await button("Generar vista previa").click();
+  const preview = await popup;
+  await preview.getByText(/Vista previa · Versión 2/).waitFor();
+  await checkMedia(preview);
+  assert.equal(await preview.getByRole("button", { name: "Pedir y pagar" }).count(), 0);
+  const shopper = await context.newPage();
+  await openStore(shopper);
+  assert.equal(await shopper.locator(".prod video").count(), 0, "No se debe filtrar el borrador");
+  await button("Publicar versión 2").first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Publicar versión 2" }).click();
+  await button("Publicar versión 2").first().waitFor({ state: "hidden" });
+  await shopper.reload();
+  await checkMedia(shopper);
+  assert.deepEqual(errors, []);
+  console.log("OK · Mi negocio, CoDIA local, foto, WebM, borrador privado, publicación explícita y recarga de Comprar");
+} finally {
+  await browser.close();
+  server.stop(true);
+}

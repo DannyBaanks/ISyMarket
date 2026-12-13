@@ -2170,9 +2170,9 @@ async function site(id, opts = {}) {
       s.spec.contact?.address && h("p", { class: "site-loc" }, h("span", { class: "meta" }, s.spec.contact.address)),
       h("div", { class: "actions" },
         h("a", { class: "btn primary btn-link", href: profileEditUrl(id, "fotos") }, icon("image", "sm"), "Perfil"),
-        pending
-          ? h("button", { class: "needs-attention", onclick: () => publishVersion(ctx, pending) }, icon("publish", "sm"), `Publicar versión ${versionNumber(pending)}`)
-          : !s.published_version && h("button", { class: "needs-attention", onclick: generate }, icon("eye", "sm"), "Generar vista previa")),
+        // Se puede revisar una edición posterior aunque ya exista una copia pendiente.
+        h("button", { class: "needs-attention", onclick: generate }, icon("eye", "sm"), "Generar vista previa"),
+        pending && h("button", { class: "needs-attention", onclick: () => publishVersion(ctx, pending) }, icon("publish", "sm"), `Publicar versión ${versionNumber(pending)}`)),
       h("details", { class: "site-fold more-options" },
         h("summary", {}, "Más opciones"),
         h("div", { class: "fold-body" },
@@ -2384,7 +2384,13 @@ function productVideoBlock(r, { siteId, onChange }) {
 function catalogTab(ctx, vit) {
   const { id, s } = ctx;
   const clone = (p) => ({ sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", price: (p.price_cents / 100).toFixed(2), image_url: p.image_url || "", video_url: p.video_url || null });
-  const fresh = () => s.products.map((p) => ({ ...clone(p), orig: clone(p), state: "same", skuTouched: true }));
+  // El guardado reemplaza el catálogo entero. Mantener las propiedades que
+  // administra la ficha de cada producto, incluso al cambiar de nombre o SKU.
+  const fresh = () => s.products.map((p) => ({
+    ...clone(p), orig: clone(p), state: "same", skuTouched: true,
+    attributes: { kind: p.kind, stock_qty: p.stock_qty, condition: p.condition,
+      variants: p.variants, shippable: p.shippable },
+  }));
   let rows = fresh();
   const list = h("div", { class: "catalog" });
   const count = h("span", {});
@@ -2422,7 +2428,7 @@ function catalogTab(ctx, vit) {
     if (validate()) { render(); toast("Revisa los campos marcados", "error"); list.querySelector(".is-invalid")?.focus(); return; }
     // video_url va siempre explícito: null quita el clip y una URL lo conserva,
     // de modo que guardar sólo texto jamás pierde un video ya puesto.
-    const products = live().map((r) => ({ sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), price_cents: toCents(r.price), image_url: r.image_url.trim(), video_url: r.video_url || null }));
+    const products = live().map((r) => ({ ...r.attributes, sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), price_cents: toCents(r.price), image_url: r.image_url.trim(), video_url: r.video_url || null }));
     await api("POST", `/v1/sites/${id}/products`, { products });
     leaveGuard = null;
     toast("Catálogo guardado. Genera una vista previa para verlo en tu sitio.");
