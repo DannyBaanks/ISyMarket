@@ -1171,6 +1171,27 @@ html.im-scroll-reveal .im-reveal.is-in {
 .dash-range button[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc-ink); font-weight: 600; }
 @media (pointer: coarse) { .dash-range button { min-height: var(--hit); } }
 
+/* Operaciones primero (390px): Caja · Perfil · Catálogo en una fila de botones
+   amplios antes de cualquier cifra del informe. Los tres ocupan su celda
+   completa y comparten alto táctil: el Perfil es enlace con .btn para verse y
+   pulsarse exactamente igual que los botones nativos. */
+.dash-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); margin: var(--s-4) 0 var(--s-2); }
+.dash-ops > button, .dash-ops > a { width: 100%; min-height: var(--hit); }
+@media (max-width: 620px) { .dash-ops { margin-top: var(--s-3); } }
+
+/* Resumen de ventas: informe plegado al inicio con <details> nativo (teclado y
+   lector de pantalla). La flecha es la de la hoja común (details > summary::before),
+   que ya rota al desplegar; aquí sólo se amplía el área de toque a 44px. */
+.dash-fold { margin-top: var(--s-5); border-top: 1px solid var(--line); }
+.dash-fold > summary { min-height: 44px; display: flex; align-items: center; gap: var(--s-2); cursor: pointer; font-weight: 600; color: var(--ink); list-style: none; }
+.dash-fold > summary::-webkit-details-marker { display: none; }
+.dash-fold > summary:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.dash-fold-body { padding-bottom: var(--s-4); }
+.dash-fold .dash-range-row { margin: var(--s-2) 0 var(--s-3); }
+/* Compacto: la cifra principal respira dentro del pliegue, sin protagonista. */
+.dash-fold .dash-lead { padding: var(--s-2) 0 var(--s-4); border-top: 0; }
+.dash-fold .dash-figure { font-size: clamp(1.9rem, 1.5rem + 2.2vw, 2.5rem); }
+
 /* Cronómetro (Mi negocio): pedidos en línea pagados con tiempo aceptado, aún sin recoger.
    Panel instrumental de vidrio oscuro: una sola base azul petróleo casi negra (#061b22)
    para los cuatro tonos, borde interior fino con un brillo suave y un reflejo oscuro

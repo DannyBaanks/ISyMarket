@@ -1820,11 +1820,13 @@ function buildNumbers(summary) {
       dashFigure(lead),
       h("p", { class: "dash-caption" }, live
         ? "Pago confirmado por Pey. ISyMarket no retiene ese dinero."
-        : "Cobros sintéticos del fixture de pey: no es dinero real. Lo que confirma Pey se cuenta aparte, aquí abajo.")),
+        : idle ? "Dinero simulado, no real." : "Dinero simulado, no real. Lo que confirma Pey se cuenta aparte, aquí abajo.")),
     side.length
       ? h("div", { class: "dash-figures" }, side.map(([cents, label]) => h("div", {}, h("b", { class: "money" }, fmtMoney(cents)), h("span", {}, label))))
       : h("p", { class: "dash-idle" }, "Todavía no hay ventas en este periodo. Cuando entre el primer pedido, sus cifras aparecen aquí."),
-    summary.gross_profit_cents == null
+    // Sin ventas no hay utilidad que avisar: el recordatorio de costos sólo
+    // aparece cuando ya hay movimiento en el periodo.
+    idle ? null : summary.gross_profit_cents == null
       ? h("p", { class: "notice dash-notice" }, icon("alert", "sm"), h("span", {}, "No calculamos tu utilidad todavía: faltan los costos de tus productos. Regístralos en «Libro y derechos» y el número aparece aquí."))
       : h("p", { class: "dash-profit" }, "Utilidad con costos completos: ", h("b", { class: "money" }, fmtMoney(summary.gross_profit_cents))),
   );
@@ -1968,14 +1970,31 @@ function dashboard(sites) {
     h("div", { class: "dash-actions" },
       switcher,
       h("div", { class: "notify-bell", "aria-live": "polite" }),
-      h("a", { class: "ghost", href: profileEditUrl(site.id, "fotos") }, icon("image", "sm"), "Perfil"),
       h("button", { class: "primary", onclick: () => route("site", site.id) }, icon("pen", "sm"), "Abrir editor")));
   const bellHost = head.querySelector(".notify-bell");
   startSiteNotifier(site.id, bellHost);
   cleanup.push(stopSiteNotifier);
-  page(head, cronoHost, h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
-    numbersHost,
-    h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })));
+  // Operaciones primero (390px): antes que cualquier cifra, accesos directos a
+  // Caja, Perfil y Catálogo. El cronómetro sigue justo debajo del encabezado.
+  // Perfil vive SOLO aquí (el encabezado conserva «Abrir editor»): sin duplicar.
+  // El enlace Perfil lleva .btn para verse y tocarse exactamente como los botones:
+  // los tres son botones visibles (Caja destaca en primario, los otros dos con borde).
+  const ops = h("div", { class: "dash-ops", role: "group", "aria-label": "Acciones de tu tienda" },
+    h("button", { class: "primary", onclick: () => route("site", site.id, { tab: "till" }) }, "Caja"),
+    h("a", { class: "btn", href: profileEditUrl(site.id, "fotos") }, "Perfil"),
+    h("button", { onclick: () => route("site", site.id, { tab: "catalog" }) }, "Catálogo"));
+  // Informe de ventas agrupado y PLEGADO al inicio: <details> nativo (teclado y
+  // lector de pantalla) envuelve el periodo y las cifras; la separación
+  // simulado/real sigue rotulada dentro, en buildNumbers, sólo que fuera de la
+  // primera pantalla.
+  const ventas = h("details", { class: "dash-fold" },
+    h("summary", {}, "Resumen de ventas"),
+    h("div", { class: "dash-fold-body" },
+      h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
+      numbersHost));
+  page(head, cronoHost, ops,
+    h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })),
+    ventas);
   Promise.all([pending.orders, pending.customers]).then(([orders, customers]) => {
     const [left, right] = document.querySelectorAll(".dash-body .dash-col");
     if (!left || !right) return;

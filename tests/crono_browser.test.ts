@@ -83,11 +83,12 @@ test("el cronómetro es una fila compacta y legible a 390 px en ambos temas; só
     await page.locator('nav.main button[data-view="business"]').click();
     await page.locator(".dash-crono .crono-bar").first().waitFor();
 
-    // El reloj está arriba del Período y muestra los 4 pedidos (uno por tono).
+    // El reloj está arriba del informe «Resumen de ventas» (plegado al inicio) y
+    // muestra los 4 pedidos (uno por tono).
     const placed = await page.evaluate(() => {
       const crono = document.querySelector(".dash-crono")!.getBoundingClientRect();
-      const range = document.querySelector(".dash-range-row")!.getBoundingClientRect();
-      return { above: crono.bottom <= range.top + 1, bars: document.querySelectorAll(".dash-crono .crono-bar").length };
+      const ventas = document.querySelector(".dash-fold")!.getBoundingClientRect();
+      return { above: crono.bottom <= ventas.top + 1, bars: document.querySelectorAll(".dash-crono .crono-bar").length };
     });
     expect(placed.above).toBe(true);
     expect(placed.bars).toBe(4);

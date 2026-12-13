@@ -124,6 +124,9 @@ test("Con la clientela apagada, la Caja enseña tres pasos y no se ofrece nada d
   try {
     // Mi negocio: sin la tarjeta «Mi clientela» ni la cifra «Por cobrar».
     await page.locator('nav.main button[data-view="business"]').click();
+    // Las cifras viven plegadas en «Resumen de ventas» (operaciones primero):
+    // se abre el pliegue para poder comprobarlas.
+    await page.getByText("Resumen de ventas").click();
     await page.getByText("Vendido en total").waitFor();
     const panel = await page.locator("#view").innerText();
     expect(panel).not.toContain("te deben");
