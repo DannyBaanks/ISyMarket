@@ -7,7 +7,11 @@ import {
   applyProposedActionsToDraft,
   buildWhatsAppShareUrl,
   cleanWhatsAppDigits,
-  clampPhotoFraming,
+  clampCropPan,
+  clampCropZoom,
+  cropDisplayMetrics,
+  cropSourceRect,
+  cropZoomAbout,
   computeOnboardingTasks,
   computePublishChecklist,
   conditionLabel,
@@ -18,6 +22,9 @@ import {
   getPresetById,
   isHeicFile,
   normalizeOfferKind,
+  profileHeroFromDocument,
+  productsSyncFingerprint,
+  splitContactAddress,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseStockAmount,
@@ -81,8 +88,10 @@ const state = {
   guideOpen: true,
   guideSelectedTaskId: null,
   editMode: false,
-  editSection: "fotos",
+  editSection: "perfil",
   photoGuideOpen: false,
+  profileCrop: null, // encuadre activo: { role, src, w, h, zoom, tx, ty, saving }
+  productsFingerprint: null, // huella del catálogo: Perfil solo se guarda si NO cambió
   newOfferKind: "product",
   presetTouched: false,
   styleTouched: false,
@@ -133,6 +142,22 @@ function loadLocalState() {
     if (studioRaw?.account?.token) state.account = studioRaw.account;
     if (studioRaw?.activeSiteId) state.siteId = studioRaw.activeSiteId;
   } catch {}
+  // Sesión de la portada (/entrar · app.js): «ism.current» + «ism.accounts».
+  // Adopción aditiva: si hay una sesión activa, el editor carga el sitio de ESA
+  // cuenta (la que abrió «Mi negocio»); nunca se borra ni cambia otra cuenta.
+  try {
+    const handle = localStorage.getItem("ism.current") || "";
+    const cur = handle ? (JSON.parse(localStorage.getItem("ism.accounts") || "{}") || {})[handle] : null;
+    if (cur?.token && (!state.account || state.account.handle !== handle)) {
+      let name = handle;
+      try {
+        const meta = JSON.parse(localStorage.getItem("ism.accountMeta") || "{}") || {};
+        name = meta?.[handle]?.providerName || (state.account?.handle === handle ? state.account.name : handle);
+      } catch {}
+      state.account = { handle, name, token: cur.token, providerId: cur.id || state.account?.providerId || "" };
+    }
+  } catch {}
+
   try {
     const draftRaw = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
     if (draftRaw && typeof draftRaw === "object") {
@@ -157,18 +182,29 @@ function saveLocalState() {
       slug: state.slug,
       published: state.published,
       publishedUrl: state.publishedUrl,
-      payoutSummary: state.payoutSummary,
+      payoutSummary: state.config.browser_demo
+        // Demo estática: en el borrador local solo sobrevive la cuenta ficticia fija;
+        // metadatos bancarios previos no se arrastran.
+        ? (isDemoPayoutSummary(state.payoutSummary) ? state.payoutSummary : null)
+        : state.payoutSummary,
     }));
   } catch (err) {
     if (err?.name === "QuotaExceededError") toast("El almacenamiento local está lleno. Quita alguna foto o descarga una copia HTML.");
   }
   try {
     const prev = JSON.parse(localStorage.getItem(STUDIO_STORE_KEY) || "{}") || {};
-    localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({
-      ...prev,
-      account: state.account || prev.account || null,
-      activeSiteId: state.siteId || prev.activeSiteId || null,
-    }));
+    // Nunca se pisa la cuenta guardada con la de otra sesión: sólo se escribe si
+    // es la misma cuenta o si no había ninguna (adopción, no reemplazo).
+    if (!prev.account?.token || prev.account.handle === state.account?.handle) {
+      localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({
+        ...prev,
+        account: state.account || prev.account || null,
+        activeSiteId: state.siteId || prev.activeSiteId || null,
+      }));
+    } else if (prev.activeSiteId !== state.siteId && state.siteId) {
+      // Cuenta distinta: sólo se registra su sitio activo, sin tocar la cuenta.
+      localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({ ...prev, activeSiteId: prev.activeSiteId || state.siteId }));
+    }
   } catch {}
 }
 
@@ -208,11 +244,17 @@ async function api(method, path, body, tokenOverride) {
 
 async function ensureServerAccount() {
   if (state.account?.token && state.account?.providerId) return state.account;
+  // Editar una tienda existente nunca crea cuentas nuevas: si no hay sesión,
+  // se pide abrir la edición desde «Mi negocio» (nadie hereda la tienda de nadie).
+  if (state.editMode) return state.account?.token ? state.account : null;
   if (!state.config.dev_signup) return null;
   const suffix = Math.random().toString(36).slice(2, 7);
+  // Contrato real de /v1/users: handle + display_name (opcional). El campo
+  // «name» nunca existió en el servidor y «name» de la respuesta tampoco:
+  // devolvemos display_name; se conserva la lectura tolerante por si acaso.
   const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, display_name: state.draft.name || "Mi Negocio" }, null);
   const prov = await api("POST", "/v1/providers", { display_name: state.draft.name || "Mi Negocio", kind: "HUMAN", capabilities: ["commerce"] }, u.token);
-  state.account = { handle: u.user.handle, name: u.user.display_name, token: u.token, providerId: prov.id };
+  state.account = { handle: u.user.handle, name: u.user.display_name || u.user.name, token: u.token, providerId: prov.id };
   saveLocalState();
   return state.account;
 }
@@ -302,6 +344,11 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     setSaveStatus("local", "Guardado aquí");
     return null;
   }
+  // Modo edición sin sitio explícito: nunca se inventa una segunda tienda.
+  if (state.editMode && !state.siteId) {
+    setSaveStatus("local", "Guardado aquí");
+    return null;
+  }
 
   setSaveStatus("saving", "Guardando…");
   try {
@@ -348,7 +395,11 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     }
 
     const products = buildServerProductsPayload();
-    if (products.length) {
+    // Guardián del catálogo: los productos (sus fotos y vídeos incluidos) sólo se
+    // reenvían si la persona los TOCÓ en esta sesión. Un cambio solo de Perfil
+    // nunca reescribe ni desactiva fichas editadas en otra pantalla.
+    const fp = productsSyncFingerprint(state.draft.products);
+    if (products.length && fp !== state.productsFingerprint) {
       const saved = await api("POST", `/v1/sites/${state.siteId}/products`, { products });
       // El servidor es la fuente de verdad del inventario (merchant_offers) y de los
       // metadatos existentes: refleja en el borrador lo que quedó guardado, sin
@@ -362,6 +413,9 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
         local.condition = sp.condition === "usado" ? "usado" : "nuevo";
         local.kind = normalizeOfferKind(sp.kind || local.kind);
       }
+      // Lo guardado ya es lo publicado: la huella se actualiza para que el silencio
+      // posterior (p. ej. sólo Perfil) no vuelva a mandar la lista completa.
+      state.productsFingerprint = productsSyncFingerprint(state.draft.products);
     }
 
     // Sync DocumentIR (single source of truth): cover image, button size tokens, promo eyebrow
@@ -398,6 +452,12 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       });
       if (hero && (changed("cover_url") || (docRes.migrated_on_read && visual.cover_url)) && (!visual.cover_url || /^(\/media\/|https:\/\/)/.test(visual.cover_url))) {
         docOps.push({ op: "node.set_asset", node_id: hero.id, url: visual.cover_url, role: "hero", alt: name });
+      }
+      // El logo recortado también vive en el documento: la vitrina /s/ compila el
+      // header desde header_main.props.logo_url (no desde el spec). Sin este op,
+      // el directorio Comprar muestra el recorte pero la vitrina conserva el original.
+      if (state.draft.logo_url && (state.draft.logo_url.startsWith("/media/") || state.draft.logo_url.startsWith("https://"))) {
+        docOps.push({ op: "node.set_asset", node_id: "header_main", url: state.draft.logo_url, role: "logo", alt: name });
       }
       if (hero && state.draft.promoBanner && state.draft.promoBanner.trim()) {
         docOps.push({ op: "node.set_text", node_id: "hero_main", field: "eyebrow", value: state.draft.promoBanner.trim().slice(0, 120) });
@@ -616,7 +676,30 @@ function loadSampleProductsForPreset() {
   toast("Se agregaron 3 productos de ejemplo. Tócalos para cambiarles el precio o nombre.");
 }
 
+// Cuenta ficticia única que la demo estática (GitHub Pages) reconoce como
+// configuración de cobro. Debe coincidir con DEMO_PAYOUT de scripts/pages_demo_shim.js;
+// holder y últimos 4 dígitos derivan de la CLABE sintética de facil_logic (FIXTURE_PAYOUT).
+// La demo nunca pide, envía ni guarda CLABE, titular ni ID bancario del visitante.
+const DEMO_PAYOUT = Object.freeze({
+  holder: FIXTURE_PAYOUT.holder,
+  clabeLast4: FIXTURE_PAYOUT.clabe.slice(-4),
+  peyAccountId: "fxba_demo_prueba_cuenta_01",
+});
+
+function isDemoPayoutSummary(summary) {
+  return Boolean(summary?.configured)
+    && summary.holder_name === DEMO_PAYOUT.holder
+    && summary.clabe_last4 === DEMO_PAYOUT.clabeLast4
+    && summary.pey_bank_account_id === DEMO_PAYOUT.peyAccountId;
+}
+
 async function syncPayoutAccountIfNeeded(acc, { strict = false } = {}) {
+  if (state.config.browser_demo) {
+    // Privacidad de la demo estática: ningún dato bancario del visitante saldrá de
+    // aquí. La cuenta de cobro solo se configura con saveDemoPayoutAccount(), que
+    // envía la cuenta ficticia fija etiquetada; esto no rompe el flujo de publicar.
+    return state.payoutSummary || null;
+  }
   const rawClabe = state.payoutInput?.clabe || "";
   const rawPeyId = (state.payoutInput?.peyAccountId || "").trim();
   if (!rawClabe.trim() && !rawPeyId) return state.payoutSummary;
@@ -638,6 +721,27 @@ async function syncPayoutAccountIfNeeded(acc, { strict = false } = {}) {
   state.payoutInput.peyAccountId = "";
   saveLocalState();
   return res;
+}
+
+async function saveDemoPayoutAccount() {
+  try {
+    const acc = await ensureServerAccount();
+    if (!acc) {
+      toast("Conecta tu cuenta primero para guardar la cuenta de prueba.");
+      return;
+    }
+    // Demo estática (privacidad): no se envía CLABE, titular ni ID bancario del
+    // visitante. El cuerpo solo marca la intención demo; el simulador responde
+    // siempre con la cuenta ficticia fija identificada, manteniendo el flujo.
+    const res = await api("POST", `/v1/providers/${acc.providerId}/payout-account`, { demo_fixture: true });
+    state.payoutSummary = isDemoPayoutSummary(res) ? res : null;
+    state.payoutInput = { clabe: "", peyAccountId: "", holderName: "" };
+    saveLocalState();
+    renderStep();
+    toast("Cuenta de prueba configurada (sin datos bancarios reales).");
+  } catch (err) {
+    toast(err?.message || "No se pudo guardar la cuenta de prueba.");
+  }
 }
 
 async function savePayoutAccountFromStep4() {
@@ -670,7 +774,9 @@ async function refreshPayoutAccountStatus() {
   if (!state.account?.providerId) return;
   try {
     const res = await api("POST", `/v1/providers/${state.account.providerId}/payout-account/refresh`, {});
-    state.payoutSummary = res;
+    // En la demo estática solo se acepta la cuenta ficticia fija; cualquier metadato
+    // previo que el simulador aún arrastrara se descarta y no llega al borrador local.
+    state.payoutSummary = state.config.browser_demo && !isDemoPayoutSummary(res) ? null : res;
     saveLocalState();
     renderStep();
     toast(state.config.payments_mode === "fixture"
@@ -887,221 +993,409 @@ function renderStep1() {
   );
 }
 
-function getDraftFrame(role) {
-  return clampPhotoFraming(state.draft.framing?.[role]);
-}
+/* ---------- Perfil: galería y encuadre (recorte real, sin controles técnicos) ----------
+ * Tocar la foto elige una nueva; luego se arrastra con el dedo o el mouse, se
+ * acerca con pellizco, rueda, botones +/− o teclado, y «Guardar recorte» guarda
+ * exactamente lo que se ve en el marco, sin deformar la foto.
+ * ---------------------------------------------------------------------------------- */
 
-function applyFrameToImage(img, role) {
-  if (!img) return;
-  const f = getDraftFrame(role);
-  img.style.objectPosition = `${f.x}% ${f.y}%`;
-  img.style.transform = `scale(${f.zoom})`;
-  img.style.transformOrigin = `${f.x}% ${f.y}%`;
-}
+const PROFILE_PHOTO_META = {
+  logo: { title: "Foto de perfil", help: "Se ve junto al nombre de tu tienda.", uploadRole: "logo", square: true, alt: "Foto de perfil de tu tienda", short: "Perfil" },
+  cover: { title: "Foto de portada", help: "Aparece al abrir tu tienda.", uploadRole: "hero", square: false, alt: "Foto de portada de tu tienda", short: "Portada" },
+};
 
-function setDraftFrame(role, patch, { rerender = false } = {}) {
-  const next = clampPhotoFraming({ ...getDraftFrame(role), ...patch });
-  state.draft.framing = { ...(state.draft.framing || {}), [role]: next };
-  const img = $(`[data-frame-img="${role}"]`);
-  applyFrameToImage(img, role);
-  for (const [axis, value] of [["zoom", next.zoom], ["x", next.x], ["y", next.y]]) {
-    const input = $(`#frame-${axis}-${role}`);
-    if (input) input.value = String(value);
-  }
-  if (rerender) renderStep();
-  else {
-    saveLocalState();
-    schedulePreview();
-  }
-}
+const CROP_PAN_STEP = 12; // px por bloqueo de teclado; con Shift, el triple
+let cropResizeFallbackBound = false; // fallback window-resize para navegadores sin ResizeObserver
 
-function wireFrameDrag(stage, role) {
-  if (!stage) return;
-  let dragging = false;
-  let startX = 0;
-  let startY = 0;
-  let originX = 50;
-  let originY = 50;
-  stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, input, a")) return;
-    dragging = true;
-    stage.setPointerCapture?.(e.pointerId);
-    startX = e.clientX;
-    startY = e.clientY;
-    const f = getDraftFrame(role);
-    originX = f.x;
-    originY = f.y;
-    stage.classList.add("dragging");
+/** Lee un archivo o blob como data: URL. La CSP del sitio es
+ *  img-src 'self' data: https:, así que data: carga y blob: no. */
+function readFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
   });
-  const move = (e) => {
-    if (!dragging) return;
-    const rect = stage.getBoundingClientRect();
-    const dx = ((e.clientX - startX) / Math.max(1, rect.width)) * 100;
-    const dy = ((e.clientY - startY) / Math.max(1, rect.height)) * 100;
-    setDraftFrame(role, { x: originX - dx, y: originY - dy });
-  };
-  stage.addEventListener("pointermove", move);
-  const stop = () => { dragging = false; stage.classList.remove("dragging"); };
-  stage.addEventListener("pointerup", stop);
-  stage.addEventListener("pointercancel", stop);
+}
+
+/** Decodifica una imagen ya en data: URL (misma CSP, lienzo limpio al recortar). */
+function decodeDataUrlForCrop(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ src, w: img.naturalWidth || 0, h: img.naturalHeight || 0 });
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Trae el JPG que el servidor convirtió (HEIC) o la foto ya guardada, lo pasa
+ *  a data: y lo decodifica: el lienzo del recorte nunca queda contaminado. */
+async function decodeUrlForCrop(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) {
+      const dataUrl = await readFileAsDataUrl(await res.blob());
+      if (dataUrl) return decodeDataUrlForCrop(dataUrl);
+    }
+  } catch {}
+  return decodeDataUrlForCrop(url); // último recurso: URL directa ('self' y https: sí cargan)
+}
+
+/**
+ * Prepara la foto elegida para encuadrarla. NUNCA se aplica automáticamente al
+ * fallar: si el navegador no la decodifica (HEIC sin códec), sube el original al
+ * servidor y se encuadra el JPG convertido; si tampoco, se avisa y el borrador
+ * queda intacto.
+ */
+async function preparePhotoForCrop(role, file) {
+  const localData = await readFileAsDataUrl(file);
+  const local = localData ? await decodeDataUrlForCrop(localData) : null;
+  if (local?.w) return local;
+  const converted = await handleImageFile(file, PROFILE_PHOTO_META[role].uploadRole);
+  if (!converted) return null;
+  const remote = await decodeUrlForCrop(converted);
+  return remote?.w ? remote : null;
+}
+
+function openProfileCrop(role, decoded) {
+  state.profileCrop = { role, src: decoded.src, w: decoded.w, h: decoded.h, zoom: 1, tx: 0, ty: 0, saving: false };
+  renderStep();
+  requestAnimationFrame(() => $("#crop-stage")?.focus({ preventScroll: true }));
+}
+
+/** Reencuadra la foto ya guardada, sin volver a elegirla del dispositivo. */
+async function reframeExistingPhoto(role) {
+  if (state.profileCrop) return;
+  const url = role === "logo" ? state.draft.logo_url : state.draft.cover_url;
+  if (!url) return;
+  const decoded = await decodeUrlForCrop(url);
+  if (!decoded?.w) {
+    toast("No pudimos abrir la foto para reencuadrarla.");
+    return;
+  }
+  openProfileCrop(role, decoded);
+}
+
+/** Pinta en pantalla el encuadre actual: lo que se ve es el recorte que se guarda. */
+function applyCropToStage() {
+  const crop = state.profileCrop;
+  const stage = $("#crop-stage");
+  const img = $("#crop-img");
+  if (!crop || !stage || !img) return;
+  const rect = stage.getBoundingClientRect();
+  const m = cropDisplayMetrics({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
+  img.style.width = `${m.dispW}px`;
+  img.style.height = `${m.dispH}px`;
+  img.style.left = `${m.left}px`;
+  img.style.top = `${m.top}px`;
+}
+
+/** Acercar / alejar conservando el punto de la foto que está en el centro del marco. */
+function cropStepZoom(factor) {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  const rect = $("#crop-stage")?.getBoundingClientRect();
+  const next = cropZoomAbout({
+    frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
+    zoom: crop.zoom, tx: crop.tx, ty: crop.ty,
+  }, crop.zoom * factor);
+  Object.assign(crop, next);
+  applyCropToStage();
+}
+
+/** Arrastre con dedo, mouse o flechas; nunca se desnuda el marco. */
+function cropPanBy(dx, dy) {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  const rect = $("#crop-stage")?.getBoundingClientRect();
+  const p = clampCropPan({
+    frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
+    zoom: crop.zoom, tx: crop.tx + dx, ty: crop.ty + dy,
+  });
+  crop.tx = p.tx;
+  crop.ty = p.ty;
+  applyCropToStage();
+}
+
+function resetProfileCrop() {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  crop.zoom = 1;
+  crop.tx = 0;
+  crop.ty = 0;
+  applyCropToStage();
+}
+
+function cancelProfileCrop() {
+  const crop = state.profileCrop;
+  if (typeof crop?.src === "string" && crop.src.startsWith("blob:")) URL.revokeObjectURL(crop.src);
+  state.profileCrop = null;
+  renderStep();
+}
+
+/** Guarda el recorte visible: recorta los píxeles reales y lo sube como foto final. */
+async function saveProfileCrop() {
+  const crop = state.profileCrop;
+  if (!crop || crop.saving) return;
+  const stage = $("#crop-stage");
+  const img = $("#crop-img");
+  const rect = stage?.getBoundingClientRect();
+  if (!stage || !img || !rect?.width) { cancelProfileCrop(); return; }
+  const src = cropSourceRect({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
+  const outW = Math.max(1, Math.min(1600, Math.round(src.w)));
+  const outH = Math.max(1, Math.round(outW * (rect.height / rect.width)));
+  crop.saving = true;
+  const saveBtn = $("#crop-save-btn");
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Guardando recorte…"; }
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    canvas.getContext("2d")?.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, outW, outH);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    if (!blob) throw new Error("recorte vacío");
+    const file = new File([blob], "recorte.jpg", { type: "image/jpeg" });
+    const uploaded = await handleImageFile(file, PROFILE_PHOTO_META[crop.role].uploadRole);
+    if (!uploaded) throw new Error("no se pudo subir el recorte");
+    pushUndoSnapshot();
+    if (crop.role === "logo") state.draft.logo_url = uploaded;
+    else state.draft.cover_url = uploaded;
+    state.draft.framing = { ...(state.draft.framing || {}), [crop.role]: defaultPhotoFraming() };
+    if (typeof crop.src === "string" && crop.src.startsWith("blob:")) URL.revokeObjectURL(crop.src);
+    state.profileCrop = null;
+    scheduleServerSync();
+    renderStep();
+    toast(crop.role === "logo" ? "Foto de perfil actualizada" : "Foto de portada actualizada");
+  } catch {
+    crop.saving = false;
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Guardar recorte"; }
+    toast("No se pudo guardar el recorte. Inténtalo de nuevo.");
+  }
 }
 
 function renderPhotoGuideCard() {
   if (!state.photoGuideOpen) return null;
-  return h("section", { class: "photo-guide", role: "dialog", "aria-modal": "true", "aria-labelledby": "photo-guide-title" },
+  return h("section", { class: "photo-guide", role: "dialog", "aria-labelledby": "photo-guide-title" },
     h("div", { class: "photo-guide-head" },
-      h("h2", { id: "photo-guide-title" }, "Guía para fotos"),
+      h("h2", { id: "photo-guide-title" }, "Guía para tus fotos"),
       h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.photoGuideOpen = false; renderStep(); } }, "Cerrar"),
     ),
-    h("p", {}, "Formatos: JPG, PNG, WebP y HEIC/HEIF (se convierten a un formato web). Límite: 5 MB por foto."),
+    h("p", {}, "Formatos: JPG, PNG, WebP y HEIC (se convierte automáticamente). Máximo 5 MB por foto."),
     h("ul", {},
-      h("li", {}, "Portada: 1600 × 900 (horizontal). Perfil: 512 × 512 (cuadrada). Producto: 1200 × 1200."),
-      h("li", {}, "Usa luz natural, fondo limpio y enfoca el centro de la imagen."),
-      h("li", {}, "Deja margen alrededor de lo importante: así el encuadre y el zoom quedan bien en celular y computadora."),
-      h("li", {}, "La foto de perfil es el logo o retrato del negocio. La portada es tu local o el producto estrella."),
+      h("li", {}, "Foto de perfil: tu logo o el rostro del negocio; se ve junto al nombre."),
+      h("li", {}, "Portada: tu local o tu producto estrella; es lo primero que ven al abrir tu tienda."),
+      h("li", {}, "Usa luz natural y un fondo limpio; deja aire alrededor de lo importante."),
+      h("li", {}, "El encuadre lo ajustas tú: arrastra la foto hasta que se vea como quieras y guarda el recorte."),
     ),
   );
 }
 
-function renderPhotoFrameCard({ role, title, help, url, roleForUpload, square }) {
-  const frame = getDraftFrame(role);
+/** Tarjeta de la galería: tocar la foto (o el botón) elige una nueva y abre el encuadre. */
+/** Botón-foto compacto con acción de cámara: tocar elige archivo y abre el encuadre. */
+function profilePhotoPickControl(role) {
+  const meta = PROFILE_PHOTO_META[role];
+  const url = role === "logo" ? state.draft.logo_url : state.draft.cover_url;
   const input = h("input", {
     type: "file",
     accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
     hidden: true,
     onchange: async (e) => {
       const f = e.target.files?.[0];
+      e.target.value = "";
       if (!f) return;
-      pushUndoSnapshot();
-      const uploaded = await handleImageFile(f, roleForUpload);
-      if (uploaded) {
-        if (role === "logo") state.draft.logo_url = uploaded;
-        else state.draft.cover_url = uploaded;
-        state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
-        scheduleServerSync();
-        renderStep();
-        toast(role === "logo" ? "Foto de perfil guardada" : "Foto de portada guardada");
+      if (f.size > 5 * 1024 * 1024) { toast("La foto es muy pesada (máximo 5 MB)."); return; }
+      const decoded = await preparePhotoForCrop(role, f);
+      if (!decoded?.w) {
+        // Nunca se aplica la foto completa a ciegas: sin encuadre no hay cambio.
+        toast("No pudimos abrir esa foto para encuadrarla. Prueba con un JPG o PNG.");
+        return;
       }
+      openProfileCrop(role, decoded);
     },
   });
-  const img = url
-    ? h("img", { src: url, alt: `${title} de tu tienda`, "data-frame-img": role, draggable: "false" })
-    : null;
-  if (img) applyFrameToImage(img, role);
-  const stage = h("div", {
-    class: `photo-frame ${role}${url ? " has-image" : ""}${square ? " square" : ""}`,
-    "data-frame-stage": role,
-  }, img || h("span", { class: "photo-empty" }, square ? "Aún no hay foto de perfil" : "Aún no hay foto de portada"));
-  wireFrameDrag(stage, role);
+  const btn = h("button", {
+    type: "button",
+    class: `profile-photo ${role}${url ? " has-image" : ""}`,
+    "aria-label": `${meta.title}: ${url ? "tocar para cambiarla y encuadrarla" : "tocar para elegir una foto"}`,
+    onclick: () => input.click(),
+  },
+    url
+      ? h("img", { src: url, alt: meta.alt, draggable: "false" })
+      : h("span", { class: "profile-photo-empty" }, meta.short),
+    h("span", { class: "camera-chip", "aria-hidden": "true" }, "＋"),
+  );
+  return { btn, input };
+}
 
-  return h("div", { class: "upload-card photo-card" },
-    h("div", { class: "photo-card-head" },
-      h("strong", {}, title),
-      h("span", { class: "field-help" }, help),
-    ),
-    stage,
-    input,
-    h("div", { class: "upload-actions" },
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => input.click() }, url ? "Cambiar foto" : "Subir foto"),
-      url ? h("button", {
-        type: "button",
-        class: "btn-danger btn-sm",
-        onclick: () => {
-          pushUndoSnapshot();
-          if (role === "logo") state.draft.logo_url = "";
-          else state.draft.cover_url = "";
-          state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
-          scheduleServerSync();
-          renderStep();
-        },
-      }, "Quitar") : null,
-    ),
-    url ? h("div", { class: "frame-controls" },
-      h("label", { for: `frame-zoom-${role}` }, "Zoom"),
-      h("input", { id: `frame-zoom-${role}`, type: "range", min: "1", max: "2.5", step: "0.05", value: String(frame.zoom), oninput: (e) => setDraftFrame(role, { zoom: e.target.value }) }),
-      h("label", { for: `frame-x-${role}` }, "Mover a los lados"),
-      h("input", { id: `frame-x-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.x), oninput: (e) => setDraftFrame(role, { x: e.target.value }) }),
-      h("label", { for: `frame-y-${role}` }, "Mover arriba / abajo"),
-      h("input", { id: `frame-y-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.y), oninput: (e) => setDraftFrame(role, { y: e.target.value }) }),
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => setDraftFrame(role, defaultPhotoFraming(), { rerender: true }) }, "Restablecer encuadre"),
-    ) : null,
+/** Portada horizontal y foto de perfil en una sola composición compacta. */
+function renderProfileHeroComposition() {
+  const cover = profilePhotoPickControl("cover");
+  const logo = profilePhotoPickControl("logo");
+  return h("div", { class: "profile-hero" },
+    cover.btn, cover.input,
+    logo.btn, logo.input,
   );
 }
 
-function renderEditPhotos() {
-  return h("div", { class: "step-container edit-panel" },
-    h("div", { class: "step-head" },
-      h("h1", { tabindex: "-1" }, "Fotos de tu tienda"),
-      h("p", {}, "Perfil y portada son independientes. Sube una foto y ajusta el encuadre: acerca, aleja y mueve la imagen hasta que se vea bien en celular."),
+/** Encuadre en pantalla: dedo/mouse, pellizco, rueda, +/− y teclado, todo accesible. */
+function renderCropEditor() {
+  const crop = state.profileCrop;
+  const meta = PROFILE_PHOTO_META[crop.role];
+  const stage = h("div", {
+    id: "crop-stage",
+    class: `crop-stage${meta.square ? " square" : ""}`,
+    role: "application",
+    tabindex: "0",
+    "aria-label": `Encuadre de tu ${meta.title.toLowerCase()}: arrastra con el dedo o el mouse; acerca con dos dedos, la rueda o los botones más y menos.`,
+  },
+    h("img", { id: "crop-img", src: crop.src, alt: meta.alt, draggable: "false" }),
+  );
+
+  // Arrastre con un dedo / mouse y pellizco con dos (Pointer Events cubre ambos).
+  const pointers = new Map();
+  let pinchDist = 0;
+  stage.addEventListener("pointerdown", (e) => {
+    stage.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    }
+    e.preventDefault();
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      cropPanBy(e.clientX - prev.x, e.clientY - prev.y);
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || pinchDist || 1;
+      if (pinchDist > 0) cropStepZoom(dist / pinchDist);
+      pinchDist = dist;
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
+  };
+  stage.addEventListener("pointerup", endPointer);
+  stage.addEventListener("pointercancel", endPointer);
+
+  // Rueda del mouse o trackpad: acercar y alejar.
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    cropStepZoom(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+  }, { passive: false });
+
+  // Teclado: flechas mueven, +/− acercan, 0 restablece, Esc cancela.
+  stage.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? CROP_PAN_STEP * 3 : CROP_PAN_STEP;
+    if (e.key === "ArrowLeft") { cropPanBy(step, 0); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { cropPanBy(-step, 0); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { cropPanBy(0, step); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { cropPanBy(0, -step); e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") { cropStepZoom(1.2); e.preventDefault(); }
+    else if (e.key === "-" || e.key === "_") { cropStepZoom(1 / 1.2); e.preventDefault(); }
+    else if (e.key === "0") { resetProfileCrop(); e.preventDefault(); }
+    else if (e.key === "Escape") { cancelProfileCrop(); e.preventDefault(); }
+  });
+
+  // Al girar el móvil o redimensionar la ventana el marco se recalcula solo:
+  // el encuadre visible vuelve a corresponderse con el recorte que se guardará.
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => requestAnimationFrame(applyCropToStage)).observe(stage);
+  } else if (!cropResizeFallbackBound) {
+    cropResizeFallbackBound = true;
+    window.addEventListener("resize", () => { if (state.profileCrop) requestAnimationFrame(applyCropToStage); });
+  }
+
+  requestAnimationFrame(applyCropToStage);
+
+  return h("div", { class: "upload-card photo-card crop-card" },
+    // Solo el título se ve. El «cómo» (arrastra, pellizca, rueda, flechas) vive
+    // en el aria-label del marco y en este párrafo sr-only: cero texto visual.
+    h("strong", { class: "crop-title" }, `Encuadra tu ${meta.title.toLowerCase()}`),
+    h("p", { class: "sr-only" }, "Arrastra la foto para moverla; pellizca con dos dedos o usa la rueda para acercar. Con teclado: flechas mueven, + y − acercan, 0 restablece, Esc cancela."),
+    stage,
+    h("div", { class: "crop-controls" },
+      h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Alejar la foto", onclick: () => cropStepZoom(1 / 1.25) }, "−"),
+      h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Acercar la foto", onclick: () => cropStepZoom(1.25) }, "+"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: resetProfileCrop }, "Restablecer"),
     ),
-    h("div", { class: "edit-toolbar" },
+    h("div", { class: "upload-actions crop-actions" },
+      h("button", { type: "button", class: "btn-secondary", onclick: cancelProfileCrop }, "Cancelar"),
+      h("button", { type: "button", class: "btn-primary", id: "crop-save-btn", onclick: saveProfileCrop }, "Guardar recorte"),
+    ),
+  );
+}
+
+function profileField(label, id, value, { oninput, placeholder = "", maxlength, inputmode, textarea = false } = {}) {
+  if (textarea) {
+    return h("div", { class: "field" },
+      h("label", { for: id }, label),
+      h("textarea", { id, class: "textarea", maxlength, placeholder, oninput }, value || ""),
+    );
+  }
+  return h("div", { class: "field" },
+    h("label", { for: id }, label),
+    h("input", { id, class: "input", maxlength, inputmode, placeholder, value: value || "", oninput }),
+  );
+}
+
+/** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
+function renderEditProfile() {
+  const d = state.draft;
+  const bind = (setter) => (e) => { setter(e.target.value); scheduleServerSync(); };
+  if (state.profileCrop) {
+    return h("div", { class: "step-container edit-panel" }, renderCropEditor());
+  }
+  const removePhoto = (role) => () => {
+    pushUndoSnapshot();
+    if (role === "logo") d.logo_url = "";
+    else d.cover_url = "";
+    d.framing = { ...(d.framing || {}), [role]: defaultPhotoFraming() };
+    scheduleServerSync();
+    renderStep();
+  };
+  return h("div", { class: "step-container edit-panel" },
+    // Sin rótulo repetido: la pestaña ya dice «Perfil»; el h1 queda para lectores de pantalla.
+    h("h1", { class: "sr-only", tabindex: "-1" }, "Perfil"),
+    renderProfileHeroComposition(),
+    h("div", { class: "edit-toolbar profile-photo-tools" },
+      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("cover") }, "Reencuadrar portada") : null,
+      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("logo") }, "Reencuadrar foto") : null,
+      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("cover") }, "Quitar portada") : null,
+      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("logo") }, "Quitar foto") : null,
       h("button", {
         type: "button",
-        class: "btn-secondary",
+        class: "text-action",
         "aria-expanded": state.photoGuideOpen ? "true" : "false",
         onclick: () => { state.photoGuideOpen = !state.photoGuideOpen; renderStep(); },
-      }, state.photoGuideOpen ? "Ocultar guía para fotos" : "Guía para fotos"),
+      }, state.photoGuideOpen ? "Ocultar guía" : "Guía para fotos"),
     ),
     renderPhotoGuideCard(),
-    h("div", { class: "upload-row photo-row" },
-      renderPhotoFrameCard({
-        role: "logo",
-        title: "Foto de perfil",
-        help: "512 × 512 · logo o retrato del negocio",
-        url: state.draft.logo_url,
-        roleForUpload: "logo",
-        square: true,
-      }),
-      renderPhotoFrameCard({
-        role: "cover",
-        title: "Foto de portada",
-        help: "1600 × 900 · tu local o producto estrella",
-        url: state.draft.cover_url,
-        roleForUpload: "hero",
-        square: false,
-      }),
+    h("div", { class: "profile-fields" },
+      profileField("Nombre de tu tienda", "pf-name", d.name, { maxlength: 80, oninput: bind((v) => { d.name = v; }) }),
+      profileField("Descripción corta", "pf-tagline", d.tagline, { maxlength: 140, placeholder: "La frase principal de tu tienda", oninput: bind((v) => { d.tagline = v; }) }),
+      profileField("Sobre tu negocio", "pf-about", d.about, { maxlength: 800, textarea: true, placeholder: "Cuenta qué vendes o qué hace especial a tu negocio", oninput: bind((v) => { d.about = v; }) }),
+      profileField("Aviso o promoción breve", "pf-promo", d.promoBanner, { maxlength: 120, placeholder: "p. ej. Hoy: 2×1 en cafés de olla", oninput: bind((v) => { d.promoBanner = v; }) }),
+      h("div", { class: "form-two" },
+        profileField("WhatsApp", "pf-whatsapp", d.contact.whatsapp, { maxlength: 20, inputmode: "tel", placeholder: "10 dígitos", oninput: bind((v) => { d.contact.whatsapp = v; }) }),
+        profileField("Correo (opcional)", "pf-email", d.contact.email, { maxlength: 80, inputmode: "email", oninput: bind((v) => { d.contact.email = v; }) }),
+      ),
+      h("div", { class: "form-two" },
+        profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
+        profileField("Horario (opcional)", "pf-hours", d.contact.hours, { maxlength: 80, placeholder: "Lun a Sáb, 9 am a 7 pm", oninput: bind((v) => { d.contact.hours = v; }) }),
+      ),
     ),
-    h("p", { class: "field-help" }, "JPG, PNG, WebP y HEIC/HEIF. Tamaño máximo: 5 MB. El encuadre se guarda con tu borrador."),
   );
 }
 
 
 function renderStep2() {
   const d = state.draft;
-  const logoInput = h("input", {
-    type: "file",
-    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
-    hidden: true,
-    onchange: async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      pushUndoSnapshot();
-      const url = await handleImageFile(f, "logo");
-      if (url) {
-        state.draft.logo_url = url;
-        scheduleServerSync();
-        renderStep();
-        toast("Logo guardado");
-      }
-    },
-  });
-  const coverInput = h("input", {
-    type: "file",
-    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
-    hidden: true,
-    onchange: async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      pushUndoSnapshot();
-      const url = await handleImageFile(f, "hero");
-      if (url) {
-        state.draft.cover_url = url;
-        scheduleServerSync();
-        renderStep();
-        toast("Foto de portada guardada");
-      }
-    },
-  });
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
@@ -1200,26 +1494,9 @@ function renderStep2() {
 
     h("div", { class: "field" },
       h("label", {}, "Tus fotos (opcional)"),
-      h("div", { class: "upload-row" },
-        h("div", { class: "upload-card" },
-          h("strong", {}, "Foto o logo del negocio"),
-          d.logo_url ? h("img", { class: "upload-thumb", src: d.logo_url, alt: "Logo del negocio" }) : h("span", { class: "field-help" }, "Se muestra arriba junto al nombre."),
-          logoInput,
-          h("div", { class: "upload-actions" },
-            h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => logoInput.click() }, d.logo_url ? "Cambiar logo" : "Subir logo"),
-            d.logo_url ? h("button", { type: "button", class: "btn-danger btn-sm", onclick: () => { pushUndoSnapshot(); state.draft.logo_url = ""; scheduleServerSync(); renderStep(); } }, "Quitar") : null,
-          ),
-        ),
-        h("div", { class: "upload-card" },
-          h("strong", {}, "Foto principal de portada"),
-          d.cover_url ? h("img", { class: "upload-thumb", src: d.cover_url, alt: "Foto de portada" }) : h("span", { class: "field-help" }, "Una foto de tu local o tu producto estrella."),
-          coverInput,
-          h("div", { class: "upload-actions" },
-            h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => coverInput.click() }, d.cover_url ? "Cambiar foto" : "Subir foto"),
-            d.cover_url ? h("button", { type: "button", class: "btn-danger btn-sm", onclick: () => { pushUndoSnapshot(); state.draft.cover_url = ""; scheduleServerSync(); renderStep(); } }, "Quitar") : null,
-          ),
-        ),
-      ),
+      state.profileCrop
+        ? renderCropEditor()
+        : renderProfileHeroComposition(),
     ),
   );
 }
@@ -1762,7 +2039,36 @@ function renderEditProducts() {
   );
 }
 
+function renderDemoPayoutCard() {
+  const configured = Boolean(state.payoutSummary?.configured);
+  return h("div", { class: "card-box", id: "payout-account-box" },
+    h("h2", {}, "Cobro de prueba (demo)"),
+    h("p", { class: "field-help" }, "Esta demo estática no acepta datos bancarios reales: no pedimos CLABE, titular ni cuentas Pey. Todos los cobros son simulados."),
+    h("div", { class: "published-box" },
+      h("strong", {}, configured ? "Cuenta de prueba configurada" : "Cuenta de prueba fija"),
+      h("p", { class: "field-help" }, `Titular: ${DEMO_PAYOUT.holder} · CLABE sintética ••••${DEMO_PAYOUT.clabeLast4} · ID Pey ${DEMO_PAYOUT.peyAccountId}`),
+      h("p", { class: "field-help" }, configured
+        ? "Activa en modo prueba en este navegador; sin dinero real."
+        : "Presiona «Guardar cuenta de prueba» para activarla en este navegador."),
+    ),
+    h("div", { class: "upload-actions" },
+      h("button", { type: "button", class: "btn-primary", id: "save-payout-btn", onclick: saveDemoPayoutAccount }, configured ? "Actualizar cuenta de prueba" : "Guardar cuenta de prueba"),
+    ),
+    h("p", { class: "field-help" }, "Ningún dato bancario del visitante se captura, se guarda ni se envía en esta demo."),
+  );
+}
+
 function renderEditPayment() {
+  if (state.config.browser_demo) {
+    // Demo estática: sin campos de CLABE/titular/Pey; solo la cuenta ficticia fija.
+    return h("div", { class: "step-container edit-panel" },
+      h("div", { class: "step-head" },
+        h("h1", { tabindex: "-1" }, "Cobro"),
+        h("p", {}, "Configura la cuenta destino de CoDi vía Pey. ISyMarket no retiene tu dinero y no realiza cargos desde esta pantalla."),
+      ),
+      renderDemoPayoutCard(),
+    );
+  }
   const fixture = state.config.payments_mode === "fixture";
   const summary = state.payoutSummary;
   if (fixture && !state.fixturePayoutPrefilled) {
@@ -1957,6 +2263,7 @@ function renderStep4() {
     ),
 
     (() => {
+      if (state.config.browser_demo) return renderDemoPayoutCard();
       const clabeStatus = validateClabe(state.payoutInput.clabe);
       const hintText = !clabeStatus.empty
         ? (clabeStatus.valid ? `CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
@@ -2113,9 +2420,10 @@ function renderStep() {
       ? renderEditProducts()
       : state.editSection === "cobro"
         ? renderEditPayment()
-        : renderEditPhotos();
+        : renderEditProfile();
     container.replaceChildren(view);
     lastRenderedStep = state.editSection;
+    if (state.profileCrop) requestAnimationFrame(applyCropToStage);
     const heading = container.querySelector("h1");
     if (heading) requestAnimationFrame(() => heading.focus({ preventScroll: true }));
     return;
@@ -2126,6 +2434,7 @@ function renderStep() {
   else if (state.step === 3) view = renderStep3();
   else view = renderStep4();
   container.replaceChildren(view);
+  if (state.profileCrop) requestAnimationFrame(applyCropToStage);
   const stepChanged = lastRenderedStep !== null && lastRenderedStep !== state.step;
   lastRenderedStep = state.step;
   const heading = container.querySelector("h1");
@@ -2138,6 +2447,8 @@ function renderChrome() {
   const fill = $("#progress-fill");
   const nav = $("#step-nav");
   const publishEdits = $("#edit-publish-btn");
+  // El modo edición tiene su propio cromo compacto (CSS body.edit-mode).
+  document.body.classList.toggle("edit-mode", state.editMode);
   if (publishEdits) {
     publishEdits.hidden = !state.editMode;
     publishEdits.disabled = state.publishing;
@@ -2146,12 +2457,15 @@ function renderChrome() {
 
   if (state.editMode) {
     const sections = [
-      { id: "fotos", label: "Fotos" },
+      { id: "perfil", label: "Perfil" },
       { id: "productos", label: "Productos" },
       { id: "cobro", label: "Cobro" },
     ];
-    if (counter) counter.textContent = "Editando tu tienda";
-    if (announcer) announcer.textContent = "Editor de tu tienda: Fotos, Productos y Cobro";
+    if (counter) {
+      counter.textContent = "Editar tienda";
+      counter.dataset.edit = "1";
+    }
+    if (announcer) announcer.textContent = "Editar tienda: Perfil, Productos y Cobro";
     if (fill) fill.style.width = "100%";
     if (nav) {
       nav.replaceChildren(...sections.map((s) => h("button", {
@@ -2170,7 +2484,10 @@ function renderChrome() {
     const guideBtn = $("#guide-toggle-btn");
     if (guideBtn) guideBtn.hidden = true;
   } else {
-    if (counter) counter.textContent = `Paso ${state.step} de 4`;
+    if (counter) {
+      counter.textContent = `Paso ${state.step} de 4`;
+      counter.dataset.edit = "";
+    }
     if (announcer) announcer.textContent = `Paso ${state.step} de 4`;
     if (fill) fill.style.width = `${state.step * 25}%`;
 
@@ -2551,6 +2868,9 @@ async function hydrateExistingSite(siteId) {
       const hero = doc?.document?.root?.children?.find(n => n.id === "hero_main");
       cover = hero?.props?.image_url || "";
     }
+    // La dirección se guarda junto con el horario («calle · horario»): se separa
+    // sin corromper jamás una dirección que traiga «·» adentro.
+    const { address, hours } = splitContactAddress(sp.contact?.address || "");
     state.draft = {
       ...state.draft,
       name: sp.name || state.draft.name,
@@ -2561,10 +2881,12 @@ async function hydrateExistingSite(siteId) {
       logo_url: sp.logo_url || state.draft.logo_url,
       cover_art: sp.cover_art || "",
       cover_url: cover,
+      // El recorte vive en la propia foto guardada (portada = asset hero del documento).
+      framing: { logo: defaultPhotoFraming(), cover: defaultPhotoFraming() },
       contact: {
         whatsapp: sp.contact?.whatsapp || "",
-        address: sp.contact?.address || "",
-        hours: "",
+        address,
+        hours,
         email: sp.contact?.email || "",
       },
       faq: Array.isArray(sp.faq) ? sp.faq : [],
@@ -2581,9 +2903,18 @@ async function hydrateExistingSite(siteId) {
         };
       }) : [],
     };
+    // Portada y promoción publicadas viven en el documento (hero_main), no en el spec.
+    const doc = await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
+    const hero = profileHeroFromDocument(doc);
+    if (hero.coverUrl) state.draft.cover_url = hero.coverUrl;
+    if (hero.promo) state.draft.promoBanner = hero.promo;
+    // Catálogo del servidor = línea base: si Perfil no toca las fichas, no se reenvían.
+    state.productsFingerprint = productsSyncFingerprint(state.draft.products);
     if (state.account?.providerId) {
       const pa = await api("GET", `/v1/providers/${state.account.providerId}/payout-account`).catch(() => null);
-      if (pa?.configured) state.payoutSummary = pa;
+      // En la demo estática solo se acepta la cuenta ficticia fija; cualquier otra
+      // respuesta (metadatos previos arrastrados) se descarta.
+      if (pa?.configured && (!state.config.browser_demo || isDemoPayoutSummary(pa))) state.payoutSummary = pa;
     }
     saveLocalState();
   } catch {}
@@ -2609,8 +2940,29 @@ async function boot() {
   const paramSite = params.get("site");
   if (paramSite) state.siteId = paramSite;
   state.editMode = params.get("editar") === "1";
-  const paramSection = params.get("seccion");
-  if (["fotos", "productos", "cobro"].includes(String(paramSection))) state.editSection = String(paramSection);
+  if (state.editMode) {
+    const navigation = $("#edit-navigation");
+    const backLink = $("#edit-back");
+    if (navigation) navigation.hidden = false;
+    if (backLink && paramSite && params.get("desde") === "codia") {
+      const returnUrl = new URL("./descubre", import.meta.url);
+      returnUrl.searchParams.set("tienda", paramSite);
+      backLink.href = returnUrl;
+    } else if (backLink && params.get("desde") === "negocio") {
+      // Desde «Mi negocio» (la app): se vuelve al panel de la app, nunca a descubre.
+      backLink.href = new URL("./", import.meta.url).pathname;
+    } else if (backLink) {
+      backLink.addEventListener("click", (event) => {
+        if (!document.referrer || new URL(document.referrer).origin !== location.origin) return;
+        event.preventDefault();
+        history.back();
+      });
+    }
+  }
+  const paramSection = String(params.get("seccion") || "");
+  // Compat: los enlaces existentes (app.js, CoDIA) todavía traen «fotos».
+  if (paramSection === "fotos") state.editSection = "perfil";
+  else if (["perfil", "productos", "cobro"].includes(paramSection)) state.editSection = paramSection;
   if (state.editMode) state.guideOpen = false;
 
   // Getting started overlay: open by default for brand-new users unless dismissed or ?autostart=1 / ?guia=0
@@ -2629,15 +2981,34 @@ async function boot() {
     state.config = await api("GET", "/v1/config", undefined, null);
   } catch {}
 
+  // Privacidad de la demo estática: descarta metadatos bancarios previos (titular,
+  // terminación CLABE, ID Pey) que el borrador local haya arrastrado de versiones
+  // anteriores y reescribe ya el borrador limpio. Cuentas, tiendas y pedidos se
+  // conservan; el simulador guarda lo suyo en su propia clave de localStorage.
+  if (state.config.browser_demo && state.payoutSummary && !isDemoPayoutSummary(state.payoutSummary)) {
+    state.payoutSummary = null;
+    state.payoutInput = { clabe: "", peyAccountId: "", holderName: "" };
+    saveLocalState();
+  }
+
   // Pages storefronts are backed by this browser's local demo data, so rebuild
   // any saved URL using the shim route rather than the production /s/ route.
   if (state.config.browser_demo && state.published && state.slug) {
     state.publishedUrl = publishedStoreUrl(state.slug);
   }
 
+  // Modo edición sin ?site=: con la sesión de /entrar se adopta el sitio de ESA
+  // cuenta si tiene exactamente uno. Con varios sitios no se adivina (jamás se
+  // mezclan dos tiendas): se entra desde la tienda correcta («Mi negocio»).
+  if (state.editMode && !state.siteId && state.account?.token) {
+    try {
+      const mine = await api("GET", "/v1/sites");
+      if (Array.isArray(mine) && mine.length === 1 && mine[0]?.id) state.siteId = String(mine[0].id);
+    } catch {}
+  }
   if (state.siteId && state.account?.token) {
     await hydrateExistingSite(state.siteId);
-  } else if (state.editMode && state.siteId && !state.account?.token) {
+  } else if (state.editMode) {
     toast("Abre la edición desde tu tienda para cargar sus datos.");
   }
 
@@ -2685,11 +3056,19 @@ async function boot() {
   $("#step-nav")?.addEventListener("click", (e) => {
     const editBtn = e.target.closest("[data-edit-section]");
     if (editBtn && state.editMode) {
+      // Cambiar de sección descarta el encuadre en curso (sin perder la foto actual).
+      if (typeof state.profileCrop?.src === "string" && state.profileCrop.src.startsWith("blob:")) URL.revokeObjectURL(state.profileCrop.src);
+      state.profileCrop = null;
       state.editSection = editBtn.dataset.editSection;
       state.editingProductIdx = null;
       state.productDraft = null;
       state.productError = "";
       state.photoGuideOpen = false;
+      try {
+        const url = new URL(location.href);
+        url.searchParams.set("seccion", state.editSection);
+        history.replaceState(null, "", url);
+      } catch {}
       renderAll();
       return;
     }

@@ -81,6 +81,7 @@ for (const css of ["app.css", "facil.css", "studio.css", "tienda.css", "descubre
 // 3. JS files: rewrite root-relative route & module paths for subpath hosting (/ISyMarket/)
 rewriteFile("app.js", (s) =>
   s
+    .replaceAll('new URL("./facil", import.meta.url)', 'new URL("./facil.html", import.meta.url)')
     .replaceAll('href: "/facil"', 'href: "./facil.html"')
     .replaceAll('href: "/descubre"', 'href: "./descubre.html"')
     .replaceAll('href: "/studio"', 'href: "./studio.html"')
@@ -99,7 +100,8 @@ rewriteFile("app.js", (s) =>
 rewriteFile("avisos.js", (s) => s.replaceAll('href: "/privacidad"', 'href: "./privacidad.html"'));
 
 rewriteFile("descubre.js", (s) =>
-  s.replaceAll('href: "/facil"', 'href: "./facil.html"')
+  s.replaceAll('new URL("./facil", import.meta.url)', 'new URL("./facil.html", import.meta.url)')
+    .replaceAll('href: "/facil"', 'href: "./facil.html"')
     .replaceAll('`${location.origin}/s/${encodeURIComponent(c.slug)}/`', 'new URL(window.isymarketDemoStoreUrl(c.slug), location.href).href')
     .replaceAll('`/facil?', '`./facil.html?')
     .replaceAll('"/facil?', '"./facil.html?'),

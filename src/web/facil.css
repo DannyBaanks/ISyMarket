@@ -1004,30 +1004,99 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-/* ---------- Editor posterior: Fotos, Productos y Cobro ---------- */
-.edit-panel { gap: 16px; }
-.edit-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.photo-row { align-items: start; }
-.photo-card { gap: 12px; }
-.photo-card-head { display: grid; gap: 3px; }
-.photo-frame {
+/* ---------- Editor posterior: Perfil, Productos y Cobro ---------- */
+.edit-panel { gap: 14px; }
+.edit-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.profile-fields { display: grid; gap: 14px; }
+
+/* Cromo compacto del modo edición: sin progreso, Deshacer, Modo avanzado ni
+   guía del asistente. Atrás y Menú siguen disponibles los dos. */
+body.edit-mode .meta-actions,
+body.edit-mode .progress-track { display: none; }
+
+/* Portada y foto de perfil: una sola composición compacta */
+.profile-hero { position: relative; margin: 0 0 26px; }
+.profile-photo {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--sunken);
+  color: var(--mute);
+  cursor: pointer;
+}
+.profile-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-photo:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.profile-photo.logo {
+  position: absolute;
+  left: 12px;
+  bottom: -26px;
+  width: 76px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid var(--paper);
+  box-shadow: var(--shadow-2);
+  background: var(--surface);
+}
+.profile-photo-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.camera-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(11 18 15 / .55);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1;
+}
+.profile-photo.logo .camera-chip { right: 3px; bottom: 3px; width: 22px; height: 22px; font-size: 13px; }
+
+/* Encuadre: lo que se ve dentro del marco es exactamente el recorte guardado */
+.crop-stage {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--sunken);
-  display: grid;
-  place-items: center;
   touch-action: none;
   user-select: none;
+  cursor: grab;
 }
-.photo-frame.square { aspect-ratio: 1; }
-.photo-frame img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: grab; }
-.photo-frame.dragging img { cursor: grabbing; }
-.photo-empty { padding: 18px; text-align: center; font-size: 13px; color: var(--mute); }
-.frame-controls { display: grid; grid-template-columns: 1fr; gap: 6px; padding-top: 4px; }
-.frame-controls label { font-size: 12px; color: var(--mute); font-weight: 600; }
-.frame-controls input[type="range"] { width: 100%; accent-color: var(--acc); min-height: 28px; }
+.crop-stage.square { aspect-ratio: 1; }
+.crop-stage img { position: absolute; max-width: none; }
+.crop-stage:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.crop-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.crop-card { gap: 12px; }
+.crop-title { font-size: 16px; }
+/* Botones +/−: solo icono; el significado vive en su aria-label. */
+.crop-zoom {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+}
+.photo-card-head { display: grid; gap: 3px; }
 .photo-guide {
   background: var(--surface);
   border: 1.5px solid var(--acc);
@@ -1046,7 +1115,8 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 
 @media (max-width: 980px) {
   .edit-toolbar .btn-secondary { flex: 1 1 auto; }
-  .frame-controls { gap: 8px; }
+  .profile-hero { margin-bottom: 22px; }
+  .profile-photo.logo { width: 64px; bottom: -22px; left: 10px; }
 }
 
 /* ===========================================================================
@@ -1200,3 +1270,5 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 .art-grid button[aria-pressed=true]{outline:2px solid var(--acc-ink);background:var(--tint-mint)}
 .art-grid button:focus-visible{outline:3px solid var(--acc-ink);outline-offset:3px}
 @media(max-width:540px){.art-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.edit-navigation:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.edit-navigation a { text-decoration: none; }

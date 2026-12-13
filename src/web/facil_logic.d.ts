@@ -72,6 +72,38 @@ export declare function parseStockAmount(raw: unknown): { ok: boolean; amount: n
 export declare function isHeicFile(fileLike?: { name?: string; type?: string } | null): boolean;
 export declare function clampPhotoFraming(value: unknown): { zoom: number; x: number; y: number };
 export declare function defaultPhotoFraming(): { zoom: number; x: number; y: number };
+export declare const PRODUCT_CONDITIONS: Array<{ id: "nuevo" | "usado"; label: "Nuevo" | "Usado" }>;
+
+/* ---------- Recorte real de Perfil (puro, sin DOM) ---------- */
+export declare const CROP_ZOOM_MAX: number;
+export interface CropGeometry {
+  frameW: number;
+  frameH: number;
+  imgW: number;
+  imgH: number;
+  zoom?: number;
+  tx?: number;
+  ty?: number;
+}
+export declare function clampCropZoom(raw: unknown): number;
+export declare function cropCoverScale(frameW: number, frameH: number, imgW: number, imgH: number): number;
+export declare function clampCropPan(g: CropGeometry): { tx: number; ty: number };
+export declare function cropDisplayMetrics(g: CropGeometry): {
+  scale: number;
+  dispW: number;
+  dispH: number;
+  left: number;
+  top: number;
+  tx: number;
+  ty: number;
+};
+export declare function cropZoomAbout(g: CropGeometry, nextZoom: unknown): { zoom: number; tx: number; ty: number };
+export declare function cropSourceRect(g: CropGeometry): { x: number; y: number; w: number; h: number };
+
+/* ---------- Perfil: hidratación y guardián del catálogo ---------- */
+export declare function splitContactAddress(merged: unknown): { address: string; hours: string };
+export declare function profileHeroFromDocument(doc: unknown): { coverUrl: string; promo: string };
+export declare function productsSyncFingerprint(products: unknown): string;
 export declare const FIXTURE_PAYOUT: Readonly<{ clabe: string; holder: string; label: string }>;
 export declare function computePublishChecklist(draft: Record<string, unknown>): {
   items: Array<{ id: string; label: string; done: boolean; required: boolean; step: number }>;

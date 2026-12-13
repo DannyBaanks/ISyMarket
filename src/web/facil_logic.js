@@ -330,6 +330,157 @@ export function defaultPhotoFraming() {
   return { zoom: 1, x: 50, y: 50 };
 }
 
+/* ---------- Perfil de la tienda: recorte real de portada y foto de perfil ----------
+ * Perfil sustituye a la vieja pestaña «Fotos»: ninguna barra técnica; el recorte se
+ * mueve con el dedo / mouse y lo que se ve en pantalla es el recorte que se guarda
+ * (misma proporción del marco, sin deformar). Todo es puro y testeable sin DOM.
+ * -------------------------------------------------------------------------------- */
+
+/** Zoom del recorte: 1 = la foto cubre el marco; 3 = se ve mucho detalle. */
+export const CROP_ZOOM_MAX = 3;
+
+export function clampCropZoom(raw) {
+  const n = Number(raw);
+  return Math.min(CROP_ZOOM_MAX, Math.max(1, Number.isFinite(n) ? n : 1));
+}
+
+/** Escala «cover»: la foto llena el marco sin deformarse. */
+export function cropCoverScale(frameW, frameH, imgW, imgH) {
+  if (!(frameW > 0) || !(frameH > 0) || !(imgW > 0) || !(imgH > 0)) return 1;
+  return Math.max(frameW / imgW, frameH / imgH);
+}
+
+/** Límite del arrastre: nunca se destapa el marco (siempre hay foto en todo el marco). */
+export function clampCropPan({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const s = cropCoverScale(frameW, frameH, imgW, imgH) * clampCropZoom(zoom);
+  const maxX = Math.max(0, (imgW * s - frameW) / 2);
+  const maxY = Math.max(0, (imgH * s - frameH) / 2);
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  return {
+    tx: Math.min(maxX, Math.max(-maxX, num(tx))),
+    ty: Math.min(maxY, Math.max(-maxY, num(ty))),
+  };
+}
+
+/** Geometría de la foto dentro del marco (píxeles de pantalla). */
+export function cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const z = clampCropZoom(zoom);
+  const p = clampCropPan({ frameW, frameH, imgW, imgH, zoom: z, tx, ty });
+  const scale = cropCoverScale(frameW, frameH, imgW, imgH) * z;
+  const dispW = imgW * scale;
+  const dispH = imgH * scale;
+  return {
+    scale,
+    dispW,
+    dispH,
+    left: (frameW - dispW) / 2 + p.tx,
+    top: (frameH - dispH) / 2 + p.ty,
+    tx: p.tx,
+    ty: p.ty,
+  };
+}
+
+/** Cambia el zoom conservando el punto de la foto que está en el centro del marco. */
+export function cropZoomAbout({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }, nextZoom) {
+  const z0 = clampCropZoom(zoom);
+  const z1 = clampCropZoom(nextZoom);
+  if (!(frameW > 0) || !(frameH > 0) || !(imgW > 0) || !(imgH > 0)) return { zoom: z1, tx: 0, ty: 0 };
+  const m0 = cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom: z0, tx, ty });
+  // Punto de la foto (píxeles originales) que hoy cae en el centro del marco.
+  const ix = (frameW / 2 - m0.left) / m0.scale;
+  const iy = (frameH / 2 - m0.top) / m0.scale;
+  const scale1 = cropCoverScale(frameW, frameH, imgW, imgH) * z1;
+  const dispW = imgW * scale1;
+  const dispH = imgH * scale1;
+  const left = frameW / 2 - ix * scale1;
+  const top = frameH / 2 - iy * scale1;
+  const p = clampCropPan({
+    frameW, frameH, imgW, imgH,
+    zoom: z1,
+    tx: left - (frameW - dispW) / 2,
+    ty: top - (frameH - dispH) / 2,
+  });
+  return { zoom: z1, tx: p.tx, ty: p.ty };
+}
+
+/** Recorte de origen (píxeles de la foto) idéntico a lo que se ve en el marco. */
+export function cropSourceRect({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const m = cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom, tx, ty });
+  const x = Math.max(0, Math.min(imgW, -m.left / m.scale));
+  const y = Math.max(0, Math.min(imgH, -m.top / m.scale));
+  return {
+    x,
+    y,
+    w: Math.max(1, Math.min(imgW - x, frameW / m.scale)),
+    h: Math.max(1, Math.min(imgH - y, frameH / m.scale)),
+  };
+}
+
+const HOURS_LIKE_RE = /(\d{1,2}\s*[:.]\s*\d{2}|\d{1,2}\s*(a\.?\s*m\.?|p\.?\s*m\.?)\b|\bhorario\b|\blun|\bmar\b|\bmi[eé]|\bjue|\bvie|\bs[áa]b|\bdom|\b24\s*hrs)/i;
+
+/**
+ * El SiteSpec guarda dirección y horario como un solo texto («calle · horario»).
+ * Al hidratar el editor se separan; si el segundo trozo no parece un horario, todo
+ * se queda en la dirección (nunca se corrompe una dirección con «·» adentro).
+ */
+export function splitContactAddress(merged) {
+  const raw = String(merged || "");
+  const sep = raw.indexOf(" · ");
+  if (sep < 0) return { address: raw, hours: "" };
+  const head = raw.slice(0, sep).trim();
+  const tail = raw.slice(sep + 3).trim();
+  if (tail && HOURS_LIKE_RE.test(tail) && !HOURS_LIKE_RE.test(head)) {
+    return { address: head, hours: tail };
+  }
+  return { address: raw, hours: "" };
+}
+
+const HERO_DEFAULT_EYEBROW = "Pedidos en línea · Pago directo con CoDi";
+
+/** Lee portada y promoción publicadas del DocumentIR (nodo hero_main). */
+export function profileHeroFromDocument(doc) {
+  const out = { coverUrl: "", promo: "" };
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.id === "hero_main" && node.props) {
+      out.coverUrl = typeof node.props.image_url === "string" ? node.props.image_url : "";
+      const eyebrow = typeof node.props.eyebrow === "string" ? node.props.eyebrow.trim() : "";
+      out.promo = eyebrow && eyebrow !== HERO_DEFAULT_EYEBROW ? eyebrow : "";
+      return;
+    }
+    for (const child of Array.isArray(node.children) ? node.children : []) visit(child);
+  };
+  // El contrato real del servidor: GET /v1/sites/:id/document devuelve
+  // {…, document: {root…}} (getSiteDocument envuelve; studio.js usa .document?.root).
+  // Se tolera también el DocumentIR desnudo {root} para no romper otros call-sites.
+  visit(doc?.document?.root ?? doc?.root);
+  return out;
+}
+
+/**
+ * Huella del catálogo: si no cambia entre pasadas, /facil NO reenvía la lista de
+ * productos al servidor (un cambio solo de Perfil jamás reescribe fotos, vídeos
+ * ni fichas editadas en otra pantalla).
+ */
+export function productsSyncFingerprint(products) {
+  const list = Array.isArray(products) ? products : [];
+  return JSON.stringify(list
+    .filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
+    .map((p) => [
+      String(p.sku || ""),
+      String(p.name || ""),
+      Number(p.price_cents) || 0,
+      String(p.category || ""),
+      String(p.description || ""),
+      p.shippable !== false,
+      String(p.image_url || ""),
+      normalizeOfferKind(p.kind) === "service" ? "SERVICE" : "PRODUCT",
+      Number.isInteger(p.stock_qty) ? Number(p.stock_qty) : null,
+      p.condition === "usado" ? "usado" : "nuevo",
+      Array.isArray(p.variants) ? p.variants : null,
+    ]));
+}
+
 /**
  * Cuenta sintética inequívoca para el modo fixture. Nunca se usa en modo live:
  * el flujo real conserva su CLABE y validación propias.
