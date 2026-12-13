@@ -125,8 +125,35 @@
   }
 
   window.isymarketDemoStoreUrl = publicStoreUrl;
-  // Only the prebuilt sample has a separate storefront upstream of checkout.
-  window.isymarketDemoBackUrl = (slug) => slug === "tacos-lupe" ? publicStoreUrl(slug) : u("");
+  // «Atrás» de la tienda en la demo estática vuelve SIEMPRE a la lista «Comprar» de la
+  // portada (./#comprar): nunca a la vitrina precompilada de la muestra ni a un bucle
+  // «Volver al pedido» con la página del pedido de esa pestaña.
+  window.isymarketDemoBackUrl = () => u("") + "#comprar";
+
+  // Privacidad de la demo estática: la única información bancaria que existe aquí es
+  // esta cuenta ficticia fija, identificada y sin valor real. Nada que escriba el
+  // visitante (CLABE, titular, ID de cuenta Pey) se guarda ni se refleja. Los cuatro
+  // dígitos corresponden a la CLABE sintética de src/web/facil_logic.js (FIXTURE_PAYOUT).
+  const DEMO_PAYOUT = Object.freeze({
+    holder_name: "Cuenta de prueba ISyMarket",
+    clabe_last4: "9016",
+    pey_bank_account_id: "fxba_demo_prueba_cuenta_01",
+  });
+
+  function demoPayoutEntry(pid, updatedAt) {
+    return {
+      configured: true,
+      provider_id: pid,
+      pey_bank_account_id: DEMO_PAYOUT.pey_bank_account_id,
+      holder_name: DEMO_PAYOUT.holder_name,
+      clabe_last4: DEMO_PAYOUT.clabe_last4,
+      codi_status: "ACTIVE",
+      owner_verified: true,
+      live: false,
+      demo_fixture: true,
+      updated_at: updatedAt || nowIso(),
+    };
+  }
 
   function migrate(s) {
     s.customers ||= {};
@@ -156,13 +183,67 @@
         else order.payments.unshift(order.payment);
       }
     }
+    // Privacidad: no arrastra payout_accounts legados de esta demo al recargar o guardar.
+    // Si un visitante llegó a teclear datos bancarios reales antes de este candado, aquí
+    // se descartan; la cuenta queda configurada solo con la ficticia fija (o se omite si
+    // nunca se configuró). Usuarios, cuentas, tiendas, pedidos y clientela pasan intactos.
+    if (s.payout_accounts && typeof s.payout_accounts === "object") {
+      for (const pid of Object.keys(s.payout_accounts)) {
+        const acct = s.payout_accounts[pid];
+        const canonical = demoPayoutEntry(pid, nowIso());
+        const identical = acct && typeof acct === "object"
+          && acct.configured === canonical.configured
+          && acct.holder_name === canonical.holder_name
+          && acct.clabe_last4 === canonical.clabe_last4
+          && acct.pey_bank_account_id === canonical.pey_bank_account_id
+          && acct.codi_status === canonical.codi_status
+          && acct.live === canonical.live
+          && Object.keys(acct).every((k) => k in canonical);
+        if (!identical) {
+          s.payout_accounts[pid] = canonical;
+          s.__payout_scrubbed = true;
+        }
+      }
+    }
     return s;
+  }
+
+  // Espejo demo del contrato público de commerce/sites.ts (publishedMediaUrl): sólo
+  // pasan /media/, https y, porque la demo entrega sus imágenes como data:image/, las
+  // data:image. Todo lo demás llega como null, igual que en el servidor real.
+  function publishedMediaUrl(v) {
+    if (typeof v !== "string" || !v) return null;
+    if (v.startsWith("/media/") || v.startsWith("https://") || v.startsWith("data:image/")) return v;
+    return null;
+  }
+
+  // Espejo demo de publishedStoreFacets (commerce/sites.ts): tipos (PRODUCT/SERVICE) y
+  // categorías distintas por tipo, sólo de lo publicado. kind "SERVICE" explícito;
+  // lo demás es PRODUCT (igual que ProductRow del snapshot).
+  function storeFacets(products) {
+    const types = [];
+    const categories = { PRODUCT: [], SERVICE: [] };
+    for (const p of Array.isArray(products) ? products : []) {
+      if (!p || typeof p !== "object") continue;
+      const kind = p.kind === "SERVICE" ? "SERVICE" : "PRODUCT";
+      if (!types.includes(kind)) types.push(kind);
+      const name = typeof p.category === "string" ? p.category.trim() : "";
+      if (name && !categories[kind].includes(name)) categories[kind].push(name);
+    }
+    return { types, categories };
   }
 
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) return migrate(JSON.parse(raw));
+      if (raw) {
+        const s = migrate(JSON.parse(raw));
+        // El migrate puede haber descartado datos bancarios ajenos: reescribe ya
+        // el estado limpio (mismo contenido en cuentas, tiendas y pedidos) para que
+        // no queden metadatos previos de payout arrastrándose en localStorage.
+        if (s.__payout_scrubbed) { delete s.__payout_scrubbed; save(s); }
+        return s;
+      }
     } catch {}
     const s = initialState();
     save(s);
@@ -178,7 +259,6 @@
         lupe_tacos: { token: "ism_demo_lupe_tacos", id: "usr_demolupe00000000000001" },
         cafeteria_luna: { token: "ism_demo_cafeteria_luna", id: "usr_demoluna00000000000002" },
       }));
-      localStorage.setItem("ism.current", "lupe_tacos");
     }
   } catch {}
 
@@ -186,7 +266,7 @@
     const h = headers?.get ? (headers.get("authorization") || "") : (headers?.authorization || headers?.Authorization || "");
     const tok = h.replace(/^Bearer\s+/i, "").trim();
     const list = Object.values(state.users);
-    return list.find((x) => x.token === tok) || list[0];
+    return tok ? list.find((x) => x.token === tok) : list[0];
   }
 
   function jsonRes(body, status = 200) {
@@ -202,6 +282,46 @@
   }
 
   const origFetch = window.fetch.bind(window);
+
+  // ---- Zona por código postal: catálogo Sepomex congelado, igual que la API ----
+  // Misma correspondencia que src/market/cp.ts + src/data/cp_catalog.txt: primera
+  // fila por CP, ceros iniciales como texto, estado resuelto con zonas_mx.js.
+  // Catálogo.no disponible => 503 (el recorrido ofrece estado/municipio); CP ausente
+  // => 404 honesto. Nunca demo:true ni lugares inventados.
+  let cpCatalog = null; // { rows: Map<cp, {cp,municipio,estado,c_estado}>, zonas }
+  async function ensureCpCatalog() {
+    if (cpCatalog) return cpCatalog;
+    const res = await origFetch(u("cp_catalog.txt"), { cache: "force-cache" });
+    if (!res.ok) throw new Error("cp catalog HTTP " + res.status);
+    const text = await res.text();
+    const mod = await import(u("zonas_mx.js"));
+    const stateNames = new Map(mod.ZONAS_MX.map((z) => [String(z.id), z.label]));
+    const rows = new Map();
+    for (const line of text.split("\n")) {
+      const t = line.trim();
+      if (!/^\d{5}\|/.test(t)) continue;
+      const [cp, mun, cEdo] = t.split("|");
+      if (!cp || !mun || !cEdo) continue;
+      // Un CP pertenece a un municipio (rara vez comparte): primera fila, como la API.
+      if (!rows.has(cp)) rows.set(cp, { cp, municipio: mun, estado: stateNames.get(cEdo) ?? "", c_estado: cEdo });
+    }
+    cpCatalog = { rows, zonas: mod.ZONAS_MX };
+    return cpCatalog;
+  }
+
+  async function cpLookup(cp) {
+    let catalog;
+    try {
+      catalog = await ensureCpCatalog();
+    } catch {
+      // Indisponibilidad del catálogo: 503 para disparar la alternativa manual honesta.
+      return jsonRes({ error: { code: "UNAVAILABLE", message: "no pude cargar el catálogo de códigos postales; elige tu estado y municipio" } }, 503);
+    }
+    const hit = catalog.rows.get(cp);
+    if (!hit || !hit.estado) return jsonRes({ error: { code: "NOT_FOUND", message: "ese código postal no está en el catálogo oficial; revísalo o elige tu estado y municipio" } }, 404);
+    return jsonRes(hit);
+  }
+
   window.fetch = async function (input, init) {
     const urlStr = typeof input === "string" ? input : input?.url || "";
     const parsed = new URL(urlStr, location.href);
@@ -214,7 +334,10 @@
       try { body = JSON.parse(init.body); } catch {}
     }
     const state = load();
-    const me = authUser(state, new Headers(init?.headers || {}));
+    const me = authUser(state, new Headers(init?.headers || input?.headers || {}));
+    if (!me && !p.startsWith("/v1/public/") && !["/v1/config", "/v1/health", "/v1/users"].includes(p)) {
+      return jsonRes({ error: "invalid_session" }, 401);
+    }
 
     // Config & health
     if (p === "/v1/health") return jsonRes({ ok: true, service: "isymarket-pages-demo", time: nowIso() });
@@ -234,9 +357,6 @@
         workbench: { enabled: false, backends: [] },
       });
     }
-
-    // Pages has no postal-code database. CoDIA can use the bundled municipality picker.
-    if (p.startsWith("/v1/cp/")) return jsonRes({ error: "catalog_unavailable" }, 503);
 
     // Users & Me
     if (p === "/v1/users" && method === "POST") {
@@ -307,27 +427,12 @@
         return jsonRes(state.payout_accounts[pid] || { configured: false, provider_id: pid, pey_bank_account_id: null, holder_name: null, clabe_last4: null, codi_status: null, owner_verified: false, updated_at: null });
       }
       if (method === "POST") {
-        const rawClabe = String(body.clabe || "").replace(/[\s-]+/g, "").trim();
-        const rawPeyId = String(body.pey_bank_account_id || "").trim();
-        if (!rawClabe && !rawPeyId) return jsonRes({ error: { code: "INVALID_INPUT", message: "Proporciona una CLABE de 18 dígitos o un ID de cuenta Pey." } }, 400);
-        if (rawClabe) {
-          if (!/^\d{18}$/.test(rawClabe)) return jsonRes({ error: { code: "INVALID_CLABE", message: "La CLABE debe tener 18 dígitos." } }, 400);
-          const w = [3, 7, 1];
-          let sum = 0;
-          for (let i = 0; i < 17; i++) sum += (Number(rawClabe[i]) * w[i % 3]) % 10;
-          if ((10 - (sum % 10)) % 10 !== Number(rawClabe[17])) return jsonRes({ error: { code: "INVALID_CLABE", message: "El dígito verificador de la CLABE no es válido." } }, 400);
-        }
-        const entry = {
-          configured: true,
-          provider_id: pid,
-          pey_bank_account_id: rawPeyId || rnd("fxba"),
-          holder_name: String(body.holder_name || "Comercio demo").slice(0, 120),
-          clabe_last4: rawClabe ? rawClabe.slice(-4) : (state.payout_accounts[pid]?.clabe_last4 || "••••"),
-          codi_status: "ACTIVE",
-          owner_verified: true,
-          live: false,
-          updated_at: nowIso(),
-        };
+        // Privacidad de la demo estática: se ignora por completo el cuerpo enviado por
+        // el visitante (clabe, holder_name, pey_bank_account_id). Nunca se validan,
+        // guardan ni devuelven datos bancarios ajenos; solo existe la cuenta ficticia
+        // fija DEMO_PAYOUT, para mantener la simulación y el flujo de creación.
+        // El flujo real con datos propios vive en el servidor de producción, no aquí.
+        const entry = demoPayoutEntry(pid, nowIso());
         state.payout_accounts[pid] = entry;
         save(state);
         return jsonRes(entry, 201);
@@ -357,13 +462,21 @@
     }
 
     // Sites & Studio / Modo Fácil
-    if (p === "/v1/sites" && method === "GET") return jsonRes(state.sites);
+    if (p === "/v1/sites" && method === "GET") {
+      return jsonRes(state.sites.filter(site => site.owner_id === me.id)
+        .map(site => ({ ...site, name: site.spec?.name || site.name || site.slug })));
+    }
+    const owned = /^\/v1\/sites\/([^/]+)/.exec(p);
+    if (owned && !state.sites.some(site => site.id === owned[1] && site.owner_id === me.id)) {
+      return jsonRes({ error: "not_found" }, 404);
+    }
     if (p === "/v1/sites" && method === "POST") {
       const slug = (body.slug || "mi-tienda-" + Math.floor(Math.random() * 900 + 100)).toLowerCase().replace(/[^a-z0-9-]/g, "-");
       if (state.sites.some((s) => s.slug === slug)) return jsonRes({ error: "slug_taken" }, 409);
       const id = rnd("sit");
       const created = nowIso();
-      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: u("tienda.html?slug=" + encodeURIComponent(slug)), spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", cover_url: body.cover_url || "", cover_art: body.cover_art || "", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
+      const orderUrl = u("tienda.html?slug=" + encodeURIComponent(slug));
+      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: orderUrl, spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", cover_url: body.cover_url || "", cover_art: body.cover_art || "", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
       state.sites.unshift(site); save(state); return jsonRes(site, 201);
     }
     if (p === "/v1/studio/templates" && method === "GET") {
@@ -528,13 +641,23 @@
     }
 
     // Public Storefront Checkout (/tienda & /pedido)
+    if (p === "/v1/public/stores" && method === "GET") {
+      // El directorio refleja lo publicAdo (published_catalog), no el borrador.
+      return jsonRes(state.sites.map((s) => publishedStore(state, s.slug)).filter(Boolean).map((pub) => ({
+        slug: pub.slug, name: pub.spec.name, tagline: pub.spec.tagline,
+        logo_url: publishedMediaUrl(pub.spec.logo_url), cover_url: publishedMediaUrl(pub.spec._hero_url),
+        order_url: u("tienda.html?slug=" + encodeURIComponent(pub.slug)),
+        ...storeFacets((pub.products || []).filter((x) => x.active !== false)),
+      })));
+    }
     if ((m = /^\/v1\/public\/stores\/([^/]+)$/.exec(p)) && method === "GET") {
       const slug = decodeURIComponent(m[1]);
       const s = publishedStore(state, slug);
-      if (!s) return jsonRes({ error: "not_found" }, 404);
+      if (!s) return jsonRes({ error: { message: "Tienda no encontrada" } }, 404);
       return jsonRes({
         slug: s.slug, name: s.spec.name, tagline: s.spec.tagline, accent: s.spec.accent,
         published_version: s.published_version, site_version_id: s.site_version_id,
+        logo_url: publishedMediaUrl(s.spec.logo_url), cover_url: publishedMediaUrl(s.spec._hero_url),
         site_url: s.url,
         // Dynamic demo stores share one screen for the shop window and the cart.
         ...(slug !== "tacos-lupe" ? { storefront: { theme: s.spec.theme, cover_url: s.spec.cover_url, cover_art: s.spec.cover_art } } : {}),
@@ -567,7 +690,7 @@
     if ((m = /^\/v1\/public\/stores\/([^/]+)\/orders$/.exec(p)) && method === "POST") {
       const slug = decodeURIComponent(m[1]);
       const s = publishedStore(state, slug);
-      if (!s) return jsonRes({ error: "not_found" }, 404);
+      if (!s) return jsonRes({ error: { message: "Tienda no encontrada" } }, 404);
       if (!Array.isArray(body.items) || !body.items.length || body.items.length > 30) return jsonRes({ error: "invalid_cart" }, 400);
       const items = [];
       for (const it of body.items) {
@@ -595,6 +718,50 @@
       };
       state.orders[oid] = order; s.updated_at = order.created_at; save(state);
       return jsonRes({ order: orderView(order), order_token: "otok_demo_" + oid }, 201);
+    }
+    // Corrección del resumen pendiente desde la propia tienda: la sesión que creó el pedido
+    // (token del pedido guardado en ese navegador) puede actualizarlo mientras siga abierto
+    // y NINGÚN cobro se haya iniciado. Pedidos pagados, cancelados, ajenos o con cobro ya
+    // iniciado se rechazan: en esos casos la tienda crea un pedido nuevo, igual que siempre.
+    // Los montos se recalculan aquí desde el catálogo publicado: el navegador nunca impone
+    // precios, propinas ni totales.
+    if ((m = /^\/v1\/orders\/([^/]+)$/.exec(p)) && (method === "PUT" || method === "PATCH")) {
+      const o = state.orders[decodeURIComponent(m[1])];
+      if (!o) return jsonRes({ error: "not_found" }, 404);
+      const token = new Headers(init?.headers || {}).get("x-order-token") || "";
+      if (token !== "otok_demo_" + o.id) return jsonRes({ error: { code: "FORBIDDEN", message: "Este pedido no se puede editar desde este navegador." } }, 403);
+      if (o.status !== "OPEN") return jsonRes({ error: { code: "ORDER_NOT_EDITABLE", message: "Solo un pedido pendiente de pago se puede corregir." } }, 409);
+      if (o.payment || (o.payments || []).length || (o.paid_cents || 0) > 0) {
+        return jsonRes({ error: { code: "CHARGE_ALREADY_STARTED", message: "Este pedido ya tiene un cobro iniciado. Haz un pedido nuevo." } }, 409);
+      }
+      const s = publishedStore(state, o.store?.slug);
+      if (!s) return jsonRes({ error: "not_found" }, 404);
+      if (!Array.isArray(body.items) || !body.items.length || body.items.length > 30) return jsonRes({ error: { code: "INVALID_CART", message: "Revisa los productos de tu carrito." } }, 400);
+      const items = [];
+      for (const it of body.items) {
+        const prod = s.products.find((pr) => pr.sku === it?.sku && pr.active !== false);
+        const qty = it?.qty;
+        if (!prod || !Number.isSafeInteger(qty) || qty < 1 || qty > 99) return jsonRes({ error: { code: "INVALID_ITEM", message: "Producto o cantidad no válidos." } }, 400);
+        const line = prod.price_cents * qty;
+        items.push({ sku: prod.sku, name: prod.name, variant: it.variant || null, qty, unit_price_cents: prod.price_cents, line_cents: line, line_total_cents: line });
+      }
+      const subtotal = items.reduce((a, b) => a + b.line_cents, 0);
+      const isDel = body.delivery?.mode === "DELIVERY" || body.fulfillment === "DELIVERY";
+      const shipping = isDel ? 2500 : 0;
+      const tip = body.tip_cents === "" ? 0 : body.tip_cents ?? 0;
+      if (!Number.isSafeInteger(tip) || tip < 0) return jsonRes({ error: { code: "INVALID_REQUEST", message: "Revisa el importe de la propina." } }, 400);
+      const total = subtotal + shipping + tip;
+      if (total > 5_000_000) return jsonRes({ error: { code: "INVALID_REQUEST", message: "Revisa el total del pedido." } }, 400);
+      o.items = items;
+      o.delivery = { mode: isDel ? "DELIVERY" : "PICKUP", address: body.delivery?.address || body.address || "", pickup_address: o.delivery?.pickup_address || s.spec.contact?.address || "" };
+      o.subtotal_cents = subtotal;
+      o.shipping_cents = shipping;
+      o.tip_cents = tip;
+      o.total_cents = total;
+      o.balance_cents = Math.max(0, total - (o.paid_cents || 0));
+      o.updated_at = nowIso();
+      save(state);
+      return jsonRes({ order: orderView(o) });
     }
     if ((m = /^\/v1\/orders\/([^/]+)$/.exec(p)) && method === "GET") {
       const o = state.orders[decodeURIComponent(m[1])];
@@ -651,6 +818,19 @@
       if (o.status !== "PAID" || !o.payment?.settlement) return jsonRes({ error: "unpaid_order" }, 409);
       return jsonRes({ receipt_version: 1, mode: "fixture_pages_demo", order: o, verified_by: "browser_simulation" });
     }
+
+    // Zona por CP: catálogo Sepomex congelado, la misma correspondencia que la API
+    // (GET /v1/cp/NNNNN y GET /v1/cp/zonas en src/api/server.ts). Cualquier otra
+    // consulta de CP cae en 404 honesto, nunca en el genérico demo:true.
+    if ((m = /^\/v1\/cp\/(\d{5})$/.exec(p)) && method === "GET") return cpLookup(m[1]);
+    if (p === "/v1/cp/zonas" && method === "GET") {
+      try {
+        return jsonRes({ estados: (await ensureCpCatalog()).zonas });
+      } catch {
+        return jsonRes({ error: { code: "UNAVAILABLE", message: "no pude cargar el catálogo de códigos postales" } }, 503);
+      }
+    }
+    if (p.startsWith("/v1/cp/")) return jsonRes({ error: { code: "NOT_FOUND", message: "ruta de código postal desconocida" } }, 404);
 
     // Studio demo agent fallback
     if (/^\/v1\/sites\/[^/]+\/agent\/sessions$/.exec(p)) {
