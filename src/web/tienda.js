@@ -296,19 +296,19 @@ async function store(slug) {
   const total = h("strong", {}, mxn(0));
   const go = h("button", { class: "primary", disabled: true, type: "button" }, "Pedir y pagar");
 
-  // ---------- Hackatón §10 «¿Para el chesco?» — UI exacta del brief ----------
-  // ◉ «¡Sí, para el chesco! 😊» (sin importe al elegirlo) + «¿Cuánto?» con placeholder
-  // translúcido y MXN a la derecha · ○ «Sin gratificación 😢». Numérico ≥ 0, hasta 2
+  // ---------- Hackatón §10 «¿Para el chesco?» — gratificación voluntaria ----------
+  // ◉ «¡Sí, para el chesco!» (sin importe al elegirlo) + «¿Cuánto?» con placeholder
+  // translúcido y MXN a la derecha · ○ «Sin gratificación». Numérico ≥ 0, hasta 2
   // decimales, sin mínimos, sin sugerencias, sin precarga; vacío = 0; total en vivo.
   const tipField = h("input", { id: "tip-amount", class: "tip-amount", type: "text", inputmode: "decimal", placeholder: "¿Cuánto?", "aria-label": "Cantidad para el chesco en pesos", maxlength: "9", disabled: true });
   const tipYes = h("input", { type: "radio", name: "chesco", id: "chesco-yes" });
   const tipNo = h("input", { type: "radio", name: "chesco", id: "chesco-no", checked: true });
   const tipHowWrap = h("div", { class: "tip-how", hidden: true }, h("label", { for: "tip-amount" }, "¿Cuánto?"), h("div", { class: "tip-affix" }, tipField, h("span", { class: "tip-mxn", "aria-hidden": "true" }, "MXN")));
   const chesco = h("fieldset", { class: "chesco" },
-    h("legend", {}, "¿Para el chesco?"),
-    h("label", { class: "tip-opt" }, tipYes, h("span", {}, "¡Sí, para el chesco! 😊")),
+    h("legend", {}, "¿Para el chesco? (opcional)"),
+    h("label", { class: "tip-opt" }, tipYes, h("span", {}, "¡Sí, para el chesco!")),
     tipHowWrap,
-    h("label", { class: "tip-opt" }, tipNo, h("span", {}, "Sin gratificación 😢")));
+    h("label", { class: "tip-opt" }, tipNo, h("span", {}, "Sin gratificación")));
   const tipCentsNow = () => {
     if (!tipYes.checked) return 0;
     const raw = tipField.value.trim().replace(",", ".");
@@ -440,7 +440,13 @@ async function store(slug) {
     h("span", { class: "badge-vecinito" }, "De vecinito"),
     h("p", { class: "delivery-note" }, `Cobertura: ${vecinitoRadiusKm(cat)} · Capacidad: ${cat.vecinito.capacity} pedidos al mismo tiempo · Tiempo prometido: ${cat.vecinito.prep_minutes} minutos${cat.vecinito.hours ? ` · Horario: ${cat.vecinito.hours}` : ""}`),
     h("p", { class: "delivery-note" }, "Sin cargo obligatorio por pedirle a tu vecino. Si quieres, le dejas un chesco abajo; es voluntario y no cambia tu lugar en la fila.")));
-  if (products.length) sections.push(h("div", { class: "cart" }, h("div", { class: "cart-summary" }, h("span", { class: "cart-label" }, "Total"), total), chesco, go, subLine));
+  // Pulido móvil (§10): la tarjeta de gratificación va en el flujo, ANTES de la barra
+  // fija. El resumen pegajoso queda compacto (total + pedir) y a 320×640 no tape el
+  // catálogo; el chesco sigue siendo voluntario y por defecto en cero.
+  if (products.length) {
+    sections.push(chesco);
+    sections.push(h("div", { class: "cart" }, h("div", { class: "cart-summary" }, h("span", { class: "cart-label" }, "Total"), total), go, subLine));
+  }
   // Restaurar chesco y dirección del borrador (tras crear los controles, antes del primer refresh).
   if (draft?.tip?.enabled) {
     tipYes.checked = true;

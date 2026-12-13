@@ -84,7 +84,7 @@ a.shop-name:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; 
 .delivery-note { font-size: var(--t-sm); color: var(--ink-2); margin: 0; max-width: 66ch; }
 
 /* ---------- the ticket bar: total on the left, the one action on the right */
-.cart { position: sticky; bottom: var(--s-3); margin-top: var(--s-5); background: var(--surface); color: var(--ink); padding: var(--s-3) var(--s-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "total cta" "note note"; align-items: center; gap: var(--s-1) var(--s-4); border-radius: var(--tc-card-r); box-shadow: var(--shadow-2); }
+.cart { position: sticky; z-index: 1; bottom: var(--s-3); margin-top: var(--s-5); background: var(--surface); color: var(--ink); padding: var(--s-3) var(--s-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "total cta" "note note"; align-items: center; gap: var(--s-1) var(--s-4); border-radius: var(--tc-card-r); box-shadow: var(--shadow-2); }
 .cart-summary { grid-area: total; display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
 .cart-label { font-size: var(--t-sm); color: var(--mute); font-weight: 500; white-space: nowrap; }
 .cart-summary strong { font-family: var(--font-ui); font-size: var(--t-xl); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; white-space: nowrap; }
@@ -193,13 +193,14 @@ body.shop button:disabled:not([aria-busy="true"]):hover { border-color: var(--li
 }
 
 @media (max-width: 380px) {
-  .cart { grid-template-columns: minmax(0, 1fr); grid-template-areas: "total" "note" "cta"; }
+  .cart { grid-template-columns: minmax(0, 1fr); grid-template-areas: "total" "note" "cta"; padding: var(--s-2) var(--s-3); }
   .cart > button, .cart .sk-cta { width: 100%; }
+  .tip-affix .tip-amount { width: 100%; }
 }
 
 /* ---------- coarse pointers: every control is at least 44px */
 @media (pointer: coarse) {
-  .back, .menu-link, .qty button, .delivery-modes button, .choice, .pn input, .pn button, .variants select, .cart > button, .receipt-actions > button { min-height: var(--tc-hit); }
+  .back, .menu-link, .qty button, .delivery-modes button, .choice, .pn input, .pn button, .variants select, .cart > button, .receipt-actions > button, .chesco .tip-opt, .tip-affix .tip-amount { min-height: var(--tc-hit); }
   .qty button { width: var(--tc-hit); }
 }
 
@@ -212,7 +213,7 @@ body.shop button:disabled:not([aria-busy="true"]):hover { border-color: var(--li
 .i-clock { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z%22/%3E%3C/svg%3E"); }
 
 /* ---- Hackatón §10 «¿Para el chesco?» ---- */
-.chesco { border: 1px solid rgba(0,0,0,.12); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; display: grid; gap: 8px; }
+.chesco { border: 1px solid rgba(0,0,0,.12); border-radius: 12px; padding: 10px 14px; margin: var(--s-4) 0 var(--s-3); display: grid; gap: 8px; }
 .chesco legend { font-weight: 700; padding: 0 6px; }
 .chesco .tip-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
 .chesco .tip-opt input { accent-color: var(--acc, #0d5c50); width: 18px; height: 18px; }
