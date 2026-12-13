@@ -1356,7 +1356,7 @@ function renderAnswer(q, a) {
       value: state.draft,
       placeholder: q.id === "zone" ? "Cinco dígitos, por ejemplo 06000" : q.id === "customers" ? state.submode === "desired" ? "A quién te gustaría llegar…" : "Quiénes te compran…"
         : q.id === "slogan" ? "Escribe tu eslogan (opcional)"
-        : q.id === "name" ? "Escribe el nombre de tu negocio" : "Escribe lo que vendes u ofreces",
+        : q.id === "name" ? "Escribe el nombre de tu negocio" : "Tu respuesta",
       "aria-label": q.title,
       inputmode: q.id === "zone" ? "numeric" : undefined,
       maxlength: q.id === "zone" ? 5 : q.id === "name" ? 60 : 160,
