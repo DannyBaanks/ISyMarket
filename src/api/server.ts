@@ -1,4 +1,5 @@
 import { eventStream } from "./event_stream";
+import { localOptions, pairLocal, unlinkLocal } from "../agents/local_accounts";
 import { connectCodia, disconnectCodia, personalWorkbench } from "../agents/codia";
 import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
@@ -190,7 +191,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ ...(opts.linq ? { linq_mode: opts.linq.mode } : {}), dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
+r("GET", "/v1/config", ({ pay, opts, req }) => ({ ...(opts.linq ? { linq_mode: opts.linq.mode } : {}), codia_local: localOptions(req, opts.workbench), codia_workspace: opts.workbench?.codia ? true : undefined, dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -326,11 +327,15 @@ r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => p
 r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
-r("GET", "/v1/agent/backends", ({ db, principal, opts, req }) => {
+r("GET", "/v1/agent/backends", async ({ db, principal, opts, req }) => {
   const p = principal();
-  return { backends: availableBackends(db, p, personalWorkbench(db, p, req, opts.workbench)),
+  return { backends: availableBackends(db, p, await personalWorkbench(db, p, req, opts.workbench)),
     ...(opts.workbench?.codia && p.kind === "human" ? { codia_available: true } : {}) };
 });
+r("POST", "/v1/codia/local/pair", ({ db, principal, req, opts, body }) =>
+  pairLocal(db, principal(), req, opts.workbench, body.provider));
+r("POST", "/v1/codia/local/unlink", ({ db, principal, req, opts, body }) =>
+  unlinkLocal(db, principal(), req, opts.workbench, body.provider));
 r("POST", "/v1/codia/connect", ({ db, principal, opts, req, body }) =>
   connectCodia(db, principal(), req, opts.workbench?.codia, body.token));
 r("POST", "/v1/codia/disconnect", ({ db, principal }) => disconnectCodia(db, principal()));
@@ -348,9 +353,9 @@ r(
   }),
   false,
 );
-r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay, req }) => {
+r("POST", "/v1/sites/:id/agent-sessions", async ({ db, principal, params, body, opts, pay, req }) => {
   const p = principal();
-  return startSession(db, p, personalWorkbench(db, p, req, opts.workbench), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
+  return startSession(db, p, await personalWorkbench(db, p, req, opts.workbench, body.backend), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
 });
 r("POST", "/v1/sites/:id/ai-generation-grants", ({ db, principal, params, body }) => createAiGenerationGrant(db, principal(), params[0]!, body));
 r("POST", "/v1/sites/:id/ai-generation-grants/:id", ({ db, principal, params }) => revokeAiGenerationGrant(db, principal(), params[0]!, params[1]!));
@@ -827,7 +832,7 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         };
         if (rt.auth) principal();
-        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
+        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect" || url.pathname === "/v1/codia/local/pair") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
         if (req.method === "POST" && SHOP.test(url.pathname) && (retry = limiter.hit("shop", ip))) return tooMany(retry);
         let body: Record<string, unknown> = {};
         if (req.method === "POST") {

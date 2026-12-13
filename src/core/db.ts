@@ -398,6 +398,16 @@ CREATE TABLE IF NOT EXISTS codia_connections (
   channel TEXT NOT NULL,
   sealed BLOB NOT NULL
 );
+-- Local-only. The official clients own their credentials outside the database.
+CREATE TABLE IF NOT EXISTS codia_profiles (
+  token_id TEXT NOT NULL REFERENCES api_tokens(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  provider TEXT NOT NULL CHECK(provider IN ('codex','claude','grok','agy')),
+  profile TEXT NOT NULL UNIQUE,
+  expires INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(token_id,provider)
+);
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id          TEXT PRIMARY KEY,
   site_id     TEXT NOT NULL REFERENCES sites(id),
@@ -1008,6 +1018,7 @@ export function openDb(path = ":memory:"): DB {
   migrate(db);
   db.exec(SCHEMA);
   migrateTenantIdempotency(db);
+  migrateCodiaProfilesAgy(db);
   migrateAfterSchema(db);
   return db;
 }
@@ -1220,6 +1231,38 @@ function migrateTenantIdempotency(db: DB) {
         ...(ledger ? db.query("PRAGMA foreign_key_check(ledger_lines);").all() : []),
       ];
       if (violations.length) throw new Error("tenant idempotency migration failed foreign-key validation");
+    }).immediate();
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
+  }
+}
+
+/** Allow personal Antigravity (agy) profiles on existing Studio databases without losing linked rows. */
+function migrateCodiaProfilesAgy(db: DB) {
+  const row = db
+    .query("SELECT sql FROM sqlite_master WHERE type='table' AND name='codia_profiles'")
+    .get() as { sql: string } | null;
+  if (!row || row.sql.includes("'agy'")) return;
+  db.exec("PRAGMA foreign_keys = OFF;");
+  try {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE codia_profiles_new (
+          token_id TEXT NOT NULL REFERENCES api_tokens(id),
+          user_id TEXT NOT NULL REFERENCES users(id),
+          provider TEXT NOT NULL CHECK(provider IN ('codex','claude','grok','agy')),
+          profile TEXT NOT NULL UNIQUE,
+          expires INTEGER NOT NULL,
+          active INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(token_id,provider)
+        );
+        INSERT INTO codia_profiles_new (token_id,user_id,provider,profile,expires,active)
+          SELECT token_id,user_id,provider,profile,expires,active FROM codia_profiles;
+        DROP TABLE codia_profiles;
+        ALTER TABLE codia_profiles_new RENAME TO codia_profiles;
+      `);
+      const violations = db.query("PRAGMA foreign_key_check(codia_profiles);").all();
+      if (violations.length) throw new Error("codia_profiles agy migration failed foreign-key validation");
     }).immediate();
   } finally {
     db.exec("PRAGMA foreign_keys = ON;");

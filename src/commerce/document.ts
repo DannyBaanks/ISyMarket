@@ -6,9 +6,9 @@ import { requireScope, type Principal } from "../core/auth";
 import { appendEvent } from "../core/audit";
 import type { DB } from "../core/db";
 import { canonical, conflict, invalid, notFound, nowIso, sha256Hex } from "../core/util";
-import { sanitizeAllowlistHtml, sanitizeSafeCss } from "../core/sanitize";
+import { safeRemoteImageUrl, sanitizeAllowlistHtml, sanitizeSafeCss } from "../core/sanitize";
 import { actsForProvider } from "../market/catalog";
-import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitegen";
+import { contactLinks, whatsappHref, safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitegen";
 
 /*
  Visual Document Engine (IR v1) — Single source of truth for editable store pages.
@@ -23,7 +23,7 @@ import { safeImageUrl, siteText, type ProductRow, type SiteSpec } from "./sitege
 */
 
 // Bump when compiled output changes, so rebuild never reuses pre-fix HTML.
-export const DOCUMENT_COMPILER_VERSION = "2026-12-12.1";
+export const DOCUMENT_COMPILER_VERSION = "2026-12-12.2";
 export const DOCUMENT_SCHEMA = "isymarket.document/v1" as const;
 export const MAX_DOCUMENT_NODES = 120;
 export const MAX_DOCUMENT_DEPTH = 6;
@@ -1074,7 +1074,9 @@ function renderNodeHtml(
       return `<main class="ism-page" ${attrs}>\n${kidsHtml}\n</main>`;
     case "header": {
       const brand = esc(p.brand || spec.name);
-      const logo = typeof p.logo_url === "string" && p.logo_url ? `<img class="ism-logo" src="${esc(p.logo_url)}" alt="${brand}">` : `<span class="ism-logo-mark" aria-hidden="true">${esc((String(p.brand || spec.name)).slice(0, 1).toUpperCase())}</span>`;
+      const logo = spec.logo_ascii
+        ? `<span class="ism-logo-mark ism-logo-ascii" aria-hidden="true">${esc(spec.logo_ascii)}</span>`
+        : typeof p.logo_url === "string" && p.logo_url ? `<img class="ism-logo" src="${esc(p.logo_url)}" alt="${brand}">` : `<span class="ism-logo-mark" aria-hidden="true">${esc((String(p.brand || spec.name)).slice(0, 1).toUpperCase())}</span>`;
       const cta = esc(p.cta_label || "Hacer pedido");
       // «Comprar en ISyMarket»: salida fija de la vitrina al catálogo interno del MISMO negocio
       // (orderPath, p.ej. /tienda/<slug>). Misma pestaña, visible al abrir la vitrina directa,
@@ -1141,11 +1143,16 @@ function renderNodeHtml(
     }
     case "contact": {
       const links: string[] = [`<a class="ism-btn" href="${esc(orderPath)}" target="_top">Pedir y pagar con CoDi</a>`];
-      const wa = String(p.whatsapp || spec.contact.whatsapp || "");
-      const ph = String(p.phone || spec.contact.phone || "");
-      const em = String(p.email || spec.contact.email || "");
+      const wa = String(spec.contact.whatsapp || p.whatsapp || "");
+      const ph = String(spec.contact.phone || p.phone || "");
+      const em = String(spec.contact.email || p.email || "");
       const addr = String(p.address || spec.contact.address || "");
-      if (wa) links.push(`<a class="ism-btn-ghost" href="https://wa.me/${esc(wa.replace(/^\+/, ""))}" target="_blank" rel="noopener">WhatsApp</a>`);
+      const icon = (mark: string) => `<span class="ism-social-mark" aria-hidden="true">${mark}</span>`;
+      if (wa) links.push(`<a class="ism-btn-ghost" href="${whatsappHref(wa)}" target="_blank" rel="noopener noreferrer">${icon("...")}WhatsApp</a>`);
+      const marks = { website: "www", instagram: "@", facebook: "f", tiktok: "♪" };
+      for (const { key, href, label } of contactLinks(spec.contact)) {
+        links.push(`<a class="ism-btn-ghost" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${icon(marks[key])}${esc(label)}</a>`);
+      }
       if (ph) links.push(`<a class="ism-btn-ghost" href="tel:${esc(ph)}">${esc(ph)}</a>`);
       if (em) links.push(`<a class="ism-btn-ghost" href="mailto:${esc(em)}">${esc(em)}</a>`);
       const shipNote = spec.shipping?.delivery_enabled
@@ -1215,12 +1222,26 @@ export function scrubAssetUrlFromDocument(doc: DocumentIR, targetUrl: string): {
   return { next: clone, changed };
 }
 
+export type PhotoCredit = { source_url: string; attribution_text: string; license_url: string; license_code: string; provenance: string };
+
+function renderCredits(html: string, credits: PhotoCredit[]) {
+  const ref = (url: string, label: string) => {
+    try {
+      const href = safeRemoteImageUrl(url, "credit");
+      return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+    } catch { return esc(label); }
+  };
+  const items = credits.filter(c => html.includes(`src="${esc(c.source_url)}"`)).map(c =>
+    `<li>${ref(c.provenance || c.source_url, c.attribution_text || "Fuente")} · ${ref(c.license_url, c.license_code)}</li>`);
+  return items.length ? `<details class="ism-credits"><summary>Créditos de las imágenes</summary><ul>${items.join("")}</ul></details>` : "";
+}
+
 export function compileDocumentToHtml(
   doc: DocumentIR,
   spec: SiteSpec,
   products: ProductRow[],
   orderPath: string,
-  opts: { editorNonce?: string; animations?: "subtle" | "none"; allowTrustedDemoImages?: boolean } = {},
+  opts: { credits?: PhotoCredit[]; editorNonce?: string; animations?: "subtle" | "none"; allowTrustedDemoImages?: boolean } = {},
 ): string {
   if (spec.logo_url) safeImageUrl(spec.logo_url, "logo_url");
   for (const [i, url] of extractDocumentAssetUrls(doc).entries()) safeImageUrl(url, `document.images[${i}]`);
@@ -1273,6 +1294,10 @@ img{max-width:100%;display:block}
 .ism-page{max-width:${doc.breakpoints.desktop.container_max};margin:0 auto;padding:${doc.breakpoints.desktop.padding}}
 .ism-header{padding:12px 0;border-bottom:1px solid var(--color-border,#e5e7eb);gap:14px}
 .ism-brand{display:flex;align-items:center;gap:10px;font-family:var(--font-display,Georgia,serif);font-weight:700;font-size:1.15rem;color:var(--color-primary,#111827)}
+.ism-logo-mark.ism-logo-ascii{width:auto;max-width:100%;padding:0 9px;white-space:pre;font:700 14px monospace}
+.ism-social-mark{display:inline-grid;place-items:center;min-width:1.8em;line-height:1.7em;border:1px solid;border-radius:7px;margin-right:.55em;padding:0 .23em;font:700 .83em/1.75 monospace}
+.ism-credits{font-size:.8rem;padding:1em 0;overflow-wrap:anywhere}
+.ism-credits a{color:inherit;text-decoration:underline}
 .ism-logo{width:38px;height:38px;object-fit:cover;border-radius:10px}
 .ism-logo-mark{width:36px;height:36px;border-radius:10px;background:var(--color-accent,#2563eb);color:#fff;display:grid;place-items:center;font-weight:700}
 .ism-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -1339,7 +1364,7 @@ ${editorCss}
 </head>
 <body>
 ${designCompiled.html}
-${bodyHtml}
+${bodyHtml}${renderCredits(bodyHtml, opts.credits ?? [])}
 ${frameworkCompiled.script}
 ${editorScript}
 </body>

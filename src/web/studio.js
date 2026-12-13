@@ -3,6 +3,7 @@
 
 import { renderMarkdown } from "/studio_md.js";
 import { renderLocalPreviewHtml } from "./facil_logic.js";
+import { installModelPicker } from "./model_picker.js";
 import { installCodiaSetup } from "./codia_setup.js";
 
 const $ = (s) => document.querySelector(s);
@@ -65,6 +66,8 @@ const TOOL_LABELS = {
   "catalog.propose_change": "Proponiendo cambio de catálogo",
   "assets.search_candidates": "Buscando imágenes con licencia",
   "assets.generate_image": "Creando una imagen para tu producto",
+  codex_image: "Generando ilustración con GPT",
+  site_search_web_templates: "Buscando plantillas de referencia",
   "assets.suggest_external_prompt": "Preparando la imagen para tu cuenta de Gemini",
   "assets.get_rights": "Verificando derechos de imagen",
   "assets.propose_assign": "Proponiendo imagen para producto",
@@ -131,7 +134,11 @@ const TEXT_FIELD_LABELS = {
 };
 
 const BACKEND_LABELS = {
-  codia: "CoDiA Diseñador · ChatGPT",
+  codia: "CoDiA · Workspace Agents",
+  "personal-codex": "ChatGPT · Codex",
+  "personal-claude": "Claude Code",
+  "personal-grok": "Grok",
+  "personal-agy": "Google · Antigravity",
   agy: "AGY (Antigravity)",
   nim: "NVIDIA NIM",
   "claude-code": "Claude Code",
@@ -182,6 +189,7 @@ const state = {
   account: null, // { handle, name, token, providerId }
   backends: [],
   selectedBackend: "",
+  reasoningEffort: "",
   sites: [],
   activeSiteId: null,
   activeSite: null,
@@ -217,6 +225,7 @@ function loadSaved() {
       state.activeSiteId = raw.activeSiteId || null;
       state.threads = raw.threads || {};
       state.selectedBackend = raw.selectedBackend || "";
+      state.reasoningEffort = raw.reasoningEffort || "";
     }
   } catch {}
 }
@@ -228,6 +237,7 @@ function save() {
       activeSiteId: state.activeSiteId,
       threads: state.threads,
       selectedBackend: state.selectedBackend,
+      reasoningEffort: state.reasoningEffort,
     }));
   } catch {}
 }
@@ -304,7 +314,22 @@ async function ensureClientAccount() {
 function backendOptions() {
   const opts = [];
   for (const b of state.backends) {
-    if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
+    if (b.id === "personal-codex" || b.id === "personal-agy") {
+      const models = b.catalog || [];
+      const recommended = models.find(m => m.isDefault);
+      const pretty = m => b.id === "personal-codex" ? m.label.replace(/-(Astra|Sol|Luna|Terra)$/i, " $1") : m.label;
+      const fallbackDetail = b.id === "personal-agy" ? "De Antigravity" : "De Codex";
+      opts.push({ value: b.id, label: "Automático", detail: recommended ? pretty(recommended) : fallbackDetail,
+        short: recommended ? "Auto · " + pretty(recommended) : BACKEND_LABELS[b.id],
+        explicit: recommended && b.id + "::" + recommended.id, efforts: recommended?.efforts, defaultEffort: recommended?.defaultEffort });
+      for (const m of models) opts.push({ value: b.id + "::" + m.id, label: pretty(m),
+        efforts: m.efforts, defaultEffort: m.defaultEffort });
+    } else if (b.id === "personal-claude") {
+      for (const model of b.models || ["default"]) {
+        opts.push(model === "default" ? { value: b.id, label: "Claude Code" }
+          : { value: b.id + "::" + model, label: "Claude · " + model[0].toUpperCase() + model.slice(1) });
+      }
+    } else if (b.id === "agy" && Array.isArray(b.models) && b.models.length) {
       for (const spec of b.models) {
         const [slot, model] = spec.includes(":") ? spec.split(":", 2) : ["primary", spec];
         const pretty = AGY_MODEL_SHORT[model] || model;
@@ -335,7 +360,8 @@ async function refreshBackends() {
     if (!opts.some((o) => o.value === state.selectedBackend)) {
       const agyDef = state.backends.find((b) => b.id === "agy");
       const nimDef = state.backends.find((b) => b.id === "nim");
-      const pref = opts.find(o => o.value === "codia")?.value
+      const pref = opts.find(o => o.value.startsWith("personal-"))?.value
+        || opts.find(o => o.value === "codia")?.value
         || (agyDef?.models?.length ? `agy::${agyDef.model || agyDef.models[0]}` : null)
         || (nimDef?.models?.length ? `nim::${nimDef.model || nimDef.models[0]}` : null)
         || opts.find((o) => o.value === "claude-code")?.value
@@ -343,6 +369,7 @@ async function refreshBackends() {
         || opts[0]?.value
         || "";
       state.selectedBackend = pref;
+      state.reasoningEffort = "";
       save();
     }
   } catch {
@@ -359,24 +386,138 @@ function studioUnavailable() {
 
 function renderBackends() {
   const sel = $("#backend-select");
-  const dot = $("#backend-dot");
+
   sel.replaceChildren();
   if (!state.account) {
     sel.append(h("option", { value: "" }, "Agente automático"));
-    dot.className = "backend-dot";
+    picker.render();
+    renderExploreMenu();
     return;
   }
   const opts = backendOptions();
   if (!opts.length) {
     sel.append(h("option", { value: "" }, "Sin agente configurado"));
-    dot.className = "backend-dot warn";
+    picker.render();
+    renderExploreMenu();
     return;
   }
   for (const o of opts) {
     sel.append(h("option", { value: o.value, selected: o.value === state.selectedBackend }, o.label));
   }
   sel.value = state.selectedBackend;
-  dot.className = "backend-dot";
+  picker.render();
+  renderExploreMenu();
+}
+
+function setExploreOpen(open) {
+  const btn = $("#explore-btn");
+  const menu = $("#explore-menu");
+  if (!btn || !menu) return;
+  if (open) renderExploreMenu();
+  menu.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  if (open) menu.querySelector("input, textarea")?.focus();
+}
+
+function renderExploreMenu() {
+  const menu = $("#explore-menu");
+  if (!menu) return;
+  const hasCodex = state.backends.some((b) => b.id === "personal-codex");
+  const busy = Boolean(state.runningSessionId || state.isSubmitting);
+
+  const photoInput = h("input", {
+    type: "text",
+    class: "explore-input",
+    id: "explore-photo-input",
+    maxlength: "90",
+    placeholder: "Ej. concha pan dulce, dona de chocolate",
+    "aria-label": "Describe la foto que quieres buscar",
+  });
+  const submitPhoto = () => {
+    const q = photoInput.value.trim();
+    if (q.length < 2) return toast("Escribe al menos 2 caracteres para buscar fotos.");
+    setExploreOpen(false);
+    sendPrompt(`Busca fotos de internet con licencia para: ${q}. Muéstrame opciones para elegir.`);
+  };
+  photoInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      submitPhoto();
+    }
+  });
+
+  const searchSection = h("div", { class: "explore-section" },
+    h("div", { class: "explore-section-head" },
+      h("strong", {}, "Buscar fotos"),
+      h("small", {}, "Openverse y Wikimedia"),
+    ),
+    h("div", { class: "explore-row" },
+      photoInput,
+      h("button", {
+        type: "button",
+        class: "primary-btn",
+        disabled: busy,
+        onclick: submitPhoto,
+      }, "Buscar"),
+    ),
+  );
+
+  let gptSection;
+  if (hasCodex) {
+    const gptInput = h("textarea", {
+      class: "explore-textarea",
+      id: "explore-gpt-input",
+      rows: "2",
+      maxlength: "400",
+      placeholder: "Ej. Ilustración cálida de un bigote de pan dulce sobre mesa de madera",
+      "aria-label": "Describe la ilustración que quieres generar con GPT",
+    });
+    const submitGpt = () => {
+      const desc = gptInput.value.trim();
+      if (desc.length < 2) return toast("Describe la ilustración en al menos 2 caracteres.");
+      const codexSel = state.selectedBackend.startsWith("personal-codex::")
+        ? state.selectedBackend
+        : "personal-codex";
+      setExploreOpen(false);
+      sendPrompt(desc, {
+        mode: "image",
+        backendOverride: codexSel,
+        displayText: `Generar ilustración: ${desc}`,
+      });
+    };
+    gptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitGpt();
+      }
+    });
+    gptSection = h("div", { class: "explore-section", id: "explore-gpt-section" },
+      h("div", { class: "explore-section-head" },
+        h("strong", {}, "Generar con GPT"),
+        h("small", {}, "Ilustración con tu cuenta"),
+      ),
+      gptInput,
+      h("div", { class: "explore-actions" },
+        h("button", {
+          type: "button",
+          class: "primary-btn",
+          id: "explore-gpt-submit",
+          disabled: busy,
+          onclick: submitGpt,
+        }, "Generar"),
+      ),
+    );
+  } else {
+    gptSection = h("div", { class: "explore-section", id: "explore-gpt-section" },
+      h("div", { class: "explore-section-head" },
+        h("strong", {}, "Generar con GPT"),
+        h("small", {}, "Requiere Codex"),
+      ),
+      h("p", { class: "explore-note" }, "Conecta tu cuenta de ChatGPT · Codex para crear ilustraciones originales desde aquí."),
+    );
+  }
+
+  menu.replaceChildren(searchSection, gptSection);
 }
 
 async function refreshSites() {
@@ -444,7 +585,7 @@ async function loadActiveSite(siteId, openArtifact = false) {
         restored.push({
           role: "assistant",
           text: s.result || (s.status === "DONE" ? "Cambios aplicados en el borrador." : `Conversación: ${SESSION_STATUS_LABELS[String(s.status || "UNKNOWN").toUpperCase()] || "Sin estado"}`),
-          backend: s.backend,
+          backend: s.model && s.model !== "default" && s.backend.startsWith("personal-") ? s.backend + "::" + s.model : s.backend,
           status: String(s.status || "UNKNOWN").toUpperCase(),
           steps: [],
         });
@@ -528,7 +669,7 @@ function setArtifactOpen(open) {
 
 function renderRail() {
   const accountButton = $("#codia-account");
-  if (accountButton) accountButton.textContent = state.backends.some(b => b.id === "codia") ? "Gestionar CoDiA" : "Configurar CoDiA";
+  if (accountButton) accountButton.textContent = state.backends.some(b => b.id === "codia" || b.id.startsWith("personal-")) ? "Gestionar CoDiA" : "Configurar CoDiA";
   const easyLink = document.querySelector('.rail a[href*="facil"]');
   if (easyLink) {
     const base = isPagesDemo ? "./facil.html" : "/facil";
@@ -617,7 +758,7 @@ function renderMessages(forceScroll = false) {
   const composer = $("#composer");
   if (composer) composer.dataset.firstRun = thread.length ? "false" : "true";
 
-  const editing = Boolean(state.activeSite && (editSiteId === state.activeSite.id || isPagesDemo || state.selectedBackend === "codia"));
+  const editing = Boolean(state.activeSite && (editSiteId === state.activeSite.id || isPagesDemo || state.selectedBackend === "codia" || state.selectedBackend.startsWith("personal-")));
   if (!thread.length || (editing && agentUnavailable)) {
     const facilBase = isPagesDemo ? "./facil.html" : "/facil";
     const facilHref = state.activeSiteId
@@ -630,9 +771,9 @@ function renderMessages(forceScroll = false) {
     box.append(h("div", { class: "welcome" },
       h("h1", {}, editing ? "CoDiA Diseñador" : "¿Qué tienda vamos a construir hoy?"),
       h("p", { class: "welcome-sub" }, editing ? editIntro : agentUnavailable
-        ? "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
+        ? state.config.codia_local ? "Elige tu cuenta de ChatGPT, Claude Code, Grok o Antigravity para crear o editar tu tienda con CoDiA." : "En esta versión no hay un agente de Studio activo. Puedes crear y publicar tu tienda con el asistente Modo Fácil."
         : "Escríbeme abajo qué vendes, con tus palabras. Yo armo el borrador —textos, fotos y catálogo— y tú decides cuándo se publica. Si prefieres ver de dónde partir, empieza con un ejemplo."),
-      agentUnavailable || !state.backends.some(b => b.id === "codia")
+      agentUnavailable || !state.backends.some(b => b.id === "codia" || b.id.startsWith("personal-"))
         ? h("button", { type: "button", class: "primary-btn", id: "connect-codia", onclick: () => codia.open() }, "Conectar CoDiA")
         : null,
       ...(!agentUnavailable ? [h("div", { class: "examples", role: "group", "aria-label": editing ? "Ideas para editar tu tienda" : "Ejemplos de tienda para empezar" },
@@ -681,7 +822,7 @@ function renderMessages(forceScroll = false) {
     const parts = [
       h("div", { class: "agent-head" },
         h("span", { class: "agent-avatar" }, "IA"),
-        h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || turn.backend || "Agente ISyMarket")),
+        h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || backendOptions().find(o => o.value === turn.backend)?.label || turn.backend || "Agente ISyMarket")),
       ),
     ];
 
@@ -1051,6 +1192,10 @@ function renderAll() {
 }
 
 function setRunningUI(running) {
+  picker.setBusy(running || state.isSubmitting);
+  const exploreBtn = $("#explore-btn");
+  if (exploreBtn) exploreBtn.disabled = running || state.isSubmitting;
+  if (running || state.isSubmitting) setExploreOpen(false);
   $("#send-btn").disabled = running || state.isSubmitting;
   $("#stop-btn").hidden = !running;
   $("#stop-btn").textContent = state.selectedBackend === "codia" ? "Dejar de seguir" : "Detener";
@@ -1123,24 +1268,30 @@ async function uploadPendingFiles(siteId) {
   return uploaded;
 }
 
-async function sendPrompt(rawText) {
-  const hasPhotos = state.pendingFiles.length > 0;
+async function sendPrompt(rawText, opts = {}) {
+  const isImageMode = opts.mode === "image";
+  const hasPhotos = !isImageMode && state.pendingFiles.length > 0;
   const text = rawText.trim() || (hasPhotos ? "Subí estas fotos para usarlas en mi tienda." : "");
   if (!text || state.runningSessionId || state.isSubmitting) return;
   state.isSubmitting = true;
 
-  $("#prompt").value = "";
-  autoSizePrompt();
+  if (!opts.displayText) {
+    $("#prompt").value = "";
+    autoSizePrompt();
+  }
   setRunningUI(true);
   let agentTurn = null;
 
   try {
     const acct = await ensureClientAccount();
     if (!state.backends.length) await refreshBackends();
-    if (!state.selectedBackend) {
+    const selection = opts.backendOverride || state.selectedBackend;
+    if (!selection) {
       throw new Error("No hay ningún agente activo en este servidor.");
     }
 
+    const choice = backendOptions().find(o => o.value === selection);
+    const reasoningEffort = !isImageMode && choice?.efforts?.includes(state.reasoningEffort) ? state.reasoningEffort : "";
     // First message with no active store: create a fresh draft store automatically
     let siteId = state.activeSiteId;
     if (!siteId) {
@@ -1164,10 +1315,10 @@ async function sendPrompt(rawText) {
       : text;
 
     const thread = (state.threads[siteId] ||= []);
-    thread.push({ role: "user", text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
+    thread.push({ role: "user", text: opts.displayText || text, ...(uploadedPhotos.length ? { photos: uploadedPhotos } : {}) });
     agentTurn = {
       role: "agent",
-      backend: state.selectedBackend,
+      backend: selection,
       status: "RUNNING",
       steps: [],
       text: "",
@@ -1179,12 +1330,12 @@ async function sendPrompt(rawText) {
     renderAll();
     renderMessages(true);
 
-    const isNimModel = state.selectedBackend.startsWith("nim::");
-    const isAgyModel = state.selectedBackend.startsWith("agy::");
+    const [backend, model] = selection.split("::");
     const sess = await api("POST", `/v1/sites/${siteId}/agent-sessions`, {
-      backend: isNimModel ? "nim" : isAgyModel ? "agy" : state.selectedBackend,
-      ...(isNimModel ? { model: state.selectedBackend.slice(5) } : {}),
-      ...(isAgyModel ? { model: state.selectedBackend.slice(5) } : {}),
+      backend, ...(model ? { model } : {}),
+      ...(model && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+      ...(isImageMode ? { mode: "image" } : {}),
+      use_memory: isImageMode ? false : $("#codia-memory").checked,
       task: agentTask.slice(0, 1950),
     });
     state.runningSessionId = sess.id;
@@ -1248,7 +1399,7 @@ async function sendPrompt(rawText) {
                 }
               }
             }
-            if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image") && ev.data?.ok !== false) {
+            if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image" || rawName === "codex_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
               if (cands.length) {
                 const query = parsedResult?.query || parsedResult?.target?.name || "";
@@ -1258,7 +1409,7 @@ async function sendPrompt(rawText) {
                 const groupKey = targetSku || targetRole || query || "general";
                 const existing = agentTurn.photoPickers.find((p) => (p.targetSku || p.targetRole || p.query || "general") === groupKey);
                 if (existing) {
-                  existing.candidates = rawName.includes("generate_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
+                  existing.candidates = (rawName.includes("generate_image") || rawName === "codex_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
                   existing.query = query || existing.query;
                 } else {
                   agentTurn.photoPickers.push({
@@ -1375,6 +1526,22 @@ function wireEvents() {
     sendPrompt(ta.value);
   });
   $("#attach-btn")?.addEventListener("click", () => $("#photo-input")?.click());
+  $("#explore-btn")?.addEventListener("click", () => {
+    const menu = $("#explore-menu");
+    setExploreOpen(Boolean(menu?.hidden));
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const wrap = $("#explore-wrap");
+    const menu = $("#explore-menu");
+    if (menu && !menu.hidden && wrap && !wrap.contains(e.target)) setExploreOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    const menu = $("#explore-menu");
+    if (e.key === "Escape" && menu && !menu.hidden) {
+      setExploreOpen(false);
+      $("#explore-btn")?.focus();
+    }
+  });
   $("#photo-input")?.addEventListener("change", (e) => {
     if (e.target.files?.length) addPendingFiles(e.target.files);
     e.target.value = "";
@@ -1392,7 +1559,9 @@ function wireEvents() {
   });
   $("#backend-select").addEventListener("change", (e) => {
     state.selectedBackend = e.target.value;
+    picker.render();
     save();
+    renderMessages();
   });
   $("#new-store-btn").addEventListener("click", () => {
     state.activeSiteId = null;
@@ -1408,12 +1577,19 @@ function wireEvents() {
   $("#reset-client-btn").addEventListener("click", async () => {
     if (state.runningSessionId) return toast("Detén la sesión actual antes de reiniciar.");
     if (!await confirmAction("Se borrará lo guardado en este navegador y empezarás como cliente nuevo. ¿Continuar?")) return;
+    for (const b of state.backends.filter(b => b.id.startsWith("personal-"))) {
+      try { await api("POST", "/v1/codia/local/unlink", { provider: b.id.slice(9) }); }
+      catch { return toast("Desconecta tus cuentas de CoDiA antes de reiniciar."); }
+    }
+    $("#codia-memory").checked = false;
+    localStorage.removeItem("ism.shareDesignHistory");
     if (state.backends.some(b => b.id === "codia")) {
       try { await api("POST", "/v1/codia/disconnect", {}); }
       catch { return toast("No se pudo desconectar CoDiA. Intenta de nuevo antes de reiniciar."); }
     }
     state.backends = [];
     state.selectedBackend = "";
+    state.reasoningEffort = "";
     state.codiaAvailable = false;
     localStorage.removeItem(STORE_KEY);
     state.account = null;
@@ -2636,7 +2812,17 @@ function moveEditorNode(nodeId, delta) {
 }
 function undoRedoEditor(dir) { return enqueueEditorMutation(dir); }
 
-const codia = installCodiaSetup({ state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderAll, save, toast });
+const picker = installModelPicker({ h, state, options: backendOptions, labels: BACKEND_LABELS, manage: () => codia.open() });
+const codia = installCodiaSetup({
+  state, h, api, isPagesDemo, ensureClientAccount, refreshBackends, renderBackends, renderAll, save, toast,
+  openChat() {
+    if (isMobileOverlay()) {
+      setRail(false, false);
+      setArtifactOpen(false);
+    }
+    $("#prompt")?.focus();
+  },
+});
 
 async function boot() {
   loadSaved();
@@ -2649,6 +2835,8 @@ async function boot() {
       api("GET", "/v1/framework/components", undefined, null).catch(() => ({ components: [] })),
     ]);
     state.config = cfg;
+    $("#codia-memory").checked = localStorage.getItem("ism.shareDesignHistory") !== "no";
+    $("#codia-memory").onchange = e => localStorage.setItem("ism.shareDesignHistory", e.target.checked ? "yes" : "no");
     state.capabilities = caps;
     state.frameworkProfiles = profs?.profiles || [];
     state.frameworkComponents = comps?.components || [];
