@@ -213,7 +213,6 @@ const state = {
   viewport: "desktop",
   threads: {}, // siteId -> [{ role, text, backend, status, steps: [], error }]
   runningSessionId: null,
-  pollTimer: null,
   isSubmitting: false,
 };
 
@@ -806,7 +805,7 @@ function renderMessages(forceScroll = false) {
     if (!thread.length) return;
   }
 
-  for (const turn of thread) {
+  for (const [index, turn] of thread.entries()) {
     if (turn.role === "user") {
       const kids = [];
       if (turn.photos?.length) {
@@ -821,23 +820,24 @@ function renderMessages(forceScroll = false) {
 
     const parts = [
       h("div", { class: "agent-head" },
-        h("span", { class: "agent-avatar" }, "IA"),
+        h("span", { class: "agent-avatar" }, "Co", h("span", {}, "DiA")),
         h("span", {}, turn.backend?.startsWith("nim::") ? turn.backend.slice(5) : (BACKEND_LABELS[turn.backend] || backendOptions().find(o => o.value === turn.backend)?.label || turn.backend || "Agente ISyMarket")),
       ),
     ];
 
-    if (turn.steps?.length || turn.status === "RUNNING") {
-      const running = turn.status === "RUNNING";
-      const label = running
-        ? (turn.steps?.length ? `Ejecutando (${turn.steps.length} pasos)…` : "Pensando y preparando herramientas…")
-        : `Completado en ${turn.steps.length} ${turn.steps.length === 1 ? "paso" : "pasos"}`;
-      const det = h("details", { class: "trace", open: running },
+    const running = turn.status === "RUNNING";
+    const completed = !turn.error && ["DONE", "SUCCEEDED"].includes(turn.status);
+    if (turn.steps?.length || running) {
+      const label = running ? "CoDiA está trabajando…"
+        : completed ? "Completado" : turn.status === "CANCELLED" ? "Detenido" : "Tarea interrumpida";
+      const det = h("details", { class: "trace", open: turn.showActivity,
+        ontoggle: () => { if (det.isConnected) turn.showActivity = det.open; } },
         h("summary", {},
           h("span", { class: "trace-left" },
-            running ? h("span", { class: "spinner" }) : h("span", { class: "dot ok" }),
+            running ? h("span", { class: "spinner" }) : h("span", { class: completed ? "dot ok" : "dot warn" }),
             h("span", {}, label),
           ),
-          h("span", {}, running ? "en curso" : "ver pasos"),
+          h("span", {}, "Actividad"),
         ),
         h("div", { class: "trace-steps" }, ...(turn.steps || []).map((st) =>
           h("div", { class: "trace-step" },
@@ -849,8 +849,20 @@ function renderMessages(forceScroll = false) {
       parts.push(det);
     }
 
+    const oldLimit = turn.text?.startsWith("TOO_MANY_STEPS:");
     if (turn.text) {
-      parts.push(h("div", { class: "agent-body" + (turn.error ? " err" : "") }, renderMarkdown(turn.text, document)));
+      const message = oldLimit ? "El turno anterior se interrumpió. Puedes retomar el encargo desde el borrador actual." : turn.text;
+      parts.push(h("div", { class: "agent-body" + (turn.error && !oldLimit ? " err" : "") }, renderMarkdown(message, document)));
+    }
+    const previous = thread[index - 1];
+    if (!agentUnavailable && oldLimit && previous?.role === "user" && previous.text) {
+      parts.push(h("button", { type: "button", class: "pill-btn", onclick: () => {
+        const prompt = $("#prompt");
+        if (prompt.value.trim()) return toast("Guarda o envía primero el mensaje que estás escribiendo.");
+        prompt.value = "Retoma el encargo original. Revisa el borrador y completa solo lo pendiente. Conserva las fotos elegidas y evita duplicar productos. No publiques.\n\n" + previous.text;
+        autoSizePrompt();
+        prompt.focus();
+      } }, "Retomar encargo"));
     }
 
     if (turn.templateCards?.length) {
@@ -859,10 +871,10 @@ function renderMessages(forceScroll = false) {
 
     if (turn.photoPickers?.length) {
       for (const picker of turn.photoPickers) {
-        if (picker?.candidates?.length) parts.push(renderChatPhotoPicker(turn, picker));
+        if (picker?.candidates) parts.push(renderChatPhotoPicker(picker));
       }
     } else if (turn.photoPicker?.candidates?.length) {
-      parts.push(renderChatPhotoPicker(turn, turn.photoPicker));
+      parts.push(renderChatPhotoPicker(turn.photoPicker));
     }
 
     if (turn.geminiCards?.length || turn.geminiCard?.prompt) {
@@ -1250,20 +1262,25 @@ function addPendingFiles(fileList) {
   renderAttachStrip();
 }
 
+async function uploadPhoto(siteId, file, role) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  if (role) fd.append("role", role);
+  const headers = {};
+  if (state.account?.token) headers.authorization = `Bearer ${state.account.token}`;
+  const res = await fetch(`/v1/sites/${siteId}/media`, { method: "POST", headers, body: fd });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error?.message || `Error al subir ${file.name}`);
+  return { id: j.id, url: j.url, filename: j.filename };
+}
+
 async function uploadPendingFiles(siteId) {
   const uploaded = [];
   const files = state.pendingFiles.splice(0);
   renderAttachStrip();
   for (const item of files) {
     URL.revokeObjectURL(item.previewUrl);
-    const fd = new FormData();
-    fd.append("file", item.file, item.file.name);
-    const headers = {};
-    if (state.account?.token) headers.authorization = `Bearer ${state.account.token}`;
-    const res = await fetch(`/v1/sites/${siteId}/media`, { method: "POST", headers, body: fd });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error?.message || `Error al subir ${item.file.name}`);
-    uploaded.push({ id: j.id, url: j.url, filename: j.filename });
+    uploaded.push(await uploadPhoto(siteId, item.file));
   }
   return uploaded;
 }
@@ -1273,6 +1290,7 @@ async function sendPrompt(rawText, opts = {}) {
   const hasPhotos = !isImageMode && state.pendingFiles.length > 0;
   const text = rawText.trim() || (hasPhotos ? "Subí estas fotos para usarlas en mi tienda." : "");
   if (!text || state.runningSessionId || state.isSubmitting) return;
+  if (text.length > 24_000) return toast("Divide el mensaje en partes de hasta 24 000 caracteres.");
   state.isSubmitting = true;
 
   if (!opts.displayText) {
@@ -1336,17 +1354,20 @@ async function sendPrompt(rawText, opts = {}) {
       ...(model && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
       ...(isImageMode ? { mode: "image" } : {}),
       use_memory: isImageMode ? false : $("#codia-memory").checked,
-      task: agentTask.slice(0, 1950),
+      task: agentTask,
     });
     state.runningSessionId = sess.id;
     let after = 0;
 
     const poll = async () => {
+      if (state.runningSessionId !== sess.id) return;
       try {
         const s = await api("GET", `/v1/agent-sessions/${sess.id}?after=${after}`);
+        if (state.runningSessionId !== sess.id) return;
         const hadEvents = (s.events?.length || 0) > 0;
         for (const ev of s.events || []) {
-          after = Math.max(after, ev.seq);
+          if (ev.seq <= after) continue;
+          after = ev.seq;
           if (ev.kind === "tool_call") {
             agentTurn.steps.push({ tool: ev.data?.name || "herramienta", done: false, ok: true });
           } else if (ev.kind === "tool_result") {
@@ -1401,7 +1422,7 @@ async function sendPrompt(rawText, opts = {}) {
             }
             if ((rawName === "assets.search_candidates" || rawName === "assets_search_candidates" || rawName === "assets.generate_image" || rawName === "assets_generate_image" || rawName === "codex_image") && ev.data?.ok !== false) {
               const cands = (parsedResult?.candidates || []).slice(0, 8);
-              if (cands.length) {
+              if (Array.isArray(parsedResult?.candidates)) {
                 const query = parsedResult?.query || parsedResult?.target?.name || "";
                 const targetSku = parsedResult?.target_sku || null;
                 const targetRole = parsedResult?.target_role || null;
@@ -1409,7 +1430,7 @@ async function sendPrompt(rawText, opts = {}) {
                 const groupKey = targetSku || targetRole || query || "general";
                 const existing = agentTurn.photoPickers.find((p) => (p.targetSku || p.targetRole || p.query || "general") === groupKey);
                 if (existing) {
-                  existing.candidates = (rawName.includes("generate_image") || rawName === "codex_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
+                  if (cands.length) existing.candidates = (rawName.includes("generate_image") || rawName === "codex_image") ? [...cands, ...existing.candidates].slice(0, 8) : cands;
                   existing.query = query || existing.query;
                 } else {
                   agentTurn.photoPickers.push({
@@ -1428,9 +1449,13 @@ async function sendPrompt(rawText, opts = {}) {
           }
         }
 
+        // Fetch the next page only after advancing the cursor. Concurrent polls
+        // previously replayed tool calls whenever a response took over 700 ms.
+        if (s.events?.length === 500) {
+          setTimeout(poll, 0);
+          return;
+        }
         if (s.status !== "RUNNING") {
-          clearInterval(state.pollTimer);
-          state.pollTimer = null;
           state.runningSessionId = null;
           state.isSubmitting = false;
           agentTurn.status = String(s.status || "UNKNOWN").toUpperCase();
@@ -1451,9 +1476,8 @@ async function sendPrompt(rawText, opts = {}) {
           return;
         }
         if (hadEvents) renderMessages();
+        setTimeout(poll, 700);
       } catch (err) {
-        clearInterval(state.pollTimer);
-        state.pollTimer = null;
         state.runningSessionId = null;
         state.isSubmitting = false;
         agentTurn.status = "FAILED";
@@ -1465,7 +1489,6 @@ async function sendPrompt(rawText, opts = {}) {
       }
     };
 
-    state.pollTimer = setInterval(poll, 700);
     await poll();
   } catch (err) {
     if (agentTurn && agentTurn.status === "RUNNING") {
@@ -1884,7 +1907,7 @@ function renderChatTemplatePicker(turn) {
   );
 }
 
-async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
+async function applyLicensedPhotoFromUI(candidate, targetValue, picker) {
   if (!state.activeSiteId || !candidate?.publishable) return false;
   const siteId = state.activeSiteId;
   try {
@@ -1936,18 +1959,27 @@ async function applyLicensedPhotoFromUI(candidate, targetValue, turn) {
       }
       if (!assignedViaOffer) {
         const fresh = await api("GET", `/v1/sites/${siteId}`);
+        if (!fresh.products?.some(p => p.sku === targetValue)) throw new Error("Ese producto ya no está en el catálogo.");
         const prods = (fresh.products || []).map((p) => (p.sku === targetValue ? { ...p, image_url: finalUrl } : p));
         await api("POST", `/v1/sites/${siteId}/products`, { products: prods });
       }
     }
 
     await api("POST", `/v1/sites/${siteId}/versions`, {});
+    if (picker) {
+      picker.assigned = Object.fromEntries(Object.entries(picker.assigned || {}).filter(([, target]) => target !== targetValue));
+      picker.assigned[candidate.candidate_id] = targetValue;
+      picker.selection = { target: targetValue, url: finalUrl, title: candidate.title, credit: candidate.attribution_text };
+      picker.destination = targetValue;
+      picker.expanded = false;
+    }
+    if (state.activeSiteId !== siteId) { save(); return true; }
     const f = $("#preview-frame");
     if (f) f.dataset.src = "";
-    turn.photoPicker.assigned = { ...(turn.photoPicker.assigned || {}), [candidate.candidate_id]: targetValue };
     save();
     toast(targetValue === "__logo__" ? "Foto asignada como logo y vista previa actualizada" : targetValue === "__hero__" ? "Foto asignada a la portada y vista previa actualizada" : `Foto asignada a ${targetValue} y vista previa actualizada`);
     await loadActiveSite(siteId, true);
+    if (state.activeSiteId !== siteId) return true;
     state.artifactTab = "preview";
     setArtifactOpen(true);
     renderArtifact();
@@ -2010,8 +2042,7 @@ function renderChatGeminiGrid(turn) {
         title: card.title,
         alt_text: card.title,
       };
-      if (!turn.photoPicker) turn.photoPicker = { query: "", targetSku: null, candidates: [], assigned: {} };
-      const ok = await applyLicensedPhotoFromUI(fakeCand, targetValue, turn);
+      const ok = await applyLicensedPhotoFromUI(fakeCand, targetValue);
       if (ok) {
         card.appliedUrl = up.url;
         card.appliedTarget = targetValue;
@@ -2208,9 +2239,84 @@ function renderChatGeminiGrid(turn) {
   );
 }
 
-function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
+const photoBusy = new WeakSet();
+
+function renderChatPhotoPicker(picker) {
+  const siteId = state.activeSiteId;
   const products = state.activeSite?.products || [];
-  const defaultTarget = picker.targetSku || (picker.targetRole === "logo" ? "__logo__" : picker.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+  const destinations = new Map([["__hero__", "Portada principal"], ["__logo__", "Logo de la tienda"],
+    ...products.map(p => [p.sku, `${p.name} (${p.sku})`])]);
+  // Older chats only saved the map from candidate IDs to destinations.
+  const lastId = Object.keys(picker.assigned || {}).at(-1);
+  const last = lastId && picker.candidates.find(c => c.candidate_id === lastId);
+  const selected = picker.selection || (last && { target: picker.assigned[lastId], url: last.source_url,
+    title: last.title, credit: last.attribution_text });
+  const target = picker.destination || selected?.target || picker.targetSku ||
+    (picker.targetRole === "logo" ? "__logo__" : picker.targetRole === "hero" ? "__hero__" : products[0]?.sku || "__hero__");
+  const expanded = !selected || picker.expanded;
+  const busy = photoBusy.has(picker);
+  const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino de la foto", disabled: busy,
+    onchange: () => { picker.destination = sel.value; } },
+    !destinations.has(target) && h("option", { value: "", selected: true, disabled: true }, "Elige el destino"),
+    ...Array.from(destinations, ([value, label]) => h("option", { value, selected: target === value }, label)),
+  );
+  const apply = async (candidate, file) => {
+    if (photoBusy.has(picker) || state.activeSiteId !== siteId) return;
+    const dest = expanded ? sel.value : selected.target;
+    if (!destinations.has(dest)) return toast("Elige un destino disponible.");
+    if (file && (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      return toast("Elige un archivo JPG, PNG o WebP de hasta 5 MB.");
+    }
+    photoBusy.add(picker);
+    renderMessages();
+    try {
+      if (file) {
+        const role = dest === "__hero__" ? "hero" : dest === "__logo__" ? "logo" : "product";
+        const media = await uploadPhoto(siteId, file, role);
+        if (state.activeSiteId !== siteId) return;
+        candidate = { candidate_id: media.id, local_media: true, publishable: true, source_url: media.url,
+          title: "Foto propia", alt_text: destinations.get(dest) };
+      }
+      await applyLicensedPhotoFromUI(candidate, dest, picker);
+    } catch (err) {
+      toast("No se pudo subir la foto. " + err.message);
+    } finally {
+      photoBusy.delete(picker);
+      if (state.activeSiteId === siteId) renderMessages();
+    }
+  };
+  const upload = files => {
+    if (files?.length === 1) void apply(null, files[0]);
+    else if (files?.length) toast("Elige una foto a la vez.");
+  };
+  const input = h("input", { type: "file", hidden: true, accept: "image/png,image/jpeg,image/webp",
+    onchange: () => { upload(input.files); input.value = ""; } });
+  const drop = h("button", { type: "button", class: "photo-drop", disabled: busy,
+    onclick: () => input.click(),
+    ondragover: e => { e.preventDefault(); drop.classList.add("over"); },
+    ondragleave: () => drop.classList.remove("over"),
+    ondrop: e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); },
+    onpaste: e => { if (e.clipboardData?.files.length) { e.preventDefault(); upload(e.clipboardData.files); } },
+  }, h("span", { "aria-hidden": true }, "+"), busy ? "Guardando…" : "Subir mi foto",
+    expanded && h("small", {}, "Arrastra o pega · JPG, PNG o WebP · 5 MB"));
+  const toggle = h("button", { type: "button", class: "subtle-btn", disabled: busy, "aria-expanded": String(!!expanded),
+    onclick: () => {
+      picker.expanded = !expanded;
+      picker.destination = selected.target;
+      const next = renderChatPhotoPicker(picker);
+      box.replaceWith(next);
+      next.querySelector(".chat-photo-select, .subtle-btn")?.focus({ preventScroll: true });
+      next.scrollIntoView({ block: "nearest" });
+    } }, expanded ? "Minimizar" : "Cambiar");
+  const box = h("div", { class: "chat-picker photo-picker" }, input);
+  if (!expanded) {
+    box.append(h("div", { class: "photo-summary" },
+      h("img", { src: selected.url, alt: selected.title || "Foto elegida", referrerpolicy: "no-referrer" }),
+      h("div", {}, h("strong", {}, destinations.get(selected.target) || selected.target),
+        h("small", {}, [selected.title, selected.credit].filter(Boolean).join(" · "))),
+      toggle, drop));
+    return box;
+  }
   const targetProd = picker.targetSku ? products.find((p) => p.sku === picker.targetSku) : null;
   const heading = targetProd
     ? `Fotos para ${targetProd.name}${picker.query ? ` (${picker.query})` : ""}`
@@ -2218,21 +2324,15 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
       ? `Fotos para Portada${picker.query ? ` (${picker.query})` : ""}`
       : `Fotos con licencia${picker.query ? `: ${picker.query}` : ""}`;
 
-  return h("div", { class: "chat-picker" },
+  box.append(
     h("div", { class: "chat-picker-head" },
-      h("div", {},
-        h("strong", {}, heading),
-        h("span", {}, "Elige el destino y pulsa «Usar foto»: nada se aplica a tu tienda sin tu visto bueno."),
-      ),
+      h("div", {}, h("strong", {}, heading), h("span", {}, "Elige el destino y sube tu foto o usa una sugerencia.")),
+      selected && toggle,
     ),
+    h("div", { class: "photo-source" }, sel, drop),
     h("div", { class: "chat-photo-grid" }, ...picker.candidates.map((c) => {
       const decision = c.rights?.decision || (c.publishable ? "ALLOWED" : "BLOCKED");
       const assignedTo = picker.assigned?.[c.candidate_id] || null;
-      const sel = h("select", { class: "chat-photo-select", "aria-label": "Destino para " + c.title },
-        ...products.map((p) => h("option", { value: p.sku, selected: p.sku === defaultTarget }, `${p.name} (${p.sku})`)),
-        h("option", { value: "__hero__", selected: defaultTarget === "__hero__" }, "Portada principal"),
-        h("option", { value: "__logo__", selected: defaultTarget === "__logo__" }, "Logo de la tienda"),
-      );
       const card = h("div", { class: "chat-photo-card" + (assignedTo ? " chosen" : "") + (!c.publishable ? " blocked" : "") });
       const imgEl = h("img", {
         src: c.preview_url || c.source_url,
@@ -2261,11 +2361,10 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
         ),
         c.publishable
           ? h("div", { class: "chat-photo-actions" },
-              sel,
               h("button", {
-                type: "button",
+                type: "button", disabled: busy,
                 class: assignedTo ? "subtle-btn" : "primary-btn",
-                onclick: () => applyLicensedPhotoFromUI(c, sel.value, turn),
+                onclick: () => apply(c),
               }, assignedTo ? `En ${assignedTo === "__logo__" ? "logo" : assignedTo === "__hero__" ? "portada" : assignedTo}` : "Usar foto"),
             )
           : h("div", { class: "detail-muted" }, (c.rights?.reasons || ["No autorizada para uso comercial"]).slice(0, 1).join("")),
@@ -2273,6 +2372,7 @@ function renderChatPhotoPicker(turn, picker = turn.photoPicker) {
       return card;
     })),
   );
+  return box;
 }
 
 let editorLoadEpoch = 0;

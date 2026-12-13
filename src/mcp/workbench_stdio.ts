@@ -75,10 +75,12 @@ const serial = <T>(fn: () => Promise<T>): Promise<T> => {
   tail = run.catch(() => undefined);
   return run;
 };
+// The stdio server belongs to one workbench session.
+const toolContext = {};
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   if (tools === DESIGN_TOOLS && !tools.some(t => wireToolName(t.name) === req.params.name))
     return { content: [{ type: "text", text: JSON.stringify({ error: { code: "UNKNOWN_TOOL" } }) }], isError: true };
-  const result = await serial(() => callTool(db, authz, siteId, req.params.name, req.params.arguments ?? {}, capabilities));
+  const result = await serial(() => callTool(db, authz, siteId, req.params.name, req.params.arguments ?? {}, capabilities, toolContext));
   const isError = !!(result && typeof result === "object" && "error" in (result as object));
   return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result as Record<string, unknown>, isError };
 });

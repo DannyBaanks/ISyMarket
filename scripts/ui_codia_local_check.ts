@@ -113,15 +113,30 @@ try {
   await effort.click();
   if (out) await page.screenshot({ path: join(out, "esfuerzo.png") });
   await popup.getByText("Medio", { exact: true }).click();
+  // The browser must not replay events while a slow poll is outstanding.
+  let pendingPolls = 0;
+  let maxPolls = 0;
+  await page.route("**/v1/agent-sessions/*?after=*", async route => {
+    maxPolls = Math.max(maxPolls, ++pendingPolls);
+    const response = await route.fetch();
+    if (route.request().url().endsWith("after=0")) await Bun.sleep(900);
+    pendingPolls--;
+    await route.fulfill({ response });
+  });
   const sessionRequest = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/agent-sessions"));
-  await page.locator("#prompt").fill("Mi tienda de discos. Cambia el eslogan.");
+  const brief = "Mi tienda de discos. " + "Cambia el eslogan. ".repeat(150) + "prueba catálogo largo";
+  await page.locator("#prompt").fill(brief);
   await page.locator("#send-btn").click();
   const request = (await sessionRequest).postDataJSON();
+  assert.equal(request.task, brief);
   assert.equal(request.model, "gpt-6.3-astra");
   assert.equal(request.reasoning_effort, "medium");
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.getByText(/Listo \(site_get/).first().waitFor();
   if (await page.locator("#shell").getAttribute("data-rail") === "closed") await page.locator("#open-rail").click();
+  assert.equal(maxPolls, 1);
+  assert.equal(await page.locator(".trace-step").count(), 36);
+  assert.equal(await page.locator(".agent-avatar").textContent(), "CoDiA");
   await checkComposer("preview");
   await models.click();
   if (out) await page.screenshot({ path: join(out, "modelos-preview.png") });
