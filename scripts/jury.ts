@@ -1,5 +1,5 @@
 // Isolated local launcher for the hackathon. Production and Pages never serve the setup UI.
-import { verifyPey } from "./jury_pey";
+import { verifyPey, verifyPeyKey } from "./jury_pey";
 import { join, dirname } from "node:path";
 import { openDb } from "../src/core/db";
 import { registerInstance, heartbeatInstance, INSTANCE_HEARTBEAT_MS } from "../src/core/instance";
@@ -111,8 +111,10 @@ Bun.serve({hostname, port, maxRequestBodySize:MAX_REQUEST_BODY_BYTES, async fetc
       checkingPey = true;
       try {
         server.timeout(req, 22);
-        const data = await req.json() as {key?:unknown;id?:unknown};
-        const result = await verifyPey(data?.key, data?.id);
+        const data = await req.json() as {key?:unknown;id?:unknown;mode?:unknown};
+        // Missing or malformed bank IDs must never trigger a different lookup.
+        const result = data?.mode === "key" && data.id === undefined
+          ? await verifyPeyKey(data.key) : await verifyPey(data?.key, data?.id);
         return Response.json(result,{headers:{"Cache-Control":"no-store"}});
       } catch { return new Response(null,{status:400}); }
       finally { checkingPey = false; }

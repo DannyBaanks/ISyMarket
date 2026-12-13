@@ -114,10 +114,13 @@ def main():
     parser.add_argument("action", choices=["setup","login","doctor","linq","pey"])
     parser.add_argument("profile", nargs="?")
     parser.add_argument("--port", type=int, default=18842, help="puerto local de Studio")
+    parser.add_argument("--solo-clave", action="store_true", help="con pey, prueba la API key sin consultar el estado de una cuenta bancaria")
     parser.add_argument("--no-browser", action="store_true", help="muestra la dirección sin abrir el navegador")
     parser.add_argument("--no-codex", action="store_true", help="omite la descarga opcional de Codex")
     parser.add_argument("--linq", action="store_true", help="recibe pruebas desde tu línea de Linq en modo de solo entrada")
     args = parser.parse_args()
+    if args.solo_clave and args.action != "pey":
+        parser.error("Usa python3 wizard pey --solo-clave.")
     if not 1024 <= args.port <= 65533:
         parser.error("Elige un puerto entre 1024 y 65533.")
     if args.action == "login" and not re.fullmatch("[a-f0-9]{32}", args.profile or ""):
@@ -144,6 +147,16 @@ def main():
     if args.action == "pey":
         if not sys.stdin.isatty():
             raise RuntimeError("Abre una terminal para comprobar Pey.")
+        if args.solo_clave:
+            print("Para probar el acceso se consulta la ruta de transacciones de Pey y se descarta la respuesta sin leer los movimientos.")
+            print("El ID de Usuario de Ajustes no se necesita. Pulsa Intro sin escribir para cancelar.")
+            env["PEY_API_KEY"] = getpass.getpass("Pega la API key de Desarrollador (oculta) y pulsa Intro: ").strip()
+            if not env["PEY_API_KEY"]:
+                print("Consulta cancelada.")
+                return
+            run(["scripts/jury_pey.ts", "--solo-clave"])
+            return
+        print("Para probar la API key sin ID usa python3 wizard pey --solo-clave.")
         print("Pey · solo lectura. Ambos datos se ocultan al pegar. Pulsa Intro tras cada uno o deja el campo vacío para cancelar.")
         while True:
             raw = getpass.getpass("1 de 2 · ID de cuenta CoDi (bankAccountId, 26 caracteres, oculto): ")
@@ -151,6 +164,9 @@ def main():
             if not account:
                 print("Consulta cancelada.")
                 return
+            if len(account)==36:
+                print("Parece el ID de Usuario de Ajustes. Aquí necesitas el ID bancario de 26 caracteres. Para probar solo la clave, cancela con Intro y ejecuta python3 wizard pey --solo-clave.")
+                continue
             if re.fullmatch(r"\d{18}", account.replace("-","")):
                 print("Parece una CLABE. Usa el ID de cuenta que da Pey al registrar tu cuenta CoDi.")
                 continue

@@ -34,10 +34,19 @@ const providers = {
 };
 function peyCheck() {
   const area = element("section","","pey");
-  const title = element("h2","Verifica tu cuenta de Pey");
+  const title = element("h2","¿Qué quieres comprobar en Pey?");
+  const tabs = element("div","","pey-options");
+  const onlyKey = element("button","Solo API key");
+  const bank = element("button","Cuenta CoDi");
+  tabs.setAttribute("role","group");
+  tabs.setAttribute("aria-label","Tipo de consulta de Pey");
+  tabs.append(onlyKey,bank);
+  const details = element("p","");
+  const bankFields = element("div","");
+  let keyOnly = true;
   const id = element("input","");
   const key = element("input","");
-  const hint = element("small","Pega el bankAccountId que te dio Pey al registrar la cuenta CoDi. Se quitan los espacios.");
+  const hint = element("small","Busca el bankAccountId en la respuesta de registro de la cuenta bancaria por API. Si solo tienes la clave, elige «Solo API key».");
   const result = element("p","");
   const check = element("button","Verificar Pey","cta");
   const reset = element("button","Limpiar","light");
@@ -61,9 +70,9 @@ function peyCheck() {
     node.htmlFor = field.id;
     return node;
   };
-  area.append(title,element("small","Opcional · Tu servidor local solo consulta el estado en api.pey.mx. La clave se descarta al terminar."),
-    describe(id,"1. ID de cuenta de Pey"),id,hint,
-    describe(key,"2. API key vinculada a esa cuenta"),key,actions,result,
+  bankFields.append(describe(id,"ID bancario CoDi · bankAccountId"),id,hint);
+  area.append(title,tabs,details,bankFields,
+    describe(key,"API key de Pey · Desarrollador"),key,actions,result,
     link("Abrir portal de Pey ↗","https://portal.pey.mx/"),element("span"," · "),
     link("Cómo obtener la clave ↗","https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/"));
   const original = hint.textContent;
@@ -72,34 +81,53 @@ function peyCheck() {
     result.removeAttribute("data-error");
     const value = id.value.replace(/[\s\u200B]+/g,"");
     const clabe = /^\d{18}$/.test(value.replace(/-/g,""));
-    const valid = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const valid = keyOnly || /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
     const secret = key.value.trim();
-    hint.textContent = !value ? original : clabe ? "Parece una CLABE de 18 dígitos. Aquí va el ID de cuenta de Pey."
-      : valid ? "ID recibido · 26 caracteres sin espacios." : "Revisa el ID de cuenta (ULID). Recibí "+value.length+" de 26 caracteres sin espacios.";
+    hint.textContent = !value ? original : clabe ? "Parece una CLABE de 18 dígitos. Aquí va el ID bancario de Pey."
+      : value.length === 36 ? "Parece el ID de Usuario de Ajustes (36 caracteres). Elige «Solo API key» para continuar sin ID o pega el bankAccountId de 26 caracteres."
+      : valid ? "ID bancario recibido · 26 caracteres." : "Revisa el bankAccountId de 26 caracteres. Recibí "+value.length+" sin espacios.";
     hint.dataset.error = String(!!value && !valid);
     id.setAttribute("aria-invalid",hint.dataset.error);
-    const invalidKey = !!secret && (!/^[\x21-\x7e]{1,2048}$/.test(secret) || secret===value || /^\d{18}$/.test(secret.replace(/-/g,"")));
+    const userId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(secret);
+    const invalidKey = !!secret && (userId || !/^[\x21-\x7e]{1,2048}$/.test(secret) || secret===value || /^\d{18}$/.test(secret.replace(/-/g,"")));
     key.setAttribute("aria-invalid",String(invalidKey));
     check.disabled = !valid || !secret || invalidKey;
     if (invalidKey) {
       result.dataset.error = "true";
-      result.textContent = "Pega solo la API key de Desarrollador, sin espacios internos ni el prefijo Bearer.";
-    } else if (valid) result.textContent = secret ? "Clave recibida. Pulsa Verificar Pey." : "Falta la API key del apartado Desarrollador.";
-    return {id:value,key:secret};
+      result.textContent = userId ? "Parece el ID de Usuario de Ajustes. Pega la API key de Desarrollador."
+        : "Pega solo la API key de Desarrollador, sin espacios internos ni el prefijo Bearer.";
+    } else if (valid && secret) result.textContent = "Clave recibida. Pulsa «"+check.textContent+"».";
+    else if (valid && !keyOnly) result.textContent = "Falta la API key del apartado Desarrollador.";
+    return keyOnly ? {mode:"key",key:secret} : {mode:"bank",id:value,key:secret};
   }
   id.oninput = key.oninput = validate;
-  reset.onclick = () => { id.value = key.value = ""; validate(); id.focus(); };
+  function choose(only) {
+    keyOnly = only;
+    onlyKey.setAttribute("aria-pressed",String(only));
+    bank.setAttribute("aria-pressed",String(!only));
+    bankFields.hidden = only;
+    id.value = "";
+    details.textContent = only
+      ? "Usa la clave de Desarrollador. Puedes dejar de lado el ID de Usuario de Ajustes. Al pulsar Probar API key, ISyMarket consulta la ruta de transacciones y descarta la respuesta sin leer tus movimientos."
+      : "Para cuentas bancarias registradas mediante la API de Pey. El ID de Usuario de Ajustes corresponde a tu perfil y no sirve para consultar el estado de CoDi.";
+    check.textContent = only ? "Probar API key" : "Consultar cuenta";
+    validate();
+  }
+  onlyKey.onclick = () => { if (!keyOnly) choose(true); };
+  bank.onclick = () => { if (keyOnly) choose(false); };
+  reset.onclick = () => { id.value = key.value = ""; validate(); (keyOnly ? key : id).focus(); };
   for (const field of [id,key]) field.onkeydown = e => {
     if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     if (field === id && id.value && id.getAttribute("aria-invalid")==="false") key.focus();
-    else if (!check.disabled) check.click();
+    else if (!check.disabled && !keyOnly) check.click();
+    else if (!check.disabled) check.focus();
   };
   check.onclick = async () => {
     const payload = validate();
     if (check.disabled) return;
     key.value = "";
-    check.disabled = reset.disabled = key.disabled = id.disabled = true;
+    onlyKey.disabled = bank.disabled = check.disabled = reset.disabled = key.disabled = id.disabled = true;
     result.textContent = "Consultando el estado en Pey…";
     try {
       const response = await fetch("/setup/check/pey", {
@@ -120,10 +148,10 @@ function peyCheck() {
       result.dataset.error = "true";
       result.textContent = "No se completó la consulta. Comprueba que el asistente local siga abierto e inténtalo de nuevo.";
     } finally {
-      reset.disabled = key.disabled = id.disabled = false;
+      onlyKey.disabled = bank.disabled = reset.disabled = key.disabled = id.disabled = false;
     }
   };
-  validate();
+  choose(true);
   panel.append(area);
 }
 function checkLinq(interactive) {
@@ -236,7 +264,7 @@ async function draw(n) {
     row("Pey y CoDi","Simulación activa · $0 reales",link("Abrir chat",status.demo,"cta"));
     row("Mi propia tienda","Productos, precios y publicación local",link("Modo Fácil","/descubre","light"));
     panel.append(element("div","En Studio pulsa Preparar, Marcar listo y Entregar. El cliente verá el avance en el chat de prueba.","note"));
-    info("Prefiero usar la terminal", "Desde la carpeta de ISyMarket, pega el ID y después la API key. Pulsa Intro tras cada dato oculto.","python3 wizard pey");
+    info("Prefiero usar la terminal", "Para probar la clave sin ID, ejecuta el comando de abajo. Para consultar el estado bancario usa python3 wizard pey.","python3 wizard pey --solo-clave");
   }
   $("next").disabled = false;
 }

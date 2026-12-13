@@ -22,7 +22,7 @@ const python = Bun.which("python3")!;
 const env = {HOME:temp, XDG_DATA_HOME:temp, PATH:temp+":/usr/bin:/bin"};
 const port = Number(process.argv[2] || 18855);
 const origin = `http://127.0.0.1:${port}`;
-const testCredential = crypto.randomUUID();
+const testCredential = "test_"+crypto.randomUUID();
 const secret = "whsec_"+Buffer.from(crypto.randomUUID()).toString("base64");
 const server = Bun.spawn([process.execPath,"--no-env-file","tests/fixtures/jury_integrations.ts",String(port+1)], {
   env:{...env,JURY_TEST_CREDENTIAL:testCredential, LINQ_API_KEY:crypto.randomUUID(),LINQ_NUMBER:"+15550000000",LINQ_WEBHOOK_SECRET:secret,
@@ -102,12 +102,37 @@ try {
     await page.getByText("Del pedido al recibo").waitFor();
     await page.goto(origin+"/setup?paso=cobros");
     const id = page.locator("#pey-id"), key = page.locator("#pey-key");
-    const verify = page.getByRole("button",{name:"Verificar Pey",exact:true});
+    const verify = page.getByRole("button",{name:"Consultar cuenta",exact:true});
+    const probe = page.getByRole("button",{name:"Probar API key",exact:true});
+    await probe.waitFor();
+    assert(await id.isHidden());
+    const userId = crypto.randomUUID();
+    await key.fill(userId);
+    await page.getByText(/Parece el ID de Usuario/).waitFor();
+    assert(await probe.isDisabled());
+    await key.fill(testCredential);
+    await key.press("Enter");
+    assert(await probe.evaluate(b=>document.activeElement===b));
+    await probe.click();
+    await page.getByText(/Pey aceptó la API key/).waitFor();
+    assert.equal(await key.inputValue(),"");
+    await click("Limpiar");
     if (process.argv[3]) {
       await page.setViewportSize({width:1300,height:890});
       await page.screenshot({path:join(process.argv[3],"pey-inicio.png"),fullPage:true});
       await page.setViewportSize({width:360,height:760});
     }
+    await click("Cuenta CoDi");
+    await id.fill(userId);
+    await key.fill(testCredential);
+    await page.getByText(/Parece el ID de Usuario/).waitFor();
+    assert(await verify.isDisabled());
+    await click("Solo API key");
+    assert(await id.isHidden());
+    assert.equal(await id.inputValue(),"");
+    assert(await probe.isEnabled());
+    await click("Limpiar");
+    await click("Cuenta CoDi");
     await id.fill("123 456 789 012 345 678");
     await page.getByText(/Parece una CLABE/).waitFor();
     assert(await verify.isDisabled());
@@ -132,6 +157,6 @@ try {
     await linked.nth(1).waitFor();
     assert.equal(await linked.count(),2);
     assert.deepEqual(errors,[]);
-    console.log("OK · dos clientes simulados, reanudación, omisión, Linq, Pey con espacios, CLABE, clave rechazada, reintento, móvil y origen.");
+    console.log("OK · dos clientes simulados, reanudación, omisión, Linq, Pey solo clave, ID de usuario de 36 caracteres, ID bancario con espacios, CLABE, clave rechazada, reintento, móvil y origen.");
   } finally { await browser.close(); }
 } finally { server.kill(); await server.exited; }
