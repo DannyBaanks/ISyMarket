@@ -16,6 +16,14 @@
   "license": "MIT"
  },
  {
+  "file": "src/web/font-fraunces-text.woff2",
+  "bytes": 36620,
+  "sha256": "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
+  "package": "@fontsource-variable/fraunces",
+  "version": "5.3.0",
+  "license": "OFL-1.1"
+ },
+ {
   "file": "src/web/font-fraunces.woff2",
   "bytes": 67304,
   "sha256": "7234ed860a9cc83045413c4faee63c960a8f2d1917adcf728119307d56e0d783",

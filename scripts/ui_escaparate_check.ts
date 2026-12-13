@@ -56,6 +56,8 @@ try {
   releaseFeed();
   await p.locator(".im-market-head").waitFor();
   await picture("inicio");
+  assert.equal(files.filter(path => path === "/font-fraunces-text.woff2").length, 1);
+  assert(!files.includes("/font-fraunces.woff2"));
   assert(!files.includes("/showcase.js"));
   assert(!files.includes("/colecciones.js"));
   await p.getByText("Flores", { exact: true }).first().click();
