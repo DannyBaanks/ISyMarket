@@ -1,4 +1,5 @@
 // Isolated local launcher for the hackathon. Production and Pages never serve the setup UI.
+import { verifyPey } from "./jury_pey";
 import { join, dirname } from "node:path";
 import { openDb } from "../src/core/db";
 import { registerInstance, heartbeatInstance, INSTANCE_HEARTBEAT_MS } from "../src/core/instance";
@@ -77,6 +78,7 @@ const python = process.env.JURY_PYTHON;
 delete process.env.JURY_PYTHON;
 const interactive = !!python && !!process.stdin.isTTY;
 let pairing = false;
+let checkingPey = false;
 function inTerminal(cmd: string[]) {
   const child = Bun.spawn(cmd, {stdin:"inherit", stdout:"inherit", stderr:"inherit"});
   pairing = true;
@@ -93,17 +95,32 @@ Bun.serve({hostname, port, maxRequestBodySize:MAX_REQUEST_BODY_BYTES, async fetc
   if (url.pathname === "/setup" && req.method === "GET") {
     return new Response(Bun.file(join(import.meta.dir,"jury.html")), {headers:{
       "X-ISyMarket":"jury","Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
-      "Content-Security-Policy":"default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Security-Policy":"default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
     }});
   }
   if (url.pathname === "/jury.js") return new Response(Bun.file(join(import.meta.dir,"jury.js")));
   if (url.pathname === "/setup/status") return Response.json({receive, received, interactive, busy:pairing, demo:`http://${hostname}:${port+1}/demo`},{headers:{"Cache-Control":"no-store"}});
   if (url.pathname === "/setup/check/linq" || url.pathname === "/setup/check/pey") {
     if (req.method !== "POST" || source !== origin || req.headers.get("X-Jury") !== "check") return new Response(null,{status:403});
+    if (url.pathname === "/setup/check/pey") {
+      // This route exists only in the loopback setup. Never pass credentials to Studio, storage or logs.
+      if (req.headers.get("content-type") !== "application/json") return new Response(null,{status:415});
+      const length = Number(req.headers.get("content-length"));
+      if (!length || length > 8192) return new Response(null,{status:413});
+      if (checkingPey) return new Response(null,{status:409});
+      checkingPey = true;
+      try {
+        server.timeout(req, 22);
+        const data = await req.json() as {key?:unknown;id?:unknown};
+        const result = await verifyPey(data?.key, data?.id);
+        return Response.json(result,{headers:{"Cache-Control":"no-store"}});
+      } catch { return new Response(null,{status:400}); }
+      finally { checkingPey = false; }
+    }
     if (!interactive || pairing) return new Response(null,{status:409});
     try {
       server.timeout(req, 0); // Wait for the user at the terminal.
-      const code = await inTerminal([python!, "wizard", url.pathname.endsWith("/linq") ? "linq" : "pey"]);
+      const code = await inTerminal([python!, "wizard", "linq"]);
       return Response.json({ok:code === 0});
     } catch { return new Response(null,{status:503}); }
   }

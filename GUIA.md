@@ -23,10 +23,11 @@ En **Mensajes**, pulsa **Probar ahora**. Se abre una panadería de ejemplo indep
 
 ## Comprobar tus cuentas de Linq y Pey
 
-Son pasos opcionales. El acceso al portal con Google, si aparece, solo inicia sesión en ese portal. La API de cada proveedor requiere una credencial independiente. Usa **Verificar Linq** o **Verificar Pey** y escribe los datos solo en tu terminal. Se hacen consultas de lectura y la demo sigue en simulación. Si no hay terminal interactiva, abre otra en la misma carpeta y utiliza el comando del servicio elegido.
+Son pasos opcionales. El acceso al portal con Google, si aparece, solo inicia sesión en ese portal. La API de cada proveedor requiere una credencial independiente. Usa **Verificar Linq** con la terminal del asistente. Para Pey abre [Cobros](http://127.0.0.1:18842/setup?paso=cobros) en tu servidor local. Ambos pasos son consultas de lectura. La demo sigue en simulación.
 
 - `python3 wizard linq` consulta las líneas y suscripciones de [tu panel de Linq](https://dashboard.linqapp.com/api-tooling). Puedes empezar por el [entorno de prueba](https://linqapp.com/s/sandbox). El acceso a una línea y los permisos de la [API de Linq](https://docs.linqapp.com/channel/imessage/getting-started/authentication/) dependen de tu cuenta.
-- `python3 wizard pey` pide el ID de la cuenta bancaria en Pey y tu [clave de API de Pey](https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/). Usa el identificador del portal. Nunca introduzcas la CLABE en este paso.
+- En **Cobros** pega primero el [ID de cuenta CoDi](https://docs.pey.mx/en/docs/types/bank-account/) de Pey (`bankAccountId`, 26 caracteres). El asistente ignora los espacios y detecta una CLABE pegada por error. En el segundo campo pega la [API key de Desarrollador](https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/) vinculada a esa cuenta. Pulsa **Verificar Pey**. El servidor local consulta a Pey y descarta la clave sin guardarla en la tienda. Si [Pey no encuentra la cuenta](https://docs.pey.mx/docs/api/get-bank-account/), verifica que el ID y la clave correspondan a la misma cuenta. Si el registro está pendiente, puedes seguir con la simulación.
+- Como alternativa ejecuta `python3 wizard pey` desde esta carpeta. La terminal oculta ambos datos. Pega el ID y pulsa Intro. Espera a que diga **ID recibido**, pega la API key y vuelve a pulsar Intro. Si te equivocas en el ID puedes corregirlo en el mismo paso. Intro sin escribir cancela la consulta.
 
 ### Recibir un evento de tu propia línea
 

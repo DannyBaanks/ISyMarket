@@ -22,9 +22,10 @@ const python = Bun.which("python3")!;
 const env = {HOME:temp, XDG_DATA_HOME:temp, PATH:temp+":/usr/bin:/bin"};
 const port = Number(process.argv[2] || 18855);
 const origin = `http://127.0.0.1:${port}`;
+const testCredential = crypto.randomUUID();
 const secret = "whsec_"+Buffer.from(crypto.randomUUID()).toString("base64");
 const server = Bun.spawn([process.execPath,"--no-env-file","tests/fixtures/jury_integrations.ts",String(port+1)], {
-  env:{...env, LINQ_API_KEY:crypto.randomUUID(),LINQ_NUMBER:"+15550000000",LINQ_WEBHOOK_SECRET:secret,
+  env:{...env,JURY_TEST_CREDENTIAL:testCredential, LINQ_API_KEY:crypto.randomUUID(),LINQ_NUMBER:"+15550000000",LINQ_WEBHOOK_SECRET:secret,
     ISYMARKET_PUBLIC_URL:"https://example.org",ISYMARKET_DB:join(temp,"isymarket/jurado/studio.sqlite")},stdin:"ignore",stderr:"inherit",stdout:"inherit",
 });
 try {
@@ -99,10 +100,38 @@ try {
     await page.getByText("Del pedido al recibo").waitFor();
     await page.reload();
     await page.getByText("Del pedido al recibo").waitFor();
+    await page.goto(origin+"/setup?paso=cobros");
+    const id = page.locator("#pey-id"), key = page.locator("#pey-key");
+    const verify = page.getByRole("button",{name:"Verificar Pey",exact:true});
+    if (process.argv[3]) {
+      await page.setViewportSize({width:1300,height:890});
+      await page.screenshot({path:join(process.argv[3],"pey-inicio.png"),fullPage:true});
+      await page.setViewportSize({width:360,height:760});
+    }
+    await id.fill("123 456 789 012 345 678");
+    await page.getByText(/Parece una CLABE/).waitFor();
+    assert(await verify.isDisabled());
+    await id.fill(" 01ARZ3NDEKTS V4RRFFQ69 G5FAV ");
+    await id.press("Enter");
+    assert(await key.evaluate(k=>k===document.activeElement));
+    await key.fill("incorrect");
+    await verify.click();
+    await page.getByText(/Pey rechazó la API key/).waitFor();
+    assert.equal(await key.inputValue(),"");
+    assert(await verify.isDisabled());
+    await key.fill(testCredential);
+    await key.press("Enter");
+    await page.getByText(/cuenta de Pey está activa/).waitFor();
+    assert.equal(await key.inputValue(),"");
+    assert.equal(await id.inputValue(),"");
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert(!await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage,location.href]).includes(value),testCredential));
+    if (process.argv[3]) await page.screenshot({path:join(process.argv[3],"pey-movil.png"),fullPage:true});
     await page.locator("[data-step='0']").click();
-    await page.getByText("Vinculada",{exact:false}).first().waitFor();
-    assert.equal(await page.getByText("Vinculada",{exact:false}).count(),2);
+    const linked = page.locator(".line small").filter({hasText:/ · Vinculada$/});
+    await linked.nth(1).waitFor();
+    assert.equal(await linked.count(),2);
     assert.deepEqual(errors,[]);
-    console.log("OK · dos clientes simulados, reanudación, omisión, Linq, Pey, móvil y restricciones de origen.");
+    console.log("OK · dos clientes simulados, reanudación, omisión, Linq, Pey con espacios, CLABE, clave rechazada, reintento, móvil y origen.");
   } finally { await browser.close(); }
 } finally { server.kill(); await server.exited; }

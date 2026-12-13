@@ -32,8 +32,102 @@ const providers = {
   grok:["Grok", "Grok CLI", "https://docs.grok.com/build/cli/reference"],
   agy:["Google", "Antigravity", "https://antigravity.google/docs/install/"],
 };
-function checkAccount(name, interactive) {
-  const label = name === "linq" ? "Linq" : "Pey";
+function peyCheck() {
+  const area = element("section","","pey");
+  const title = element("h2","Verifica tu cuenta de Pey");
+  const id = element("input","");
+  const key = element("input","");
+  const hint = element("small","Pega el bankAccountId que te dio Pey al registrar la cuenta CoDi. Se quitan los espacios.");
+  const result = element("p","");
+  const check = element("button","Verificar Pey","cta");
+  const reset = element("button","Limpiar","light");
+  const actions = element("div","","buttons");
+  actions.append(check,reset);
+  result.setAttribute("role","status");
+  hint.id = "pey-id-help";
+  id.id = "pey-id";
+  id.setAttribute("aria-describedby",hint.id);
+  key.id = "pey-key";
+  for (const field of [id,key]) {
+    field.type = "password";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.autocapitalize = "off";
+  }
+  id.placeholder = "ID de 26 caracteres";
+  key.placeholder = "Pega tu API key";
+  const describe = (field,label) => {
+    const node = element("label",label);
+    node.htmlFor = field.id;
+    return node;
+  };
+  area.append(title,element("small","Opcional · Tu servidor local solo consulta el estado en api.pey.mx. La clave se descarta al terminar."),
+    describe(id,"1. ID de cuenta de Pey"),id,hint,
+    describe(key,"2. API key vinculada a esa cuenta"),key,actions,result,
+    link("Abrir portal de Pey ↗","https://portal.pey.mx/"),element("span"," · "),
+    link("Cómo obtener la clave ↗","https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/"));
+  const original = hint.textContent;
+  function validate() {
+    result.textContent = "";
+    result.removeAttribute("data-error");
+    const value = id.value.replace(/[\s\u200B]+/g,"");
+    const clabe = /^\d{18}$/.test(value.replace(/-/g,""));
+    const valid = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const secret = key.value.trim();
+    hint.textContent = !value ? original : clabe ? "Parece una CLABE de 18 dígitos. Aquí va el ID de cuenta de Pey."
+      : valid ? "ID recibido · 26 caracteres sin espacios." : "Revisa el ID de cuenta (ULID). Recibí "+value.length+" de 26 caracteres sin espacios.";
+    hint.dataset.error = String(!!value && !valid);
+    id.setAttribute("aria-invalid",hint.dataset.error);
+    const invalidKey = !!secret && (!/^[\x21-\x7e]{1,2048}$/.test(secret) || secret===value || /^\d{18}$/.test(secret.replace(/-/g,"")));
+    key.setAttribute("aria-invalid",String(invalidKey));
+    check.disabled = !valid || !secret || invalidKey;
+    if (invalidKey) {
+      result.dataset.error = "true";
+      result.textContent = "Pega solo la API key de Desarrollador, sin espacios internos ni el prefijo Bearer.";
+    } else if (valid) result.textContent = secret ? "Clave recibida. Pulsa Verificar Pey." : "Falta la API key del apartado Desarrollador.";
+    return {id:value,key:secret};
+  }
+  id.oninput = key.oninput = validate;
+  reset.onclick = () => { id.value = key.value = ""; validate(); id.focus(); };
+  for (const field of [id,key]) field.onkeydown = e => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (field === id && id.value && id.getAttribute("aria-invalid")==="false") key.focus();
+    else if (!check.disabled) check.click();
+  };
+  check.onclick = async () => {
+    const payload = validate();
+    if (check.disabled) return;
+    key.value = "";
+    check.disabled = reset.disabled = key.disabled = id.disabled = true;
+    result.textContent = "Consultando el estado en Pey…";
+    try {
+      const response = await fetch("/setup/check/pey", {
+        method:"POST", headers:{"X-Jury":"check","Content-Type":"application/json"},
+        redirect:"error", mode:"same-origin", cache:"no-store", referrerPolicy:"no-referrer",
+        body:JSON.stringify(payload), signal:AbortSignal.timeout(20000),
+      });
+      if (response.status===409) {
+        result.textContent = "Hay otra consulta en curso. Espera a que termine y vuelve a pegar tu clave.";
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const outcome = await response.json();
+      result.dataset.error = String(!outcome.ok || outcome.status==="ERROR");
+      result.textContent = outcome.message;
+      if (outcome.ok) id.value = hint.textContent = "";
+    } catch {
+      result.dataset.error = "true";
+      result.textContent = "No se completó la consulta. Comprueba que el asistente local siga abierto e inténtalo de nuevo.";
+    } finally {
+      reset.disabled = key.disabled = id.disabled = false;
+    }
+  };
+  validate();
+  panel.append(area);
+}
+function checkLinq(interactive) {
+  const label = "Linq";
   const message = element("p", interactive ? "Introduce la clave solo en la terminal de este asistente. La consulta es de solo lectura." : "Para comprobar tu cuenta, ejecuta este comando en una terminal desde la carpeta de ISyMarket.");
   message.setAttribute("role","status");
   const b = element("button","Verificar " + label, "light");
@@ -41,7 +135,7 @@ function checkAccount(name, interactive) {
     b.disabled = true;
     message.textContent = "Regresa a la terminal de ISyMarket y sigue las instrucciones para " + label + ".";
     try {
-      const r = await fetch("/setup/check/"+name,{method:"POST",headers:{"X-Jury":"check"}});
+      const r = await fetch("/setup/check/linq",{method:"POST",headers:{"X-Jury":"check"}});
       if (r.status===409) {
         message.textContent = "Termina el paso pendiente en la terminal y vuelve a intentarlo.";
         return;
@@ -52,7 +146,7 @@ function checkAccount(name, interactive) {
       message.textContent = "No se completó la consulta. Revisa la terminal o continúa con la simulación.";
     } finally { b.disabled = false; }
   };
-  panel.append(message,interactive ? b : element("code","python3 wizard "+name));
+  panel.append(message,interactive ? b : element("code","python3 wizard linq"));
 }
 let step = 0, version = 0, refresh;
 async function draw(n) {
@@ -125,7 +219,7 @@ async function draw(n) {
     row("Linq",status.receive ? "Entrada conectada · "+status.received+" mensajes procesados" : "Opcional · Usa una línea de prueba",link("Crear cuenta ↗","https://linqapp.com/s/sandbox"));
     panel.append(element("div","Elige Horno, pide pan y confirma con Sí. Propón un tiempo desde Studio y acéptalo en el chat. Después podrás simular el pago.","note"));
     panel.append(link("Obtener mi clave de Linq ↗","https://dashboard.linqapp.com/api-tooling"));
-    checkAccount("linq",status.interactive);
+    checkLinq(status.interactive);
     if (status.receive) {
       const count = panel.querySelectorAll(".line small")[1];
       refresh = setInterval(async () => {
@@ -137,13 +231,12 @@ async function draw(n) {
     }
     info("Recibir mensajes de mi línea","Crea una suscripción dedicada en Linq. Expón únicamente el receptor del puerto "+(Number(location.port)+2)+". Consulta GUIA.md antes de continuar. Reinicia el asistente con este comando. Las respuestas y los pagos permanecen simulados.","python3 wizard setup --linq --port "+location.port);
   } else {
-    panel.append(element("h1","Del pedido al recibo"),element("p","Regresa al chat de la panadería para simular el pago. Comprueba que el cliente y la tienda reciban la confirmación de Pey."));
+    panel.append(element("h1","Del pedido al recibo"));
+    peyCheck();
     row("Pey y CoDi","Simulación activa · $0 reales",link("Abrir chat",status.demo,"cta"));
     row("Mi propia tienda","Productos, precios y publicación local",link("Modo Fácil","/descubre","light"));
     panel.append(element("div","En Studio pulsa Preparar, Marcar listo y Entregar. El cliente verá el avance en el chat de prueba.","note"));
-    panel.append(link("Obtener mi clave de Pey ↗","https://docs.pey.mx/docs/tutorials/getting-started/create-an-api-key/"));
-    info("¿Qué necesito para verificar Pey?", "Una clave personal y el identificador de tu cuenta bancaria en Pey. La consulta solo comprueba el estado. Puedes omitirla.");
-    checkAccount("pey",status.interactive);
+    info("Prefiero usar la terminal", "Desde la carpeta de ISyMarket, pega el ID y después la API key. Pulsa Intro tras cada dato oculto.","python3 wizard pey");
   }
   $("next").disabled = false;
 }
@@ -155,5 +248,7 @@ function show(n) {
 for (const b of document.querySelectorAll("[data-step]")) b.onclick = () => show(Number(b.dataset.step));
 $("back").onclick = () => show(step-1);
 window.addEventListener("storage", e => { if (e.key==="ism.studio.v1" && step===0) show(0); });
-const initial = Number(sessionStorage.getItem("ism.jury.step"));
+const directPey = new URLSearchParams(location.search).get("paso")==="cobros";
+const initial = directPey ? 2 : Number(sessionStorage.getItem("ism.jury.step"));
+if (directPey) history.replaceState(null,"","/setup");
 show([1,2].includes(initial) ? initial : 0);

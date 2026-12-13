@@ -144,12 +144,26 @@ def main():
     if args.action == "pey":
         if not sys.stdin.isatty():
             raise RuntimeError("Abre una terminal para comprobar Pey.")
-        print("Pey · consulta de solo lectura a api.pey.mx. Deja el identificador vacío para cancelar.")
-        account = input("Identificador de cuenta en Pey (evita escribir tu CLABE): ").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", account) or re.fullmatch(r"\d{18}",account):
-            raise RuntimeError("Se requiere el ID de cuenta de Pey.")
+        print("Pey · solo lectura. Ambos datos se ocultan al pegar. Pulsa Intro tras cada uno o deja el campo vacío para cancelar.")
+        while True:
+            raw = getpass.getpass("1 de 2 · ID de cuenta CoDi (bankAccountId, 26 caracteres, oculto): ")
+            account = re.sub(r"[\s\u200B]+", "", raw)
+            if not account:
+                print("Consulta cancelada.")
+                return
+            if re.fullmatch(r"\d{18}", account.replace("-","")):
+                print("Parece una CLABE. Usa el ID de cuenta que da Pey al registrar tu cuenta CoDi.")
+                continue
+            if re.fullmatch(r"[0-7][0-9A-HJKMNP-TV-Z]{25}", account, flags=re.ASCII | re.I):
+                break
+            print(f"Recibí {len(account)} caracteres sin espacios. Revisa el ID de 26 caracteres de Pey (ULID).")
         env["PEY_ACCOUNT_ID"] = account
-        env["PEY_API_KEY"] = getpass.getpass("Tu clave de Pey · oculta: ").strip()
+        print("ID recibido. Ahora pega la API key de Desarrollador. Aunque no veas caracteres, pulsa Intro.")
+        env["PEY_API_KEY"] = getpass.getpass("2 de 2 · API key de Pey (oculta): ").strip()
+        if not env["PEY_API_KEY"]:
+            print("Consulta cancelada.")
+            return
+        print("Consultando el estado en Pey…", flush=True)
         run(["scripts/jury_pey.ts"])
         return
     if args.action == "linq":
