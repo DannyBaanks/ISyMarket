@@ -94,16 +94,20 @@ function clearCartDraft(slug) {
    cancelados, ajenos (otra tienda u otro navegador) o con un cobro ya generado nunca se
    editan: en esos casos se conserva el flujo de siempre y se crea un pedido nuevo. */
 const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
-const orderEditableInThisSession = async (slug) => {
-  if (!isPagesDemo) return null;
+const openOrderInThisSession = async (slug) => {
   let id = "";
   try { id = sessionStorage.getItem(lastOrderKey(slug)) || ""; } catch { return null; }
   if (!id || !tokenFor(id)) return null;
   let o = null;
   try { o = await api("GET", `/v1/orders/${encodeURIComponent(id)}`, null, id); } catch { return null; }
   if (!o || o.store?.slug !== slug || o.status !== "OPEN") return null;
-  if (o.payment || (o.payments || []).length || (o.paid_cents || 0) > 0) return null;
-  return id;
+  return o;
+};
+const orderEditableInThisSession = async (slug) => {
+  if (!isPagesDemo) return null;
+  const o = await openOrderInThisSession(slug);
+  if (!o || o.payment || (o.payments || []).length || (o.paid_cents || 0) > 0) return null;
+  return o.id;
 };
 
 /* ---------- shared chrome ---------------------------------------------------------------- */
@@ -446,6 +450,14 @@ async function store(slug) {
     if (Number.isInteger(c) && c > 0 && c <= 9999999) tipField.value = c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2);
   }
   if (shipping?.delivery_enabled && typeof draft?.delivery?.address === "string") addrInput.value = draft.delivery.address.slice(0, 240);
+  // Si ya existe un QR, regresar al catálogo no debe dejar al comprador sin acceso al folio.
+  const pending = await openOrderInThisSession(slug);
+  if (pending?.payment) {
+    const id = encodeURIComponent(pending.id);
+    const href = isPagesDemo ? "./tienda.html?order=" + id : "/pedido/" + id;
+    sections.unshift(h("a", { class: "notice notice-info", href },
+      "Volver al pedido " + folio(pending.id) + " · " + mxn(pending.total_cents)));
+  }
   main.replaceChildren(...sections);
   refresh();
   finish();
