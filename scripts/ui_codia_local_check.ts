@@ -79,13 +79,32 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "Esfuerzo de razonamiento · Alto" }).waitFor();
   assert.equal(await models.innerText(), "GPT-6 Luna");
+  // The picker must stay compact outside mobile media queries and in split view.
+  const checkComposer = async (view: string) => {
+    const composer = page.locator(".composer");
+    if (out) await composer.screenshot({ path: join(out, "chat-" + view + ".png") });
+    const layout = await composer.evaluate(form => {
+      const bar = form.querySelector(".composer-bar")!;
+      const icon = form.querySelector("#model-toggle svg:last-child")!;
+      return { height: form.clientHeight, bar: bar.clientHeight, icon: icon.getBoundingClientRect().height,
+        overflow: bar.scrollWidth - bar.clientWidth };
+    });
+    assert(layout.height < 200 && layout.bar <= 48 && layout.icon > 0 && layout.icon <= 20 && layout.overflow <= 1,
+      view + " " + JSON.stringify(layout));
+  };
+  await checkComposer("movil");
   await models.click();
   if (out) await page.screenshot({ path: join(out, "modelos-movil.png") });
   await page.keyboard.press("Escape");
   assert(await models.evaluate(el => document.activeElement === el));
   await page.setViewportSize({ width: 1360, height: 900 });
   if (await page.locator("#shell").getAttribute("data-rail") === "closed") await page.locator("#open-rail").click();
+  await checkComposer("escritorio");
+  await page.locator("#explore-btn").click();
+  await page.locator("#explore-menu").waitFor();
+  await page.keyboard.press("Escape");
   await models.click();
+  assert(await popup.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector(".composer")!.getBoundingClientRect().top));
   if (out) await page.screenshot({ path: join(out, "modelos.png") });
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
@@ -103,6 +122,7 @@ try {
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.getByText(/Listo \(site_get/).first().waitFor();
   if (await page.locator("#shell").getAttribute("data-rail") === "closed") await page.locator("#open-rail").click();
+  await checkComposer("preview");
   await models.click();
   if (out) await page.screenshot({ path: join(out, "modelos-preview.png") });
   await popup.getByText("Gestionar cuentas").click();

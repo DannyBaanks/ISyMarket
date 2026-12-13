@@ -1013,6 +1013,8 @@ a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
 @media (max-width: 520px) {
   .shop-view:has(.linq-card) { padding: 10px; }
   .linq-card { padding: 16px; }
+}
+
 /* CoDiA composer. Keep popups inside the chat column even in split view. */
 .composer { position: relative; container-type: inline-size; }
 #backend-select[hidden], .mp [hidden] { display: none; }
