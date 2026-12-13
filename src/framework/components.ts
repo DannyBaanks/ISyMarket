@@ -1,5 +1,5 @@
 import { invalid } from "../core/util";
-import { setDocumentComponentRenderer } from "../commerce/document";
+import { setDocumentComponentRenderer, productVideoHtml } from "../commerce/document";
 import type { BuildMode } from "../commerce/design_engine";
 import type { ProductRow, SiteSpec } from "../commerce/sitegen";
 
@@ -311,6 +311,7 @@ const BUILTIN_COMPONENTS: ComponentManifest[] = [
             (prod.image_url ? `<img class="ism-prod-img" src="${esc(prod.image_url)}" alt="${esc(prod.name)}">` : "") +
             `<div class="ism-spotlight-head"><strong>${esc(prod.name)}</strong><span class="ism-price">${esc(fmtMxn(prod.price_cents))}</span></div>` +
             (prod.description ? `<p class="ism-muted">${esc(prod.description)}</p>` : "") +
+            productVideoHtml(prod) +
             `<a class="ism-btn-sm" href="${esc(ctx.orderPath)}?sku=${encodeURIComponent(prod.sku)}" target="_top">Pedir</a>` +
             `</article>`,
         )

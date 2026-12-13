@@ -181,6 +181,25 @@ export function sanitizeCustomHtml(raw: unknown, field = "custom_block.html"): s
   return sanitizeAllowlistHtml(raw, field, 4000);
 }
 
+/** Self-only product video: /media/<id>.mp4|.webm. External video URLs are never rendered. */
+const PRODUCT_VIDEO_RE = /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/;
+
+/** Optional ProductRow.video_url (persistence is added separately): read with safe type narrowing + strict pattern. */
+export function productVideoUrl(prod: ProductRow): string {
+  const v = (prod as { video_url?: unknown }).video_url;
+  return typeof v === "string" && PRODUCT_VIDEO_RE.test(v) ? v : "";
+}
+
+/** Compact «Ver video» disclosure: native controls, playsinline, no autoplay, poster from the product photo, accessible title + description beside. */
+export function productVideoHtml(prod: ProductRow): string {
+  const src = productVideoUrl(prod);
+  if (!src) return "";
+  const poster = prod.image_url ? ` poster="${esc(prod.image_url)}"` : "";
+  const title = esc(`Video de ${prod.name}`);
+  const desc = prod.description ? `<p class="ism-video-desc">${esc(prod.description)}</p>` : "";
+  return `<details class="ism-video"><summary>Ver video</summary><div class="ism-video-wrap"><video class="ism-video-player" src="${esc(src)}"${poster} controls playsinline preload="metadata" title="${title}" aria-label="${title}"></video></div>${desc}</details>`;
+}
+
 export function validateTokens(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalid("tokens must be an object");
   const out: Record<string, string> = {};
@@ -1113,7 +1132,7 @@ function renderNodeHtml(
             : "";
           const shipBadge = prod.shippable === false ? `<span class="ism-chip ism-chip-pickup">Solo en tienda</span>` : "";
           const kindBadge = prod.kind === "SERVICE" ? `<span class="ism-chip">Servicio</span>` : prod.condition === "USED" ? `<span class="ism-chip">Usado</span>` : "";
-          return `<article class="ism-card" data-sku="${esc(prod.sku)}"><div class="ism-card-media">${media}</div><div class="ism-card-body"><div class="ism-card-cat">${esc(prod.category || "General")}</div><h3>${esc(prod.name)}</h3>${prod.description ? `<p>${esc(prod.description)}</p>` : ""}${varBadges}${shipBadge}${kindBadge}<div class="ism-card-foot"><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn-sm" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir</a></div></div></article>`;
+          return `<article class="ism-card" data-sku="${esc(prod.sku)}"><div class="ism-card-media">${media}</div><div class="ism-card-body"><div class="ism-card-cat">${esc(prod.category || "General")}</div><h3>${esc(prod.name)}</h3>${prod.description ? `<p>${esc(prod.description)}</p>` : ""}${varBadges}${shipBadge}${kindBadge}${productVideoHtml(prod)}<div class="ism-card-foot"><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn-sm" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir</a></div></div></article>`;
         })
         .join("\n");
       const gridCols = node.layout?.columns;
@@ -1130,7 +1149,7 @@ function renderNodeHtml(
       const prod = products.find((x) => x.sku === sku) ?? products[0];
       if (!prod) return `<section class="ism-feature" ${attrs}><p class="ism-muted">Producto destacado pendiente.</p></section>`;
       const media = prod.image_url ? `<img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" loading="lazy">` : `<div class="ism-prod-ph">${paperPrint(spec.theme, prod.name)}</div>`;
-      return `<section class="ism-feature" data-sku="${esc(prod.sku)}" ${attrs}><div class="ism-feature-media">${media}</div><div class="ism-feature-body"><div class="ism-eyebrow">Destacado</div><h2>${esc(prod.name)}</h2><p>${esc(prod.description)}</p><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir ahora</a></div></section>`;
+      return `<section class="ism-feature" data-sku="${esc(prod.sku)}" ${attrs}><div class="ism-feature-media">${media}</div><div class="ism-feature-body"><div class="ism-eyebrow">Destacado</div><h2>${esc(prod.name)}</h2><p>${esc(prod.description)}</p>${productVideoHtml(prod)}<strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir ahora</a></div></section>`;
     }
     case "faq": {
       const items = Array.isArray(p.items) ? (p.items as Array<{ q?: string; a?: string }>) : spec.faq;
@@ -1301,6 +1320,10 @@ a.ism-buy:hover{text-decoration:underline;text-underline-offset:4px}
 .ism-var-list{display:flex;flex-wrap:wrap;gap:6px}
 .ism-chip{display:inline-block;font-size:.74rem;padding:3px 8px;border-radius:8px;border:1px solid var(--color-border,#e5e7eb);color:var(--color-muted,#6b7280);line-height:1.35}
 .ism-chip-pickup{border-style:dashed}
+.ism-video{border:1px solid var(--color-border,#e5e7eb);border-radius:10px;padding:8px 10px}
+.ism-video summary{cursor:pointer;font-weight:600;color:var(--color-accent,#2563eb)}
+.ism-video-player{width:100%;max-height:420px;display:block;border-radius:8px;background:#000}
+.ism-video-desc{font-size:.85rem;color:var(--color-muted,#6b7280);margin:8px 0 0}
 .ism-text-block,.ism-contact,.ism-faq{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);border-radius:var(--radius-card,14px);padding:26px}
 .ism-faq-item{border-top:1px solid var(--color-border,#e5e7eb);padding:10px 0}
 .ism-faq-item summary{cursor:pointer;font-weight:600}

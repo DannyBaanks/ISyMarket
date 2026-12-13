@@ -71,6 +71,8 @@ export interface ProductRow {
   /** Absent = new / not stated. Only products can be USED. */
   condition?: "USED";
   stock_qty?: number;
+  /** Optional ficha video. Absent = none stored; null = explicitly cleared. Only /media/ uploads. */
+  video_url?: string | null;
 }
 
 /**
@@ -105,6 +107,28 @@ export function safeImageUrl(v: unknown, field: string): string {
   if (!s) return "";
   if (LOCAL_MEDIA_RE.test(s)) return s;
   return safeRemoteImageUrl(s, field);
+}
+
+const LOCAL_VIDEO_RE = /^\/media\/(med_[A-Za-z0-9_-]{8,40})\.(mp4|webm)$/;
+
+/**
+ * Optional ficha video. Only server-stored /media/ uploads (site_product_videos is the referent):
+ * external URLs are never accepted — the video must be served by this marketplace, from this site.
+ * undefined = omitted by the caller (preserve any stored value); null/"" = clear it.
+ */
+export function safeVideoUrl(v: unknown, field: string): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const s = text(v, field, 120);
+  if (!s) return null;
+  if (!LOCAL_VIDEO_RE.test(s)) throw invalid(`${field} must be null, "" or a /media/<id>.mp4|.webm upload from this site`);
+  return s;
+}
+
+/** Inverse of safeVideoUrl: the media id + extension of an already-validated video_url. */
+export function videoMediaRef(v: string): { id: string; ext: "mp4" | "webm" } | null {
+  const m = LOCAL_VIDEO_RE.exec(v);
+  return m ? { id: m[1]!, ext: m[2]! as "mp4" | "webm" } : null;
 }
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
