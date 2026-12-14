@@ -87,7 +87,9 @@ export const WIZARD_QUESTIONS = [
   },
 ];
 
-export const CLOSING = "¡Ya Casi! ¡Hay poco por Editar y Muchos clientes esperándote!";
+// Cierre del asistente: tras las preguntas NO se muestra ni se habla ningún
+// texto de «Ya casi» (se repetía con la pantalla creada); la voz que sí suena
+// aquí es el título de la propuesta (PROPOSAL_TITLE, dicha con sayDalia).
 export const PROPOSAL_TITLE = "Esta es tu página ideal";
 export const PROPOSAL_NOTE = "Nada se publica solo: queda en borrador y la retocamos juntos cuando quieras.";
 export const CREATE_CTA = "Crear mi página";

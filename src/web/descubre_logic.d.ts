@@ -110,7 +110,6 @@ export interface Proposal {
 
 export declare const WIZARD_ENTRY: WizardEntry;
 export declare const WIZARD_QUESTIONS: WizardQuestion[];
-export declare const CLOSING: string;
 export declare const PROPOSAL_TITLE: string;
 export declare const PROPOSAL_NOTE: string;
 export declare const CREATE_CTA: string;

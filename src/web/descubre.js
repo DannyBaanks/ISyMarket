@@ -10,7 +10,6 @@ import { BUTTON_SIZE_OPTIONS, STYLE_OPTIONS, generateSku, renderLocalPreviewHtml
 import { hasConsent } from "./avisos.js";
 import { ZONAS_MX } from "./zonas_mx.js";
 import {
-  CLOSING,
   CONTACT_ERROR,
   CONTACT_HELP,
   CREATE_ACCOUNT_CTA,
@@ -695,7 +694,8 @@ function startBuilding() {
   codiaStop();
   state.screen = "building";
   render();
-  say(CLOSING, "closing").catch(() => {});
+  // Sin mensaje ni voz de «Ya casi» aquí: esa frase vive SOLO en la pantalla
+  // creada (CREATED_TEXT); repetirla tras las preguntas sonaba doble.
   setTimeout(() => {
     buildProposalScreen();
   }, 900);
@@ -716,6 +716,9 @@ async function buildProposalScreen() {
   state.editing = null;
   state.editError = "";
   render();
+  // La voz anuncia la revelación: «Esta es tu página ideal» con la misma
+  // Dalia del recorrido (síntesis del servidor con respaldo del navegador).
+  sayDalia(PROPOSAL_TITLE).catch(() => {});
 }
 
 function pickSuggestion(s) {
@@ -1475,8 +1478,7 @@ function renderAltZone() {
 // ---------- Armado y resumen ----------
 
 function renderBuilding() {
-  const box = h("section", { class: "dz-building" },
-    h("h1", {}, CLOSING),
+  const box = h("section", { class: "dz-building", role: "status", "aria-label": "Armando tu página" },
     h("div", { class: "dz-spinner" }),
   );
   $("#dz-app").replaceChildren(box);

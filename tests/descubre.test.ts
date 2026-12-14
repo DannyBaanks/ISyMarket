@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  CLOSING,
   CREATE_CTA,
   DESIRED_QUESTION,
   MIN_CHARS_REPLY,
@@ -74,7 +73,6 @@ const tacosA: WizardAnswers = {
 const allWizardCopy = () =>
   [
     JSON.stringify(WIZARD_QUESTIONS),
-    CLOSING,
     PROPOSAL_TITLE,
     PROPOSAL_NOTE,
     CREATE_CTA,

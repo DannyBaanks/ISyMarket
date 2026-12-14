@@ -5,11 +5,10 @@
  * Historial: Piper es_MX-ald-medium (retirada por sonar robótico), https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/ald/medium
  * Uso: bun run scripts/dump_codia_tracks.ts  (escribe JSON en stdout o en un archivo)
  */
-import { CLOSING, CREATED_TEXT, WIZARD_QUESTIONS, questionSpeech } from "../src/web/descubre_logic.js";
+import { CREATED_TEXT, WIZARD_QUESTIONS, questionSpeech } from "../src/web/descubre_logic.js";
 
 const tracks: Record<string, string> = {};
 for (const q of WIZARD_QUESTIONS) tracks[`q-${q.id}`] = questionSpeech(q).replace(/\bCoDi\b/g, "Códi");
-tracks["closing"] = CLOSING;
 tracks["created"] = CREATED_TEXT;
 tracks["opt-codi"] = "Códi";
 tracks["confirm-help"] = "Puedes decir sí, o no, corrijo.";
