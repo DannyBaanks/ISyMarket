@@ -39,7 +39,7 @@ El resumen usa un diseño legible y uniforme de ISyMarket en móvil y escritorio
 
 ## Ver la tienda, publicarla y editar después
 
-Una vez guardada la página, CoDIA dice y muestra «¡Ya quedó tu tienda! Está lista para que la veas. Mucho éxito con tu negocio». Abre la vista de esa tienda, con «Publicar mi tienda» cuando aún es un borrador. La publicación es una acción explícita desde esa vista y funciona antes de configurar fotos, catálogo y cobro. Una vez publicada, su dueño puede entrar a «Editar tienda». Los cambios posteriores se guardan como borrador antes de publicarse.
+Una vez guardada la página, CoDIA dice y muestra «¡Ya Casi! ¡Hay poco por Editar y Muchos clientes esperándote!». Abre la vista de esa tienda, con «Publicar mi tienda» cuando aún es un borrador. La publicación es una acción explícita desde esa vista y funciona antes de configurar fotos, catálogo y cobro. Una vez publicada, su dueño puede entrar a «Editar tienda». Los cambios posteriores se guardan como borrador antes de publicarse.
 
 La estructura de la vitrina es uniforme. ISyMarket elige la paleta según categoría y subcategoría, con una paleta neutra si el giro está en revisión.
 
