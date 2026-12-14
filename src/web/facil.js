@@ -2145,7 +2145,7 @@ function renderProductEditorForm() {
   });
   const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
   const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; } });
-  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
+  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
 
   const stockInp = h("input", {
@@ -2399,7 +2399,8 @@ function renderProductEditorForm() {
     ),
     h("div", { class: "form-two" },
       h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catInp),
-      h("div", { class: "field" }, h("label", { for: "p-vars" }, "Tallas o sabores (opcional)"), varsInp),
+      h("div", { class: "field" }, h("label", { for: "p-vars" }, "Variantes (opcional)"), varsInp,
+        h("span", { class: "field-help" }, "Tallas, sabores, colores o presentaciones, separadas por comas.")),
     ),
     h("div", { class: "field" }, h("label", { for: "p-desc" }, "Descripción corta (opcional)"), descInp),
     stockConditionHost,
@@ -2438,6 +2439,9 @@ function renderProductEditorForm() {
 function renderStep3() {
   const products = state.draft.products || [];
   const preset = getPresetById(state.draft.presetId);
+  // «Cargar varios» igual que en el editor de productos: solo con sitio en el
+  // servidor (los endpoints son del sitio) y sin ficha abierta en curso.
+  const importWidget = state.editingProductIdx === null ? getCatalogImportWidget() : null;
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
@@ -2463,6 +2467,8 @@ function renderStep3() {
     ),
 
     state.editingProductIdx !== null ? renderProductEditorForm() : null,
+
+    importWidget,
 
     products.length === 0 && state.editingProductIdx === null
       ? h("div", { class: "card-box" },
