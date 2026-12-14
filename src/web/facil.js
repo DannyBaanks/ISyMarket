@@ -6,6 +6,10 @@ import { enhanceProductPhotoCanvas } from "./product_photo_enhance.js";
 // Carga masiva del catálogo: el mismo bloque de la portada (catalog_import.js),
 // sin modificaciones; todo lo que cambia de página en página llega en deps.
 import { catalogImportBlock } from "./catalog_import.js";
+// Categoría asistida en la ficha: solo los 12 estantes de taxonomy.js y la
+// misma heurística local de Studio para sugerir (nada generativo, sin red).
+import { CATEGORIES } from "./taxonomy.js";
+import { suggestCatalogListing } from "./catalog_suggestions.js";
 import {
   BUSINESS_PRESETS,
   BUTTON_SIZE_OPTIONS,
@@ -2111,6 +2115,32 @@ function renderStep2() {
   );
 }
 
+/* ---------- Categoría asistida en la ficha (punto 38) -------------------
+ * La categoría se elige de los 12 estantes de taxonomy.js (el vocabulario
+ * de toda la plataforma) o se escribe una propia con «Otra…». La sugerencia
+ * de CoDIA es la heurística local y determinista de Studio
+ * (catalog_suggestions.js): NADA se aplica solo, cada «Usar» es un clic
+ * explícito del comerciante.
+ * ---------------------------------------------------------------------- */
+const PRODUCT_CATEGORY_OTHER = "__otra__";
+const PRODUCT_CATEGORY_LABELS = CATEGORIES.map((c) => c.label);
+// Variantes típicas por subcategoría/categoría de la taxonomía: solo donde
+// el giro de verdad las usa. Nada fuera del estante, nada inventado.
+const VARIANT_HINTS_BY_SUB = {
+  "Ropa de mujer": "Chica, Mediana, Grande, Extra grande",
+  "Ropa de hombre": "Chica, Mediana, Grande, Extra grande",
+  "Ropa de niños": "2 a 4, 6 a 8, 10 a 12, 14 a 16",
+  "Ropa y calzado deportivo": "Chica, Mediana, Grande",
+  "Calzado": "Talla 22, Talla 24, Talla 26, Talla 28",
+  "Café y bebidas preparadas": "Chico, Mediano, Grande",
+  "Bebidas sin alcohol": "355 ml, 600 ml, 1 L",
+  "Postres y helados": "Chico, Mediano, Grande",
+  "Perfumes y aromas": "30 ml, 50 ml, 100 ml",
+};
+const VARIANT_HINTS_BY_CATEGORY = {
+  "Moda y accesorios": "Chica, Mediana, Grande, Extra grande",
+};
+
 function renderProductEditorForm() {
   const isNew = state.editingProductIdx === -1;
   const existing = isNew ? null : state.draft.products[state.editingProductIdx];
@@ -2134,7 +2164,7 @@ function renderProductEditorForm() {
   const editMode = state.editMode;
   let tempImage = pd.image;
 
-  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
+  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; paintSuggestions(); } });
   const priceInp = h("input", {
     id: "p-price",
     class: "input",
@@ -2143,10 +2173,103 @@ function renderProductEditorForm() {
     value: pd.price,
     oninput: (e) => { pd.price = e.target.value; },
   });
-  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
-  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; } });
+  // Categoría: los 12 estantes de la taxonomía o «Otra…» con texto propio.
+  // Un valor heredado que no calce con ningún estante queda en «Otra…»
+  // visible en el campo de texto: sin pérdida, siempre editable.
+  const initialCat = String(pd.category || "");
+  const catIsPreset = PRODUCT_CATEGORY_LABELS.includes(initialCat);
+  const catCustomInp = h("input", {
+    id: "p-cat-custom",
+    class: "input",
+    "aria-label": "Otra categoría (escríbela)",
+    placeholder: "Escribe tu categoría",
+    maxlength: 40,
+    value: catIsPreset ? "" : initialCat,
+    hidden: !initialCat || catIsPreset,
+    oninput: (e) => { pd.category = e.target.value; },
+  });
+  const catSel = h("select", {
+    id: "p-cat",
+    class: "input",
+    onchange: (e) => {
+      const v = e.target.value;
+      if (v === PRODUCT_CATEGORY_OTHER) {
+        catCustomInp.hidden = false;
+        pd.category = catCustomInp.value;
+        catCustomInp.focus();
+      } else {
+        catCustomInp.hidden = true;
+        catCustomInp.value = "";
+        pd.category = v;
+      }
+      paintSuggestions();
+    },
+  },
+    h("option", { value: "", selected: !initialCat }, "Sin categoría"),
+    ...PRODUCT_CATEGORY_LABELS.map((label) => h("option", { value: label, selected: initialCat === label }, label)),
+    h("option", { value: PRODUCT_CATEGORY_OTHER, selected: Boolean(initialCat) && !catIsPreset }, "Otra (la escribo yo)"),
+  );
+  const readCategory = () => (catSel.value === PRODUCT_CATEGORY_OTHER ? catCustomInp.value : catSel.value);
+  const setCategory = (value) => {
+    const v = String(value || "").trim();
+    pd.category = v;
+    if (PRODUCT_CATEGORY_LABELS.includes(v)) {
+      catSel.value = v;
+      catCustomInp.hidden = true;
+      catCustomInp.value = "";
+    } else {
+      catSel.value = PRODUCT_CATEGORY_OTHER;
+      catCustomInp.hidden = false;
+      catCustomInp.value = v;
+    }
+  };
+  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; paintSuggestions(); } });
   const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
+
+  // Sugerencias de CoDIA (categoría y variantes) según lo ya escrito. La caja
+  // se recalcula al escribir el nombre, la descripción o el tipo de ficha; y
+  // cada «Usar» es un clic explícito: nada se pisa sin permiso.
+  const suggBox = h("div", { class: "codia-sugg-box", id: "p-codia-sugg", hidden: true });
+  const paintSuggestions = () => {
+    const sg = suggestCatalogListing({
+      name: pd.name,
+      description: pd.description,
+      kind: pd.kind === "service" ? "SERVICE" : "PRODUCT",
+      storeName: state.draft.name,
+      tagline: state.draft.tagline || "",
+    });
+    const rows = [];
+    const currentCat = String(pd.category || "").trim();
+    if (sg.category && PRODUCT_CATEGORY_LABELS.includes(sg.category) && sg.category !== currentCat) {
+      const detail = sg.subcategory && sg.subcategory !== sg.category ? ` — ${sg.subcategory}` : "";
+      rows.push(h("div", { class: "codia-sugg-row" },
+        h("span", { class: "codia-sugg-t" }, "CoDIA sugiere: ", h("b", {}, `${sg.category}${detail}`)),
+        h("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          onclick: () => { setCategory(sg.category); paintSuggestions(); },
+        }, "Usar"),
+      ));
+    }
+    const variantHint =
+      VARIANT_HINTS_BY_SUB[sg.subcategory] ||
+      VARIANT_HINTS_BY_CATEGORY[sg.category] ||
+      VARIANT_HINTS_BY_CATEGORY[currentCat];
+    if (pd.kind !== "service" && variantHint && variantHint !== String(pd.variants || "").trim()) {
+      rows.push(h("div", { class: "codia-sugg-row" },
+        h("span", { class: "codia-sugg-t" }, "Variantes típicas: ", h("b", {}, variantHint)),
+        h("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          onclick: () => { varsInp.value = variantHint; pd.variants = variantHint; paintSuggestions(); },
+        }, "Usar"),
+      ));
+    }
+    suggBox.replaceChildren(...rows);
+    suggBox.hidden = rows.length === 0;
+  };
+  paintSuggestions();
 
   const stockInp = h("input", {
     id: "p-stock",
@@ -2175,6 +2298,7 @@ function renderProductEditorForm() {
         state.newOfferKind = "product";
         stockConditionHost.hidden = false;
         pickupHost.hidden = false;
+        paintSuggestions();
       },
     }), h("span", {}, "Producto (lleva stock y condición)")),
     h("label", { class: "check-line" }, h("input", {
@@ -2191,6 +2315,7 @@ function renderProductEditorForm() {
         conditionSel.value = "nuevo";
         stockConditionHost.hidden = true;
         pickupHost.hidden = true;
+        paintSuggestions();
       },
     }), h("span", {}, "Servicio (sin stock ni condición)")),
   );
@@ -2199,7 +2324,7 @@ function renderProductEditorForm() {
     Object.assign(pd, {
       name: nameInp.value,
       price: priceInp.value,
-      category: catInp.value,
+      category: readCategory(),
       description: descInp.value,
       variants: varsInp.value,
       image: tempImage,
@@ -2255,7 +2380,7 @@ function renderProductEditorForm() {
     const keepDraft = () => Object.assign(pd, {
       name: nameInp.value,
       price: priceInp.value,
-      category: catInp.value,
+      category: readCategory(),
       description: descInp.value,
       variants: varsInp.value,
       image: tempImage,
@@ -2295,7 +2420,7 @@ function renderProductEditorForm() {
       sku: existing?.sku || generateSku(cleanName, state.draft.products.length, existingSkus),
       name: cleanName.slice(0, 80),
       price_cents: parsedPrice.cents,
-      category: catInp.value.trim().slice(0, 40) || "General",
+      category: readCategory().trim().slice(0, 40) || "General",
       description: descInp.value.trim().slice(0, 240),
       variants: parseVariantsLine(varsInp.value, "Opciones"),
       shippable: kind === "service" ? false : !pickupChk.checked,
@@ -2327,7 +2452,7 @@ function renderProductEditorForm() {
   const applyOffItem = (item) => {
     nameInp.value = item.name;
     pd.name = item.name;
-    if (item.category) { catInp.value = item.category; pd.category = item.category; }
+    if (item.category) setCategory(item.category);
     if (item.description && !descInp.value.trim()) { descInp.value = item.description; pd.description = item.description; }
     if (item.image_url) {
       tempImage = item.image_url;
@@ -2339,6 +2464,7 @@ function renderProductEditorForm() {
     offResults.replaceChildren();
     offStatus.textContent = `Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
     priceInp.focus();
+    paintSuggestions();
   };
   const offSearchBtn = h("button", {
     type: "button",
@@ -2397,8 +2523,9 @@ function renderProductEditorForm() {
       h("div", { class: "field" }, h("label", { for: "p-name" }, "Nombre"), nameInp),
       h("div", { class: "field" }, h("label", { for: "p-price" }, "Precio ($ MXN)"), priceInp),
     ),
+    suggBox,
     h("div", { class: "form-two" },
-      h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catInp),
+      h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catSel, catCustomInp),
       h("div", { class: "field" }, h("label", { for: "p-vars" }, "Variantes (opcional)"), varsInp,
         h("span", { class: "field-help" }, "Tallas, sabores, colores o presentaciones, separadas por comas.")),
     ),

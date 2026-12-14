@@ -1482,3 +1482,13 @@ body.edit-mode .progress-track { display: none; }
 @media(max-width:540px){.art-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .edit-navigation:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .edit-navigation a { text-decoration: none; }
+
+/* Sugerencias de CoDIA en la ficha (categoria/variantes, punto 38): una por
+   renglon, cada «Usar» es un clic explicito; nada se aplica solo. */
+.codia-sugg-box { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; padding: 10px 12px; border: 1px dashed var(--acc); border-radius: 12px; background: var(--tint-mint); }
+.codia-sugg-box[hidden] { display: none; }
+.codia-sugg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.codia-sugg-t { font-size: 14px; color: var(--ink); }
+.codia-sugg-t b { font-weight: 700; }
+
+@media(max-width:540px){.codia-sugg-t{font-size:13px}}
