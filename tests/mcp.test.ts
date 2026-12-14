@@ -43,10 +43,24 @@ beforeAll(async () => {
   fx.otherProviderId = otherProv.json.id;
 });
 
-afterAll(() => {
+afterAll(async () => {
   server?.stop(true);
+  server = null as unknown as ReturnType<typeof Bun.serve>; // drop the last reference to the app closure
   db.close();
-  rmSync(dir, { recursive: true, force: true });
+  // createApp's RateLimiter opens its OWN second sqlite connection to the same file
+  // (src/core/ratelimit.ts limiterConnection) with no close() API. On Linux unlinking an
+  // open file is fine; on Windows that handle keeps mcp.sqlite locked. With the server
+  // stopped, the limiter is unreferenced, so a full GC finalizes (closes) it.
+  Bun.gc(true);
+  for (let i = 0; ; i++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      break;
+    } catch (e: any) {
+      if (i >= 9) throw e; // genuinely stuck dir still fails the file (Linux rm of an open file was never wrong)
+      await Bun.sleep(250);
+    }
+  }
 });
 
 async function httpClient(token: string) {
@@ -196,6 +210,7 @@ describe("MCP HTTP transport guards", () => {
     expect(sr.isError).toBe(true);
     expect(JSON.stringify(sr.content)).toContain("UNAUTHENTICATED");
     await s.close();
+    await h.close(); // leave no open transport behind the afterAll cleanup
   });
   test("stdio refuses to start without a valid token", async () => {
     const p = Bun.spawn([process.execPath, "run", join(import.meta.dir, "../src/mcp/stdio.ts")], { env: { PATH: process.env.PATH ?? "", ISYMARKET_DB: dbPath, ISYMARKET_TOKEN: "ism_" + "x".repeat(43) }, stdout: "pipe", stderr: "pipe" });
