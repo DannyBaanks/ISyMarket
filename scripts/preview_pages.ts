@@ -12,9 +12,15 @@ export function previewPages(directory: string, port = 0) {
   return Bun.serve({
     hostname: "127.0.0.1", port, maxRequestBodySize: CATALOG_PHOTO_INPUT_BYTES + 1,
     async fetch(req, server) {
-      const path = new URL(req.url).pathname;
+      const { pathname: path, search } = new URL(req.url);
       if (req.headers.get("host") !== server.url.host) return new Response(null, { status: 403 });
       const headers = { "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" };
+      // Las rutas compartidas del servidor deben abrir el mismo HTML que el botón de Pages.
+      // Redirigir también la variante con barra para resolver bien los recursos relativos.
+      if ((req.method === "GET" || req.method === "HEAD") && files.has("descubre.html") &&
+          (path === "/descubre" || path === "/descubre/")) {
+        return new Response(null, { status: 302, headers: { ...headers, Location: "/descubre.html" + search } });
+      }
       if (path === "/__preview/assist") {
         if (req.method !== "POST" || req.headers.get("origin") !== server.url.origin)
           return new Response(null, { status: 403 });

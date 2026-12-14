@@ -32,6 +32,15 @@ try {
   };
   await page.goto(home);
   await acceptFirstVisitNotice(page);
+  const entry = page.locator("a.im-access.is-create");
+  assert.equal(await entry.evaluate(a => (a as HTMLAnchorElement).href), home + "descubre.html");
+  for (const path of ["descubre", "descubre/"]) {
+    const res = await page.goto(home + path + "?origen=prueba");
+    assert.equal(res?.status(), 200);
+    assert.equal(page.url(), home + "descubre.html?origen=prueba");
+    await page.locator("#dz-app .codia-core").first().waitFor({ timeout: 10000 });
+  }
+  await page.goto(home);
   // Preparar dos fichas con datos que el editor de imágenes no debe borrar.
   await page.evaluate(() => {
     const key = "ism.pages_demo.v1";
