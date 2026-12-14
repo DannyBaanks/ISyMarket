@@ -6,7 +6,7 @@ import { harness } from "./helpers";
 
 /*
  * CoDIA /descubre — QA aislado de los nodos 6 y 9 del plan de frontend, más la
- * confirmación por voz simulada del nodo 12 (pausa amable incluida).
+ * confirmación por voz simulada del nodo 12.
  * Móvil de referencia: 320 y 390 px. Camera/headless: SIN micrófono físico y
  * SIN audio real; la voz es siempre simulada por la prueba:
  *
@@ -23,8 +23,7 @@ import { harness } from "./helpers";
  *     prueba (jamás micrófono), síntesis que termina sola. La transcripción
  *     vive con aria-live="polite"; el eco se confirma POR VOZ tras la pausa
  *     del dictado, con variantes de sí/no y corrección SIN tocar la pantalla;
- *     los botones manuales («Sí» / «Corrijo») siguen presentes y
- *     usables, y el eco por voz sigue funcionando después de la pausa amable.
+ *     los botones manuales («Sí» / «Corrijo») siguen presentes y usables.
  *
  * Lo que aquí NO se puede probar (sin teléfono físico, sin micrófono real ni
  * lector de pantalla) se documenta en work/codia-escritura-qa/RESULTADO.md.
@@ -236,7 +235,7 @@ test("Nodo 9: con audio bloqueado el campo anticipado queda usable <300 ms y esc
   }
 }, 150_000);
 
-test("Nodos 6 y 12 (dictado simulado, sin tocar la pantalla): transcripción aria-live polite, eco confirmado por voz tras la pausa, variantes de sí/no y corrección, y todo sigue funcionando después de la pausa amable", async () => {
+test("Nodos 6 y 12 (dictado simulado, sin tocar la pantalla): transcripción aria-live polite, eco confirmado por voz, variantes de sí/no y corrección", async () => {
   const h = harness(undefined, { webDir: `${import.meta.dir}/../src/web` });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: h.app });
   const browser = await chromium.launch({ executablePath: CHROME });
@@ -330,15 +329,14 @@ test("Nodos 6 y 12 (dictado simulado, sin tocar la pantalla): transcripción ari
     await page.screenshot({ path: `${OUT}/voz-simulada-q4-eco-zona-390px.png` });
     await dictate("así es", "echo");
 
-    // Pausa amable: avanza sola y después el eco por voz SIGUE funcionando.
-    await page.locator(".dz-breath").waitFor();
+    // Sin pausa: tras confirmar la zona llega directa la pregunta de clientes.
     await title().filter({ hasText: "¿Quién te compra normalmente?" }).waitFor();
     await page.locator('[data-phase="answering"]').waitFor();
     await dictate("vecinos de mi zona", "answering");
     await page.locator('[data-phase="echo"]').waitFor();
     expect((await echoText()).toLowerCase()).toContain("vecinos");
     await manualIntact();
-    await dictate("claro", "echo"); // variante de sí tras la pausa
+    await dictate("claro", "echo"); // variante de sí
     await title().filter({ hasText: "¿Cómo te pagan hoy?" }).waitFor();
     await page.locator('[data-phase="answering"]').waitFor();
 

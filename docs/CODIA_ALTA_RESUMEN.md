@@ -14,7 +14,7 @@ Esta propuesta recoge el flujo de creación de tienda para su implementación y 
 6. **Formas de pago actuales**. «¿Cómo te pagan hoy?». Se mantienen efectivo, transferencia, CoDi y terminal. «Ninguna de las anteriores» es una opción exclusiva. Las respuestas son informativas.
 7. **Objetivo**. «¿Qué te gustaría lograr primero?». Se conservan las opciones y al confirmar se abre el resumen. El objetivo guía la propuesta de CoDIA.
 
-Después de confirmar la ubicación, CoDIA dice «Relax, esto no es un examen. Puedes cambiar todo después. Y te ayudo a hacerlo más fácil». El mensaje aparece en pantalla y da paso automáticamente a la pregunta de clientes al terminar la voz. Si no hay audio, deja tiempo para leerlo y avanza por sí solo.
+Tras confirmar la ubicación, CoDIA pasa directamente a la pregunta de clientes; el recorrido no tiene pausa intermedia.
 
 Cada opción visible tiene un control de bocina independiente para escucharla. Activar la bocina conserva la selección. El recorrido completo funciona con teclado y sin micrófono. Mientras CoDIA habla, un núcleo oscuro rodeado de píxeles claros se anima con la señal de voz cuando está disponible. La voz local sirve como respaldo. Una candidata para comparar es Dalia en español de México.
 

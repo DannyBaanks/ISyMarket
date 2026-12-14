@@ -87,16 +87,6 @@ export const WIZARD_QUESTIONS = [
   },
 ];
 
-// La pausa amable: después de la zona (pregunta 4) y antes de los clientes.
-export const BREATH_AFTER = 4;
-export const BREATH_LINES = [
-  "Relax, esto no es un examen",
-  "Puedes cambiar todo después",
-  "Y te ayudo a hacerlo más fácil",
-];
-/** Si el audio está bloqueado o falla, cuánto tiempo se deja para leer las tres frases. */
-export const BREATH_FALLBACK_MS = 8000;
-
 export const CLOSING = "Listo, ya te conozco un poco. Ahora te armo tu página ideal…";
 export const PROPOSAL_TITLE = "Esta es tu página ideal";
 export const PROPOSAL_NOTE = "Nada se publica solo: queda en borrador y la retocamos juntos cuando quieras.";

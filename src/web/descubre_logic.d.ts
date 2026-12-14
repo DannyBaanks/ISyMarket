@@ -110,9 +110,6 @@ export interface Proposal {
 
 export declare const WIZARD_ENTRY: WizardEntry;
 export declare const WIZARD_QUESTIONS: WizardQuestion[];
-export declare const BREATH_AFTER: number;
-export declare const BREATH_LINES: string[];
-export declare const BREATH_FALLBACK_MS: number;
 export declare const CLOSING: string;
 export declare const PROPOSAL_TITLE: string;
 export declare const PROPOSAL_NOTE: string;

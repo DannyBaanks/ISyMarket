@@ -271,21 +271,6 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 .dz-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
 .dz-skip { font-size: .84rem; color: var(--muted); }
 
-/* ---------- Pausa amable: habla y avanza sola, sin acciones ---------- */
-.dz-breath { display: grid; gap: 26px; margin-top: 6vh; max-width: 560px; animation: dz-rise .5s ease both; }
-.dz-breath-line {
-  font-family: var(--serif);
-  font-size: clamp(1.45rem, 5vw, 2rem);
-  margin: 0;
-  opacity: 0;
-  animation: dz-rise .7s ease forwards;
-}
-.dz-breath .dz-core-row + .dz-breath-line:nth-child(2) { animation-delay: .2s; }
-.dz-breath .dz-core-row + .dz-breath-line:nth-child(2) + .dz-breath-line:nth-child(3) { animation-delay: .2s; }
-.dz-breath-line:nth-of-type(1) { animation-delay: .25s; }
-.dz-breath-line:nth-of-type(2) { animation-delay: .95s; }
-.dz-breath-line:nth-of-type(3) { animation-delay: 1.75s; }
-
 /* ---------- Armado ---------- */
 .dz-building { display: grid; gap: 18px; margin-top: 8vh; justify-items: start; }
 .dz-building h1 { font-size: clamp(1.5rem, 4.6vw, 2rem); }

@@ -10,9 +10,6 @@ import { BUTTON_SIZE_OPTIONS, STYLE_OPTIONS, generateSku, renderLocalPreviewHtml
 import { hasConsent } from "./avisos.js";
 import { ZONAS_MX } from "./zonas_mx.js";
 import {
-  BREATH_AFTER,
-  BREATH_FALLBACK_MS,
-  BREATH_LINES,
   CLOSING,
   CONTACT_ERROR,
   CONTACT_HELP,
@@ -96,7 +93,7 @@ function h(tag, attrs = {}, ...children) {
 }
 
 const state = {
-  screen: "q", // q | breath | building | proposal
+  screen: "q", // q | building | proposal
   qIndex: 0,
   answers: newAnswers(),
   resolvedWhat: null, // corrección del giro hecha en el resumen
@@ -128,7 +125,6 @@ const state = {
   voicePermissionPending: false,
   voiceStatus: "paused",
   voiceError: "",
-  breathDone: false,
 };
 
 const visual = codiaVisual({ size: 210 });
@@ -303,7 +299,6 @@ function resetAll() {
   state.submode = null;
   state.followup = "";
   state.choiceOverrides.clear();
-  state.breathDone = false;
   try { localStorage.removeItem(PROGRESS_KEY); localStorage.removeItem("ism.descubre.progress.v1"); } catch {}
   restartAttempt();
   askCurrent();
@@ -427,7 +422,6 @@ function advance() {
   state.qError = "";
   state.choiceOverrides.clear();
   saveProgress();
-  if (!silent && state.qIndex === BREATH_AFTER - 1) { state.screen = "breath"; state.breathDone = false; render(); return; }
   if (state.qIndex === WIZARD_QUESTIONS.length - 1) { startBuilding(); return; }
   state.qIndex++;
   state.phase = "asking";
@@ -668,13 +662,6 @@ function back() {
     return;
   }
   if (state.screen === "building") { state.screen = "proposal"; render(); return; }
-  if (state.screen === "breath") {
-    // Salir de la pausa cancela la voz y la transición automática; respuestas intactas.
-    state.screen = "q";
-    state.phase = "answering";
-    render();
-    return;
-  }
   if (state.qIndex > 0) {
     state.qIndex--;
     state.phase = "answering";
@@ -1094,14 +1081,13 @@ function renderChrome() {
 
   const dots = h("div", { class: "dz-dots", "aria-hidden": "true" });
   WIZARD_QUESTIONS.forEach((q, i) => {
-    if (i === BREATH_AFTER) dots.append(h("span", { class: `dz-dot pause${state.screen === "breath" ? " now" : ""}` }));
     const cls = state.screen === "proposal" || state.screen === "building" || state.screen === "created" || i < state.qIndex ? " done" : i === state.qIndex && state.screen === "q" ? " now" : "";
     dots.append(h("span", { class: `dz-dot${cls}` }));
   });
   host.append(dots);
   if (state.screen === "q") host.append(h("span", { class: "dz-count" }, `Pregunta ${state.qIndex + 1} de ${WIZARD_QUESTIONS.length}`));
   if (state.screen === "created") host.append(h("span", { class: "dz-count" }, "Tu tienda"));
-  if (state.screen === "q" || state.screen === "breath") host.append(h("button", { class: "dz-again", type: "button", onclick: resetAll }, WIZARD_ENTRY.again));
+  if (state.screen === "q") host.append(h("button", { class: "dz-again", type: "button", onclick: resetAll }, WIZARD_ENTRY.again));
 }
 
 // ---------- Piezas de UI ----------
@@ -1510,44 +1496,6 @@ function renderAltZone() {
   return box;
 }
 
-// ---------- Pausa amable (avanza sola) ----------
-
-let breathTimer = 0;
-
-function renderBreath() {
-  const box = h("section", { class: "dz-breath" },
-    h("div", { class: "dz-core-row" }, coreEl()),
-    h("p", { class: "dz-breath-line" }, BREATH_LINES[0]),
-    h("p", { class: "dz-breath-line" }, BREATH_LINES[1]),
-    h("p", { class: "dz-breath-line" }, BREATH_LINES[2]),
-  );
-  $("#dz-app").replaceChildren(box);
-
-  clearTimeout(breathTimer);
-  const advanceOnce = () => {
-    clearTimeout(breathTimer);
-    if (state.screen !== "breath" || state.breathDone) return;
-    state.breathDone = true;
-    state.qIndex++;
-    state.screen = "q";
-    state.phase = "asking";
-    state.draft = "";
-    state.submode = null;
-    saveProgress();
-    askCurrent();
-  };
-  // Sin acciones en pantalla: habla y avanza sola. Si el audio está bloqueado o
-  // falla, un intervalo breve alcanza para leer el mensaje y avanza igual.
-  say(BREATH_LINES.join(". ") + ".", "breath").then((played) => {
-    if (state.screen !== "breath" || state.breathDone) return;
-    breathTimer = setTimeout(advanceOnce, played ? 700 : BREATH_FALLBACK_MS);
-  });
-}
-
-function cancelBreath() {
-  clearTimeout(breathTimer);
-}
-
 // ---------- Armado y resumen ----------
 
 function renderBuilding() {
@@ -1878,7 +1826,6 @@ function render() {
   renderChrome();
   $("#dz-app").dataset.screen = state.screen;
   if (state.screen === "q") renderQuestion();
-  else if (state.screen === "breath") renderBreath();
   else if (state.screen === "building") renderBuilding();
   else if (state.screen === "proposal") renderProposal();
   else if (state.screen === "created") renderCreated();
@@ -1893,7 +1840,6 @@ window.addEventListener("pagehide", () => {
   if (state.voiceMode === "listen") state.voiceMode = "type";
   speaking = false;
   codiaStop();
-  cancelBreath();
 });
 document.addEventListener("visibilitychange", syncDictation);
 window.addEventListener("pageshow", (event) => { if (event.persisted) render(); });
@@ -1908,7 +1854,7 @@ async function boot() {
     state.qIndex = 0;
   }
   // Precalienta la pista de la primera pregunta visible.
-  codiaTrack(state.screen === "q" ? `q-${WIZARD_QUESTIONS[state.qIndex]?.id}` : "breath").catch(() => {});
+  if (state.screen === "q") codiaTrack(`q-${WIZARD_QUESTIONS[state.qIndex]?.id}`).catch(() => {});
   render();
   if (state.screen === "q") {
     const begin = () => { requestInitialMic(); askCurrent(); };
