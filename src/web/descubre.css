@@ -358,6 +358,14 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 .dz-created-url a { color: var(--accent); font-weight: 600; }
 .dz-created-preview { display: grid; gap: 8px; justify-items: start; margin-top: 4px; }
 .dz-created-preview .mini { color: var(--muted); font-size: .84rem; margin: 0; }
+/* Vista previa adaptativa: Celular / Computadora */
+.dz-vp-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(20, 26, 23, .07); }
+.dz-vp-seg button {
+  border: 0; background: transparent; cursor: pointer;
+  border-radius: 999px; padding: 8px 16px; min-height: 40px;
+  font: inherit; font-size: .88rem; font-weight: 600; color: var(--muted);
+}
+.dz-vp-seg button.on { background: #fff; color: #1c231d; box-shadow: 0 2px 8px rgba(20, 26, 23, .14); }
 
 .dz-preview { display: grid; gap: 8px; justify-items: center; }
 .dz-phone {
@@ -369,6 +377,9 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
   background: #fff;
 }
 .dz-phone iframe { width: 100%; height: 620px; border: 0; display: block; }
+/* En «Computadora» la vista previa se ensancha como navegador de escritorio. */
+.dz-phone.dz-phone-desktop { width: min(100%, 1080px); border-width: 8px; border-radius: 18px; }
+.dz-phone.dz-phone-desktop iframe { height: 560px; }
 .dz-preview .mini { color: var(--muted); font-size: .84rem; margin: 0; }
 
 /* ---------- Toast y pie ---------- */

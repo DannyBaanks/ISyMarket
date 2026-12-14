@@ -1763,7 +1763,15 @@ function syncCreate() {
 
 function renderCreated() {
   const c = state.created;
+  const vp = c.previewViewport === "desktop" ? "desktop" : "mobile";
   const frame = h("iframe", { title: "Vista previa de tu tienda", srcdoc: codiaPreviewHtml(c.draft) });
+  // Vista previa adaptativa: cómo la verán en el celular o en una computadora.
+  const vpBtn = (id, label) => h("button", {
+    type: "button",
+    "aria-pressed": String(vp === id),
+    class: vp === id ? "on" : "",
+    onclick: () => { state.created.previewViewport = id; renderCreated(); },
+  }, label);
   const actions = h("div", { class: "dz-created-actions" },
     // «Tienda» entra al menú de Editar («Perfil» sigue en fotos por compatibilidad del editor).
     h("a", { class: "btn primary big", href: editUrl(c.siteId) }, EDIT_CTA),
@@ -1785,7 +1793,11 @@ function renderCreated() {
       ? "Ya está publicada. Los cambios que hagas después se guardan como borrador antes de publicarse."
       : "Tu tienda queda en borrador. Publícala desde «Tienda» → «Guardar cambios» cuando tenga sus datos."),
     c.error ? h("p", { class: "dz-plan-error" }, c.error) : null,
-    h("div", { class: "dz-created-preview" }, h("div", { class: "dz-phone" }, frame)),
+    h("div", { class: "dz-created-preview" },
+      h("div", { class: "dz-vp-seg", role: "group", "aria-label": "Vista previa en celular o computadora" },
+        vpBtn("mobile", "Celular"),
+        vpBtn("desktop", "Computadora")),
+      h("div", { class: "dz-phone" + (vp === "desktop" ? " dz-phone-desktop" : "") }, frame)),
   );
   $("#dz-app").replaceChildren(box);
 }
