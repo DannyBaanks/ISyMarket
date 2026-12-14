@@ -16,7 +16,7 @@ import { cronoPending, cronoTone, cronoClock, cronoProgress } from "./crono_logi
 // Fotos del catálogo (#13, solo fotos): firma de formatos, encuadre y optimización local + /media.
 import {
   PHOTO_ACCEPT, PRODUCT_PHOTO_SIZE, PHOTO_JPEG_QUALITY, MEDIA_URL_RE,
-  planProductPhoto, clampPhotoFrame, defaultPhotoFrame, computeBakeDraw,
+  planProductPhoto, bindPhotoGestures, clampPhotoFrame, defaultPhotoFrame, computeBakeDraw,
   validProductImageUrl, productPhotoPipeline, runProductPhotoPipeline,
 } from "./product_photo.js";
 // CoDIA (solo fotos): asistente local de encuadre y fondo. La única llamada de red
@@ -29,6 +29,8 @@ import { VIDEO_ACCEPT, planProductVideo, canPlayVideoType, videoPlayable, validP
 // honesta, confirmación explícita y verificación real de lo persistido. Módulo dedicado; el bloque
 // se incrusta dentro de catalogTab (ver catalog_import.js para el contrato de deps).
 import { catalogImportBlock } from "./catalog_import.js";
+// CoDIA de ficha (galería): sugerencias de listado 100% locales y deterministas.
+import { suggestCatalogListing } from "./catalog_suggestions.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -1039,7 +1041,7 @@ revealActiveNav();
 // en uso; vuelve al cerrarlo. Foco en campo (válido también en pruebas) y, en teléfono
 // real, viewport visual encogido por el teclado.
 const syncTabbarKb = () => {
-  const typing = !!document.activeElement?.closest("input, textarea, [contenteditable]");
+  const typing = !!document.activeElement?.closest('input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea, [contenteditable="true"]');
   const kb = !!window.visualViewport && window.visualViewport.height < innerHeight * 0.8;
   document.documentElement.classList.toggle("tabbar-kb", typing || kb);
 };
@@ -2383,7 +2385,19 @@ function productVideoBlock(r, { siteId, onChange }) {
  * Prepara el borrador (Antes/Después), aplica y cancela viven en catalogTab: comparten render/syncBar. */
 function catalogTab(ctx, vit) {
   const { id, s } = ctx;
-  const clone = (p) => ({ sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", price: (p.price_cents / 100).toFixed(2), image_url: p.image_url || "", video_url: p.video_url || null });
+  // Techo de fotos por artículo (contrato del servidor: MAX_PRODUCT_PHOTOS en
+  // commerce/sites.ts). La portada SIEMPRE es image_urls[0]; image_url es su espejo.
+  const MAX_PHOTOS = 10;
+  // Galería ordenada de la ficha (portada primero). Las fichas viejas con una sola
+  // image_url se ven como galería de 1; al guardar, image_url = image_urls[0].
+  const galleryOf = (p) => {
+    const urls = Array.isArray(p.image_urls) ? p.image_urls.filter((u) => typeof u === "string" && u.trim()) : [];
+    return [...new Set((urls.length ? urls : p.image_url ? [p.image_url] : []).map((u) => u.trim()))].filter(Boolean).slice(0, MAX_PHOTOS);
+  };
+  const clone = (p) => {
+    const image_urls = galleryOf(p);
+    return { sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", subcategory: p.subcategory || "", price: (p.price_cents / 100).toFixed(2), image_url: image_urls[0] || "", image_urls, delivery_options: Array.isArray(p.delivery_options) ? [...new Set(p.delivery_options.filter((x) => x === "HOME" || x === "MEET"))] : [], video_url: p.video_url || null };
+  };
   // El guardado reemplaza el catálogo entero. Mantener las propiedades que
   // administra la ficha de cada producto, incluso al cambiar de nombre o SKU.
   const fresh = () => s.products.map((p) => ({
@@ -2392,14 +2406,19 @@ function catalogTab(ctx, vit) {
       variants: p.variants, shippable: p.shippable },
   }));
   let rows = fresh();
-  const list = h("div", { class: "catalog" });
+  // Una sola ficha abierta a la vez: el lápiz de cada fila abre la edición de ESE
+  // producto; hasta entonces la lista es compacta, sin formularios visibles.
+  let editing = null;
+  const headCount = h("span", { class: "ce-count meta" });
+  const list = h("div", { class: "catalog ce-list" });
   const count = h("span", {});
   const savebar = h("div", { class: "savebar", hidden: true, role: "region", "aria-label": "Cambios sin guardar" }, count,
-    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { rows = fresh(); render(); } }, "Descartar"),
+    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { rows = fresh(); editing = null; render(); } }, "Descartar"),
       h("button", { class: "primary", onclick: run(save) }, icon("check"), "Guardar catálogo")));
   const live = () => rows.filter((r) => r.state !== "removed");
   const toCents = (v) => Math.round(Number(String(v).replace(/[^0-9.]/g, "")) * 100);
-  const changed = (r) => r.state === "added" || r.state === "removed" || ["sku", "name", "description", "category", "price", "image_url", "video_url"].some((k) => String(r[k]) !== String(r.orig[k]));
+  const syncCover = (r) => { r.image_url = r.image_urls[0] || ""; };
+  const changed = (r) => r.state === "added" || r.state === "removed" || ["sku", "name", "description", "category", "subcategory", "price", "image_url", "image_urls", "delivery_options", "video_url"].some((k) => String(r[k]) !== String(r.orig[k]));
   const syncBar = () => {
     const n = rows.filter(changed).length;
     savebar.hidden = n === 0;
@@ -2419,16 +2438,31 @@ function catalogTab(ctx, vit) {
       const c = toCents(r.price);
       if (!(c >= 100 && c <= 10_000_000)) r.errors.price = "Entre $1 y $100,000";
       if (!validProductImageUrl(r.image_url)) r.errors.image_url = "Copia un enlace https:// o sube la foto desde la ficha";
+      if (r.subcategory.trim().length > 40) r.errors.subcategory = "Máx. 40 caracteres";
+      if (r.image_urls.length > MAX_PHOTOS) r.errors.image_urls = "Máximo 10 fotos por artículo";
+      const badPhoto = r.image_urls.find((u) => !validProductImageUrl(u));
+      if (badPhoto) r.errors.image_urls = "Cada foto debe ser un enlace https:// o una subida de la ficha";
+      if ((r.image_urls[0] || "") !== r.image_url) r.errors.image_urls = "La portada debe ser la primera foto de la galería";
       if (!validProductVideoUrl(r.video_url)) r.errors.video_url = "El video debe ser uno subido a este sitio (MP4/WebM)";
       bad += Object.keys(r.errors).length;
     }
     return bad;
   };
   async function save() {
-    if (validate()) { render(); toast("Revisa los campos marcados", "error"); list.querySelector(".is-invalid")?.focus(); return; }
+    if (validate()) {
+      // La lista compacta esconde los campos: abre la ficha del primer producto
+      // con errores y lleva el foco al campo marcado.
+      const bad = rows.find((r) => r.state !== "removed" && Object.keys(r.errors).length);
+      if (bad) { editing = bad; render(); }
+      toast("Revisa los campos marcados", "error");
+      list.querySelector(".ce-edit .is-invalid")?.focus();
+      return;
+    }
     // video_url va siempre explícito: null quita el clip y una URL lo conserva,
     // de modo que guardar sólo texto jamás pierde un video ya puesto.
-    const products = live().map((r) => ({ ...r.attributes, sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), price_cents: toCents(r.price), image_url: r.image_url.trim(), video_url: r.video_url || null }));
+    // image_url es el espejo de image_urls[0] (portada primero), por eso el payload
+    // siempre manda la galería y su portada juntas: el servidor exige que coincidan.
+    const products = live().map((r) => ({ ...r.attributes, sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), subcategory: r.subcategory.trim(), price_cents: toCents(r.price), image_url: r.image_urls[0] || "", image_urls: [...r.image_urls], delivery_options: [...r.delivery_options], video_url: r.video_url || null }));
     await api("POST", `/v1/sites/${id}/products`, { products });
     leaveGuard = null;
     toast("Catálogo guardado. Genera una vista previa para verlo en tu sitio.");
@@ -2436,6 +2470,26 @@ function catalogTab(ctx, vit) {
   }
   const categories = [...new Set(s.products.map((p) => p.category).filter(Boolean))];
   const dl = h("datalist", { id: "cats" }, categories.map((c) => h("option", { value: c })));
+  const rowInDom = (r) => list.children[rows.indexOf(r)] ?? null;
+  const openEditor = (r, opts = {}) => {
+    if (!r || r.state === "removed") return null;
+    if (editing !== r) { editing = r; render(); }
+    const el = rowInDom(r);
+    // stay: sólo abrir la ficha (el foco y el scroll los pone quien llama, p. ej.
+    // «Foto con IA», que abre el estudio de foto sin un doble desplazamiento).
+    if (!el || opts.stay) return el;
+    // Sin bloque: la propia fila ES la ficha (lleva .ce-edit, que fija su
+    // scroll-margin-top); .photo-ed/.video-ed traen el suyo: scroll directo.
+    (opts.block ? el.querySelector(opts.block) : el).scrollIntoView({ block: "start" });
+    el.querySelector(opts.focus || "input.name")?.focus({ preventScroll: true });
+    return el;
+  };
+  const closeEditor = (r) => {
+    const i = rows.indexOf(r);
+    editing = null;
+    render();
+    list.children[i]?.querySelector(".ce-pen")?.focus(); // recuperación del foco: el lápiz de la misma fila
+  };
   function rowEl(r) {
     const err = (k) => r.errors?.[k];
     const errorId = (k) => `product-${Math.max(0, rows.indexOf(r))}-${k}-error`;
@@ -2447,6 +2501,16 @@ function catalogTab(ctx, vit) {
       const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null, "aria-describedby": err(k) ? errorId(k) : null });
       el.addEventListener("input", () => {
         r[k] = el.value;
+        if (k === "image_url") {
+          // El enlace edita la PORTADA (ranura 0) y el espejo siempre coincide:
+          // la validación exige image_urls[0] === image_url (igual que el servidor).
+          const urls = [...(r.image_urls ?? [])];
+          const v = el.value.trim();
+          if (v) { if (urls.length) urls[0] = v; else urls.unshift(v); }
+          else if (urls.length) urls.shift(); // sin portada: la galería pierde su primera foto
+          r.image_urls = urls;
+          r.image_url = urls[0] || "";
+        }
         if (k === "name" && !r.skuTouched && skuEl) { r.sku = slugify(el.value).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
         if (k === "sku") r.skuTouched = true;
         if (k === "image_url" || k === "name") paintThumb();
@@ -2458,78 +2522,106 @@ function catalogTab(ctx, vit) {
     };
     paintThumb();
     skuEl = inp("sku", { class: "sku", "aria-label": `Clave de ${label}`, placeholder: "CLAVE", maxlength: 32, spellcheck: "false", disabled: r.state === "removed" });
-    // Foto del producto (#13, solo fotos): subida local, encuadre y Aplicar. El borrador (r.stage)
-    // nunca toca r.image_url: Cancelar sólo descarta el stage y la imagen anterior se conserva.
-    const PREVIEW_PX = 120;
-    const shot = h("div", { class: "photo-shot", "aria-hidden": "true" });
-    const zoomEl = h("input", { type: "range", min: "1", max: "2.5", step: "0.01" });
-    const xEl = h("input", { type: "range", min: "0", max: "100", step: "1" });
-    const yEl = h("input", { type: "range", min: "0", max: "100", step: "1" });
-    const zoomVal = h("b", { class: "photo-val" }, "1.00");
-    const xVal = h("b", { class: "photo-val" }, "50");
-    const yVal = h("b", { class: "photo-val" }, "50");
-    // Preview cuadrado con la geometría exacta del bake (computeBakeDraw) a escala de 120 px.
+    // Galería de fotos (#galería): hasta 10 fotos por artículo, portada incluida.
+    // El room trabaja sobre una COPIA (gal): Aplicar procesa secuencialmente y
+    // actualiza r.image_urls de una sola vez; Cancelar descarta la copia completa
+    // y el catálogo queda tal cual estaba. El borrador de cada foto (slot.stage)
+    // nunca toca su URL guardada hasta ese clic. Vista previa y archivo final
+    // comparten el mismo recorte, incluso al girar el teléfono.
+    const shot = h("div", { class: "photo-shot", tabindex: "0", role: "group",
+      "aria-label": "Encuadre de la foto. Mueve con las flechas o arrastra. Usa más o menos para el zoom." });
+    const zoomEl = h("input", { type: "range", min: "1", max: "2.5", step: "0.01", "aria-label": "Zoom" });
+    const zoomVal = h("output", { class: "photo-val" }, "1×");
+    const frameLabel = h("span", { class: "pr-before", hidden: true }, "Original");
+    // Copia de trabajo del room: slots { url, stage } con url = foto ya en el
+    // servidor y stage = borrador local (recién subida, reemplazada o en retoque).
+    let gal = null;
+    let current = 0; // foto activa dentro del room; el índice 0 es la portada
+    let replaceMode = false; // «Reemplazar» apunta el siguiente archivo a la foto actual
+    const curStage = () => gal?.[current]?.stage ?? null;
     const paintShot = () => {
-      const st = r.stage;
-      if (!st) {
-        fill(shot, previewableImage(r.image_url)
-          ? h("img", { class: "fit", src: catalogMediaSrc(r.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
-          : h("span", { class: "ph-empty" }, icon("image")));
+      const slot = gal?.[current];
+      const st = slot?.stage ?? null;
+      frameLabel.hidden = st?.view !== "before";
+      if (!slot) {
+        fill(shot, h("button", { class: "pr-empty", onclick: () => fileInput.click() }, icon("image"), "Elegir una foto"));
         return;
       }
-      const g = computeBakeDraw(st.sw, st.sh, st.frame);
-      const k = PREVIEW_PX / g.target;
-      // Antes/Después (Quitar fondo): el toggle cambia qué src se muestra; el
-      // encuadre (zoom/posición) siempre es el del stage.
-      const src = st.view === "before" && st.srcOrig ? st.srcOrig : st.src;
-      const img = h("img", { src, alt: "" });
-      img.style.width = `${st.sw * g.scale * k}px`;
-      img.style.height = `${st.sh * g.scale * k}px`;
-      img.style.transform = `translate(${g.dx * k}px, ${g.dy * k}px)`;
-      fill(shot, img);
+      if (!st) {
+        // Foto guardada sin borrador: sólo se mira; el lienzo se prepara al entrar a sus herramientas.
+        const u = slot.url || "";
+        fill(shot, previewableImage(u)
+          ? h("img", { class: "fit", src: catalogMediaSrc(u), alt: "", referrerpolicy: "no-referrer" })
+          : h("button", { class: "pr-empty", onclick: () => fileInput.click() }, icon("image"), "Elegir una foto"));
+        return;
+      }
+      const before = st.view === "before";
+      const g = computeBakeDraw(st.sw, st.sh, before ? defaultPhotoFrame() : st.frame);
+      const src = before ? st.srcOrig || st.src : st.src;
+      let img = shot.firstElementChild;
+      if (img?.getAttribute("src") !== src || img.classList.contains("fit")) {
+        img = h("img", { src, alt: "", draggable: "false" });
+        fill(shot, img);
+      }
+      const pct = n => (100 * n / g.target) + "%";
+      img.style.width = pct(st.sw * g.scale);
+      img.style.height = pct(st.sh * g.scale);
+      img.style.left = pct(g.dx);
+      img.style.top = pct(g.dy);
+      // El slider viaja con la foto activa: cada borrador trae su propio encuadre.
+      zoomEl.value = String(st.frame.zoom);
+      zoomVal.textContent = Number(st.frame.zoom.toFixed(2)) + "×";
     };
-    const setStage = (src, sw, sh) => {
-      // Stage nuevo = análisis de CoDIA nuevo: la caché (st.assist) vive en el stage
-      // y muere con él (subir otra foto o Cancelar la descarta).
-      r.stage = { src, sw, sh, frame: defaultPhotoFrame() };
-      zoomEl.value = "1"; xEl.value = "50"; yEl.value = "50";
-      zoomVal.textContent = "1.00"; xVal.textContent = "50"; yVal.textContent = "50";
+    // El borrador vive en el slot de la foto activa, no en la fila del catálogo.
+    const setSlotStage = (slot, src, sw, sh, alpha = false) => {
+      slot.stage = { src, sw, sh, frame: defaultPhotoFrame(), hasAlpha: alpha, originalAlpha: alpha };
       fill(codiaNote);
-      paintShot();
+      applyFrame(defaultPhotoFrame());
       syncEdit();
     };
-    const clearStage = () => { r.stage = null; paintShot(); syncEdit(); };
-    const wireSlider = (el, val, key, fmt) => el.addEventListener("input", () => {
-      if (r.stage) r.stage.frame[key] = Number(el.value);
-      val.textContent = fmt(el.value);
-      paintShot();
+    zoomEl.addEventListener("input", () => {
+      const st = curStage();
+      if (st) applyFrame({ ...st.frame, zoom: Number(zoomEl.value) });
     });
-    wireSlider(zoomEl, zoomVal, "zoom", (v) => Number(v).toFixed(2));
-    wireSlider(xEl, xVal, "x", (v) => String(Math.round(v)));
-    wireSlider(yEl, yVal, "y", (v) => String(Math.round(v)));
-    // CoDIA (solo fotos): «Sugerir encuadre», «Quitar fondo», «Mejorar foto» y
-    // «Fondo blanco». El análisis se pide al asistente real (POST /media/assist,
-    // con Bearer) sólo al hacer clic, y su resultado se cachea en el stage actual:
-    // subir otra foto o Cancelar lo descarta. El canvas nunca llama a IA: la máscara
-    // ya obtenida y la mejora local (product_photo_enhance.js) se aplican de forma
-    // determinista, sin red dentro del pipeline.
+    bindPhotoGestures(shot, () => !busy && curStage(), frame => applyFrame(frame));
     const applyFrame = (frame) => {
-      const st = r.stage;
+      const st = curStage();
       if (!st) return;
-      st.frame = clampPhotoFrame(frame); // sugerido o manual: mismos límites que los sliders
+      st.view = "after";
+      st.frame = clampPhotoFrame(frame);
       zoomEl.value = String(st.frame.zoom);
-      xEl.value = String(Math.round(st.frame.x));
-      yEl.value = String(Math.round(st.frame.y));
-      zoomVal.textContent = st.frame.zoom.toFixed(2);
-      xVal.textContent = String(Math.round(st.frame.x));
-      yVal.textContent = String(Math.round(st.frame.y));
+      zoomVal.textContent = Number(st.frame.zoom.toFixed(2)) + "×";
+      syncCompareBtn();
       paintShot();
+    };
+    let busy = false, generation = 0;
+    // Evitar guardar un resultado atrasado si se cerró o cambió la foto.
+    const photoTask = work => async event => {
+      if (busy) return;
+      const token = ++generation;
+      busy = true;
+      const lock = [uploadBtn, suggestBtn, removeBgBtn, enhanceBtn, studioBtn, applyBtn, restoreBtn, zoomEl, compareBtn, coverBtn, delPhotoBtn, replaceBtn, moveL, moveR];
+      for (const el of lock) el.disabled = true;
+      fill(photoError);
+      try { await work(event, () => token === generation); }
+      catch (error) {
+        if (token === generation) {
+          fill(photoError, error.message || "No pudimos abrir la foto.");
+          photoError.scrollIntoView({ block: "nearest" });
+        }
+      } finally {
+        if (token === generation) {
+          busy = false;
+          for (const el of lock) el.disabled = false;
+          syncEdit();
+        }
+      }
     };
     const codiaStatus = h("span", { class: "photo-codia-status", role: "status" });
     const codiaNote = h("p", { class: "meta" });
     let analyzing = false;
     const analyzePhoto = async () => {
-      const st = r.stage;
+      const st = curStage();
       if (!st) throw new Error("Sube una foto para que CoDIA pueda analizarla.");
       if (st.assist) return st.assist; // caché del stage actual
       if (analyzing) throw new Error("Ya estamos analizando esta foto: espera un momento.");
@@ -2537,23 +2629,23 @@ function catalogTab(ctx, vit) {
       try {
         const img = await loadImageForCanvas(st.srcOrig || st.src); // el original: detecta el sujeto mejor
         const res = await assistProductPhoto(img, { siteId: id, authFetch: assistFetch });
-        if (r.stage === st) st.assist = res;
+        if (curStage() === st) st.assist = res; // se guarda en el borrador de esa foto si sigue activa
         return res;
       } finally { analyzing = false; }
     };
-    const suggestBtn = h("button", { class: "ghost", onclick: run(async () => {
-      const st = r.stage;
+    const suggestBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
       if (!st) return;
       try {
         fill(codiaStatus, "Analizando foto…");
         const res = await analyzePhoto();
-        if (r.stage !== st) return; // entró otra foto mientras analizábamos: no se aplica
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         if (res.detected) applyFrame(res.frame); // sólo mueve sliders/vista previa: no guarda nada
         fill(codiaNote, res.note || (res.detected ? "Encuadre sugerido aplicado: ajústalo a tu gusto." : "No detectamos un sujeto claro en la foto: te sugerimos el encuadre centrado."));
       } finally { fill(codiaStatus); } // un error lo tuesta run(): el stage queda intacto
     }) }, icon("pen"), "Sugerir encuadre");
-    const removeBgBtn = h("button", { class: "ghost", onclick: run(async () => {
-      const st = r.stage;
+    const removeBgBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
       if (!st) return;
       // Guardas honestas antes de gastar análisis: recorte ya hecho o fondo horneado.
       if (st.studio) { fill(codiaNote, "Esta foto ya tiene el fondo blanco horneado: para dejarla transparente, sube la foto de nuevo."); return; }
@@ -2561,7 +2653,7 @@ function catalogTab(ctx, vit) {
       try {
         fill(codiaStatus, "Analizando foto…");
         const res = await analyzePhoto();
-        if (r.stage !== st) return;
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         if (!res.mask) {
           // Mensaje honesto: sin máscara no hay recorte; la foto queda como estaba.
           fill(codiaNote, res.detected
@@ -2572,6 +2664,7 @@ function catalogTab(ctx, vit) {
         // Base a resolución completa: si «Mejorar foto» ya horneó un lienzo, se recorta
         // ése (st.src es sólo la vista previa de 480 px, recortarla perdería calidad).
         const img = st.canvas || await loadImageForCanvas(st.src);
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         const masked = applyAssistMaskToCanvas(img, res.mask); // copia con alfa: el original no se toca
         if (!st.srcOrig) st.srcOrig = st.src;             // «antes» para el toggle Antes/Después: sólo el original verdadero
         st.canvas = masked;                               // lienzo a resolución completa: Aplicar hornea desde aquí
@@ -2590,7 +2683,7 @@ function catalogTab(ctx, vit) {
     const tryFraming = async (st) => {
       try {
         const res = await analyzePhoto();
-        if (r.stage !== st) return "";
+        if (curStage() !== st) return "";
         if (!res.detected) return " No detectamos un sujeto claro: no se reencuadró.";
         applyFrame(res.frame);
         return " " + (res.note || "Encuadre centrado en el sujeto.");
@@ -2600,8 +2693,8 @@ function catalogTab(ctx, vit) {
     // contraste, calculadas EN TU NAVEGADOR sobre los píxeles de la propia foto
     // (sin IA, sin red; product_photo_enhance.js). No inventa contenido: amplifica
     // bordes que ya existen y re-mapea la luz existente. Cancelar la descarta.
-    const enhanceBtn = h("button", { class: "ghost", onclick: run(async () => {
-      const st = r.stage;
+    const enhanceBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
       if (!st) return;
       if (st.enhanced) { fill(codiaNote, "Esta foto ya está mejorada: cada pasada acumularía nitidez. Cancela y vuelve a subirla para empezar de cero."); return; }
       const { enhanceProductPhotoCanvas } = await import("./product_photo_enhance.js");
@@ -2609,7 +2702,7 @@ function catalogTab(ctx, vit) {
         fill(codiaStatus, "Mejorando foto…");
         const img = st.canvas || await loadImageForCanvas(st.src); // resolución completa, no la previa
         const out = enhanceProductPhotoCanvas(img);
-        if (r.stage !== st) return;
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         if (!st.srcOrig) st.srcOrig = st.src; // «Ver antes» enseña el original verdadero
         st.canvas = out.canvas;               // lienzo mejorado a resolución de trabajo
         st.enhanced = true;
@@ -2620,7 +2713,7 @@ function catalogTab(ctx, vit) {
         syncCompareBtn();
         fill(codiaStatus, "Ajustando encuadre…"); // el reencuadre puede pedir el análisis al servidor
         const frameNote = await tryFraming(st); // centrado en el sujeto, si el análisis está a mano
-        if (r.stage !== st) return;
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         paintShot();
         // Nota honesta: se dice exactamente qué se hizo y qué no. Nada de «IA generó…».
         fill(codiaNote, `Foto mejorada: ${out.levels ? "luz y contraste corregidos" : "tu foto ya tenía buen rango de luz"}, ${out.sharpened ? "nitidez realzada de forma moderada" : "nitidez intacta"}. Todo se calcula aquí con tu propia foto; no se inventa nada que no estuviera en ella.${frameNote}`);
@@ -2629,8 +2722,8 @@ function catalogTab(ctx, vit) {
     // «Fondo blanco»: estudio con sombra suave realista proyectada desde la máscara
     // del sujeto (product_photo_enhance.js). Si aún no hay recorte, pide el análisis
     // y recorta primero; sin máscara no se finge sombra: nota honesta y foto intacta.
-    const studioBtn = h("button", { class: "ghost", onclick: run(async () => {
-      const st = r.stage;
+    const studioBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
       if (!st) return;
       if (st.studio) { fill(codiaNote, "Esta foto ya tiene el fondo blanco de estudio."); return; }
       const { composeStudioBackdrop } = await import("./product_photo_enhance.js");
@@ -2642,7 +2735,7 @@ function catalogTab(ctx, vit) {
         } else {
           fill(codiaStatus, "Analizando foto…"); // sin recorte: la máscara es requisito para la sombra
           const res = await analyzePhoto();
-          if (r.stage !== st) return;
+          if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
           if (!res.mask) {
             fill(codiaNote, res.detected
               ? "Esta foto no trajo una máscara válida: no podemos proyectar una sombra honesta; queda como está."
@@ -2655,7 +2748,7 @@ function catalogTab(ctx, vit) {
         }
         fill(codiaStatus, "Preparando fondo…");
         const out = composeStudioBackdrop(subject);
-        if (r.stage !== st) return;
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
         if (!st.srcOrig) st.srcOrig = st.src; // «Ver antes»: la foto sin fondo de estudio
         st.canvas = out.canvas;               // fondo blanco horneado en el lienzo: opaco
         st.studio = true;
@@ -2672,163 +2765,434 @@ function catalogTab(ctx, vit) {
       } finally { fill(codiaStatus); }
     }) }, icon("sun"), "Fondo blanco");
     const compareBtn = h("button", { class: "ghost", hidden: true, onclick: () => {
-      const st = r.stage;
-      if (!st?.srcOrig) return;
+      const st = curStage();
+      if (!st) return;
       st.view = st.view === "before" ? "after" : "before";
       syncCompareBtn();
       paintShot();
     } }, icon("eye"));
     const syncCompareBtn = () => {
-      const st = r.stage;
-      compareBtn.hidden = !(st && st.srcOrig); // visible con un «antes» guardado: quitar fondo, mejorar o fondo blanco
+      const st = curStage();
+      compareBtn.hidden = !st || (!st.srcOrig && st.frame.zoom === 1 && st.frame.x === 50 && st.frame.y === 50); // visible con un «antes» guardado: quitar fondo, mejorar o fondo blanco
       fill(compareBtn, icon("eye"), st?.view === "before" ? "Ver después" : "Ver antes");
     };
-    const codiaBox = h("div", { class: "photo-codia" },
-      h("span", { class: "photo-title" }, "Asistente de fotos CoDIA"),
-      h("div", { class: "row" }, suggestBtn, removeBgBtn, compareBtn),
-      h("div", { class: "row" }, enhanceBtn, studioBtn), // mejora de foto y fondo de estudio: segunda fila compacta
-      codiaStatus,
-      codiaNote);
-    const fileInput = h("input", { type: "file", accept: PHOTO_ACCEPT, class: "photo-file", "aria-hidden": "true", tabindex: "-1", onchange: run(async (e) => {
-      const input = e.currentTarget;
-      const f = input.files?.[0];
-      input.value = "";
-      if (!f) return;
+    // Subida: una por una o por lote (multiple). Tope del servidor: 10 fotos por
+    // artículo; la 11.ª se rechaza sin perder nada de lo ya cargado. «Reemplazar»
+    // apunta el archivo a la foto actual; «Subir/Agregar» añade al final de la galería.
+    const readInto = async (f, mode, active) => {
       // Carga visible desde el primer momento: la ficha lo dice y el estado también.
       fill(codiaStatus, "Cargando foto…");
       fill(shot, h("span", { class: "ph-loading" }, "Cargando…"));
+      const land = ({ url = "", src, sw, sh, alpha = false }) => {
+        let slot;
+        if (mode.replace && gal[current]) {
+          slot = gal[current]; // el hueco de la foto actual: su URL vieja se va con Aplicar
+          slot.url = url;      // HEIC ya subió aquí: su nueva URL queda registrada
+          setSlotStage(slot, src || url, sw, sh, alpha);
+        } else {
+          slot = { url, stage: null }; // foto nueva al final: Aplicar la subirá si hace falta
+          gal.push(slot);
+          setSlotStage(slot, src || url, sw, sh, alpha);
+          current = gal.length - 1;   // la recién llegada queda activa para retocarla
+        }
+        syncEdit();
+        paintShot();
+        paintThumbs();
+      };
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         const plan = planProductPhoto({ bytes, size: f.size, name: f.name, type: f.type });
-        if (!plan.ok) { toast(plan.error, "error"); paintShot(); return; }
+        if (!active()) return;
+        if (!plan.ok) { throw new Error(plan.error); }
         if (plan.sniffed === "heic") {
           // HEIC no se decodifica en el navegador: se sube y el servidor la convierte a JPG
           // (helper existente en /media). La vista previa usa esa URL propia.
           const url = await uploadProductPhoto(id, f, f.name);
           const img = await loadImageForCanvas(url);
-          toast(plan.note);
-          setStage(url, img.naturalWidth || img.width, img.naturalHeight || img.height);
+          if (!active()) return;
+          land({ url, sw: img.naturalWidth || img.width, sh: img.naturalHeight || img.height });
           return;
         }
         // El resto se queda local: data URL (data: sí lo permite el CSP; blob: no) hasta Aplicar.
         const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error("No pudimos leer la foto")); fr.readAsDataURL(f); });
         const img = await loadImageForCanvas(dataUrl); // avif/bmp/gif decodifican aquí o fallan claros
-        toast(plan.note);
-        setStage(dataUrl, img.naturalWidth || img.width, img.naturalHeight || img.height);
+        if (!active()) return;
+        land({ url: "", src: dataUrl, sw: img.naturalWidth || img.width, sh: img.naturalHeight || img.height });
         // Si algo falla, la ficha vuelve a mostrar la foto anterior; run() tuesta el error.
-      } catch (err) { paintShot(); throw err; } finally { fill(codiaStatus); }
+      } catch (err) { if (active()) { paintShot(); paintThumbs(); } throw err; } finally { if (active()) fill(codiaStatus); }
+    };
+    const fileInput = h("input", { type: "file", accept: PHOTO_ACCEPT, class: "photo-file", multiple: true, "aria-hidden": "true", tabindex: "-1", onchange: photoTask(async (e, active) => {
+      const input = e.currentTarget;
+      const files = [...(input.files ?? [])];
+      input.value = "";
+      if (!files.length) return;
+      if (replaceMode && gal.length) {
+        // Reemplazo: un solo archivo entra al hueco de la foto actual; el resto del lote se ignora.
+        replaceMode = false;
+        await readInto(files[0], { replace: true }, active);
+        fill(codiaNote, "Foto reemplazada. Aplica el cambio o cancela para volver a la anterior.");
+        return;
+      }
+      replaceMode = false;
+      const space = MAX_PHOTOS - gal.length;
+      if (space <= 0) {
+        // Tope alcanzado: el lote se rechaza completo, sin perder lo ya cargado.
+        fill(codiaNote, `Ya tienes las ${MAX_PHOTOS} fotos permitidas por artículo: quita una si quieres agregar otra.`);
+        return;
+      }
+      const take = files.slice(0, space);
+      for (const f of take) await readInto(f, { replace: false }, active);
+      fill(codiaNote, files.length > space
+        ? `Sólo agregué ${space} de ${files.length}: el máximo es ${MAX_PHOTOS} fotos por artículo.`
+        : (take.length === 1 ? "Foto agregada. Puedes retocarla antes de aplicar." : `${take.length} fotos agregadas. Puedes retocarlas y elegir la portada.`));
     }) });
-    const applyBtn = h("button", { class: "primary", onclick: run(async () => {
-      const st = r.stage;
-      if (!st) return;
-      // Con «Quitar fondo» aplicado se hornea el lienzo con alfa (WebP/PNG, sin fondo
-      // blanco); con «Fondo blanco» el lienzo ya es opaco (JPG, como una foto normal);
-      // si no, la foto original → JPG blanco. El resultado sólo guarda aquí: ni el
-      // encuadre sugerido, ni la máscara, ni la mejora tocan r.image_url hasta este clic.
-      const img = st.canvas || await loadImageForCanvas(st.src);
-      const { blob, ext } = await bakeProductPhotoBlob(img, st.frame, { sku: r.sku, name: r.name, alpha: !!(st.canvas && st.hasAlpha) });
-      const url = await uploadProductPhoto(id, blob, `producto-${(r.sku || "foto").trim().toLowerCase()}.${ext}`);
-      r.image_url = url;
-      clearStage();
+    // ¿Esta foto necesita hornearse y subirse? Las guardadas sin retoques se
+    // conservan tal cual: sólo sube lo nuevo (sin URL propia) o lo que se
+    // encuadró, mejoró o recortó en este room.
+    const slotNeedsUpload = (slot) => !!slot.stage && (!slot.url || slot.stage.canvas != null
+      || slot.stage.frame.zoom !== 1 || slot.stage.frame.x !== 50 || slot.stage.frame.y !== 50);
+    const applyBtn = h("button", { class: "primary", onclick: photoTask(async (_, active) => {
+      if (!gal) return;
+      // Aplicar procesa SECUENCIALMENTE (sube sólo lo nuevo o retocado, el resto se
+      // conserva tal cual) y al final actualiza la colección de UNA sola vez: un
+      // fallo a media subida deja la galería del artículo intacta y el room abierto.
+      const urls = [];
+      for (const [i, slot] of gal.entries()) {
+        if (!slotNeedsUpload(slot)) { urls.push(slot.url); continue; }
+        fill(codiaStatus, `Procesando foto ${i + 1} de ${gal.length}…`);
+        const st = slot.stage;
+        // Con «Quitar fondo» aplicado se hornea el lienzo con alfa (WebP/PNG, sin fondo
+        // blanco); con «Fondo blanco» el lienzo ya es opaco (JPG, como una foto normal);
+        // si no, la foto original → JPG blanco. Ni el encuadre sugerido, ni la máscara,
+        // ni la mejora tocan la galería del artículo hasta este clic.
+        const img = st.canvas || await loadImageForCanvas(st.src);
+        const { blob, ext } = await bakeProductPhotoBlob(img, st.frame, { sku: r.sku, name: r.name, alpha: !!st.hasAlpha });
+        if (!active()) return;
+        urls.push(await uploadProductPhoto(id, blob, `producto-${(r.sku || "foto").trim().toLowerCase()}${gal.length > 1 ? "-" + (i + 1) : ""}.${ext}`));
+        if (!active()) return;
+      }
+      fill(codiaStatus);
+      const n = urls.length;
+      r.image_urls = urls; // commit atómico: la colección cambia entera o no cambia
+      syncCover(r);
+      const linkField = more.querySelector('input[type="url"]');
+      if (linkField) linkField.value = r.image_url;
+      closeRoom();
       paintThumb();
-      syncBar(); // image_url cambió: entra en la barra de guardar y el leaveGuard
-      toast("Foto aplicada. Guarda el catálogo para publicarla en tu sitio.");
+      syncBar(); // la galería cambió: entra en la barra de guardar y el leaveGuard
+      toast(n > 1 ? "Fotos aplicadas. Guarda el catálogo para conservarlas." : "Foto aplicada. Guarda el catálogo para conservarla.");
     }) }, icon("check"), "Aplicar");
-    const cancelBtn = h("button", { class: "ghost", onclick: () => { clearStage(); syncBar(); } }, icon("x"), "Cancelar");
-    // Los controles de edición (CoDIA, encuadre, Aplicar/Cancelar) sólo existen con una
-    // foto preparada en el stage: subirla los activa; Cancelar restaura todo y los esconde.
-    const editBox = h("div", { class: "photo-editbox" }, codiaBox,
-      h("div", { class: "photo-sliders" },
-        h("label", {}, "Zoom", zoomEl, zoomVal),
-        h("label", {}, "Horiz.", xEl, xVal),
-        h("label", {}, "Vert.", yEl, yVal)),
-      h("div", { class: "row" }, applyBtn, cancelBtn));
-    // Lo que CoDIA puede hacer por esta foto, visible ANTES de cargar nada. Con la foto
-    // preparada ya están los botones reales (editBox) y la nota sobra: cero ruido.
-    const codiaHint = h("p", { class: "photo-codia-hint" }, icon("spark"),
-      "CoDIA sugiere el encuadre, quita el fondo, mejora la luz y la nitidez, y pone fondo blanco de estudio.");
-    const syncEdit = () => { editBox.hidden = !r.stage; codiaHint.hidden = !!r.stage; syncCompareBtn(); };
-    paintShot();
-    syncEdit();
-    const removed = r.state === "removed";
-    // La ficha de video de ESTE producto: el botón «Video» de la fila la revela y
-    // enfoca directo («Subir video»), sin pasar por «Más detalles».
-    const videoBlock = productVideoBlock(r, { siteId: id, onChange: syncBar });
-    const more = h("div", { class: "more", hidden: !err("image_url") },
-      h("label", {}, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
-      h("div", { class: "photo-ed" },
-        h("span", { class: "photo-title" }, "Foto del producto"),
-        h("div", { class: "photo-stage" },
-          shot,
-          h("div", { class: "photo-side" },
-            h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => fileInput.click() }, icon("image"), "Subir foto")),
-            codiaHint,
-            editBox,
-            h("details", { class: "photo-guide" }, h("summary", {}, "Guía para fotos"),
+    const cancelBtn = h("button", { class: "ghost", onclick: () => closeRoom() }, "Cancelar");
+    const uploadBtn = h("button", { class: "pr-upload", onclick: () => fileInput.click() }, icon("image"), "Subir foto");
+    const restoreBtn = h("button", { class: "pr-reset", onclick: () => {
+      const st = curStage();
+      const slot = gal?.[current];
+      if (st && slot) setSlotStage(slot, st.srcOrig || st.src, st.sw, st.sh, st.originalAlpha);
+    } }, icon("undo"), "Restablecer");
+    // ---- Galería del room: miniaturas navegables, contador, portada y orden ----
+    const thumbs = h("div", { class: "pr-thumbs", role: "list", "aria-label": "Fotos del artículo" });
+    const photoCount = h("span", { class: "pr-count" });
+    const paintThumbs = () => {
+      fill(thumbs, (gal ?? []).map((slot, i) => {
+        const b = h("button", { class: "pr-thumb" + (i === current ? " on" : ""), type: "button", "aria-label": `Foto ${i + 1} de ${(gal ?? []).length}${i === 0 ? " (portada)" : ""}`, "aria-current": i === current ? "true" : null, onclick: () => selectSlot(i) });
+        const src = slot.stage?.src ?? (slot.url ? catalogMediaSrc(slot.url) : "");
+        if (src) b.append(h("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }));
+        b.append(h("span", { class: "pr-num" }, String(i + 1)));
+        if (i === 0) b.append(h("span", { class: "pr-cover-badge" }, "Portada"));
+        return b;
+      }));
+      photoCount.textContent = gal && gal.length ? `Foto ${current + 1} de ${gal.length} · ${gal.length}/${MAX_PHOTOS}` : "";
+    };
+    const selectSlot = (i) => {
+      if (busy || !gal?.[i] || i === current) return;
+      current = i;
+      fill(photoError); fill(codiaStatus);
+      fill(codiaNote);
+      paintShot(); paintThumbs(); syncEdit();
+      loadSavedIntoStage(gal[i]);
+    };
+    // Sólo las fotos propias pueden volver al lienzo sin depender de permisos
+    // externos. Los enlaces https no se tocan: se avisa honestamente.
+    const loadSavedIntoStage = (slot) => {
+      if (!slot || slot.stage || !room?.open || !slot.url) return;
+      if (MEDIA_URL_RE.test(slot.url)) {
+        photoTask(async (_, active) => {
+          const src = catalogMediaSrc(slot.url);
+          const img = await loadImageForCanvas(src);
+          if (active() && room.open && !slot.stage) setSlotStage(slot, src, img.naturalWidth || img.width, img.naturalHeight || img.height, /\.(webp|png)$/i.test(slot.url));
+        })();
+      } else if (slot.url) {
+        fill(codiaNote, "Esta imagen viene de un enlace. Sube una copia para editarla.");
+      }
+    };
+    fileInput.addEventListener("cancel", () => { replaceMode = false; });
+    const coverBtn = h("button", { class: "ghost", onclick: () => {
+      if (!gal || !current) return;
+      const [slot] = gal.splice(current, 1);
+      gal.unshift(slot);
+      current = 0;
+      fill(codiaNote, "Portada elegida: «Aplicar» la pone primera en la ficha.");
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("image"), "Portada");
+    const moveL = h("button", { class: "ghost", "aria-label": `Mover la foto actual de ${label} atrás`, onclick: () => {
+      if (!gal || current <= 0) return;
+      [gal[current - 1], gal[current]] = [gal[current], gal[current - 1]];
+      current--;
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("back"));
+    const moveR = h("button", { class: "ghost", "aria-label": `Mover la foto actual de ${label} adelante`, onclick: () => {
+      if (!gal || current >= gal.length - 1) return;
+      [gal[current], gal[current + 1]] = [gal[current + 1], gal[current]];
+      current++;
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("arrow"));
+    const delPhotoBtn = h("button", { class: "ghost", "aria-label": `Quitar la foto actual de ${label}`, onclick: () => {
+      if (!gal || !gal.length) return;
+      gal.splice(current, 1);
+      if (current >= gal.length) current = Math.max(0, gal.length - 1);
+      fill(codiaNote, "Foto quitada. Puedes cancelar para recuperarla.");
+      paintShot(); paintThumbs(); syncEdit();
+      loadSavedIntoStage(gal[current]);
+    } }, icon("trash"), "Quitar");
+    const replaceBtn = h("button", { class: "ghost", "aria-label": `Reemplazar la foto actual de ${label}`, onclick: () => { replaceMode = true; fileInput.click(); } }, icon("image"), "Reemplazar");
+    // Barra de galería: contador + acciones de la foto activa + miniaturas navegables.
+    const galBar = h("div", { class: "pr-gallery" },
+      h("div", { class: "pr-gal-head" },
+        photoCount,
+        h("div", { class: "pr-gal-ops" }, moveL, coverBtn, moveR, replaceBtn, delPhotoBtn)),
+      thumbs);
+    const controls = h("div", { class: "pr-tools" },
+      h("div", { class: "pr-zoom" }, "Zoom", zoomEl, zoomVal),
+      h("div", { class: "pr-label" }, icon("spark"), "CoDIA"),
+      h("div", { class: "pr-choices" }, suggestBtn, removeBgBtn, enhanceBtn, studioBtn));
+    const photoError = h("p", { role: "alert", class: "pr-error" });
+    const hint = h("p", { class: "pr-help" }, "Arrastra para mover. Junta o separa dos dedos para ajustar.");
+    const status = h("div", { class: "pr-status" }, codiaStatus, photoError);
+    const title = h("h2", {}, "Editar foto");
+    const guide = h("details", { class: "photo-guide" }, h("summary", {}, "Guía para fotos"),
               h("ul", {},
                 h("li", {}, "Peso: máximo 5 MB por foto."),
                 h("li", {}, "Luz: uniforme y sin flash directo; evita sombras duras."),
                 h("li", {}, "Fondo: liso y con contraste para que el producto sobresalga."),
                 h("li", {}, "Resolución: usa la foto más grande que tengas; la ficha la cuadra a 1200 × 1200."),
                 h("li", {}, "Formatos: JPG, PNG, WebP, HEIC/HEIF, AVIF, BMP y GIF; se detecta el real."),
-                h("li", {}, "El asistente CoDIA sugiere el encuadre, quita el fondo (se guarda en WebP con transparencia), mejora la luz y la nitidez en tu navegador y puede poner un fondo blanco de estudio con sombra suave."))))),
-        h("details", { class: "photo-adv" }, h("summary", {}, "Opciones avanzadas: enlace de imagen"),
-          h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https, opcional)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }),
-            err("image_url") && h("span", { id: errorId("image_url"), class: "field-error" }, err("image_url"))))),
-      videoBlock,
-      fileInput);
-    // «Foto con IA» y «Video» viven en la fila, junto al nombre/miniatura: abren el editor
-    // de ESTA ficha en un solo toque, sin pasar por «Más detalles». No duplican nada:
-    // revelan el mismo panel (more), enfocan su botón («Subir foto» / «Subir video») y
-    // dejan el bloque con imagen y herramientas visible bajo la cabecera y las pestañas
-    // pegadas (sticky): nada queda tapado y el foco no provoca un segundo scroll.
-    const moreBtn = h("button", { class: "ghost icon-only", "aria-label": `Más detalles de ${label}`, "aria-expanded": String(!more.hidden), onclick: (e) => { more.hidden = !more.hidden; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, icon("more"));
-    const revealBlock = (block, focusSel) => {
-      if (!block) return;
-      more.hidden = false;
-      moreBtn.setAttribute("aria-expanded", "true");
-      requestAnimationFrame(() => { // el bloque ya ocupa sitio antes de medir hacia dónde ir
-        const head = document.querySelector(".app-header")?.getBoundingClientRect();
-        const tabs = document.querySelector(".tabs")?.getBoundingClientRect();
-        let above = head ? head.bottom + 8 : 8; // cabecera sticky: nunca encima del bloque
-        if (tabs && tabs.top >= (head?.bottom ?? 0) - 1 && tabs.bottom + 8 > above) above = tabs.bottom + 8; // pestañas pegadas bajo la cabecera
-        window.scrollTo({ top: Math.max(0, block.getBoundingClientRect().top + window.scrollY - above), behavior: "smooth" });
-        block.querySelector(focusSel)?.focus({ preventScroll: true }); // el scroll lo manda el scrollTo, no el foco
-      });
+                h("li", {}, "El asistente CoDIA sugiere el encuadre, quita el fondo (se guarda en WebP con transparencia), mejora la luz y la nitidez en tu navegador y puede poner un fondo blanco de estudio con sombra suave.")));
+    const room = h("dialog", { class: "photo-room", "aria-label": "Editar foto de " + label },
+      h("header", {}, h("div", {}, title, h("span", { class: "pr-sub" }, label)), uploadBtn),
+      h("div", { class: "pr-body" },
+        galBar,
+        h("div", { class: "pr-visual" }, h("div", { class: "pr-frame" }, shot, frameLabel), hint),
+        h("div", { class: "pr-panel" }, controls, status, codiaNote, guide)),
+      h("footer", {}, cancelBtn, restoreBtn, applyBtn), fileInput);
+    const syncEdit = () => {
+      const st = curStage();
+      const ready = !!gal?.length;
+      for (const el of [controls, restoreBtn, hint, galBar]) el.hidden = !ready;
+      applyBtn.hidden = !ready && !r.image_urls.length;
+      // Herramientas de retoque: activas sólo con el borrador de la foto activa en mano.
+      if (!busy) {
+        for (const el of [suggestBtn, removeBgBtn, enhanceBtn, studioBtn, zoomEl, restoreBtn]) el.disabled = !st;
+        coverBtn.disabled = current <= 0;      // la foto 0 ya ES la portada
+        moveL.disabled = current <= 0;
+        moveR.disabled = !gal || current >= gal.length - 1;
+        delPhotoBtn.disabled = !ready;
+        replaceBtn.disabled = !ready;
+      }
+      room.classList.toggle("pr-ready", ready);
+      fill(uploadBtn, icon("image"), ready ? "Agregar fotos" : "Subir foto");
+      title.textContent = ready ? "Editar fotos" : "Foto del producto";
+      syncCompareBtn();
     };
-    const openPhotoEd = () => revealBlock(more.querySelector(".photo-ed"), ".photo-side .row button");
-    const openVideoEd = () => revealBlock(videoBlock, ".row button");
+    let trigger;
+    const closeRoom = () => {
+      generation++;
+      busy = false;
+      for (const el of room.querySelectorAll(":disabled")) el.disabled = false;
+      // La copia de trabajo se descarta entera: la galería del artículo no cambió.
+      gal = null; current = 0; replaceMode = false;
+      room.close();
+      room.remove();
+      trigger?.focus({ preventScroll: true });
+    };
+    room.querySelector(".pr-frame").append(compareBtn);
+    room.addEventListener("cancel", e => { e.preventDefault(); closeRoom(); });
+    const openRoom = (button) => {
+      if (room.open) return;
+      trigger = button;
+      const row = button.closest(".prow");
+      row.append(room);
+      room.querySelector(".pr-sub").textContent = r.name.trim() || label;
+      room.setAttribute("aria-label", "Fotos de " + (r.name.trim() || label));
+      fill(photoError); fill(codiaNote); fill(codiaStatus);
+      guide.open = false;
+      // Copia de trabajo: nada de esto toca r.image_urls hasta el «Aplicar» final.
+      // Soporta la ficha antigua de una sola foto: la portada ya viene en ranura 0.
+      gal = (r.image_urls ?? []).map((u) => ({ url: u, stage: null }));
+      current = 0;
+      replaceMode = false;
+      syncEdit();
+      paintShot();
+      paintThumbs();
+      room.showModal();
+      room.querySelector(".pr-body").scrollTop = 0;
+      loadSavedIntoStage(gal[0]);
+    };
+    paintShot();
+    syncEdit();
+    const removed = r.state === "removed";
+    // La ficha de video de ESTE producto: el botón «Video» de la fila abre la
+    // edición de esta ficha y enfoca directo («Subir video»), sin pasos intermedios.
+    const videoBlock = productVideoBlock(r, { siteId: id, onChange: syncBar });
+    // ---- Campos de listado de la ficha: entrega, subcategoría y CoDIA ----
+    // Entrega (#entrega): cómo llega ESTE artículo al cliente. Cada casilla es
+    // independiente; el servidor sólo admite HOME y MEET (commerce/sites.ts).
+    const delChecks = [];
+    const delCheck = (opt, txt) => {
+      const cb = h("input", { type: "checkbox" });
+      cb.checked = r.delivery_options.includes(opt);
+      cb.addEventListener("change", () => {
+        r.delivery_options = cb.checked ? [...r.delivery_options, opt] : r.delivery_options.filter((x) => x !== opt);
+        syncBar();
+        paintSuggList(); // lo marcado también alimenta la sugerencia de entrega
+      });
+      delChecks.push([opt, cb]);
+      return h("label", { class: "ce-check" }, cb, txt);
+    };
+    const deliveryBlock = h("div", { class: "ce-delivery", role: "group", "aria-label": `Cómo se entrega ${label}` },
+      h("span", { class: "ce-delivery-t" }, "Entrega"),
+      delCheck("HOME", "A domicilio"),
+      delCheck("MEET", "Punto medio"));
+    // CoDIA de ficha: sugerencias de listado locales y deterministas
+    // (catalog_suggestions.js) — sin IA generativa, sin red, sin inventar.
+    // Cada sugerencia entra sola con «Usar»: nada se pisa sin clic explícito.
+    const nameEl = inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80 });
+    const catEl = inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40 });
+    const subEl = inp("subcategory", { "aria-label": `Subcategoría de ${label}`, placeholder: "Subcategoría (opcional)", maxlength: 40 });
+    const suggList = h("div", { class: "ce-sugg-list" });
+    const sameDelivery = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    const paintSuggList = () => {
+      const sg = suggestCatalogListing({
+        name: r.name, description: r.description, category: r.category, subcategory: r.subcategory,
+        kind: r.attributes?.kind, storeName: s.name, tagline: s.tagline,
+        photoCount: (r.image_urls ?? []).length, shippable: r.attributes?.shippable,
+      });
+      const useBtn = (apply) => h("button", { class: "ghost ce-sugg-use", onclick: () => { apply(); syncBar(); paintSuggList(); } }, icon("check"), "Usar");
+      const items = [];
+      if (sg.title && sg.title !== r.name.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Título: "), h("span", {}, sg.title)),
+        useBtn(() => {
+          r.name = sg.title.slice(0, 80); nameEl.value = r.name;
+          if (!r.skuTouched && skuEl) { r.sku = slugify(r.name).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
+          paintThumb();
+        })));
+      if (sg.category && sg.category !== r.category.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Categoría: "), h("span", {}, sg.category)),
+        useBtn(() => { r.category = sg.category; catEl.value = sg.category; })));
+      if (sg.subcategory && sg.subcategory !== r.subcategory.trim() && sg.subcategory !== r.category.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Subcategoría: "), h("span", {}, sg.subcategory)),
+        useBtn(() => { r.subcategory = sg.subcategory; subEl.value = sg.subcategory; })));
+      if (sg.delivery.length && !sameDelivery(sg.delivery, r.delivery_options)) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Entrega: "), h("span", {}, sg.delivery.map((d) => (d === "HOME" ? "a domicilio" : "punto medio")).join(" y "))),
+        useBtn(() => { r.delivery_options = [...sg.delivery]; for (const [opt, cb] of delChecks) cb.checked = r.delivery_options.includes(opt); })));
+      if (!sg.category && !r.category.trim()) items.push(h("p", { class: "ce-sugg-tip" }, "No clasificamos este artículo con certeza: elige su categoría a mano."));
+      if (sg.tip) items.push(h("p", { class: "ce-sugg-tip" }, sg.tip));
+      fill(suggList, items.length ? items : h("p", { class: "ce-sugg-tip" }, r.name.trim()
+        ? "Todo lo que detectamos ya está en tu ficha: no hay sugerencias nuevas."
+        : "Escribe al menos el nombre: de ahí salen las sugerencias."));
+    };
+    const codiaFicha = h("details", { class: "ce-codia" },
+      h("summary", {}, icon("spark"), "Sugerencias para venderlo mejor"),
+      h("p", { class: "ce-sugg-meta" }, "Sugerencias locales según lo que ya escribiste (sin IA generativa): úsalas, edítalas o ignóralas."),
+      h("button", { class: "ghost ce-sugg-run", onclick: paintSuggList }, icon("pen"), "Sugerir"),
+      suggList);
+    // Ficha abierta: foto y video se montan siempre visibles dentro del editor
+    // (el interior de .photo-ed/.video-ed es terreno de su CSS propio: aquí no se
+    // toca ni el contenido ni la lógica de encuadre/subida).
+    const more = h("div", { class: "more ce-more" },
+      h("div", { class: "photo-ed" },
+        h("button", { class: "pr-entry", onclick: e => openRoom(e.currentTarget) }, icon("image"), "Editar foto"),
+        h("details", { class: "photo-adv" }, h("summary", {}, "Opciones avanzadas: enlace de la portada"),
+          h("label", {}, h("span", {}, "Portada ", h("span", { class: "hint" }, "(enlace https: la primera foto de la galería)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }),
+            err("image_url") && h("span", { id: errorId("image_url"), class: "field-error" }, err("image_url"))))),
+      videoBlock);
+    // PUNTO DE INTEGRACIÓN con el diálogo/gestos de foto (Codex): el atajo de la
+    // fila es .photo-ia y su handler es esta función, openPhotoEd. Contrato: abre
+    // la ficha de ESTE producto ({ stay } —sin robar foco—, .photo-ed queda dentro
+    // de su .prow) y dispara la entrada de foto preexistente (.photo-ed .pr-entry
+    // → openRoom). El diálogo y su interior no se conocen ni se tocan aquí: quién
+    // lo reescriba puede recablear este handler, que es el único camino desde la
+    // fila compacta. «Video» va igual: videoBtn + openVideoEd.
+    const openPhotoEd = () => { (openEditor(r, { stay: true }) || rowInDom(r))?.querySelector(".photo-ed .pr-entry")?.click(); };
+    const openVideoEd = () => openEditor(r, { block: ".video-ed", focus: ".video-ed .row button" });
     const photoIaBtn = h("button", { class: "ghost photo-ia", "aria-label": `Foto con IA de ${label}`, onclick: openPhotoEd }, icon("spark"), "Foto con IA");
     const videoBtn = h("button", { class: "ghost video-ia", "aria-label": `Video de ${label}`, onclick: openVideoEd }, icon("video"), "Video");
-    return h("div", { class: `prow ${r.state === "added" ? "added" : ""} ${removed ? "removed" : ""}`, onfocusin: () => vit.focus(live().indexOf(r)) },
-      thumb,
-      h("div", { class: "main" },
-        inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80, disabled: removed }),
-        h("div", { class: "sub" }, skuEl, err("sku") && h("span", { id: errorId("sku"), class: "field-error" }, err("sku"))),
-        err("name") && h("span", { id: errorId("name"), class: "field-error" }, err("name")),
-        !removed && h("div", { class: "media-cta" }, photoIaBtn, videoBtn)),
-      h("div", { class: "cat" }, inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40, disabled: removed })),
-      h("div", { class: "price" }, h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00", disabled: removed })), err("price") && h("span", { id: errorId("price"), class: "field-error" }, err("price"))),
-      h("div", { class: "ops" },
-        !removed && moreBtn,
-        !removed && h("button", { class: "ghost icon-only danger", "aria-label": `Quitar ${label}`, onclick: () => {
-          if (r.state === "added") rows.splice(rows.indexOf(r), 1); else r.state = "removed";
-          render();
-        } }, icon("trash"))),
-      removed
-        ? h("div", { class: "removed-note" }, "Se quitará de la tienda al guardar. Los pedidos anteriores la conservan.", h("button", { class: "ghost", onclick: () => { r.state = "same"; render(); } }, icon("undo"), "Deshacer"))
-        : more);
+    const removeIt = () => {
+      if (r.state === "added") rows.splice(rows.indexOf(r), 1); else r.state = "removed";
+      if (editing === r) editing = null; // la ficha cerró: vuelve a la lista compacta
+      render();
+    };
+    const removeBtn = h("button", { class: "ghost icon-only danger ce-del", "aria-label": `Quitar ${label}`, onclick: removeIt }, icon("trash"));
+    const penBtn = h("button", { class: "ghost icon-only ce-pen", "aria-label": `Editar ${label}`, onclick: () => openEditor(r) }, icon("pen"));
+    const bad = Object.keys(r.errors || {}).length;
+    const stateCls = `${r.state === "added" ? " added" : ""}${removed ? " removed" : ""}`;
+    // Ficha abierta (una sola a la vez): encabezado con volver + nombre, y todos los
+    // campos de ESTE producto. Volver devuelve el foco al lápiz de esta fila.
+    if (!removed && editing === r) return h("div", { class: `prow ce-row ce-edit ce-open${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("header", { class: "ce-head" },
+        h("button", { class: "back ce-back", "aria-label": "Volver a la lista del catálogo", onclick: () => closeEditor(r) }, icon("back"), "Volver"),
+        h("div", { class: "ce-title" }, r.name.trim() || label),
+        removeBtn),
+      h("div", { class: "ce-body" },
+        thumb,
+        h("div", { class: "ce-grid" },
+          h("div", { class: "ce-f" }, nameEl,
+            err("name") && h("span", { id: errorId("name"), class: "field-error" }, err("name"))),
+          h("div", { class: "ce-f" }, h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00" })),
+            err("price") && h("span", { id: errorId("price"), class: "field-error" }, err("price"))),
+          h("div", { class: "ce-f" }, skuEl,
+            err("sku") && h("span", { id: errorId("sku"), class: "field-error" }, err("sku"))),
+          h("div", { class: "ce-f" }, catEl),
+          h("div", { class: "ce-f" }, subEl,
+            err("subcategory") && h("span", { id: errorId("subcategory"), class: "field-error" }, err("subcategory")))),
+        h("label", { class: "ce-desc" }, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
+        deliveryBlock,
+        codiaFicha,
+        more));
+    // Producto quitado: fila compacta desvanecida con su aviso y el Deshacer a mano.
+    if (removed) return h("div", { class: `prow ce-row${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("div", { class: "ce-sum" },
+        thumb,
+        h("div", { class: "ce-id" },
+          h("strong", { class: "ce-name" }, r.name.trim() || "Sin nombre"),
+          h("div", { class: "removed-note" }, "Se quitará de la tienda al guardar. Los pedidos anteriores la conservan.",
+            h("button", { class: "ghost", onclick: () => { r.state = "same"; render(); list.children[rows.indexOf(r)]?.querySelector(".ce-pen")?.focus(); } }, icon("undo"), "Deshacer")))));
+    // Lista compacta: miniatura, nombre, precio (MXN aparte) y el lápiz que abre la
+    // ficha (único control con nombre accesible). Tocar la fila fuera de sus botones
+    // también abre, como refuerzo táctil: nada que escribir aquí.
+    return h("div", { class: `prow ce-row${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("div", { class: "ce-sum", onclick: (e) => { if (!e.target.closest("button")) openEditor(r); } },
+        thumb,
+        h("div", { class: "ce-id" },
+          h("div", { class: "ce-line" },
+            h("strong", { class: "ce-name" }, r.name.trim() || "Sin nombre"),
+            h("span", { class: "ce-price" }, "$" + (r.price || "0.00"), h("span", { class: "ce-mxn" }, "MXN")),
+            bad ? h("span", { class: "ce-flag" }, "Revisar") : null),
+          h("div", { class: "media-cta" }, photoIaBtn, videoBtn)),
+        h("div", { class: "ce-ops" }, penBtn, removeBtn)));
   }
   function render() {
     fill(list, rows.length ? rows.map(rowEl) : h("div", { class: "empty" }, icon("box", "lg"), h("b", {}, "Tu catálogo está vacío"), h("span", {}, "Agrega lo que vendes: aparece en tu sitio y en tu página de pedidos.")));
+    const at = live().length;
+    headCount.textContent = at === 1 ? "1 producto" : `${at} productos`; // cuenta lo que se venderá, sin los quitados
     syncBar();
   }
-  const add = () => { rows.push({ sku: "", name: "", description: "", category: "", price: "", image_url: "", video_url: null, orig: {}, state: "added", skuTouched: false }); render(); list.querySelector(".prow:last-child input.name")?.focus(); };
+  // «Agregar» abre directo el editor de la ficha nueva: sin tocar el lápiz.
+  const add = () => { const r = { sku: "", name: "", description: "", category: "", subcategory: "", price: "", image_url: "", image_urls: [], delivery_options: [], attributes: {}, video_url: null, orig: {}, state: "added", skuTouched: false }; rows.push(r); editing = r; render(); list.children[rows.length - 1]?.querySelector(".ce-edit input.name")?.focus(); };
   render();
   return h("section", {},
-    h("div", { class: "section-head" },
+    h("div", { class: "section-head ce-top" },
+      h("div", { class: "ce-heading" }, h("h2", {}, "Catálogo"), headCount),
       h("button", { class: "primary", onclick: add }, icon("plus"), "Agregar producto")),
-    rows.length ? h("div", { class: "catalog-head", "aria-hidden": "true" }, h("span", {}), h("span", {}, "Producto"), h("span", {}, "Categoría"), h("span", {}, "Precio"), h("span", {})) : null,
     dl, list, savebar,
     // Carga masiva (#carga): ÚNICO camino de importación. Sustituyó a los <details> viejos
     // («Importar CSV» y «importar varios con plecas»); las listas viejas con plecas se

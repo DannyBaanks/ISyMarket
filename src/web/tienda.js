@@ -58,6 +58,68 @@ const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|ht
 const validLocalVideo = (value) => typeof value === "string" && /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/.test(value) ? catalogMediaSrc(value) : "";
 const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/|data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(value) ? value : "";
 
+/* ---------- Galería de fotos del producto: accesible, amplia, sin afectar carrito ni video ----------
+   p.image_urls: array ordenado de hasta 10 fotos cuya PRIMERA es p.image_url (compatibilidad
+   con el modelo previo: sin image_urls se conserva la foto única y su fallback «.ph»).
+   Cada URL pasa validRemoteImage sin excepciones: la galería nunca debilita la validación. */
+const productPhotos = (p) => {
+  const first = validRemoteImage(p.image_url);
+  const extras = Array.isArray(p.image_urls) ? p.image_urls : [];
+  const srcs = first ? [first, ...extras] : [...extras];
+  const seen = new Set();
+  const out = [];
+  for (const url of srcs) {
+    const src = validRemoteImage(url);
+    if (src && !seen.has(src)) { seen.add(src); out.push(src); }
+    if (out.length === 10) break;
+  }
+  return out;
+};
+function openPhotoGallery(photos, name, opener) {
+  const n = Array.isArray(photos) ? photos.length : 0;
+  if (!n) return;
+  let i = 0;
+  const big = h("img", { class: "gallery-img", alt: name, referrerpolicy: "no-referrer" });
+  const count = h("span", { class: "gallery-count", "aria-live": "polite" });
+  const prev = h("button", { type: "button", class: "gallery-prev", "aria-label": "Foto anterior", onclick: () => show(i - 1) }, "‹");
+  const next = h("button", { type: "button", class: "gallery-next", "aria-label": "Foto siguiente", onclick: () => show(i + 1) }, "›");
+  const close = h("button", { type: "button", class: "gallery-close", "aria-label": "Cerrar galería de fotos", onclick: () => dlg.close() }, "✕");
+  const thumbs = n > 1 ? h("div", { class: "gallery-thumbs" }, ...photos.map((src, j) =>
+    h("button", { type: "button", class: "gallery-thumb", "aria-label": `Ver foto ${j + 1} de ${n}`, onclick: () => show(j) },
+      h("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })))) : null;
+  const thumbBtns = thumbs ? [...thumbs.children] : [];
+  const stage = h("div", { class: "gallery-stage" }, big, n > 1 ? prev : null, n > 1 ? next : null);
+  const dlg = h("dialog", { class: "gallery", "aria-label": `Fotos de ${name}` },
+    h("div", { class: "gallery-head" }, count, close), stage, thumbs);
+  const show = (idx) => {
+    i = Math.max(0, Math.min(n - 1, idx));
+    big.src = photos[i];
+    big.alt = `${name}, foto ${i + 1} de ${n}`;
+    count.textContent = `${i + 1} de ${n}`;
+    if (n > 1) { prev.disabled = i === 0; next.disabled = i === n - 1; }
+    thumbBtns.forEach((b, j) => b.setAttribute("aria-current", j === i ? "true" : "false"));
+  };
+  // Flechas ← → navegan; Escape cierra (cancel nativo del dialog modal).
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); show(i - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); show(i + 1); }
+  });
+  // Swipe horizontal sobre la foto (≈40 px); el desplazamiento vertical sigue siendo del usuario.
+  let swipeX = null;
+  stage.addEventListener("pointerdown", (e) => { swipeX = e.clientX; });
+  stage.addEventListener("pointerup", (e) => {
+    if (swipeX == null) return;
+    const dx = e.clientX - swipeX; swipeX = null;
+    if (dx <= -40) show(i + 1); else if (dx >= 40) show(i - 1);
+  });
+  // Cierre claro: botón ✕, Esc y clic en el backdrop; el foco vuelve a la imagen que abrió.
+  dlg.addEventListener("close", () => { dlg.remove(); opener?.focus?.(); });
+  show(0);
+  document.body.appendChild(dlg);
+  dlg.showModal(); // modal nativo: foco atrapado y fondo inerte; sin tocar carrito ni video.
+  close.focus();
+}
+
 let config = { payments_mode: "off" };
 const PROMISE = "Pagas desde tu banco y Pey confirma el pago. ISyMarket no recibe ni guarda tu dinero.";
 /** Cobro simulado (modo fixture, demo estática de Pages): ninguna promesa de pago bancario
@@ -367,9 +429,23 @@ async function store(slug) {
     const out = h("output", {}, String(cart.get(currentKey())?.qty || 0));
     const sync = () => { const qty = cart.get(currentKey())?.qty || 0; out.textContent = String(qty); minus.disabled = qty <= 0; plus.disabled = qty >= 99; };
     const set = (d) => { const k = currentKey(), cur = cart.get(k)?.qty || 0, n = Math.max(0, Math.min(99, cur + d)); if (n) cart.set(k, { sku: p.sku, product: p, qty: n, ...(selected ? { variant: { ...selected } } : {}) }); else cart.delete(k); sync(); refresh(); saveDraftNow(); };
-    const img = validRemoteImage(p.image_url) ? h("img", { src: validRemoteImage(p.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
+    // Foto(s) del producto: al tocar la imagen se abre la galería (dialog). El recuento
+    // discreto sólo aparece cuando hay más de una foto; sin imágenes válidas, el
+    // placeholder «.ph» se conserva tal cual. Precio y controles del carrito: intactos.
+    const photos = productPhotos(p);
+    const img = photos.length
+      ? h("button", { type: "button", class: "prod-photo", "aria-haspopup": "dialog", "aria-label": `Ver ${photos.length > 1 ? photos.length + " fotos" : "la foto"} de ${p.name}`, onclick: (e) => openPhotoGallery(photos, p.name, e.currentTarget) },
+          h("img", { src: photos[0], alt: "", loading: "lazy", referrerpolicy: "no-referrer" }),
+          photos.length > 1 ? h("span", { class: "prod-photo-count", "aria-hidden": "true" }, String(photos.length)) : null)
+      : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
     const meta = [h("b", {}, p.name), p.description || p.category ? h("small", {}, p.description || p.category) : null, h("span", {}, mxn(p.price_cents))];
     if (p.shippable === false) meta.push(h("span", { class: "badge-pickup" }, "Solo en tienda"));
+    // Subcategoría informativa (máx. 40) y formas de entrega acordables (HOME | MEET),
+    // ambas defensivas si el catálogo viene de datos viejos: nunca afectan carrito ni cobro.
+    const subcat = typeof p.subcategory === "string" ? p.subcategory.trim().slice(0, 40) : "";
+    if (subcat) meta.push(h("span", { class: "badge-meta" }, subcat));
+    const delivery = Array.isArray(p.delivery_options) ? [...new Set(p.delivery_options.filter((d) => d === "HOME" || d === "MEET"))] : [];
+    if (delivery.length) meta.push(h("span", { class: "badge-meta" }, "Entrega: " + delivery.map((d) => (d === "HOME" ? "a domicilio" : "en persona")).join(" o ")));
     // Video público del producto: desplegable compacto «Ver video», controles nativos, sin autoplay.
     const videoUrl = validLocalVideo(p.video_url);
     if (videoUrl) {

@@ -129,6 +129,62 @@ export function computeBakeDraw(sourceW, sourceH, frame, target = PRODUCT_PHOTO_
  * ========================================================================== */
 export const productPhotoPipeline = [];
 
+// El punto bajo los dedos sigue en el mismo sitio al ampliar. La posición se
+// expresa en las mismas coordenadas de origen que usa el recorte al guardar.
+export function movePhotoFrame(stage, side, start, end, factor = 1) {
+  const frame = clampPhotoFrame(stage.frame);
+  const zoom = clampPhotoFrame({ zoom: frame.zoom * factor }).zoom;
+  const { scale } = computeBakeDraw(stage.sw, stage.sh, frame, side);
+  const ratio = zoom / frame.zoom;
+  const shift = key => (start[key] - side / 2 - (end[key] - side / 2) / ratio) * 100 / scale;
+  return clampPhotoFrame({ zoom, x: frame.x + shift("x") / stage.sw, y: frame.y + shift("y") / stage.sh });
+}
+
+export function bindPhotoGestures(node, current, apply) {
+  const fingers = new Map();
+  const point = e => ({ x: e.clientX, y: e.clientY });
+  function measure(rect) {
+    const [a, b = a] = fingers.values();
+    return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top,
+      distance: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+  node.addEventListener("pointerdown", e => {
+    if (!current() || e.button !== 0 || fingers.size >= 2) return;
+    fingers.set(e.pointerId, point(e));
+    node.setPointerCapture(e.pointerId);
+  });
+  node.addEventListener("pointermove", e => {
+    const stage = current();
+    if (!stage || !fingers.has(e.pointerId)) return;
+    const rect = node.getBoundingClientRect();
+    const from = measure(rect);
+    fingers.set(e.pointerId, point(e));
+    const to = measure(rect);
+    apply(movePhotoFrame(stage, rect.width, from, to, from.distance > 2 ? to.distance / from.distance : 1));
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+    node.addEventListener(event, e => fingers.delete(e.pointerId));
+  node.addEventListener("keydown", e => {
+    const stage = current();
+    if (!stage || e.ctrlKey || e.metaKey || e.altKey) return;
+    const frame = { ...stage.frame };
+    const delta = e.shiftKey ? 5 : 1;
+    switch (e.key) {
+      case "ArrowLeft": frame.x += delta; break;
+      case "ArrowRight": frame.x -= delta; break;
+      case "ArrowUp": frame.y += delta; break;
+      case "ArrowDown": frame.y -= delta; break;
+      case "+": case "=": frame.zoom += 0.1; break;
+      case "-": frame.zoom -= 0.1; break;
+      case "Home": apply(defaultPhotoFrame()); e.preventDefault(); return;
+      default: return;
+    }
+    e.preventDefault();
+    apply(clampPhotoFrame(frame));
+  });
+}
+
+
 /** Corre los pasos registrados, en orden. Siempre devuelve el mismo lienzo. */
 export function runProductPhotoPipeline(stage) {
   for (const step of productPhotoPipeline) {

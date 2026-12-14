@@ -83,8 +83,8 @@ async function mundoFoto(handle: string) {
   await page.locator('nav.main button[data-view="business"]').click();
   await page.getByRole("button", { name: "Abrir editor" }).click();
   await page.getByRole("tab", { name: /Catálogo/ }).click();
-  // La ficha de fotos vive en «Más detalles» de cada fila: abrirla primero.
-  await page.getByRole("button", { name: "Más detalles de Producto foto" }).click();
+  // Abrir el editor de fotos directamente desde la fila del producto.
+  await page.getByRole("button", { name: "Foto con IA de Producto foto" }).click();
   await page.locator('input.photo-file[accept*="image/jpeg"]').setInputFiles({ name: "producto.bmp", mimeType: "image/bmp", buffer: fotoDePrueba() });
   await page.getByRole("button", { name: "Mejorar foto" }).waitFor();
   return { h, server, browser, page };

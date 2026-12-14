@@ -1726,6 +1726,97 @@ body.home-cover .menu-extra a, body.home-cover .menu-extra button { color: #b9cb
 .i-sun { --m: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%224%22/%3E%3Cpath d=%22M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41%22/%3E%3C/svg%3E"); }
 
 /* ---- diálogos del editor (Historial, CoDIA) y CoDIA local ---- */
+/* La foto ocupa su propia ventana. No compartir los tamaños de las miniaturas. */
+html:has(dialog.photo-room[open]) { overflow: hidden; }
+dialog.photo-room {
+  --pr-fg: #f2faf8; --pr-muted: #b4cbc5; --pr-accent: #7ef3ce; --pr-line: #34514e;
+  background: #0b1d1c; color: var(--pr-fg); color-scheme: dark; border: none; padding: 0;
+  width: min(1100px, 96vw); max-width: none; height: min(92dvh, 820px); max-height: none;
+  border-radius: 24px; margin: auto; overflow: hidden; box-shadow: 0 22px 90px #0006;
+}
+dialog.photo-room::backdrop { background: #021211c4; backdrop-filter: blur(5px); }
+dialog.photo-room[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.photo-room [hidden], .photo-room .pr-status:empty, .photo-room .pr-status > :empty, .photo-room p:empty { display: none; }
+.photo-room :focus-visible { outline: 3px solid var(--pr-accent); outline-offset: 2px; }
+.photo-room > header, .photo-room > footer { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 14px 22px; }
+.photo-room > header { border-bottom: 1px solid var(--pr-line); }
+.photo-room > header > div { min-width: 0; }
+.photo-room h2 { font: 650 1.15rem/1.28 var(--font-body, system-ui); margin: 0; color: inherit; }
+.photo-room .pr-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pr-muted); font-size: .88rem; }
+.photo-room > footer { border-top: 1px solid var(--pr-line); }
+.photo-room .pr-body { overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0,1.6fr) minmax(295px,1fr); padding: 20px; gap: 24px; align-items: start; }
+.photo-room .pr-panel { min-width: 0; align-self: center; }
+.photo-room .pr-visual { position: sticky; top: 0; align-self: start; }
+.photo-room .pr-frame { position: relative; width: min(100%, 92dvh - 260px, 555px); margin: 0 auto; }
+.photo-room .photo-shot { position: relative; display: grid; width: 100%; height: auto; aspect-ratio: 1; border: none; border-radius: 16px; overflow: hidden; background: #152d2c; }
+.photo-room.pr-ready .photo-shot { touch-action: none; cursor: grab; user-select: none; background: repeating-conic-gradient(#e2e7e4 0 25%,white 0 50%) 0 / 24px 24px; }
+.photo-room.pr-ready .photo-shot:active { cursor: grabbing; }
+.photo-room .photo-shot img { pointer-events: none; max-width: none; max-height: none; position: absolute; }
+.photo-room.pr-ready .photo-shot:active::after { content: ""; position:absolute; inset:0; pointer-events:none; background: linear-gradient(to right,transparent calc(100% - 1px),#ffffffa1 0) 0 0 / 33.333% 100%,linear-gradient(transparent calc(100% - 1px),#ffffffa1 0) 0 0 / 100% 33.333%; }
+.photo-room .pr-before { position: absolute; left: 10px; top: 10px; color: white; padding: 4px 10px; background: #071818cf; font-size: .85rem; border-radius: 10px; pointer-events: none; }
+.photo-room button, .photo-room button.ghost, .photo-room button.primary { font-size: .93rem; min-height: 44px; padding: 9px 14px; color: var(--pr-fg); border-radius: 14px; border: 1px solid var(--pr-line); background: #173331; }
+.photo-room button:is(.pr-upload,.primary) { background: var(--pr-accent); color: #092c27; border-color: transparent; flex-shrink: 0; }
+.photo-room > footer .ghost, .photo-room button.pr-reset { color: var(--pr-muted); background: none; border: none; }
+.photo-room button:hover:not(:disabled) { border-color: var(--pr-accent); color: var(--pr-accent); background: #234440; }
+.photo-room button.pr-empty { flex-direction: column; gap: 12px; border: 1px dashed #63968b; font-size: 1.05rem; border-radius: inherit; color: var(--pr-accent); }
+.photo-room .pr-empty .i { height: 46px; width: 46px; }
+.photo-room .pr-frame > button.ghost { position: absolute; right: 10px; bottom: 10px; background: #061b1ae0; border: 1px solid #fff6; color: #fff; border-radius: 30px; }
+.photo-room .pr-zoom, .photo-room .pr-label { display: flex; gap: 12px; align-items: center; font-size: .9rem; font-weight: 600; }
+.photo-room .pr-zoom input { width: 0; min-width: 0; flex: 1; height: 44px; margin: 0; padding: 0; background: none; accent-color: var(--pr-accent); }
+.photo-room .photo-val { min-width: 4.6ch; color: var(--pr-accent); text-align: right; font-variant-numeric: tabular-nums; }
+.photo-room .pr-label { gap: 5px; margin: 12px 0 8px; color: var(--pr-accent); }
+.photo-room .pr-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.photo-room .pr-choices button.ghost { white-space: normal; line-height: 1.18; padding: 9px 5px; font-size: .88rem; }
+.photo-room .pr-choices .i { flex: none; color: var(--pr-accent); }
+.photo-room .photo-guide { margin-top: 10px; }
+.photo-room .photo-guide summary, .photo-room .photo-guide li, .photo-room .photo-codia-status, .photo-room .pr-help, .photo-room .meta { color: var(--pr-muted); font-size: .88rem; line-height: 1.4; }
+.photo-room .pr-help { text-align: center; margin: 10px 0 0; text-wrap: balance; }
+.photo-room .photo-codia-status { display: block; color: var(--pr-accent); margin-top: 8px; }
+.photo-room .pr-error { color: #ffb6a0; }
+.photo-room .photo-guide summary { min-height: 44px; }
+@media (max-width: 760px) {
+  dialog.photo-room { width: 100%; height: 100dvh; border-radius: 0; }
+  .photo-room > header { padding: max(10px,env(safe-area-inset-top)) 14px 10px; }
+  .photo-room h2 { font-size: 1.04rem; }
+  .photo-room .pr-body { grid-template-columns: minmax(0,1fr); align-content: start; padding: 12px 14px; gap: 4px; }
+  .photo-room .pr-visual { position: static; }
+  .photo-room .pr-frame { width: min(100%, max(224px, 100dvh - 425px)); }
+  .photo-room .pr-label { margin: 0 0 6px; }
+  .photo-room .pr-help { font-size: .82rem; margin-top: 6px; }
+  .photo-room > footer { gap: 2px; padding: 8px 10px max(8px,env(safe-area-inset-bottom)); }
+  .photo-room > footer button:is(.pr-reset,.ghost,.primary) { padding: 8px 10px; font-size: .88rem; }
+  .photo-room .pr-choices { gap: 6px; }
+}
+@media (max-width: 360px) {
+  .photo-room .pr-reset .i, .photo-room > footer .primary .i { display: none; }
+  .photo-room .pr-choices button.ghost { font-size: .83rem; gap: 4px; }
+  .photo-room > header button.pr-upload { padding: 8px; font-size: .83rem; }
+}
+
+/* Galería del room: barra con contador, acciones de la foto activa y miniaturas
+   navegables. Ocupa el ancho de las dos columnas del dialog (no desplaza la
+   foto a la columna del panel). El tope visual ya lo pone la lógica: 10. */
+.photo-room .pr-gallery { grid-column: 1 / -1; display: grid; gap: 8px; margin: 0 0 14px; }
+.photo-room .pr-gal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.photo-room .pr-count { color: var(--pr-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.photo-room .pr-gal-ops { display: flex; gap: 6px; flex-wrap: wrap; }
+.photo-room .pr-gal-ops button { min-height: 38px; padding: 6px 10px; font-size: .85rem; }
+.photo-room .pr-gal-ops button .i { color: var(--pr-accent); }
+.photo-room .pr-thumb { position: relative; flex: none; width: 58px; height: 58px; padding: 0; border: 2px solid var(--pr-line); border-radius: 12px; overflow: hidden; background: #152d2c; }
+.photo-room .pr-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-room .pr-thumb.on { border-color: var(--pr-accent); }
+.photo-room .pr-thumb .pr-num { position: absolute; top: 2px; left: 2px; min-width: 16px; height: 16px; display: grid; place-items: center; border-radius: 8px; background: #061b1ad9; color: var(--pr-fg); font-size: 10px; font-variant-numeric: tabular-nums; }
+.photo-room .pr-thumb .pr-cover-badge { position: absolute; inset: auto 0 0 0; background: var(--pr-accent); color: #092c27; font-size: 9px; font-weight: 700; letter-spacing: .02em; text-align: center; padding: 1px 0; }
+.photo-room .pr-thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+@media (max-width: 760px) {
+  .photo-room .pr-gallery { margin: 0 0 10px; }
+  .photo-room .pr-gal-ops button { min-height: 36px; padding: 5px 9px; }
+}
+@media (max-width: 360px) {
+  .photo-room .pr-thumb { width: 50px; height: 50px; }
+  .photo-room .pr-gal-ops button .i { display: none; } /* 320px: sólo texto, menos ruido */
+}
+
 dialog.site-dialog { border: 0; border-radius: var(--r-lg); padding: var(--s-5); max-width: min(560px, calc(100vw - 24px)); width: 100%; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); margin: auto; }
 dialog.site-dialog::backdrop { background: rgb(12 15 14 / .5); }
 dialog.site-dialog h3 { font-family: var(--font-display); font-size: var(--t-xl); margin: 0 0 var(--s-2); }
@@ -1803,7 +1894,174 @@ button.listening, .codia-local .listening { color: var(--acc-ink); border-color:
   body.home-cover main#view { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
   /* La botonera de guardado pegada al pie nunca queda debajo de la barra. */
   .savebar { bottom: calc(var(--s-4) + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
-  html.tabbar-kb .savebar { bottom: var(--s-4); }
+  /* Al soltar el foco, el botón de guardar debe mantenerse bajo el dedo. */
+  body:has(.savebar:not([hidden])) #toast { bottom: calc(124px + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); width: max-content; }
   /* El aviso (toast) flota por encima de la barra, no encima. */
   body #toast { bottom: calc(var(--s-5) + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---------- §11 Foto y video en la fila del catálogo: pulido visual ----------
+   Alcance EXACTO: .prow .photo-ed, .prow .video-ed y sus hijos. El editor de foto
+   en sí vive ahora en dialog.photo-room (ficha aparte de ancho completo, la estila
+   su propio bloque): de él no se toca nada. La ficha de video sí queda inline en
+   .more y aquí se pule como galería: reproductor protagonista, «Subir video»
+   acentuado, «Quitar video» con su peligro intacto y guías plegables táctiles.
+   Todo color es token (el modo oscuro gira solo), ningún control se esconde
+   ([hidden] global sigue mandando) y ningún texto se recorta. La base de button ya
+   entrega min-height: var(--hit) a todos los controles. */
+
+/* Las fichas se separan con un filete sobrio dentro de .more. */
+.prow .photo-ed, .prow .video-ed { border-top: 1px solid var(--line); padding-top: var(--s-4); }
+
+/* Ficha de foto (inline): «Editar foto» es pastilla acentuada, la misma familia
+   visual que «Foto con IA» en la fila; el resto lo estila photo-room aparte. */
+.prow .photo-ed > .pr-entry {
+  justify-self: start;
+  color: var(--acc-ink); font-weight: 600;
+  background: color-mix(in srgb, var(--acc) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--acc) 30%, transparent);
+  border-radius: var(--r-pill); padding-inline: var(--s-4);
+}
+.prow .photo-ed > .pr-entry:hover {
+  color: var(--acc-ink); background: color-mix(in srgb, var(--acc) 26%, var(--surface));
+}
+
+/* Ficha de video: cabecera con filete propio y jerarquía de entradilla. */
+.prow .video-ed .video-title {
+  display: flex; align-items: center; gap: var(--s-2); padding-bottom: 8px;
+  border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: var(--t-md);
+}
+
+/* Reproductor protagonista a todo lo ancho de la ficha (tope en escritorio para
+   que no se haga gigante junto a la columna de foto). */
+.prow .video-ed .video-preview { justify-items: center; }
+.prow .video-ed .video-player { width: 100%; max-width: 480px; border-radius: var(--r-md); }
+
+/* Acciones de video: franja que se reparte el ancho por igual; «Subir video» va
+   acentuada como «Subir foto» y «Quitar video» conserva su rojo (base .danger). */
+.prow .video-ed > .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.prow .video-ed > .row > button { font-weight: 600; }
+.prow .video-ed > .row > button:not(.danger) {
+  color: var(--acc-ink);
+  background: color-mix(in srgb, var(--acc) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--acc) 30%, transparent);
+}
+.prow .video-ed > .row > button:not(.danger):hover { color: var(--acc-ink); background: color-mix(in srgb, var(--acc) 26%, var(--surface)); }
+
+/* Error de video: pegado a sus botones, sin margen que lo despiste. */
+.prow .video-ed .video-error { margin: 0; }
+
+/* — Plegables (guía de video · opciones avanzadas de foto): fila táctil sobria
+   (var(--hit)) con chevron propio que gira al abrir; el marcador nativo no se
+   alinea en flex, así que se apaga. Sirve igual a 320 y a 390. */
+.prow .video-ed .video-guide summary, .prow .photo-ed .photo-adv summary {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: var(--hit); margin: var(--s-1) calc(-1 * var(--s-2)) 0; padding: 0 var(--s-2);
+  border-radius: var(--r-sm); color: var(--ink-2); list-style: none; cursor: pointer;
+}
+.prow .video-ed .video-guide summary::-webkit-details-marker, .prow .photo-ed .photo-adv summary::-webkit-details-marker { display: none; }
+.prow .video-ed .video-guide summary:hover, .prow .photo-ed .photo-adv summary:hover { color: var(--ink); background: var(--sunken); }
+.prow .video-ed .video-guide summary::after, .prow .photo-ed .photo-adv summary::after {
+  content: ""; margin-left: auto; flex: none; width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); transition: transform var(--dur) var(--ease);
+}
+.prow .video-ed .video-guide[open] > summary::after, .prow .photo-ed .photo-adv[open] > summary::after { transform: rotate(225deg); }
+.prow .video-ed .video-guide ul { margin-top: var(--s-1); margin-bottom: 0; }
+
+/* ---------- §12 Catálogo: lista compacta + ficha de un solo producto (.ce-) ----------
+   Alcance EXACTO: los contenedores nuevos de catalogTab (.ce-*), la fila .prow.ce-row
+   reshaped y la cabecera de sección. El interior de .photo-ed y .video-ed y el
+   dialog.photo-room son escueta territorio de su propio bloque (§11): aquí no se
+   toca su contenido ni su lógica, sólo dónde caben. Mobile first: primero una
+   fila por línea de producto (miniatura, nombre, precio y lápiz), sin ningún
+   formulario visible hasta abrir la ficha; en pantallas anchas la ficha respira
+   en dos columnas. Todo color y tamaño por token; ningún control queda bajo 44px
+   de toque (la base de button pone min-height: var(--hit)). */
+
+/* La fila compacta salta la vieja rejilla de columnas del catálogo: una sola
+   tarjeta flexible, más baja, para que tres productos entren de un vistazo. */
+.prow.ce-row { display: block; padding: var(--s-2) var(--s-3); }
+.prow.ce-row .thumb { width: 48px; height: 48px; flex: none; }
+
+/* Línea compacta: tocar fuera de los botones también abre la ficha. */
+.ce-sum { display: flex; align-items: center; gap: var(--s-3); cursor: pointer; border-radius: var(--r-sm); }
+.ce-id { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.ce-line { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; min-width: 0; }
+.ce-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-md); }
+.ce-price { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-mxn { font-size: var(--t-xs); font-weight: 500; color: var(--mute); margin-left: 3px; }
+.ce-flag { font-size: var(--t-xs); font-weight: 600; color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--r-pill); padding: 1px 8px; white-space: nowrap; }
+.ce-ops { display: flex; gap: 6px; margin-left: auto; flex: none; align-self: center; }
+/* Aviso del producto quitado, colapsado a la altura justa dentro de la fila. */
+.prow.removed .ce-name { text-decoration: line-through; }
+.prow.removed .ce-sum { cursor: default; }
+.prow.removed .removed-note { margin: 0; }
+
+/* La ficha abierta (.ce-open) ocupa la tarjeta entera: volver arriba, campos
+   debajo, foto y video al final. La miniatura sigue a mano: es la prueba visual
+   del producto mientras se edita. */
+.prow.ce-open { padding: var(--s-3); }
+.ce-head { display: flex; align-items: center; gap: var(--s-2); padding-bottom: var(--s-2); margin-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+.ce-head .ce-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: var(--t-md); }
+.ce-back { flex: none; }
+.ce-body { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--s-2) var(--s-3); align-items: start; margin: 0; }
+.ce-body > .thumb { grid-column: 1; grid-row: 1; }
+.ce-body .ce-grid { grid-column: 2; }
+.ce-grid { display: grid; gap: var(--s-2); }
+.ce-f { display: grid; gap: 4px; min-width: 0; }
+.ce-f input { width: 100%; }
+/* Descripción y bloques de media: a lo ancho de la ficha, con su filete. */
+.ce-desc, .ce-more { grid-column: 1 / -1; }
+.ce-desc { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: var(--s-3); }
+.ce-desc textarea { width: 100%; }
+
+/* Entrega de la ficha (#entrega): casillas grandes y legibles a 390px, tipo
+   pastilla. HOME = a domicilio, MEET = punto medio (contrato del servidor). */
+.ce-delivery, .ce-codia { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: var(--s-3); }
+.ce-delivery { display: flex; align-items: center; gap: var(--s-2) var(--s-3); flex-wrap: wrap; }
+.ce-delivery-t { font-size: var(--t-sm); font-weight: 700; color: var(--ink-2); }
+.ce-check { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 var(--s-2); border: 1px solid var(--line); border-radius: var(--r-pill); cursor: pointer; font-size: var(--t-sm); }
+.ce-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--acc); }
+.ce-check:has(input:checked) { border-color: var(--acc); background: var(--acc-soft); color: var(--acc-ink); }
+
+/* CoDIA de ficha: sugerencias plegadas y aplicables una a una. Nada de la
+   heurística local se ve como promesa: el aviso lo dice abajo. */
+.ce-codia summary { cursor: pointer; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); min-height: 40px; }
+.ce-codia summary .i { color: var(--acc); }
+.ce-sugg-meta { margin: var(--s-1) 0 var(--s-2); font-size: var(--t-xs); color: var(--mute); }
+.ce-sugg-run { min-height: 40px; }
+.ce-sugg-list { display: grid; gap: 8px; margin-top: var(--s-2); }
+.ce-sugg { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; background: var(--surface); }
+.ce-sugg-t { min-width: 0; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; font-size: var(--t-sm); }
+.ce-sugg-t b { color: var(--ink-2); flex: none; }
+.ce-sugg-use { flex: none; min-height: 36px; padding: 4px 10px; font-size: var(--t-sm); }
+.ce-sugg-tip { margin: 0; font-size: var(--t-sm); color: var(--mute); }
+
+/* Cabecera de sección compacta: título con contador y «Agregar» a la vista. */
+.section-head.ce-top { align-items: center; margin-bottom: var(--s-3); gap: var(--s-3); }
+.ce-heading { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; }
+.ce-heading h2 { margin: 0; }
+.ce-count { font-size: var(--t-sm); }
+
+/* Al abrir la ficha o saltar a foto/video, el scroll corre lo justo para que la
+   cabecera principal no tape el bloque que recibe el foco. */
+.ce-edit, .ce-more .photo-ed, .ce-more .video-ed { scroll-margin-top: calc(var(--head-h) + var(--s-4)); }
+
+/* Escritorio: la ficha abierta reparte los campos en dos columnas; la lista
+   compacta gana un poco más de aire entre tarjetas (sin dejar de ser compacta). */
+@media (min-width: 640px) {
+  .ce-grid { grid-template-columns: 1fr 1fr; grid-column: 2 / -1; }
+  .ce-grid .ce-f:first-child { grid-column: 1 / -1; } /* el nombre manda: a lo ancho */
+  .ce-body { grid-template-columns: 56px minmax(0, 1fr); }
+  .ce-body > .thumb { width: 56px; height: 56px; }
+}
+
+/* Móvil: tres productos a la vista (390 × 844). Los accesos «Foto con IA» y
+   «Video» viajan plegados en su propia línea bajo el nombre; nunca por debajo
+   del toque mínimo. */
+@media (max-width: 639px) {
+  .ce-sum .media-cta { gap: 6px; }
+  .ce-sum .media-cta button { font-size: var(--t-sm); padding-inline: var(--s-3); }
+  .ce-name { font-size: var(--t-sm); }
 }

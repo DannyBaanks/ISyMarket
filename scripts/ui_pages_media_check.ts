@@ -10,7 +10,7 @@ const home = server.url.href;
 const fixtures = join(import.meta.dir, "../tests/fixtures");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" });
 try {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   const errors: string[] = [];
   context.on("page", tab => tab.on("pageerror", e => errors.push(e.message)));
@@ -53,14 +53,42 @@ try {
   await row.locator('input.photo-file[accept*="image/jpeg"]').setInputFiles(join(fixtures, "catalog_photo/whisk.png"));
   await row.getByText("Quitar fondo", { exact: true }).click();
   await row.getByText(/Fondo quitado/).waitFor();
+  // Mantener la foto procesada y completar la galería con nueve imágenes distintas.
+  const extras = await page.evaluate(() => Array.from({ length: 9 }, (_, n) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "hsl(" + n * 35 + ", 60%, 45%)";
+    ctx.fillRect(0, 0, 96, 96);
+    return canvas.toDataURL().split(",")[1]!;
+  }));
+  const photos = row.locator('input.photo-file[accept*="image/jpeg"]');
+  await photos.setInputFiles(extras.map((base64, i) => ({
+    name: "extra-" + i + ".png", mimeType: "image/png", buffer: Buffer.from(base64, "base64"),
+  })));
+  await row.locator(".pr-thumb").nth(9).waitFor();
+  await photos.setInputFiles(join(fixtures, "catalog_photo/whisk.png"));
+  await row.getByText(/Ya tienes las 10 fotos/).waitFor();
+  assert.equal(await row.locator(".pr-thumb").count(), 10);
+  await row.locator(".pr-thumb").nth(4).click();
+  await button("Portada").click();
   await row.getByText("Aplicar", { exact: true }).click();
+  await row.locator(".photo-room").waitFor({ state: "detached" });
+  await row.locator(".pr-entry").click();
+  await row.getByRole("button", { name: /Quitar la foto actual/ }).click();
+  assert.equal(await row.locator(".pr-thumb").count(), 9);
+  await button("Cancelar").click();
   await row.locator('img[src^="blob:"]').first().waitFor();
   await row.locator('input.photo-file[accept*="video"]').setInputFiles(join(fixtures, "sample-bbb-10s.webm"));
   await row.getByText("Quitar video", { exact: true }).waitFor();
-  await button("Guardar catálogo").click();
+  await row.locator(".ce-delivery input").first().check();
+  await button("Guardar catálogo").tap();
   await page.getByText(/Catálogo guardado/).waitFor();
   const [product, service] = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("ism.pages_demo.v1")!).sites[0].products);
+  assert.equal(product.image_urls.length, 10);
+  assert.equal(product.image_urls[0], product.image_url);
+  assert.ok(product.delivery_options.includes("HOME"));
   assert.equal(service.kind, "SERVICE");
   assert.equal(product.stock_qty, 5);
   assert.equal(product.shippable, false);
@@ -80,6 +108,12 @@ try {
   await button("Publicar versión 2").first().waitFor({ state: "hidden" });
   await shopper.reload();
   await checkMedia(shopper);
+  await shopper.locator(".prod-photo").first().click();
+  const thumbs = shopper.locator("dialog.gallery .gallery-thumb");
+  assert.equal(await thumbs.count(), 10);
+  await thumbs.last().click();
+  await shopper.locator("dialog.gallery img").evaluateAll(imgs => Promise.all(imgs.map(img => (img as HTMLImageElement).decode())));
+  assert.equal(await shopper.locator(".gallery-count").innerText(), "10 de 10");
   assert.deepEqual(errors, []);
   console.log("OK · Mi negocio, CoDIA local, foto, WebM, borrador privado, publicación explícita y recarga de Comprar");
 } finally {
