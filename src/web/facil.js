@@ -100,6 +100,7 @@ const state = {
   editMode: false,
   editSection: "perfil",
   photoGuideOpen: false,
+  photoInfoRole: null, // ⓘ activo por foto: "logo" | "cover" | null
   profileCrop: null, // encuadre activo: { role, src, w, h, zoom, tx, ty, saving }
   productsFingerprint: null, // huella del catálogo: Perfil solo se guarda si NO cambió
   newOfferKind: "product",
@@ -1010,8 +1011,25 @@ function renderStep1() {
  * ---------------------------------------------------------------------------------- */
 
 const PROFILE_PHOTO_META = {
-  logo: { title: "Foto de perfil", help: "Se ve junto al nombre de tu tienda.", uploadRole: "logo", square: true, alt: "Foto de perfil de tu tienda", short: "Perfil" },
-  cover: { title: "Foto de portada", help: "Aparece al abrir tu tienda.", uploadRole: "hero", square: false, alt: "Foto de portada de tu tienda", short: "Portada" },
+  logo: {
+    title: "Foto de perfil", help: "Se ve junto al nombre de tu tienda.", uploadRole: "logo", square: true, alt: "Foto de perfil de tu tienda", short: "Perfil",
+    // Recomendaciones ⓘ honestas: el marco del recorte es cuadrado y el editor
+    // guarda hasta 1600 px por lado; en la tienda se muestra como círculo pequeño.
+    info: {
+      shape: "Cuadrada (1:1)",
+      px: "nítida desde 400 × 400 px; ideal 800 × 800 o mayor",
+      tip: "Se ve como círculo junto al nombre de tu tienda: usa tu logo o el rostro del negocio, con luz pareja y fondo limpio.",
+    },
+  },
+  cover: {
+    title: "Foto de portada", help: "Aparece al abrir tu tienda.", uploadRole: "hero", square: false, alt: "Foto de portada de tu tienda", short: "Portada",
+    // El marco del recorte es 16:9 (panorámica) y se guarda hasta 1600 × 900 px.
+    info: {
+      shape: "Horizontal (16:9), panorámica",
+      px: "nítida desde 1280 × 720 px; ideal 1600 × 900 o mayor",
+      tip: "Es lo primero que ven al abrir tu tienda: muestra tu local o tu producto estrella y deja aire alrededor de lo importante.",
+    },
+  },
 };
 
 const CROP_PAN_STEP = 12; // px por bloqueo de teclado; con Shift, el triple
@@ -1332,8 +1350,8 @@ function renderPhotoGuideCard() {
     ),
     h("p", {}, "Formatos: JPG, PNG, WebP y HEIC (se convierte automáticamente). Máximo 5 MB por foto."),
     h("ul", {},
-      h("li", {}, "Foto de perfil: tu logo o el rostro del negocio; se ve junto al nombre."),
-      h("li", {}, "Portada: tu local o tu producto estrella; es lo primero que ven al abrir tu tienda."),
+      h("li", {}, "Foto de perfil: tu logo o el rostro del negocio; se ve junto al nombre. Cuadrada (1:1), ideal 800 × 800 px o mayor."),
+      h("li", {}, "Portada: tu local o tu producto estrella; es lo primero que ven al abrir tu tienda. Panorámica (16:9), ideal 1600 × 900 px o mayor."),
       h("li", {}, "Usa luz natural y un fondo limpio; deja aire alrededor de lo importante."),
       h("li", {}, "El encuadre lo ajustas tú: arrastra la foto hasta que se vea como quieras y guarda el recorte."),
     ),
@@ -1381,9 +1399,42 @@ function profilePhotoPickControl(role) {
 function renderProfileHeroComposition() {
   const cover = profilePhotoPickControl("cover");
   const logo = profilePhotoPickControl("logo");
+  // ⓘ por foto: hermano del control (un botón no puede vivir dentro de otro botón),
+  // flotando sobre la foto; abre los consejos de esa foto.
+  const infoChip = (role) => h("button", {
+    type: "button",
+    class: `photo-info-chip ${role}`,
+    "aria-label": `Consejos para la ${PROFILE_PHOTO_META[role].title.toLowerCase()}`,
+    "aria-expanded": state.photoInfoRole === role ? "true" : "false",
+    onclick: (e) => {
+      e.stopPropagation();
+      state.photoInfoRole = state.photoInfoRole === role ? null : role;
+      renderStep();
+    },
+  }, "ⓘ");
   return h("div", { class: "profile-hero" },
     cover.btn, cover.input,
     logo.btn, logo.input,
+    infoChip("cover"), infoChip("logo"),
+  );
+}
+
+/** Tarjeta ⓘ de una foto (rol): forma, píxeles recomendados, formatos y encuadre. */
+function renderPhotoInfoCard() {
+  const role = state.photoInfoRole;
+  if (!role) return null;
+  const meta = PROFILE_PHOTO_META[role];
+  return h("section", { class: "photo-info-card", role: "region", "aria-labelledby": "photo-info-title" },
+    h("div", { class: "photo-guide-head" },
+      h("h2", { id: "photo-info-title" }, `${meta.title}: consejos`),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.photoInfoRole = null; renderStep(); } }, "Cerrar"),
+    ),
+    h("ul", {},
+      h("li", {}, h("b", {}, meta.info.shape), ` · ${meta.info.px}.`),
+      h("li", {}, "Formatos: JPG, PNG, WebP o HEIC (se convierte automáticamente). Máximo 5 MB por foto."),
+      h("li", {}, meta.info.tip),
+      h("li", {}, "Si sale chica o borrosa, encuádrala de nuevo: «Mejorar foto» arregla luz y nitidez antes de guardar el recorte."),
+    ),
   );
 }
 
@@ -1619,6 +1670,7 @@ function renderEditProfile() {
     // Sin rótulo repetido: la pestaña ya dice «Perfil»; el h1 queda para lectores de pantalla.
     h("h1", { class: "sr-only", tabindex: "-1" }, "Perfil"),
     renderProfileHeroComposition(),
+    renderPhotoInfoCard(),
     h("div", { class: "edit-toolbar profile-photo-tools" },
       d.cover_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("cover") }, "Reencuadrar portada") : null,
       d.logo_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("logo") }, "Reencuadrar foto") : null,
@@ -3303,6 +3355,7 @@ async function boot() {
       state.productDraft = null;
       state.productError = "";
       state.photoGuideOpen = false;
+      state.photoInfoRole = null;
       try {
         const url = new URL(location.href);
         url.searchParams.set("seccion", state.editSection);

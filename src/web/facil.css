@@ -1092,6 +1092,39 @@ body.edit-mode .progress-track { display: none; }
 }
 .profile-photo.logo .camera-chip { right: 3px; bottom: 3px; width: 22px; height: 22px; font-size: 13px; }
 
+/* ⓘ por foto: consejos de perfil/portada a un toque (hermano del botón-foto). */
+.photo-info-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(11 18 15 / .55);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.photo-info-chip.logo { top: auto; right: auto; left: 96px; bottom: -18px; width: 24px; height: 24px; font-size: 12px; }
+.photo-info-chip[aria-expanded="true"] { background: var(--acc); }
+.photo-info-chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* Tarjeta ⓘ de la foto abierta: forma, píxeles y formato, en lenguaje de comerciante. */
+.photo-info-card {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+}
+.photo-info-card ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.photo-info-card h2 { font-size: 15px; margin: 0; }
+
 /* Encuadre: lo que se ve dentro del marco es exactamente el recorte guardado */
 .crop-stage {
   position: relative;
@@ -1144,6 +1177,7 @@ body.edit-mode .progress-track { display: none; }
   .edit-toolbar .btn-secondary { flex: 1 1 auto; }
   .profile-hero { margin-bottom: 22px; }
   .profile-photo.logo { width: 64px; bottom: -22px; left: 10px; }
+  .photo-info-chip.logo { left: 82px; bottom: -14px; }
 }
 
 /* ===========================================================================
