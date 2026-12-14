@@ -153,20 +153,29 @@ try {
   await page.locator("#dz-email").fill("tienda@example.test");
   await page.locator("#dz-phone").fill("5500000000");
   await page.locator("#dz-create").click();
-  await page.locator("#dz-publish").click();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ism.studio.v1")!).account.name), "Pan del Barrio");
-  const link = page.getByRole("link", { name: "Ver mi tienda", exact: true });
-  const [shop] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+  // Nodo 30: la tienda nueva no se publica desde aquí; «Tienda» abre el menú de Editar por secciones.
+  const shopLink = page.locator(".dz-created a.btn.primary", { hasText: "Tienda" });
+  await shopLink.waitFor();
+  await shopLink.click();
+  await page.locator("#edit-publish-btn").waitFor();
+  assert(page.url().startsWith(home + "facil.html?site="));
+  const editedId = new URL(page.url()).searchParams.get("site");
+  assert(editedId);
+  await page.locator("#edit-publish-btn").click();
+  await page.waitForFunction(() => {
+    const btn = document.getElementById("edit-publish-btn") as HTMLButtonElement | null;
+    return btn !== null && !btn.disabled;
+  });
+  const [shop] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("button", { name: "Ver mi tienda", exact: true }).click(),
+  ]);
   await shop.locator("#site-link", { hasText: "Pan del Barrio" }).waitFor();
   assert(shop.url().startsWith(home + "tienda.html?slug=pan-del-barrio"));
   assert.equal(await shop.locator("#back-link").evaluate(a => (a as HTMLAnchorElement).href), home + "#comprar");
   await shop.close();
-  await page.getByRole("link", { name: "Editar tienda" }).click();
-  await page.locator("#edit-publish-btn").waitFor();
-  assert(page.url().startsWith(home + "facil.html?site="));
-  console.log("OK create, publish, reopen and edit a browser-only store");
-  const editedId = new URL(page.url()).searchParams.get("site");
-  assert(editedId);
+  console.log("OK create, open Editar by sections, save as published and view the store");
   const designer = page.getByRole("link", { name: "Edita tu página con CoDiA" });
   await designer.waitFor();
   for (const width of [320, 390, 768, 990, 1360, 360]) {

@@ -2458,14 +2458,14 @@ function renderChrome() {
   if (state.editMode) {
     const sections = [
       { id: "perfil", label: "Perfil" },
-      { id: "productos", label: "Productos" },
-      { id: "cobro", label: "Cobro" },
+      { id: "productos", label: "Producto/Servicio" },
+      { id: "cobro", label: "Cobros" },
     ];
     if (counter) {
-      counter.textContent = "Editar tienda";
+      counter.textContent = "Editar";
       counter.dataset.edit = "1";
     }
-    if (announcer) announcer.textContent = "Editar tienda: Perfil, Productos y Cobro";
+    if (announcer) announcer.textContent = "Editar: Perfil, Producto/Servicio y Cobros";
     if (fill) fill.style.width = "100%";
     if (nav) {
       nav.replaceChildren(...sections.map((s) => h("button", {

@@ -20,12 +20,14 @@ import {
   CUSTOMER_OPTIONS,
   DESIRED_QUESTION,
   EDIT_CTA,
+  EDIT_CHARGES_CTA,
+  EDIT_PROFILE_CTA,
+  EDIT_PRODUCTS_CTA,
   MIN_CHARS_REPLY,
   PEY_COBROS_HELP,
   PROHIBITED_REPLY,
   PROPOSAL_NOTE,
   PROPOSAL_TITLE,
-  PUBLISH_CTA,
   PENDING_CLASSIFICATION,
   RETRY_CTA,
   SUGGEST_CHIPS_TITLE,
@@ -971,38 +973,12 @@ async function restoreCreated() {
     const published = site.status === "PUBLISHED";
     state.created = { siteId, slug: site.slug, account, draft, published,
       publishedUrl: published ? new URL(`./s/${encodeURIComponent(site.slug)}/`, import.meta.url).href : null,
-      publishing: false, error: "" };
+      error: "" };
     state.screen = "created";
     return true;
   } catch {
     return false;
   }
-}
-
-function markFacilPublished(url) {
-  try {
-    const raw = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
-    if (raw) localStorage.setItem(FACIL_DRAFT_KEY, JSON.stringify({ ...raw, published: true, publishedUrl: url }));
-  } catch {}
-}
-
-async function publishStore() {
-  const c = state.created;
-  if (!c || c.publishing || !c.account?.token) return;
-  c.publishing = true;
-  c.error = "";
-  render();
-  try {
-    await api("POST", `/v1/sites/${c.siteId}/publish`, {}, c.account.token);
-    c.published = true;
-    c.publishedUrl = `${location.origin}/s/${encodeURIComponent(c.slug)}/`;
-    markFacilPublished(c.publishedUrl);
-    say(state.config?.browser_demo ? "Tu tienda de prueba está disponible en este navegador." : "¡Listo! Tu tienda ya está publicada. Compártela con quien quieras.", null).catch(() => {});
-  } catch (err) {
-    c.error = "No pude publicar ahora. Inténtalo de nuevo cuando quieras.";
-  }
-  c.publishing = false;
-  render();
 }
 
 async function createMyPage() {
@@ -1057,7 +1033,7 @@ async function createMyPage() {
       window.location.href = "/facil?guia=0&autostart=1";
       return;
     }
-    state.created = { siteId, slug, account, draft, published: false, publishedUrl: null, publishing: false, error: "" };
+    state.created = { siteId, slug, account, draft, published: false, publishedUrl: null, error: "" };
     state.screen = "created";
     rememberCreated(siteId);
     render();
@@ -1511,7 +1487,7 @@ function renderBuilding() {
 function codiaPreviewHtml(draft) {
   return renderLocalPreviewHtml(draft).replace(
     "Agrega tu primer producto en el Paso 3 y aparecerá aquí al instante.",
-    "Agrega tu primer producto desde «Editar tienda» y aparecerá aquí al instante.",
+    "Agrega tu primer producto en «Producto/Servicio» y aparecerá aquí al instante.",
   );
 }
 
@@ -1783,23 +1759,20 @@ function syncCreate() {
   }
 }
 
-// ---------- Tienda creada: vista con publicación explícita y acceso de dueño ----------
+// ---------- Tienda creada: acceso de dueño por secciones (sin publicar desde aquí) ----------
 
 function renderCreated() {
   const c = state.created;
   const frame = h("iframe", { title: "Vista previa de tu tienda", srcdoc: codiaPreviewHtml(c.draft) });
-  const viewUrl = c.publishedUrl || null;
   const actions = h("div", { class: "dz-created-actions" },
+    // «Tienda» entra al menú de Editar («Perfil» sigue en fotos por compatibilidad del editor).
     h("a", { class: "btn primary big", href: editUrl(c.siteId) }, EDIT_CTA),
-    viewUrl
-      ? h("a", { class: "btn ghost", href: viewUrl, target: "_blank", rel: "noopener" }, "Ver mi tienda")
-      : h("button", {
-          class: "btn ghost",
-          id: "dz-publish",
-          type: "button",
-          disabled: c.publishing || !c.account?.token,
-          onclick: publishStore,
-        }, c.publishing ? "Publicando…" : PUBLISH_CTA),
+    h("a", { class: "btn ghost", href: editUrl(c.siteId, "fotos") }, EDIT_PROFILE_CTA),
+    h("a", { class: "btn ghost", href: editUrl(c.siteId, "productos") }, EDIT_PRODUCTS_CTA),
+    h("a", { class: "btn ghost", href: editUrl(c.siteId, "cobro") }, EDIT_CHARGES_CTA),
+    c.publishedUrl
+      ? h("a", { class: "btn ghost", href: c.publishedUrl, target: "_blank", rel: "noopener" }, "Ver mi tienda")
+      : null,
   );
   const box = h("section", { class: "dz-created" },
     h("nav", { class: "dz-created-actions", "aria-label": "Navegación de tu tienda" },
@@ -1807,15 +1780,10 @@ function renderCreated() {
       h("a", { class: "btn ghost", href: new URL("./", import.meta.url).pathname }, "Volver al menú")),
     h("h2", {}, CREATED_TEXT),
     actions,
-    h("nav", { class: "dz-created-actions", "aria-label": "Editar datos de la tienda" },
-      // «Perfil»: mismo parámetro fotos para no romper compatibilidad con el editor.
-      h("a", { class: "btn ghost", href: editUrl(c.siteId, "fotos") }, "Perfil"),
-      h("a", { class: "btn ghost", href: editUrl(c.siteId, "productos") }, "Productos"),
-      h("a", { class: "btn ghost", href: editUrl(c.siteId, "cobro") }, "Cobro")),
     c.publishedUrl ? h("p", { class: "dz-created-url" }, h("a", { href: c.publishedUrl, target: "_blank", rel: "noopener" }, c.publishedUrl)) : null,
     h("p", { class: "dz-plan-note" }, c.published
       ? "Ya está publicada. Los cambios que hagas después se guardan como borrador antes de publicarse."
-      : "Puedes publicar sin fotos, sin catálogo y sin cobro configurado."),
+      : "Tu tienda queda en borrador. Publícala desde «Tienda» → «Guardar cambios» cuando tenga sus datos."),
     c.error ? h("p", { class: "dz-plan-error" }, c.error) : null,
     h("div", { class: "dz-created-preview" }, h("div", { class: "dz-phone" }, frame)),
   );
