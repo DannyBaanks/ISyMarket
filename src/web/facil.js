@@ -7,6 +7,11 @@ import {
   applyProposedActionsToDraft,
   buildWhatsAppShareUrl,
   cleanWhatsAppDigits,
+  splitWhatsAppNumber,
+  WHATSAPP_COUNTRIES,
+  WHATSAPP_DEFAULT_COUNTRY,
+  whatsappCountry,
+  whatsappFullNumber,
   clampCropPan,
   clampCropZoom,
   cropDisplayMetrics,
@@ -114,7 +119,7 @@ const state = {
     logo_url: "",
     cover_url: "",
     cover_art: "",
-    contact: { whatsapp: "", address: "", hours: "", email: "" },
+    contact: { whatsapp: "", whatsapp_country: WHATSAPP_DEFAULT_COUNTRY, address: "", hours: "", email: "" },
     framing: {
       logo: { zoom: 1, x: 50, y: 50 },
       cover: { zoom: 1, x: 50, y: 50 },
@@ -367,7 +372,7 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
         accent: state.draft.accent || "#0f766e",
       },
       contact: {
-        whatsapp: cleanWhatsAppDigits(state.draft.contact.whatsapp),
+        whatsapp: whatsappFullNumber(state.draft.contact.whatsapp, state.draft.contact.whatsapp_country) || cleanWhatsAppDigits(state.draft.contact.whatsapp),
         email: state.draft.contact.email.trim(),
         address: [state.draft.contact.address.trim(), state.draft.contact.hours.trim()].filter(Boolean).join(" · ").slice(0, 180),
       },
@@ -1345,6 +1350,53 @@ function profileField(label, id, value, { oninput, placeholder = "", maxlength, 
 }
 
 /** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
+
+/** Versión para mostrar en confirmaciones: completa con lada («+52 55 …») o tal cual. */
+function whatsappDisplay(contact) {
+  const wa = whatsappFullNumber(contact?.whatsapp, contact?.whatsapp_country);
+  return wa ? "+" + wa : (cleanWhatsAppDigits(contact?.whatsapp || "") || "No indicado");
+}
+
+/** Campo WhatsApp con país: se elige la lada y se escribe el número local;
+ *  la lada se antepone sola al armar el enlace del chat. */
+function whatsappField(contact, { phoneId, countryId, onChange }) {
+  const current = contact.whatsapp_country || WHATSAPP_DEFAULT_COUNTRY;
+  const country = whatsappCountry(current);
+  return h("div", { class: "field" },
+    h("label", { for: phoneId }, "WhatsApp (lada y país)"),
+    h("div", { class: "wa-country-row" },
+      h("select", {
+        id: countryId,
+        class: "input select",
+        "aria-label": "País de tu WhatsApp",
+        onchange: (e) => {
+          contact.whatsapp_country = e.target.value;
+          const input = document.getElementById(phoneId);
+          if (input) input.placeholder = `Ej. ${whatsappCountry(contact.whatsapp_country).example}`;
+          onChange?.();
+        },
+      },
+        ...WHATSAPP_COUNTRIES.map((c) =>
+          h("option", { value: c.id, selected: c.id === current }, `${c.label} +${c.cc}`),
+        ),
+      ),
+      h("input", {
+        id: phoneId,
+        class: "input",
+        type: "tel",
+        inputmode: "tel",
+        maxlength: 16,
+        placeholder: `Ej. ${country.example}`,
+        value: contact.whatsapp || "",
+        oninput: (e) => {
+          contact.whatsapp = e.target.value;
+          onChange?.();
+        },
+      }),
+    ),
+    h("p", { class: "field-hint" }, "Elige tu país y escribe tu número sin la lada internacional: se agrega sola al abrir el chat."),
+  );
+}
 function renderEditProfile() {
   const d = state.draft;
   const bind = (setter) => (e) => { setter(e.target.value); scheduleServerSync(); };
@@ -1382,7 +1434,7 @@ function renderEditProfile() {
       profileField("Sobre tu negocio", "pf-about", d.about, { maxlength: 800, textarea: true, placeholder: "Cuenta qué vendes o qué hace especial a tu negocio", oninput: bind((v) => { d.about = v; }) }),
       profileField("Aviso o promoción breve", "pf-promo", d.promoBanner, { maxlength: 120, placeholder: "p. ej. Hoy: 2×1 en cafés de olla", oninput: bind((v) => { d.promoBanner = v; }) }),
       h("div", { class: "form-two" },
-        profileField("WhatsApp", "pf-whatsapp", d.contact.whatsapp, { maxlength: 20, inputmode: "tel", placeholder: "10 dígitos", oninput: bind((v) => { d.contact.whatsapp = v; }) }),
+        whatsappField(d.contact, { phoneId: "pf-whatsapp", countryId: "pf-whatsapp-country", onChange: () => scheduleServerSync() }),
         profileField("Correo (opcional)", "pf-email", d.contact.email, { maxlength: 80, inputmode: "email", oninput: bind((v) => { d.contact.email = v; }) }),
       ),
       h("div", { class: "form-two" },
@@ -2222,22 +2274,11 @@ function renderStep4() {
     h("div", { class: "card-box" },
       h("h2", {}, "¿Cómo te contactan tus clientes?"),
       h("div", { class: "form-two" },
-        h("div", { class: "field" },
-          h("label", { for: "f-wa" }, "Tu WhatsApp (10 dígitos)"),
-          h("input", {
-            id: "f-wa",
-            class: "input",
-            type: "tel",
-            placeholder: "Ej. 55 1234 5678",
-            value: d.contact.whatsapp,
-            oninput: (e) => {
-              state.draft.contact.whatsapp = e.target.value;
-              scheduleServerSync();
-              updateChecklistBanner();
-              renderGuideOverlay();
-            },
-          }),
-        ),
+        whatsappField(d.contact, {
+          phoneId: "f-wa",
+          countryId: "f-wa-country",
+          onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
+        }),
         h("div", { class: "field" },
           h("label", { for: "f-hours" }, "Horario (opcional)"),
           h("input", {
@@ -2339,7 +2380,7 @@ function renderStep4() {
         h("li", {}, state.config.browser_demo
           ? "Disponible en esta sesión después de publicar"
           : `URL: ${state.publishedUrl || publishedStoreUrl(slugifyStoreName(d.name || "mi-tienda"))}`),
-        h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`),
+        h("li", {}, `WhatsApp: ${whatsappDisplay(d.contact)}`),
         h("li", {}, `Cuenta destino CoDi/Pey (privada, 0% custodia): ${!validateClabe(state.payoutInput.clabe).empty && validateClabe(state.payoutInput.clabe).valid ? `CLABE ••••${validateClabe(state.payoutInput.clabe).last4}` : state.payoutSummary?.configured ? (state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`) : "Pendiente (pedidos por WhatsApp)"}`),
       ),
       h("div", { class: "upload-actions" }, h("button", { type: "button", class: "btn-primary", onclick: publishStoreNow }, "Sí, publicar"), h("button", { type: "button", class: "btn-secondary", onclick: () => { state.publishConfirmOpen = false; renderAll(); } }, "Cancelar")),
@@ -2871,6 +2912,8 @@ async function hydrateExistingSite(siteId) {
     // La dirección se guarda junto con el horario («calle · horario»): se separa
     // sin corromper jamás una dirección que traiga «·» adentro.
     const { address, hours } = splitContactAddress(sp.contact?.address || "");
+    // El país del WhatsApp se recupera de la lada ya guardada en el número.
+    const waParts = splitWhatsAppNumber(sp.contact?.whatsapp, sp.contact?.whatsapp_country);
     state.draft = {
       ...state.draft,
       name: sp.name || state.draft.name,
@@ -2884,7 +2927,8 @@ async function hydrateExistingSite(siteId) {
       // El recorte vive en la propia foto guardada (portada = asset hero del documento).
       framing: { logo: defaultPhotoFraming(), cover: defaultPhotoFraming() },
       contact: {
-        whatsapp: sp.contact?.whatsapp || "",
+        whatsapp: waParts.local,
+        whatsapp_country: waParts.country || WHATSAPP_DEFAULT_COUNTRY,
         address,
         hours,
         email: sp.contact?.email || "",

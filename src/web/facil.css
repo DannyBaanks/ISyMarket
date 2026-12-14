@@ -301,8 +301,17 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 .textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
 .input-error { font-size: 13px; color: var(--danger); font-weight: 500; margin: 0; }
 
-.input-with-mic {
-  display: flex;
+/* WhatsApp con lada y país: selector + número en una fila */
+.wa-country-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.wa-country-row select.input { flex: 0 1 44%; max-width: 230px; min-width: 0; }
+.wa-country-row input.input { flex: 1 1 180px; min-width: 0; }
+@media (max-width: 560px) {
+  .wa-country-row { flex-wrap: wrap; }
+  .wa-country-row select.input { flex: 1 1 100%; max-width: none; }
+}
+.field-hint { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+
+.input-with-mic { display: flex;
   gap: 8px;
   align-items: stretch;
   min-width: 0;

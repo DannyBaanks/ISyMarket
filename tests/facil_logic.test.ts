@@ -17,7 +17,12 @@ import {
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
+  splitWhatsAppNumber,
   validateClabe,
+  whatsappCountry,
+  whatsappFullNumber,
+  WHATSAPP_COUNTRIES,
+  WHATSAPP_DEFAULT_COUNTRY,
 } from "../src/web/facil_logic.js";
 
 describe("Modo Fácil pure logic", () => {
@@ -212,6 +217,56 @@ describe("Modo Fácil pure logic", () => {
     // Rejects non-https image URLs and empty names
     expect(parseOpenFoodFactsProduct({ product_name: "Pan", image_url: "javascript:alert(1)" })?.image_url).toBe("");
     expect(parseOpenFoodFactsProduct({ brands: "SinNombre" })).toBeNull();
+  });
+
+  test("WhatsApp con lada y país: número completo y país por defecto", () => {
+    expect(WHATSAPP_DEFAULT_COUNTRY).toBe("mx");
+    expect(whatsappCountry("mx").cc).toBe("52");
+    expect(whatsappCountry("no-existe").id).toBe("mx");
+    expect(WHATSAPP_COUNTRIES.some((c) => c.id === "us" && c.cc === "1")).toBe(true);
+    expect(WHATSAPP_COUNTRIES.every((c) => c.example && c.cc)).toBe(true);
+
+    // Datos viejos sin país: 10 dígitos se entienden de México; largos van tal cual.
+    expect(whatsappFullNumber("55 1234 5678", "")).toBe("525512345678");
+    expect(whatsappFullNumber("5215512345678", "")).toBe("5215512345678");
+    expect(whatsappFullNumber("12345", "")).toBe("");
+
+    // Con país: la lada se antepone salvo que ya venga.
+    expect(whatsappFullNumber("55 1234 5678", "mx")).toBe("525512345678");
+    expect(whatsappFullNumber("415 555 2671", "us")).toBe("14155552671");
+    expect(whatsappFullNumber("14155552671", "us")).toBe("14155552671");
+    expect(whatsappFullNumber("2234 5678", "gt")).toBe("50222345678");
+    expect(whatsappFullNumber("612 345 678", "es")).toBe("34612345678");
+    // Número corto no creíble: vacío.
+    expect(whatsappFullNumber("123456", "mx")).toBe("");
+
+    // La vista previa arma wa.me con el número completo según el país.
+    const htmlUs = renderLocalPreviewHtml({ name: "Deli NY", contact: { whatsapp: "415 555 2671", whatsapp_country: "us" }, products: [{ name: "Bagel", price_cents: 8000, active: true }] });
+    expect(htmlUs).toContain("https://wa.me/14155552671");
+    const htmlLegacy = renderLocalPreviewHtml({ name: "Tacos Lupe", contact: { whatsapp: "5512345678" }, products: [{ name: "Taco", price_cents: 1500, active: true }] });
+    expect(htmlLegacy).toContain("https://wa.me/525512345678");
+    const htmlGt = renderLocalPreviewHtml({ name: "Café Antigua", contact: { whatsapp: "22345678", whatsapp_country: "gt" }, products: [{ name: "Café", price_cents: 2000, active: true }] });
+    expect(htmlGt).toContain("https://wa.me/50222345678");
+
+    // El checklist acepta el país: 8 dígitos locales de Guatemala ya son contacto válido.
+    const gtCheck = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678", whatsapp_country: "gt" } });
+    expect(gtCheck.canPublish).toBe(true);
+    const gtNoCountry = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678" } });
+    expect(gtNoCountry.canPublish).toBe(false);
+  });
+
+  test("splitWhatsAppNumber recupera país y número local para editar", () => {
+    // Número a 10 dígitos sin país jamás se toca (antes se entendían de México).
+    expect(splitWhatsAppNumber("5512345678", "")).toEqual({ country: "", local: "5512345678" });
+    // Completo con lada: separa país y local.
+    expect(splitWhatsAppNumber("525512345678", "")).toEqual({ country: "mx", local: "5512345678" });
+    expect(splitWhatsAppNumber("14155552671", "")).toEqual({ country: "us", local: "4155552671" });
+    expect(splitWhatsAppNumber("50222345678", "")).toEqual({ country: "gt", local: "22345678" });
+    expect(splitWhatsAppNumber("5255512345678", "mx")).toEqual({ country: "mx", local: "55512345678" });
+    // Sin coincidencia creíble queda tal cual (99 no es lada de la lista).
+    expect(splitWhatsAppNumber("99999999999", "")).toEqual({ country: "", local: "99999999999" });
+    // Un número que sí parece de otro país se recupera: 1 + 10 dígitos = EE. UU.
+    expect(splitWhatsAppNumber("12345678901", "")).toEqual({ country: "us", local: "2345678901" });
   });
 });
 

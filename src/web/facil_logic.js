@@ -281,6 +281,70 @@ export function cleanWhatsAppDigits(raw) {
   return String(raw || "").replace(/[^\d]/g, "").slice(0, 15);
 }
 
+/* ---------- WhatsApp con lada y país ---------- */
+
+/** Países con lada para pedir por WhatsApp. México primero: es el predeterminado. */
+export const WHATSAPP_COUNTRIES = [
+  { id: "mx", label: "México", cc: "52", localLens: [10, 11], example: "55 1234 5678" },
+  { id: "us", label: "Estados Unidos / Canadá", cc: "1", localLens: [10], example: "415 555 2671" },
+  { id: "gt", label: "Guatemala", cc: "502", localLens: [8], example: "2234 5678" },
+  { id: "co", label: "Colombia", cc: "57", localLens: [10], example: "301 234 5678" },
+  { id: "ar", label: "Argentina", cc: "54", localLens: [10, 11], example: "11 2345 6789" },
+  { id: "cl", label: "Chile", cc: "56", localLens: [9], example: "9 1234 5678" },
+  { id: "pe", label: "Perú", cc: "51", localLens: [9], example: "987 654 321" },
+  { id: "es", label: "España", cc: "34", localLens: [9], example: "612 345 678" },
+  { id: "br", label: "Brasil", cc: "55", localLens: [10, 11], example: "11 91234 5678" },
+];
+
+export const WHATSAPP_DEFAULT_COUNTRY = "mx";
+
+/** Datos del país elegido; si llega un id desconocido, México (el predeterminado). */
+export function whatsappCountry(id) {
+  const hit = WHATSAPP_COUNTRIES.find((c) => c.id === id);
+  return hit || WHATSAPP_COUNTRIES[0];
+}
+
+/**
+ * Número completo (con lada) para wa.me, según el país elegido:
+ * - Sin país guardado (datos viejos): 10 dígitos se entienden de México;
+ *   más largos ya incluyen la lada y se respetan tal cual.
+ * - Con país: si ya empieza con la lada se respeta; si no, se antepone.
+ * Devuelve "" si no queda un número creíble (entre 10 y 15 dígitos).
+ */
+export function whatsappFullNumber(raw, countryId) {
+  const wa = cleanWhatsAppDigits(raw || "");
+  if (!wa) return "";
+  if (!countryId) {
+    if (wa.length < 10) return "";
+    return wa.length === 10 ? "52" + wa : wa;
+  }
+  const country = whatsappCountry(countryId);
+  if (wa.startsWith(country.cc)) return wa;
+  const full = country.cc + wa;
+  return full.length >= 10 && full.length <= 15 ? full : "";
+}
+
+/**
+ * Parte un número ya guardado (con lada) en país + número local para editar.
+ * Con lada conocida y longitud creíble deriva el país; jamás toca un número
+ * a 10 dígitos sin país (antes se entendían de México).
+ */
+export function splitWhatsAppNumber(raw, countryId) {
+  const full = cleanWhatsAppDigits(raw || "");
+  if (countryId) {
+    const country = whatsappCountry(countryId);
+    if (full.startsWith(country.cc)) return { country: country.id, local: full.slice(country.cc.length) };
+    return { country: country.id, local: full };
+  }
+  if (full.length > 10) {
+    const hit = WHATSAPP_COUNTRIES
+      .filter((c) => full.startsWith(c.cc) && c.localLens.includes(full.length - c.cc.length))
+      .sort((a, b) => b.cc.length - a.cc.length)[0];
+    if (hit) return { country: hit.id, local: full.slice(hit.cc.length) };
+  }
+  return { country: "", local: full };
+}
+
 /* ---------- Edición posterior: productos, fotos y cobro ---------- */
 
 export const PRODUCT_CONDITIONS = [
@@ -506,8 +570,8 @@ export function computePublishChecklist(draft) {
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productsOk = activeProducts.length >= 1;
-  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const contactOk = waDigits.length >= 10 || String(draft?.contact?.email || "").includes("@");
+  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const contactOk = Boolean(waFull) || String(draft?.contact?.email || "").includes("@");
   const hasPhoto = Boolean(draft?.logo_url || draft?.cover_url || activeProducts.some((p) => p.image_url));
 
   const items = [
@@ -539,8 +603,8 @@ export function computeOnboardingTasks(draft, meta = {}) {
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productDone = activeProducts.length >= 1;
-  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const contactOrPublishDone = Boolean(meta.published || waDigits.length >= 10);
+  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const contactOrPublishDone = Boolean(meta.published || waFull);
 
   const tasks = [
     {
@@ -713,9 +777,9 @@ export function renderLocalPreviewHtml(draft) {
   const logoFrame = clampPhotoFraming(draft?.framing?.logo);
   const coverFrame = clampPhotoFraming(draft?.framing?.cover);
   const frameCss = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.zoom});transform-origin:${f.x}% ${f.y}%`;
-  const wa = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const waHref = wa.length >= 10
-    ? `https://wa.me/${wa.length === 10 ? "52" + wa : wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
+  const wa = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const waHref = wa
+    ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
     : "#contacto";
 
   const products = (Array.isArray(draft?.products) ? draft.products : []).filter((p) => p && p.active !== false);

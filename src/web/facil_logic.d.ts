@@ -66,6 +66,20 @@ export declare function generateSku(name: string, index?: number, existingSkus?:
 export declare function parseVariantsLine(text: string, label?: string): Array<{ label: string; options: string[] }>;
 export declare function cleanWhatsAppDigits(raw: unknown): string;
 export declare function buildWhatsAppShareUrl(storeName: string, storeUrl: string): string;
+
+/* ---------- WhatsApp con lada y país ---------- */
+export interface WhatsAppCountry {
+  id: string;
+  label: string;
+  cc: string;
+  localLens: number[];
+  example: string;
+}
+export declare const WHATSAPP_COUNTRIES: WhatsAppCountry[];
+export declare const WHATSAPP_DEFAULT_COUNTRY: string;
+export declare function whatsappCountry(id: unknown): WhatsAppCountry;
+export declare function whatsappFullNumber(raw: unknown, countryId: unknown): string;
+export declare function splitWhatsAppNumber(raw: unknown, countryId: unknown): { country: string; local: string };
 export declare function normalizeOfferKind(kind: unknown): "product" | "service";
 export declare function conditionLabel(id: unknown): "Nuevo" | "Usado";
 export declare function parseStockAmount(raw: unknown): { ok: boolean; amount: number | null; error: string | null };
