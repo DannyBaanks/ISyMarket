@@ -304,7 +304,9 @@
     } finally { db.close(); }
   }
   async function loadCatalogFiles(site) {
-    const paths = new Set((site.products || []).flatMap(x => [x.image_url, x.video_url]));
+    // Toda foto de la galería (image_urls) además de portada y video: la ficha del
+    // comprador necesita todos los archivos del catálogo en este navegador.
+    const paths = new Set((site.products || []).flatMap(x => [x.image_url, ...(Array.isArray(x.image_urls) ? x.image_urls : []), x.video_url]));
     for (const path of paths) {
       if (!/^\/media\/med_[a-zA-Z0-9_-]{8,40}\.(jpg|png|webp|mp4|webm)$/.test(path) || mediaUrls.has(path)) continue;
       // Un archivo borrado por el navegador no impide abrir los demás productos.
@@ -327,6 +329,11 @@
       return jsonRes({ error: { message: "No se pudo guardar el archivo en este navegador. Revisa el espacio disponible." } }, 507);
     }
   }
+
+  // Catálogo congelado al construir una versión (igual que site_versions.products del
+  // servidor real): la copia de la vista previa/publicación conserva sus fotos aunque el
+  // borrador cambie después. Antes se guardaba la referencia viva y se mutaban las publicadas.
+  const snapshotCatalog = (s) => ({ spec: JSON.parse(JSON.stringify(s.spec || {})), products: JSON.parse(JSON.stringify(s.products || [])) });
 
   const origFetch = window.fetch.bind(window);
 
@@ -559,7 +566,7 @@
       v.preview_url = BASE + "/tienda.html?slug=" + encodeURIComponent(s.slug) + "&preview=" + v.id;
       state.previews ||= {};
       if (s.published_version_id && s.published_catalog) state.previews[s.published_version_id] ||= s.published_catalog;
-      state.previews[v.id] = { spec: s.spec, products: s.products };
+      state.previews[v.id] = snapshotCatalog(s);
       s.n = v.n; s.updated_at = v.created_at;
       s.versions = [v, ...(s.versions || [])];
       if (!save(state)) return jsonRes({ error: { message: "No hay espacio para guardar esta vista previa." } }, 507);
@@ -582,7 +589,7 @@
       const next = (s.n || 0) + 1;
       const published = selected || { id: rnd("ver"), n: next, version: next, status: "PUBLISHED", created_at: nowIso() };
       s.n = Math.max(s.n || 0, published.n);
-      s.published_catalog = selected ? state.previews[selected.id] : { spec: s.spec, products: s.products };
+      s.published_catalog = selected ? state.previews[selected.id] : snapshotCatalog(s);
       for (const version of s.versions || []) version.live = version.id === published.id;
       published.status = "PUBLISHED";
       published.n ||= s.published_version || s.live_version;

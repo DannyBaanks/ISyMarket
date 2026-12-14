@@ -1132,7 +1132,12 @@ function renderNodeHtml(
             : "";
           const shipBadge = prod.shippable === false ? `<span class="ism-chip ism-chip-pickup">Solo en tienda</span>` : "";
           const kindBadge = prod.kind === "SERVICE" ? `<span class="ism-chip">Servicio</span>` : prod.condition === "USED" ? `<span class="ism-chip">Usado</span>` : "";
-          return `<article class="ism-card" data-sku="${esc(prod.sku)}"><div class="ism-card-media">${media}</div><div class="ism-card-body"><div class="ism-card-cat">${esc(prod.category || "General")}</div><h3>${esc(prod.name)}</h3>${prod.description ? `<p>${esc(prod.description)}</p>` : ""}${varBadges}${shipBadge}${kindBadge}${productVideoHtml(prod)}<div class="ism-card-foot"><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn-sm" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir</a></div></div></article>`;
+          // Subcategoría (máx. 40) y entrega acordable (HOME|MEET): datos informativos del
+          // catálogo nuevo; en filas viejas no existen y la tarjeta sale igual que antes.
+          const delivery = (prod.delivery_options ?? []).filter((d) => d === "HOME" || d === "MEET");
+          const deliveryBadge = delivery.length ? `<span class="ism-chip">${esc("Entrega: " + delivery.map((d) => (d === "HOME" ? "a domicilio" : "en persona")).join(" o "))}</span>` : "";
+          const catLine = [prod.category || "General", typeof prod.subcategory === "string" ? prod.subcategory : ""].filter(Boolean).join(" · ");
+          return `<article class="ism-card" data-sku="${esc(prod.sku)}"><div class="ism-card-media">${media}</div><div class="ism-card-body"><div class="ism-card-cat">${esc(catLine)}</div><h3>${esc(prod.name)}</h3>${prod.description ? `<p>${esc(prod.description)}</p>` : ""}${varBadges}${shipBadge}${kindBadge}${deliveryBadge}${productVideoHtml(prod)}<div class="ism-card-foot"><strong>${esc(mxn(prod.price_cents))}</strong><a class="ism-btn-sm" href="${esc(`${orderPath}?sku=${encodeURIComponent(prod.sku)}`)}" target="_top">Pedir</a></div></div></article>`;
         })
         .join("\n");
       const gridCols = node.layout?.columns;

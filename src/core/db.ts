@@ -450,6 +450,14 @@ CREATE TABLE IF NOT EXISTS site_products (
   category    TEXT NOT NULL DEFAULT '',
   price_cents INTEGER NOT NULL CHECK (price_cents > 0),
   image_url   TEXT NOT NULL DEFAULT '',
+  -- Galería por producto: JSON array ordenado (máx. 10), portada incluida en [0] = image_url.
+  -- '[]' = fila legacy sin galería; las respuestas previas no ganan campos.
+  image_urls  TEXT NOT NULL DEFAULT '[]',
+  -- Clasificación opcional más fina que category (máx. 40). '' = sin subcategoría.
+  subcategory TEXT NOT NULL DEFAULT '',
+  -- Preferencias informativas de entrega (JSON, subconjunto de ["HOME","MEET"]).
+  -- '[]' = sin preferencia. Nunca afecta el cobro.
+  delivery_options TEXT NOT NULL DEFAULT '[]',
   -- Optional per-ficha video (NULL = none); the bytes live in site_product_videos
   -- (same-site referent), added by the product-clips session. Mirrors the ALTER below.
   video_url   TEXT,
@@ -1034,6 +1042,12 @@ function migrate(db: DB) {
     if (!prodCols.includes("condition")) db.exec("ALTER TABLE site_products ADD COLUMN condition TEXT CHECK (condition IS NULL OR condition IN ('NEW','USED'))");
     // Optional per-ficha video: NULL = no video. The bytes live in site_product_videos (same-site referent).
     if (!prodCols.includes("video_url")) db.exec("ALTER TABLE site_products ADD COLUMN video_url TEXT");
+    // «Mi negocio» por producto: galería (máx. 10, portada en [0] = image_url), subcategoría (máx. 40)
+    // y preferencias informativas de entrega (["HOME","MEET"]). Aditivo e idempotente; las filas viejas
+    // quedan con '[]'/''/'[]' y las respuestas no cambian hasta que el comerciante las use.
+    if (!prodCols.includes("image_urls")) db.exec("ALTER TABLE site_products ADD COLUMN image_urls TEXT NOT NULL DEFAULT '[]'");
+    if (!prodCols.includes("subcategory")) db.exec("ALTER TABLE site_products ADD COLUMN subcategory TEXT NOT NULL DEFAULT ''");
+    if (!prodCols.includes("delivery_options")) db.exec("ALTER TABLE site_products ADD COLUMN delivery_options TEXT NOT NULL DEFAULT '[]'");
   }
   const mediaCols = (db.query("SELECT name FROM pragma_table_info('site_media')").all() as Array<{ name: string }>).map((c) => c.name);
   if (mediaCols.length && !mediaCols.includes("role")) {

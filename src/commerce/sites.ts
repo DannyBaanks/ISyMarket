@@ -57,6 +57,26 @@ function parseVariants(raw: unknown): ProductVariantGroup[] {
   }
 }
 
+/** Máximo de fotos en la galería de un producto (la portada cuenta como la primera). */
+export const MAX_PRODUCT_PHOTOS = 10;
+
+/** JSON array de strings guardado en una columna TEXT ('[]' o datos corruptos => []). Nunca lanza. */
+function parseStringArray(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Preferencias de entrega válidas: subconjunto de HOME | MEET, sin duplicados por construcción. */
+const parseDeliveryOptions = (raw: unknown): string[] => parseStringArray(raw).filter((d) => d === "HOME" || d === "MEET");
+
+/** Ref de una foto local ya validada por safeImageUrl: /media/<id>.png|.jpg|.webp de este sitio. */
+const LOCAL_IMAGE_REF_RE = /^\/media\/(med_[A-Za-z0-9_-]{8,40})\.(png|jpg|webp)$/;
+
 /** Inventario ya rastreado en merchant_offers: es la fuente de verdad y nunca se duplica. */
 function trackedStockBySku(db: DB, siteId: string): Map<string, number> {
   const rows = db
@@ -67,7 +87,7 @@ function trackedStockBySku(db: DB, siteId: string): Map<string, number> {
 
 function products(db: DB, siteId: string, onlyActive = true): ProductRow[] {
   const rows = db
-    .query(`SELECT sku, name, description, category, price_cents, image_url, video_url, variants, shippable, kind, stock_qty, condition FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
+    .query(`SELECT sku, name, description, category, price_cents, image_url, video_url, variants, shippable, kind, stock_qty, condition, image_urls, subcategory, delivery_options FROM site_products WHERE site_id = ? ${onlyActive ? "AND active = 1" : ""} ORDER BY position, sku`)
     .all(siteId) as Array<Record<string, any>>;
   const tracked = trackedStockBySku(db, siteId);
   return rows.map((r) => {
@@ -83,6 +103,13 @@ function products(db: DB, siteId: string, onlyActive = true): ProductRow[] {
     if (v.length) out.variants = v;
     if (r.video_url) out.video_url = r.video_url;
     if (r.shippable === 0) out.shippable = false;
+    // Galería/subcategoría/entrega: sólo cuando hay datos realmente guardados. Una fila vieja
+    // (o nunca editada con el nuevo campo) no añade campos a las respuestas previas.
+    const gallery = parseStringArray(r.image_urls);
+    if (gallery.length) out.image_urls = gallery;
+    if (r.subcategory) out.subcategory = r.subcategory;
+    const delivery = parseDeliveryOptions(r.delivery_options);
+    if (delivery.length) out.delivery_options = delivery;
     if (r.kind === "SERVICE") {
       out.kind = "SERVICE";
     } else {
@@ -225,14 +252,54 @@ export function validateProducts(list: unknown, preserveOmittedMetadata = false)
     const name = t(o.name, "name", 80, 1);
     const description = t(o.description, "description", 600);
     const category = t(o.category, "category", 40);
-    assertNotProhibited([name, description, category], `products[${i}]`);
+    const coverUrl = safeImageUrl(o.image_url, `products[${i}].image_url`);
+    // Galería ordenada: máx. 10 fotos, la portada (image_url) incluida en [0].
+    // undefined = omitida (conservar lo guardado); [] / null = sin galería (sólo coherente con portada vacía).
+    let gallery: string[] | undefined;
+    if (o.image_urls !== undefined) {
+      const rawGallery = o.image_urls;
+      if (!Array.isArray(rawGallery)) throw invalid(`products[${i}].image_urls must be a list of URLs`);
+      if (rawGallery.length > MAX_PRODUCT_PHOTOS) throw invalid(`products[${i}].image_urls: at most ${MAX_PRODUCT_PHOTOS} photos`);
+      const seenUrls = new Set<string>();
+      gallery = [];
+      for (const [gi, gRaw] of rawGallery.entries()) {
+        if (gRaw === null || gRaw === undefined || gRaw === "") continue;
+        const url = safeImageUrl(gRaw, `products[${i}].image_urls[${gi}]`);
+        if (!url || seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        gallery.push(url);
+      }
+      if (gallery.length && gallery[0] !== coverUrl) throw invalid(`products[${i}].image_urls[0] must equal image_url (the cover comes first)`);
+      if (coverUrl && !gallery.length) throw invalid(`products[${i}].image_urls must include the cover (image_url) as its first element`);
+    }
+    // Subcategoría opcional (máx. 40). undefined = omitida; null/"" = limpiar.
+    const subcategory = o.subcategory === undefined ? undefined : o.subcategory === null ? "" : t(o.subcategory, "subcategory", 40);
+    // Preferencias informativas de entrega: subconjunto de HOME | MEET. Nunca afecta el cobro.
+    let deliveryOptions: string[] | undefined;
+    if (o.delivery_options !== undefined) {
+      const rawDelivery = o.delivery_options;
+      if (!Array.isArray(rawDelivery)) throw invalid(`products[${i}].delivery_options must be a list with "HOME" and/or "MEET"`);
+      const seenOpts = new Set<string>();
+      deliveryOptions = [];
+      for (const d of rawDelivery) {
+        if (d !== "HOME" && d !== "MEET") throw invalid(`products[${i}].delivery_options: only HOME or MEET are allowed`);
+        if (!seenOpts.has(d)) {
+          seenOpts.add(d);
+          deliveryOptions.push(d);
+        }
+      }
+    }
+    assertNotProhibited(subcategory ? [name, description, category, subcategory] : [name, description, category], `products[${i}]`);
     return {
       sku,
       name,
       description,
       category,
       price_cents: price,
-      image_url: safeImageUrl(o.image_url, `products[${i}].image_url`),
+      image_url: coverUrl,
+      image_urls: preserveOmittedMetadata && gallery === undefined ? undefined : gallery ?? [],
+      subcategory: preserveOmittedMetadata && o.subcategory === undefined ? undefined : subcategory ?? "",
+      delivery_options: preserveOmittedMetadata && o.delivery_options === undefined ? undefined : deliveryOptions ?? [],
       variants,
       shippable,
       kind: preserveOmittedMetadata && o.kind === undefined ? undefined : kind,
@@ -252,9 +319,9 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
     requireOwner(db, p, s);
     const now = nowIso();
     const previous = new Map(db.query<
-      { sku: string; kind: "PRODUCT" | "SERVICE"; stock_qty: number | null; condition: "USED" | null; video_url: string | null },
+      { sku: string; kind: "PRODUCT" | "SERVICE"; stock_qty: number | null; condition: "USED" | null; video_url: string | null; image_urls: string | null; subcategory: string | null; delivery_options: string | null },
       [string]
-    >("SELECT sku, kind, stock_qty, condition, video_url FROM site_products WHERE site_id = ?").all(id).map((row) => [row.sku, row]));
+    >("SELECT sku, kind, stock_qty, condition, video_url, image_urls, subcategory, delivery_options FROM site_products WHERE site_id = ?").all(id).map((row) => [row.sku, row]));
     const tracked = trackedStockBySku(db, id);
     // site_product_videos (added by the upload session) is the referent for ficha videos. Until it
     // exists, any non-empty video_url fails closed: no external fallback, no silent passthrough.
@@ -274,6 +341,28 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
             : r.stock_qty;
       const condition = kind === "SERVICE" ? null : r.condition === undefined ? old?.condition ?? null : r.condition;
       const videoUrl = r.video_url === undefined ? old?.video_url ?? null : r.video_url;
+      // Galería/subcategoría/entrega («Mi negocio» por producto). Omitidas en el payload = conservar
+      // lo guardado (garantía para payloads legacy con sólo image_url); un payload legacy que SÍ cambia
+      // la portada re-ancla la galería a la nueva portada conservando las demás fotos; portada vacía
+      // (o fila sin galería) = sin galería. Con image_urls explícita, validateProducts ya fijó [0] = portada.
+      const storedGallery = parseStringArray(old?.image_urls);
+      const gallery = r.image_urls !== undefined
+        ? r.image_urls
+        : r.image_url && storedGallery.length
+          ? storedGallery[0] === r.image_url
+            ? storedGallery
+            : [r.image_url, ...storedGallery.filter((u) => u !== r.image_url)].slice(0, MAX_PRODUCT_PHOTOS)
+          : [];
+      const subcategory = r.subcategory !== undefined ? r.subcategory : old?.subcategory ?? "";
+      const delivery = r.delivery_options !== undefined ? r.delivery_options : parseDeliveryOptions(old?.delivery_options);
+      // Cada foto /media/ debe ser de ESTE sitio (misma propiedad que el video): existir en site_media,
+      // pertenecer al sitio y que su extensión case con el mime real. Nada de rutas ajenas ni ids muertos.
+      for (const [gi, url] of gallery.entries()) {
+        const m = LOCAL_IMAGE_REF_RE.exec(url);
+        if (!m) continue; // https remotas: igual que la portada
+        const img = db.query("SELECT mime FROM site_media WHERE id = ? AND site_id = ?").get(m[1]!, id) as { mime: string } | null;
+        if (!img || MIME_TO_EXT[img.mime] !== m[2]) throw invalid(`products[${pos}] (${r.sku}): image_urls[${gi}] must be a photo uploaded to this site`);
+      }
       if (videoUrl) {
         const ref = videoMediaRef(videoUrl);
         // The video must exist in site_product_videos, belong to this site, and match its extension
@@ -283,13 +372,14 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
         if (!vm || vm.site_id !== id || vm.mime !== `video/${ref.ext}`) throw invalid(`products[${pos}] (${r.sku}): video_url must be a video uploaded to this site`);
       }
       db.query(
-        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, kind, stock_qty, condition, video_url, active, position, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)
+        `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, image_urls, subcategory, delivery_options, variants, shippable, kind, stock_qty, condition, video_url, active, position, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)
          ON CONFLICT (site_id, sku) DO UPDATE SET name = excluded.name, description = excluded.description, category = excluded.category,
-           price_cents = excluded.price_cents, image_url = excluded.image_url, variants = excluded.variants, shippable = excluded.shippable,
+           price_cents = excluded.price_cents, image_url = excluded.image_url, image_urls = excluded.image_urls, subcategory = excluded.subcategory,
+           delivery_options = excluded.delivery_options, variants = excluded.variants, shippable = excluded.shippable,
            kind = excluded.kind, stock_qty = excluded.stock_qty, condition = excluded.condition, video_url = excluded.video_url,
            active = 1, position = excluded.position, updated_at = excluded.updated_at`,
-      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(r.variants), r.shippable ? 1 : 0, kind, stock, condition, videoUrl, pos, now, now);
+      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(gallery), subcategory, JSON.stringify(delivery), JSON.stringify(r.variants), r.shippable ? 1 : 0, kind, stock, condition, videoUrl, pos, now, now);
       // Keep existing merchant_offers synchronized bidirectionally without wiping inventory or COGS history.
       db.query(
         `UPDATE merchant_offers SET name = ?, description = ?, category = ?, price_cents = ?, image_url = ?, available = 1, revision = revision + 1, updated_at = ?

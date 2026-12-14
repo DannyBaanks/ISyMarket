@@ -73,6 +73,12 @@ export interface ProductRow {
   stock_qty?: number;
   /** Optional ficha video. Absent = none stored; null = explicitly cleared. Only /media/ uploads. */
   video_url?: string | null;
+  /** Ordered photo gallery (max 10); the cover (image_url) is element [0]. Absent = legacy row without gallery. */
+  image_urls?: string[];
+  /** Optional finer classification under category (max 40). Absent = not set. */
+  subcategory?: string;
+  /** Informational delivery preferences among "HOME" | "MEET". Absent = none. Never affects pricing. */
+  delivery_options?: string[];
 }
 
 /**
@@ -299,10 +305,17 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
             : "";
           const shipHint = p.shippable === false ? " · Solo en tienda" : "";
           const kindHint = p.kind === "SERVICE" ? " · Servicio" : p.condition === "USED" ? " · Usado" : "";
-          const fullDesc = `${p.description}${variantHint}${shipHint}${kindHint}`.trim();
+          // Entrega acordable (HOME|MEET) y subcategoría: informativas, mismo estilo de hint
+          // que los demás. Filas legacy sin estos campos salen exactamente igual que antes.
+          const deliveryHint = p.delivery_options?.length
+            ? " · Entrega: " + p.delivery_options.map((d) => (d === "HOME" ? "a domicilio" : "en persona")).join(" o ")
+            : "";
+          const fullDesc = `${p.description}${variantHint}${shipHint}${kindHint}${deliveryHint}`.trim();
+          const gallery = (p.image_urls ?? []).map((g, gi) => safeImageUrl(g, `products[${i}].image_urls[${gi}]`));
           return {
-            id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: p.category || "General",
-            image: safeImageUrl(p.image_url, `products[${i}].image_url`), short_description: fullDesc.slice(0, 160), description: fullDesc,
+            id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: [p.category || "General", p.subcategory || ""].filter(Boolean).join(" · "),
+            image: safeImageUrl(p.image_url, `products[${i}].image_url`), gallery: gallery.length ? gallery : undefined,
+            short_description: fullDesc.slice(0, 160), description: fullDesc,
             url: `${orderPath}?sku=${encodeURIComponent(p.sku)}`,
           };
         }),
