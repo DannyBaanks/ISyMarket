@@ -480,6 +480,43 @@ export function cropSourceRect({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, t
   };
 }
 
+/**
+ * Encuadre sugerido por CoDIA para el recorte del perfil/portada: dado el sujeto
+ * (`bounds` en píxeles de la foto original, de planAssistFromResponse), centra
+ * el marco en él con margen y con el zoom justo para que quede completo (o el
+ * máximo permitido si es muy pequeño). Misma convención zoom/tx/ty del encuadre
+ * manual, así que el comerciante puede seguir ajustándolo a mano. Puro y testeable.
+ */
+export function suggestProfileCrop({ frameW, frameH, imgW, imgH, bounds, margin = 0.12 }) {
+  const fw = Number(frameW) || 0;
+  const fh = Number(frameH) || 0;
+  const iw = Number(imgW) || 0;
+  const ih = Number(imgH) || 0;
+  const fallback = { zoom: 1, tx: 0, ty: 0, fitsFully: true, capped: false, snapped: true };
+  if (!(fw > 0 && fh > 0 && iw > 0 && ih > 0) || !bounds || !(Number(bounds.w) > 0) || !(Number(bounds.h) > 0)) return fallback;
+  const m = Math.min(0.4, Math.max(0.02, Number(margin) > 0 ? Number(margin) : 0.12));
+  const k = 1 - 2 * m;
+  const bx = Math.max(0, Number(bounds.x) || 0);
+  const by = Math.max(0, Number(bounds.y) || 0);
+  const bw = Number(bounds.w);
+  const bh = Number(bounds.h);
+  const cover = cropCoverScale(fw, fh, iw, ih);
+  // Zoom ideal: el sujeto (con margen a cada lado) toca el marco en su eje más apretado.
+  const raw = Math.min((fw * k) / (bw * cover), (fh * k) / (bh * cover));
+  const fitsFully = raw >= 1;               // a zoom 1 cabe completo con margen…
+  const zoom = clampCropZoom(raw);
+  const capped = raw > CROP_ZOOM_MAX;       // …pero era tan pequeño que el zoom se topó
+  const scale = cover * zoom;
+  const dispW = iw * scale;
+  const dispH = ih * scale;
+  // El centro del sujeto cae en el centro del marco; clampCropPan respeta los bordes.
+  const tx = fw / 2 - (bx + bw / 2) * scale - (fw - dispW) / 2;
+  const ty = fh / 2 - (by + bh / 2) * scale - (fh - dispH) / 2;
+  const p = clampCropPan({ frameW: fw, frameH: fh, imgW: iw, imgH: ih, zoom, tx, ty });
+  const snapped = zoom === 1 && p.tx === 0 && p.ty === 0;
+  return { zoom, tx: p.tx, ty: p.ty, fitsFully, capped, snapped };
+}
+
 const HOURS_LIKE_RE = /(\d{1,2}\s*[:.]\s*\d{2}|\d{1,2}\s*(a\.?\s*m\.?|p\.?\s*m\.?)\b|\bhorario\b|\blun|\bmar\b|\bmi[eé]|\bjue|\bvie|\bs[áa]b|\bdom|\b24\s*hrs)/i;
 
 /**

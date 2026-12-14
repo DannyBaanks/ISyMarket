@@ -113,6 +113,14 @@ export declare function cropDisplayMetrics(g: CropGeometry): {
 };
 export declare function cropZoomAbout(g: CropGeometry, nextZoom: unknown): { zoom: number; tx: number; ty: number };
 export declare function cropSourceRect(g: CropGeometry): { x: number; y: number; w: number; h: number };
+export declare function suggestProfileCrop(args: {
+  frameW: unknown;
+  frameH: unknown;
+  imgW: unknown;
+  imgH: unknown;
+  bounds?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null;
+  margin?: unknown;
+}): { zoom: number; tx: number; ty: number; fitsFully: boolean; capped: boolean; snapped: boolean };
 
 /* ---------- Perfil: hidratación y guardián del catálogo ---------- */
 export declare function splitContactAddress(merged: unknown): { address: string; hours: string };

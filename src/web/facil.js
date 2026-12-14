@@ -1,4 +1,8 @@
 import { COVER_ART, paperPrint } from "./escaparate.js";
+// CoDIA en las fotos del perfil: la misma IA de las fotos de producto
+// (la red la dispara el clic del comerciante; el canvas nunca llama a IA).
+import { assistProductPhoto, applyAssistMaskToCanvas, previewDataUrl } from "./product_photo_assist.js";
+import { enhanceProductPhotoCanvas } from "./product_photo_enhance.js";
 import {
   BUSINESS_PRESETS,
   BUTTON_SIZE_OPTIONS,
@@ -17,6 +21,7 @@ import {
   cropDisplayMetrics,
   cropSourceRect,
   cropZoomAbout,
+  suggestProfileCrop,
   computeOnboardingTasks,
   computePublishChecklist,
   conditionLabel,
@@ -1157,9 +1162,11 @@ async function saveProfileCrop() {
     canvas.width = outW;
     canvas.height = outH;
     canvas.getContext("2d")?.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, outW, outH);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    // «Quitar fondo» deja transparencia: se guarda PNG; el resto, JPG ligero.
+    const asPng = !!crop.hasAlpha;
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, asPng ? "image/png" : "image/jpeg", asPng ? undefined : 0.88));
     if (!blob) throw new Error("recorte vacío");
-    const file = new File([blob], "recorte.jpg", { type: "image/jpeg" });
+    const file = new File([blob], asPng ? "recorte.png" : "recorte.jpg", { type: asPng ? "image/png" : "image/jpeg" });
     const uploaded = await handleImageFile(file, PROFILE_PHOTO_META[crop.role].uploadRole);
     if (!uploaded) throw new Error("no se pudo subir el recorte");
     pushUndoSnapshot();
@@ -1175,6 +1182,144 @@ async function saveProfileCrop() {
     crop.saving = false;
     if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Guardar recorte"; }
     toast("No se pudo guardar el recorte. Inténtalo de nuevo.");
+  }
+}
+
+/* ---------- CoDIA en las fotos del perfil: las mismas utilidades de la ficha ----------
+ * «Mejorar foto» es local y determinista (luces y nitidez de lo que ya existe);
+ * «Encuadre de CoDIA» y «Quitar fondo» usan la IA del servidor con el clic del
+ * comerciante, igual que en la ficha de producto. Ninguna se aplica a ciegas:
+ * el comerciante ve el resultado en el marco y decide si guarda el recorte.
+ * -------------------------------------------------------------------------------------- */
+
+/** adopta un canvas mejorado/mascarado: actualiza medidas y repinta el encuadre. */
+async function adoptCropCanvas(canvas, { png = false } = {}) {
+  const crop = state.profileCrop;
+  const img = $("#crop-img");
+  if (!crop || !img) return;
+  const asPng = png || !!crop.hasAlpha;
+  const dataUrl = previewDataUrl(canvas, { max: 1600, type: asPng ? "image/png" : "image/jpeg" });
+  if (!dataUrl) throw new Error("No pudimos preparar la foto.");
+  await new Promise((resolve) => {
+    img.onload = () => resolve(null);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+  crop.src = dataUrl;
+  crop.w = img.naturalWidth || canvas.width;
+  crop.h = img.naturalHeight || canvas.height;
+  // El aspecto no cambia: el encuadre en pantalla sigue describiendo el mismo recorte.
+  applyCropToStage();
+}
+
+/** fetch con el Bearer de la sesión (igual que api()): CoDIA lo usa para /media/assist. */
+async function assistFetch(path, options) {
+  const tok = state.account?.token;
+  if (!tok) throw new Error("Entra a tu cuenta para usar la IA de fotos.");
+  return fetch(path, { ...options, headers: { ...(options?.headers || {}), authorization: `Bearer ${tok}` } });
+}
+
+/** Pide el análisis de CoDIA de la foto en pantalla (con caché por foto abierta). */
+async function codiaAnalyzeCrop() {
+  const crop = state.profileCrop;
+  if (!crop) throw new Error("Abre una foto para que CoDIA pueda analizarla.");
+  if (crop.assist) return crop.assist;
+  if (crop.assistBusy) throw new Error("Ya estamos analizando esta foto: espera un momento.");
+  crop.assistBusy = true;
+  try {
+    // Igual que al subir una foto: si aún no hay sitio, se crea el borrador primero.
+    let siteId = state.siteId;
+    if (!siteId && !state.editMode) siteId = await syncToServer({ createIfMissing: true });
+    if (!siteId) throw new Error("Guarda tu tienda primero para que CoDIA pueda analizar tus fotos.");
+    const img = $("#crop-img");
+    if (!img) throw new Error("Abre la foto para que CoDIA pueda analizarla.");
+    const res = await assistProductPhoto(img, { siteId, authFetch: assistFetch });
+    if (state.profileCrop === crop) crop.assist = res; // se guarda sólo si sigue abierta
+    return res;
+  } finally {
+    crop.assistBusy = false;
+  }
+}
+
+/** «Mejorar foto»: luz y nitidez conservadoras, local, sin red y sin inventar nada. */
+async function codiaEnhanceCrop() {
+  const crop = state.profileCrop;
+  const img = $("#crop-img");
+  const btn = $("#crop-enhance-btn");
+  if (!crop || !img || crop.enhanceBusy) return;
+  if (crop.enhanced) { toast("Esta foto ya está mejorada."); return; }
+  crop.enhanceBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = "Mejorando…"; }
+  try {
+    const { canvas } = enhanceProductPhotoCanvas(img);
+    await adoptCropCanvas(canvas);
+    crop.enhanced = true;
+    if (btn) btn.textContent = "Foto mejorada";
+    toast("Foto mejorada: ajusta el encuadre y guarda el recorte.");
+  } catch {
+    toast("No pudimos mejorar esta foto. Queda como está.");
+    if (btn) { btn.disabled = false; btn.textContent = "Mejorar foto"; }
+  } finally {
+    crop.enhanceBusy = false;
+  }
+}
+
+/** «Encuadre de CoDIA»: centra el marco en el sujeto detectado; el ajuste sigue a mano. */
+async function codiaSuggestCrop() {
+  const crop = state.profileCrop;
+  const btn = $("#crop-frame-btn");
+  if (!crop) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Analizando…"; }
+  try {
+    const res = await codiaAnalyzeCrop();
+    if (state.profileCrop !== crop) return; // se cerró o cambió la foto: no se toca nada
+    if (!res.detected) {
+      resetProfileCrop();
+      toast(res.note || "No detectamos un sujeto claro: te sugerimos el encuadre centrado.");
+      return;
+    }
+    const rect = $("#crop-stage")?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const s = suggestProfileCrop({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, bounds: res.boundsSource });
+    crop.zoom = s.zoom;
+    crop.tx = s.tx;
+    crop.ty = s.ty;
+    applyCropToStage();
+    toast(res.note || "Encuadre de CoDIA aplicado: ajústalo a tu gusto antes de guardar.");
+  } catch (e) {
+    toast(e?.message || "No pudimos pedir el encuadre a CoDIA. Inténtalo de nuevo.");
+  } finally {
+    if (btn && state.profileCrop === crop) { btn.disabled = false; btn.textContent = "Encuadre de CoDIA"; }
+  }
+}
+
+/** «Quitar fondo» (solo foto de perfil): recorta el sujeto con la máscara de CoDIA
+ *  y se guarda con transparencia (PNG). La foto original jamás se toca. */
+async function codiaRemoveBg() {
+  const crop = state.profileCrop;
+  const btn = $("#crop-bg-btn");
+  if (!crop || crop.role !== "logo") return;
+  if (crop.hasAlpha) { toast("El fondo ya está quitado en esta foto."); return; }
+  if (btn) { btn.disabled = true; btn.textContent = "Analizando…"; }
+  try {
+    const res = await codiaAnalyzeCrop();
+    if (state.profileCrop !== crop) return;
+    if (!res.mask) {
+      toast(res.detected
+        ? "Esta foto no trajo una máscara válida para quitar el fondo; queda como está."
+        : "No detectamos un sujeto claro en la foto: no podemos quitar el fondo.");
+      return;
+    }
+    const img = $("#crop-img");
+    if (!img) return;
+    await adoptCropCanvas(applyAssistMaskToCanvas(img, res.mask), { png: true });
+    crop.hasAlpha = true;
+    toast("Fondo quitado: guarda el recorte y tu perfil se verá limpio.");
+  } catch (e) {
+    toast(e?.message || "No pudimos quitar el fondo. Inténtalo de nuevo.");
+    if (btn) { btn.disabled = false; btn.textContent = "Quitar fondo"; }
+  } finally {
+    if (btn && state.profileCrop === crop && !crop.hasAlpha) { btn.disabled = false; btn.textContent = "Quitar fondo"; }
   }
 }
 
@@ -1322,8 +1467,15 @@ function renderCropEditor() {
     // Solo el título se ve. El «cómo» (arrastra, pellizca, rueda, flechas) vive
     // en el aria-label del marco y en este párrafo sr-only: cero texto visual.
     h("strong", { class: "crop-title" }, `Encuadra tu ${meta.title.toLowerCase()}`),
-    h("p", { class: "sr-only" }, "Arrastra la foto para moverla; pellizca con dos dedos o usa la rueda para acercar. Con teclado: flechas mueven, + y − acercan, 0 restablece, Esc cancela."),
+    h("p", { class: "sr-only" }, "Arrastra la foto para moverla; pellizca con dos dedos o usa la rueda para acercar. Con teclado: flechas mueven, + y − acercan, 0 restablece, Esc cancela. También puedes pedir a CoDIA el encuadre, mejorar la foto o quitar el fondo."),
     stage,
+    h("div", { class: "crop-tools", role: "group", "aria-label": "Utilidades de CoDIA para esta foto" },
+      h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-enhance-btn", onclick: () => { codiaEnhanceCrop(); } }, "Mejorar foto"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-frame-btn", onclick: () => { codiaSuggestCrop(); } }, "Encuadre de CoDIA"),
+      crop.role === "logo"
+        ? h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-bg-btn", onclick: () => { codiaRemoveBg(); } }, "Quitar fondo")
+        : null,
+    ),
     h("div", { class: "crop-controls" },
       h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Alejar la foto", onclick: () => cropStepZoom(1 / 1.25) }, "−"),
       h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Acercar la foto", onclick: () => cropStepZoom(1.25) }, "+"),

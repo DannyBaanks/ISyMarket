@@ -18,6 +18,8 @@ import {
   renderQrSvg,
   slugifyStoreName,
   splitWhatsAppNumber,
+  suggestProfileCrop,
+  cropDisplayMetrics,
   validateClabe,
   whatsappCountry,
   whatsappFullNumber,
@@ -267,6 +269,43 @@ describe("Modo Fácil pure logic", () => {
     expect(splitWhatsAppNumber("99999999999", "")).toEqual({ country: "", local: "99999999999" });
     // Un número que sí parece de otro país se recupera: 1 + 10 dígitos = EE. UU.
     expect(splitWhatsAppNumber("12345678901", "")).toEqual({ country: "us", local: "2345678901" });
+  });
+
+  test("suggestProfileCrop centra el sujeto de CoDIA en el marco del recorte", () => {
+    // Marco cuadrado, foto cuadrada, sujeto 200×200 en (100,100): el zoom ideal
+    // (3.8×) se topa en 3 → capped, pero el centro del sujeto cae en el centro.
+    const s = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 100, y: 100, w: 200, h: 200 } });
+    expect(s.capped).toBe(true);
+    expect(s.zoom).toBe(3);
+    const m = cropDisplayMetrics({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, zoom: s.zoom, tx: s.tx, ty: s.ty });
+    expect(m.left + 200 * m.scale).toBeCloseTo(200, 0);
+    expect(m.top + 200 * m.scale).toBeCloseTo(200, 0);
+
+    // Portada panorámica: el sujeto (1000×800 en una foto 4000×1500) queda
+    // completo con margen y centrado sin tocar el tope de zoom.
+    const cover = suggestProfileCrop({ frameW: 800, frameH: 300, imgW: 4000, imgH: 1500, bounds: { x: 1500, y: 350, w: 1000, h: 800 } });
+    expect(cover.fitsFully).toBe(true);
+    expect(cover.capped).toBe(false);
+    expect(cover.snapped).toBe(false);
+    const mc = cropDisplayMetrics({ frameW: 800, frameH: 300, imgW: 4000, imgH: 1500, zoom: cover.zoom, tx: cover.tx, ty: cover.ty });
+    expect(mc.left + 2000 * mc.scale).toBeCloseTo(400, 0);
+    expect(mc.top + 750 * mc.scale).toBeCloseTo(150, 0);
+
+    // Sujeto descentrado: el encuadre lo busca; nada del marco queda descubierto.
+    const off = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 600, y: 200, w: 160, h: 160 }, margin: 0.1 });
+    const mo = cropDisplayMetrics({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, zoom: off.zoom, tx: off.tx, ty: off.ty });
+    expect(mo.left + 680 * mo.scale).toBeCloseTo(200, 0);
+    expect(mo.top + 280 * mo.scale).toBeCloseTo(200, 0);
+
+    // Sujeto grande y centrado que ya llena el marco a zoom 1: el encuadre por
+    // omisión basta (snapped) y no se recomienda acercar más.
+    const plain = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 120, y: 120, w: 760, h: 760 } });
+    expect(plain.zoom).toBe(1);
+    expect(plain.snapped).toBe(true);
+
+    // Sin sujeto (o medidas inválidas): encuadre por omisión, nunca tira.
+    expect(suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 800, imgH: 600, bounds: null })).toEqual({ zoom: 1, tx: 0, ty: 0, fitsFully: true, capped: false, snapped: true });
+    expect(suggestProfileCrop({ frameW: 0, frameH: 0, imgW: 0, imgH: 0, bounds: { x: 1, y: 1, w: 10, h: 10 } }).zoom).toBe(1);
   });
 });
 

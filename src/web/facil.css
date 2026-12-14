@@ -1107,6 +1107,8 @@ body.edit-mode .progress-track { display: none; }
 .crop-stage img { position: absolute; max-width: none; }
 .crop-stage:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .crop-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Utilidades CoDIA de la foto abierta: mejorar, encuadre de IA y quitar fondo. */
+.crop-tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .crop-card { gap: 12px; }
 .crop-title { font-size: 16px; }
 /* Botones +/−: solo icono; el significado vive en su aria-label. */
