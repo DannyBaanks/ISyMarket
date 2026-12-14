@@ -1997,10 +1997,8 @@ function renderEditProfile() {
       profileField("Descripción corta", "pf-tagline", d.tagline, { maxlength: 140, placeholder: "La frase principal de tu tienda", oninput: bind((v) => { d.tagline = v; }) }),
       profileField("Sobre tu negocio", "pf-about", d.about, { maxlength: 800, textarea: true, placeholder: "Cuenta qué vendes o qué hace especial a tu negocio", oninput: bind((v) => { d.about = v; }) }),
       profileField("Aviso o promoción breve", "pf-promo", d.promoBanner, { maxlength: 120, placeholder: "p. ej. Hoy: 2×1 en cafés de olla", oninput: bind((v) => { d.promoBanner = v; }) }),
-      h("div", { class: "form-two" },
-        whatsappField(d.contact, { phoneId: "pf-whatsapp", countryId: "pf-whatsapp-country", onChange: () => scheduleServerSync() }),
-        profileField("Correo (opcional)", "pf-email", d.contact.email, { maxlength: 80, inputmode: "email", oninput: bind((v) => { d.contact.email = v; }) }),
-      ),
+      // Correo y WhatsApp no se editan aquí (pedido de Diego): solo en el
+      // asistente, paso 4. El valor ya guardado se conserva intacto.
       profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
       hoursEditor(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
     ),
