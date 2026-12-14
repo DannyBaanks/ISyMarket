@@ -311,6 +311,22 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 }
 .field-hint { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
 
+/* Horario: sugerencias de un toque */
+.hours-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hours-chips .chip {
+  font-size: 13px;
+  color: var(--ink-2);
+  padding: 7px 12px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1.5px solid var(--fc-line-field);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.hours-chips .chip:hover { border-color: var(--ink-2); }
+.hours-chips .chip.on { border-color: var(--acc); color: var(--acc); background: var(--tint-mint); font-weight: 600; }
+
 .input-with-mic { display: flex;
   gap: 8px;
   align-items: stretch;

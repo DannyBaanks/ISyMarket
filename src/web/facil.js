@@ -1349,6 +1349,58 @@ function profileField(label, id, value, { oninput, placeholder = "", maxlength, 
   );
 }
 
+const HOURS_PRESETS = [
+  "Lun a Sáb, 9:00 a 19:00",
+  "Lun a Dom, 9:00 a 20:00",
+  "Lun a Vie, 9:00 a 18:00",
+  "Sáb y Dom, 10:00 a 18:00",
+  "Abierto 24 horas",
+];
+
+/** Horario con sugerencias de un toque; el texto siempre queda editable. */
+function hoursField(contact, { inputId, onChange }) {
+  const syncChips = (fieldEl) => {
+    fieldEl.querySelectorAll(".hours-chips [data-preset]").forEach((btn) => {
+      const on = contact.hours === btn.dataset.preset;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  };
+  return h("div", { class: "field" },
+    h("label", { for: inputId }, "Horario (opcional)"),
+    h("input", {
+      id: inputId,
+      class: "input",
+      maxlength: 80,
+      placeholder: "Ej. Lun a Sáb, 9:00 a 19:00",
+      value: contact.hours || "",
+      oninput: (e) => {
+        contact.hours = e.target.value;
+        syncChips(e.currentTarget.closest(".field"));
+        onChange?.();
+      },
+    }),
+    h("div", { class: "hours-chips", role: "group", "aria-label": "Horarios sugeridos" },
+      ...HOURS_PRESETS.map((preset) =>
+        h("button", {
+          type: "button",
+          class: "chip" + (contact.hours === preset ? " on" : ""),
+          "data-preset": preset,
+          "aria-pressed": String(contact.hours === preset),
+          onclick: (e) => {
+            contact.hours = preset;
+            const fieldEl = e.currentTarget.closest(".field");
+            const input = fieldEl.querySelector("input");
+            if (input) input.value = preset;
+            syncChips(fieldEl);
+            onChange?.();
+          },
+        }, preset),
+      ),
+    ),
+  );
+}
+
 /** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
 
 /** Versión para mostrar en confirmaciones: completa con lada («+52 55 …») o tal cual. */
@@ -1439,7 +1491,7 @@ function renderEditProfile() {
       ),
       h("div", { class: "form-two" },
         profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
-        profileField("Horario (opcional)", "pf-hours", d.contact.hours, { maxlength: 80, placeholder: "Lun a Sáb, 9 am a 7 pm", oninput: bind((v) => { d.contact.hours = v; }) }),
+        hoursField(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
       ),
     ),
   );
@@ -2279,16 +2331,7 @@ function renderStep4() {
           countryId: "f-wa-country",
           onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
         }),
-        h("div", { class: "field" },
-          h("label", { for: "f-hours" }, "Horario (opcional)"),
-          h("input", {
-            id: "f-hours",
-            class: "input",
-            placeholder: "Ej. 9:00 a 19:00",
-            value: d.contact.hours,
-            oninput: (e) => { state.draft.contact.hours = e.target.value; scheduleServerSync(); },
-          }),
-        ),
+        hoursField(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
       ),
       h("div", { class: "field" },
         h("label", { for: "f-addr" }, "Dirección, colonia o zona de entrega (opcional)"),
