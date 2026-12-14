@@ -127,8 +127,9 @@ nav.main button.on::after { content: ""; position: absolute; left: var(--s-3); r
   .nav-inline-cta { color: var(--acc-ink); }
   .nav-inline-studio { color: var(--ink-2); }
   .who { flex-wrap: wrap; align-items: stretch; gap: var(--s-2); margin-top: var(--s-3); }
-  .who .nav-link-studio, .who .nav-cta-facil { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
-  .who select { width: 100%; max-width: none; }
+  /* Los dos enlaces ya están al inicio del menú móvil. */
+  .who .nav-link-studio, .who .nav-cta-facil { display: none; }
+  #app-menu .who select { flex: 1 1 10rem; min-width: 0; max-width: none; }
   .who button { min-height: 44px; }
   .menu-extra { display: flex; flex-direction: column; gap: 0; margin-top: var(--s-2); border-top: 1px solid var(--line); padding-top: var(--s-2); }
   .menu-extra a, .menu-extra button { min-height: 48px; justify-content: flex-start; padding: 0 var(--s-2); background: none; border: 0; border-radius: 0; color: var(--ink-2); font: inherit; font-size: var(--t-sm); text-decoration: none; cursor: pointer; }
@@ -1627,7 +1628,10 @@ body.home-cover .banner.fixture, body.home-cover .banner.off, body.home-cover .b
 }
 
 /* Header overrides that follow the cover's petroleum palette into the menu panel. */
-body.home-cover .menu-toggle { color: #e8f5ee; border-color: rgba(71, 229, 154, .32); }
+body.home-cover .menu-toggle { background: #0e1f18; color: #e8f5ee; border-color: rgba(71, 229, 154, .55); }
+body.home-cover .menu-toggle[aria-expanded="true"] { background: #12392c; border-color: #47e59a; }
+body.home-cover .nav-inline-studio, body.home-cover .nav-link-studio { color: #e8f5ee; }
+body.home-cover .nav-link-studio:hover, body.home-cover .nav-link-studio:focus-visible { background: #12392c; border-color: #47e59a; }
 body.home-cover .app-menu { background: #0a1a14; border-bottom-color: rgba(71, 229, 154, .3); }
 body.home-cover nav.main button { border-bottom-color: rgba(71, 229, 154, .12); }
 body.home-cover nav.main button.on { background: rgba(71, 229, 154, .08); }
