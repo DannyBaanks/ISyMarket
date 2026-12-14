@@ -44,6 +44,7 @@ import { ComponentRegistry } from "../framework/components";
 import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
 import { listZonas, lookupCp } from "../market/cp";
 import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
+import { codiaSynthesize, MAX_TTS_CHARS, TTS_OFF, ttsAllow, type CodiaTtsConfig } from "./codia_tts";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
@@ -80,6 +81,8 @@ export interface AppOptions {
   frameAncestors?: string[];
   /** Agent workbench backends (fixture, NIM, operator-only CLIs). Undefined = disabled. */
   workbench?: WorkbenchConfig;
+  /** CoDIA dynamic voice (#27 fase 1): the echo «¿es correcto?» and follow-ups sound with the SAME Dalia as the fixed tracks. off = 503 and the browser speaks as before (default), fixture = silent WAV for tests, edge = es-MX-DaliaNeural via edge-tts with disk cache. */
+  tts?: CodiaTtsConfig;
 }
 const LOCAL_HOSTING = new LocalHosting();
 
@@ -255,6 +258,20 @@ r("GET", "/v1/giro-requests", ({ db, principal, url }) => listGiroRequests(db, p
 r("POST", "/v1/giro-requests/decision", ({ db, principal, body }) => decideGiro(db, principal(), body));
 // Decisión reutilizable para un giro (la consulta el resumen de futuros borradores): lectura pública.
 routes.push({ method: "GET", pattern: /^\/v1\/giro-resoluciones$/, auth: false, handler: ({ db, url }) => lookupGiroDecision(db, url.searchParams.get("giro") ?? "") });
+// Fase 1 del recorrido hablado de CoDIA (#27): el eco «¿es correcto?» y los
+// seguimientos se sintetizan con la MISMA voz Dalia de las pistas fijas. El
+// texto es la respuesta de la propia persona (dato, nunca instrucción): se
+// valida, se acota y viaja por JSON al sintetizador, jamás en un comando.
+// off (default) => 503 honesto y el navegador habla como hasta ahora;
+// fixture => WAV silente para pruebas; edge => es-MX-DaliaNeural con caché.
+r("POST", "/v1/codia/tts", async ({ body, ip, opts }) => {
+  const text = String(body.text ?? "").trim();
+  if (text.length < 2 || text.length > MAX_TTS_CHARS) throw invalid(`text must be 2..${MAX_TTS_CHARS} characters`);
+  if (!ttsAllow(ip)) throw new MarketError(429, "RATE_LIMITED", "too many voice requests; wait a minute");
+  const audio = await codiaSynthesize(opts.tts ?? TTS_OFF, text);
+  if (!audio) throw new MarketError(503, "TTS_UNAVAILABLE", "voice synthesis is off or unavailable; the browser speaks it instead");
+  return new Response(audio.bytes, { headers: { "content-type": audio.contentType, "cache-control": "private, max-age=86400", "x-ism-tts-cache": audio.cache } });
+}, false);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/media", ({ db, principal, params }) => ({ media: listSiteMedia(db, principal(), params[0]!) }));
 // ---- Template Library v1 & Visual Document Engine

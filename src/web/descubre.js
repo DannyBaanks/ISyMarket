@@ -70,7 +70,7 @@ import {
   zoneEchoCp,
   zoneDisplay,
 } from "./descubre_logic.js";
-import { codiaSay, codiaStop, codiaTrack, codiaVisual, continuousDictation, voiceSupported } from "./voz.js";
+import { codiaSay, codiaStop, codiaTtsTrack, codiaTrack, codiaVisual, continuousDictation, voiceSupported } from "./voz.js";
 
 const PROGRESS_KEY = "ism.descubre.progress.v2";
 const STUDIO_STORE_KEY = "ism.studio.v1";
@@ -340,7 +340,7 @@ async function say(text, trackId = null) {
   speaking = true;
   syncDictation();
   visual.setState("speaking");
-  const track = trackId ? await codiaTrack(trackId) : null;
+  const track = trackId ? (trackId.startsWith("blob:") ? trackId : await codiaTrack(trackId)) : null;
   if (token !== speakToken) return false;
   let played = await codiaSay(text, {
     track,
@@ -361,6 +361,11 @@ async function say(text, trackId = null) {
   speaking = false;
   syncDictation();
   return played;
+}
+
+/** Texto dinámico (eco, seguimiento) con la voz Dalia del servidor si está disponible. */
+async function sayDalia(text) {
+  return say(text, await codiaTtsTrack(text));
 }
 
 /** CoDIA pregunta y habilita la respuesta al terminar. */
@@ -394,12 +399,12 @@ async function askFollowup(text) {
     state.phase = "answering";
     render();
     focusAnswer();
-    if (!silent) await say(text);
+    if (!silent) await sayDalia(text);
     return;
   }
   state.phase = "asking";
   render();
-  await say(text, null);
+  await sayDalia(text);
   if (turn !== speakToken || state.screen !== "q") return;
   state.phase = "answering";
   render();
@@ -411,7 +416,7 @@ function echoThen(text) {
   state.phase = "echo";
   state.lastEcho = `${text.replace(/\s*¿Así es\?$/, "")} ¿Estás de acuerdo con esto?`;
   state.draft = "";
-  const playback = say(state.lastEcho);
+  const playback = sayDalia(state.lastEcho);
   render();
   return playback;
 }
@@ -1110,9 +1115,9 @@ function replayQuestion(q) {
     if (state.followup) askFollowup(state.followup);
     else askCurrent();
   } else if (state.phase === "echo" && state.lastEcho) {
-    say(state.lastEcho);
+    sayDalia(state.lastEcho);
   } else if (state.followup) {
-    say(state.followup);
+    sayDalia(state.followup);
   } else {
     say(questionSpeech(q, state.answers), `q-${q.id}`);
   }

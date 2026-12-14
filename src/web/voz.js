@@ -1,14 +1,22 @@
 // ISyMarket — voz de CoDIA + visual del núcleo de píxeles.
 //
-// Dos proveedores de voz, sin servicios externos y sin alta:
+// Tres proveedores de voz, sin alta y sin claves:
 //  1. Pistas locales (src/web/voz/*.wav) para las preguntas fijas y la pausa:
 //     voz neuronal es-MX-DaliaNeural («Dalia», femenina mexicana, cálida y
 //     conversacional), generada sin costo con edge-tts desde el guion del
 //     repo (scripts/dump_codia_tracks.ts; regeneración documentada en
 //     voz-qa, fuera del repo). Se reproducen con Web Audio, así que el
 //     núcleo de píxeles recibe la señal REAL (AnalyserNode).
-//  2. Síntesis del navegador (speechSynthesis, es-MX) para textos dinámicos
-//     (ecos, confirmaciones) y como respaldo. El navegador no entrega el audio
+//  2. Eco dinámico con la MISMA Dalia (fase 1 de #27): /v1/codia/tts sintetiza
+//     el texto con es-MX-DaliaNeural — idéntico a como se generaron las pistas
+//     fijas — y lo cachea por texto en el servidor. CoDIA repite lo que entendió
+//     con su propia voz, no con la voz es-ES que el navegador tenga a mano.
+//     Requiere ISYMARKET_TTS=edge (o fixture para pruebas); apagado o fallido
+//     degrada al punto 3 como antes. El texto del eco son las palabras de la
+//     propia persona — no datos de terceros — y con edge viaja al servicio
+//     read-aloud de Microsoft igual que los textos fijos.
+//  3. Síntesis del navegador (speechSynthesis, es-MX) como respaldo dinámico.
+//     El navegador no entrega el audio
 //     sintetizado a Web Audio: el núcleo sigue el RITMO de los eventos de palabra
 //     (start/boundary/end). Alcance reportado en la demo.
 //
@@ -215,6 +223,35 @@ export async function codiaTrack(id) {
     return ok ? url : null;
   } catch {
     trackCache.set(id, false);
+    return null;
+  }
+}
+
+// ---------- Eco dinámico con la misma Dalia (fase 1 de #27) ----------
+
+// El texto que CoDIA repite (eco «¿es correcto?», seguimientos) suena con la
+// MISMA voz del recorrido: el servidor lo sintetiza con es-MX-DaliaNeural y lo
+// cachea por texto (ISYMARKET_TTS=edge; fixture en pruebas). Apagado o fallido
+// => null y la pantalla degrada a la síntesis del navegador, como siempre.
+const ttsCache = new Map(); // texto -> URL de blob | null (incluye el negativo)
+
+/** Pista Dalia para un texto dinámico, o null si el servidor no la tiene. */
+export async function codiaTtsTrack(text) {
+  const t = String(text ?? "").trim();
+  if (!t || t.length > 600) return null;
+  if (ttsCache.has(t)) return ttsCache.get(t) ?? null;
+  try {
+    const res = await fetch("/v1/codia/tts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: t }),
+    });
+    if (!res.ok) throw new Error(`tts ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    ttsCache.set(t, url);
+    return url;
+  } catch {
+    ttsCache.set(t, null);
     return null;
   }
 }
