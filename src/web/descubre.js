@@ -693,7 +693,7 @@ function startBuilding() {
   codiaStop();
   state.screen = "building";
   render();
-  say(CLOSING, null).catch(() => {});
+  say(CLOSING, "closing").catch(() => {});
   setTimeout(() => {
     buildProposalScreen();
   }, 900);

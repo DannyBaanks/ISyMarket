@@ -87,7 +87,7 @@ export const WIZARD_QUESTIONS = [
   },
 ];
 
-export const CLOSING = "Listo, ya te conozco un poco. Ahora te armo tu página ideal…";
+export const CLOSING = "¡Ya Casi! ¡Hay poco por Editar y Muchos clientes esperándote!";
 export const PROPOSAL_TITLE = "Esta es tu página ideal";
 export const PROPOSAL_NOTE = "Nada se publica solo: queda en borrador y la retocamos juntos cuando quieras.";
 export const CREATE_CTA = "Crear mi página";
