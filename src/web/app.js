@@ -1928,6 +1928,63 @@ function dashSide(siteId, site, customers = []) {
   );
 }
 
+// La lista pertenece a este panel. Una sesión puede tener varias tiendas y
+// dos cuentas pueden usar el mismo nombre comercial.
+function dashboardSwitcher(sites, activeId) {
+  const version = routeVersion;
+  const currentHandle = store.current;
+  const accounts = store.accounts;
+  const select = h("select", { class: "dash-switch", "aria-label": "Cambiar tienda", hidden: true },
+    h("option", { value: "", disabled: true, selected: true }, "Cambiar tienda"));
+  const choices = new Map();
+  function addStores(handle, rows) {
+    for (const row of rows) {
+      if (!row.id || row.id === activeId || choices.has(row.id)) continue;
+      const name = row.spec?.name || row.name || row.slug;
+      const slug = row.slug ? " · /" + row.slug : "";
+      choices.set(row.id, handle);
+      select.append(h("option", { value: row.id }, name + " · @" + handle + slug));
+    }
+    select.hidden = !choices.size;
+  }
+  addStores(currentHandle, sites);
+  for (const [handle, account] of Object.entries(accounts)) {
+    if (handle === currentHandle || !account.token) continue;
+    fetchAccountSites(account).then(async (res) => {
+      if (!res.ok) return;
+      const rows = await res.json();
+      if (version === routeVersion && store.accounts[handle]?.token === account.token && Array.isArray(rows)) {
+        addStores(handle, rows);
+      }
+    }).catch(() => { /* Sin conexión no se ofrecen tiendas sin verificar. */ });
+  }
+  select.addEventListener("change", async () => {
+    const id = select.value;
+    const handle = choices.get(id);
+    select.value = "";
+    if (!handle || select.disabled) return;
+    select.disabled = true;
+    try {
+      const res = await fetchAccountSites(accounts[handle]);
+      const rows = res.ok ? await res.json() : [];
+      if (version !== routeVersion || store.current !== currentHandle) return;
+      if (store.accounts[handle]?.token !== accounts[handle].token || !Array.isArray(rows) || !rows.some(s => s.id === id)) {
+        toast("No se pudo abrir esa tienda. Revisa la sesión y vuelve a intentarlo.", "error");
+        return route("business");
+      }
+      localStorage.setItem(dashSiteKey, id);
+      store.current = handle;
+      renderAccounts();
+      return route("business");
+    } catch {
+      if (version === routeVersion) toast("No se pudo verificar la tienda. Revisa tu conexión.", "error");
+    } finally {
+      select.disabled = false;
+    }
+  });
+  return select;
+}
+
 function dashboard(sites) {
   const wanted = localStorage.getItem(dashSiteKey);
   const site = sites.find((s) => s.id === wanted) || sites[0];
@@ -1959,11 +2016,7 @@ function dashboard(sites) {
         dashNumbers(site.id, numbersHost);
       },
     }, label)));
-  const switcher = sites.length > 1
-    ? h("label", { class: "dash-switch" }, "Negocio",
-        h("select", { onchange: (e) => { localStorage.setItem(dashSiteKey, e.target.value); route("business"); } },
-          sites.map((s) => h("option", { value: s.id, selected: s.id === site.id }, s.spec.name))))
-    : null;
+  const switcher = dashboardSwitcher(sites, site.id);
   // Cabecera sobria: el título de la página dice dónde estás («Mi negocio»); la tienda
   // concreta es la línea de abajo, no un titular gigante.
   const head = h("div", { class: "page-head dash-head" },
@@ -1998,6 +2051,8 @@ function dashboard(sites) {
     h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })),
     ventas);
   Promise.all([pending.orders, pending.customers]).then(([orders, customers]) => {
+    // Una respuesta tardía de la tienda anterior nunca debe llenar el panel nuevo.
+    if (!head.isConnected) return;
     const [left, right] = document.querySelectorAll(".dash-body .dash-col");
     if (!left || !right) return;
     left.append(dashOrders(site.id, orders));

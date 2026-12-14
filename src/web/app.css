@@ -87,6 +87,11 @@ a { color: var(--acc-ink); text-underline-offset: 3px; }
 nav.main { display: flex; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; align-self: stretch; min-width: 0; }
 nav.main::-webkit-scrollbar { display: none; }
 nav.main button { position: relative; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-sm); font-weight: 500; padding: 0 var(--s-3); min-height: var(--hit); cursor: pointer; white-space: nowrap; border-radius: 0; box-shadow: none; flex-shrink: 0; }
+/* Mantener «Ofrecer servicios» visible junto a las otras cuatro secciones. */
+@media (min-width: 1021px) {
+  nav.main:has([data-view="provider"]) { flex-wrap: wrap; }
+  nav.main:has([data-view="provider"]) button { padding-inline: 4px; }
+}
 nav.main button:hover { color: var(--ink); }
 nav.main button.on { color: var(--ink); font-weight: 600; background: none; }
 nav.main button.on::after { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -1px; height: 2px; background: var(--acc); border-radius: 2px; }
@@ -1159,9 +1164,10 @@ html.im-scroll-reveal .im-reveal.is-in {
 .dash-head p { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .dash-slug { font-family: var(--font-mono); font-size: var(--t-sm); color: var(--mute); }
 .dash-actions { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; }
-.dash-switch { display: grid; gap: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--ink-2); }
-.dash-switch select { min-width: 190px; }
-@media (max-width: 620px) { .dash-actions { width: 100%; } .dash-actions .primary { flex: 1; } .dash-switch select { min-width: 0; } }
+select.dash-switch { width: 10.5rem; max-width: 100%; min-height: 44px; font-size: var(--t-sm); font-weight: 600; }
+select.dash-switch[hidden] { display: none; }
+@media (max-width: 620px) { .dash-actions { width: 100%; } .dash-actions .primary { flex: 1; } }
+@media (max-width: 410px) { select.dash-switch { width: 100%; } }
 
 .dash-range-row { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin: var(--s-5) 0 var(--s-3); }
 .dash-range { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-pill); overflow: hidden; background: var(--surface); }
