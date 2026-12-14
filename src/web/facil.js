@@ -38,6 +38,13 @@ import {
   profileHeroFromDocument,
   productsSyncFingerprint,
   splitContactAddress,
+  parseBusinessHours,
+  emptyBusinessHours,
+  formatBusinessHours,
+  mergeContactAddress,
+  daysInMonth,
+  WEEKDAY_LABELS,
+  MONTHS_SHORT,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseStockAmount,
@@ -474,7 +481,10 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       contact: {
         whatsapp: whatsappFullNumber(state.draft.contact.whatsapp, state.draft.contact.whatsapp_country) || cleanWhatsAppDigits(state.draft.contact.whatsapp),
         email: state.draft.contact.email.trim(),
-        address: [state.draft.contact.address.trim(), state.draft.contact.hours.trim()].filter(Boolean).join(" · ").slice(0, 180),
+        // Dirección y horario viajan juntos en contact.address; el servidor
+        // exige ≤160: la dirección manda y el horario se recorta por cláusulas
+        // completas (nunca a medias, jamás se pierde la dirección).
+        address: mergeContactAddress(state.draft.contact.address.trim(), state.draft.contact.hours.trim()),
       },
       faq: (state.draft.faq || []).filter((f) => f?.q && f?.a).slice(0, 6),
     };
@@ -1646,56 +1656,256 @@ function profileField(label, id, value, { oninput, placeholder = "", maxlength, 
   );
 }
 
-const HOURS_PRESETS = [
-  "Lun a Sáb, 9:00 a 19:00",
-  "Lun a Dom, 9:00 a 20:00",
-  "Lun a Vie, 9:00 a 18:00",
-  "Sáb y Dom, 10:00 a 18:00",
-  "Abierto 24 horas",
+const HOURS_STATUS_OPTIONS = [
+  { id: "hours", label: "Abierto" },
+  { id: "closed", label: "Cerrado" },
+  { id: "24h", label: "24 horas" },
 ];
 
-/** Horario con sugerencias de un toque; el texto siempre queda editable. */
-function hoursField(contact, { inputId, onChange }) {
-  const syncChips = (fieldEl) => {
-    fieldEl.querySelectorAll(".hours-chips [data-preset]").forEach((btn) => {
-      const on = contact.hours === btn.dataset.preset;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
-    });
+/** Editor de horario tipo Google My Business: estado por día (abierto,
+ *  cerrado, 24 horas), uno o dos tramos, copiar un día a toda la semana y
+ *  fechas especiales. Todo se serializa al texto canónico que ya publica la
+ *  tienda; el texto heredado que no sigue esa gramática se muestra tal cual
+ *  (legado), sin perder nada. */
+function hoursEditor(contact, { inputId, onChange }) {
+  const legacyText = String(contact.hours || "");
+  const parsed = parseBusinessHours(legacyText);
+  const plan = parsed ?? emptyBusinessHours();
+  const commit = () => {
+    contact.hours = formatBusinessHours(plan);
+    onChange?.();
   };
-  return h("div", { class: "field" },
-    h("label", { for: inputId }, "Horario (opcional)"),
-    h("input", {
-      id: inputId,
-      class: "input",
-      maxlength: 80,
-      placeholder: "Ej. Lun a Sáb, 9:00 a 19:00",
-      value: contact.hours || "",
-      oninput: (e) => {
-        contact.hours = e.target.value;
-        syncChips(e.currentTarget.closest(".field"));
-        onChange?.();
-      },
-    }),
-    h("div", { class: "hours-chips", role: "group", "aria-label": "Horarios sugeridos" },
-      ...HOURS_PRESETS.map((preset) =>
-        h("button", {
+  // Transitorios: día origen de «Aplicar a todos» y la forma de fecha especial.
+  let copyFrom = 0;
+  let spOpen = false;
+  let spDraft = { day: "", month: "", status: "closed", open: "", close: "" };
+  let spError = "";
+  const spReset = () => {
+    spOpen = false;
+    spDraft = { day: "", month: "", status: "closed", open: "", close: "" };
+    spError = "";
+  };
+
+  if (legacyText && !parsed) {
+    // Legado: texto libre que no supimos traducir a días. Se conserva igual.
+    return h("div", { class: "field" },
+      h("label", { for: inputId }, "Horario (opcional)"),
+      h("input", {
+        id: inputId,
+        class: "input",
+        maxlength: 140,
+        placeholder: "Ej. Lun a Sáb, 9:00 a 19:00",
+        value: legacyText,
+        oninput: (e) => { contact.hours = e.target.value; onChange?.(); },
+      }),
+      h("p", { class: "field-hint" }, "Este horario está escrito a mano: lo dejamos igual para no cambiar tu texto."),
+    );
+  }
+
+  const dayStatus = (d) => (d?.status === "24h" ? "24h" : d?.status === "hours" ? "hours" : "closed");
+
+  const dayTimes = (i) => {
+    const d = plan.days[i];
+    const t = (slot, label) => h("input", {
+      class: "input hours-time",
+      type: "time",
+      value: d[slot] || "",
+      "aria-label": `${label} ${WEEKDAY_LABELS[i]}`,
+      onchange: (e) => { d[slot] = e.target.value || ""; commit(); },
+    });
+    const secondTramo = d.open2 || d.close2
+      ? [
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "y"),
+          t("open2", "Segunda apertura"),
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+          t("close2", "Segundo cierre"),
+          h("button", {
+            type: "button",
+            class: "hours-tramo-toggle",
+            "aria-label": `Quitar el segundo tramo del ${WEEKDAY_LABELS[i]}`,
+            onclick: () => { d.open2 = ""; d.close2 = ""; commit(); paint(); },
+          }, "–"),
+        ]
+      : h("button", {
           type: "button",
-          class: "chip" + (contact.hours === preset ? " on" : ""),
-          "data-preset": preset,
-          "aria-pressed": String(contact.hours === preset),
-          onclick: (e) => {
-            contact.hours = preset;
-            const fieldEl = e.currentTarget.closest(".field");
-            const input = fieldEl.querySelector("input");
-            if (input) input.value = preset;
-            syncChips(fieldEl);
-            onChange?.();
-          },
-        }, preset),
+          class: "hours-tramo-toggle",
+          "aria-label": `Agregar un segundo tramo al ${WEEKDAY_LABELS[i]}`,
+          title: "Ej. cierras al mediodía y vuelves a abrir por la tarde",
+          onclick: () => { d.open2 = "16:00"; d.close2 = "20:00"; commit(); paint(); },
+        }, "+");
+    return h("div", { class: "hours-times", hidden: dayStatus(d) !== "hours" },
+      t("open", "Apertura"),
+      h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+      t("close", "Cierre"),
+      secondTramo,
+    );
+  };
+
+  const dayRow = (i) => {
+    const d = plan.days[i];
+    const status = dayStatus(d);
+    return h("div", { class: "hours-day" },
+      h("span", { class: "hours-day-name" }, WEEKDAY_LABELS[i]),
+      h("select", {
+        class: "input select hours-day-status",
+        "aria-label": `Horario del ${WEEKDAY_LABELS[i]}`,
+        onchange: (e) => {
+          const next = e.target.value;
+          if (next === "hours") {
+            d.status = "hours";
+            if (!d.open) d.open = "09:00";
+            if (!d.close) d.close = "19:00";
+          } else {
+            d.status = next;
+            d.open = ""; d.close = ""; d.open2 = ""; d.close2 = "";
+          }
+          commit();
+          paint();
+        },
+      },
+        HOURS_STATUS_OPTIONS.map((o) => h("option", { value: o.id, selected: o.id === status }, o.label)),
       ),
+      dayTimes(i),
+    );
+  };
+
+  const copyRow = () => h("div", { class: "hours-copy" },
+    h("select", {
+      class: "input select hours-copy-day",
+      "aria-label": "Día cuyo horario se copiará",
+      onchange: (e) => { copyFrom = parseInt(e.target.value, 10) || 0; },
+    },
+      WEEKDAY_LABELS.map((label, i) => h("option", { value: String(i), selected: i === copyFrom }, label)),
     ),
+    h("button", {
+      type: "button",
+      class: "btn-secondary hours-copy-btn",
+      onclick: () => {
+        const src = plan.days[copyFrom] || plan.days[0];
+        plan.days = plan.days.map(() => ({ ...src }));
+        commit();
+        paint();
+      },
+    }, "Aplicar a todos los días"),
   );
+
+  const specialLabel = (sp) =>
+    sp.status === "closed" ? "Cerrado" : sp.status === "24h" ? "24 horas" : `${sp.open} a ${sp.close}`;
+
+  const specialItem = (sp, idx) => h("div", { class: "hours-special-item" },
+    h("span", {}, `${sp.day} ${MONTHS_SHORT[sp.month - 1]} · ${specialLabel(sp)}`),
+    h("button", {
+      type: "button",
+      class: "hours-special-remove",
+      "aria-label": `Quitar la fecha especial del ${sp.day} de ${MONTHS_SHORT[sp.month - 1]}`,
+      onclick: () => { plan.special.splice(idx, 1); commit(); paint(); },
+    }, "Quitar"),
+  );
+
+  const saveSpecial = () => {
+    const day = parseInt(spDraft.day, 10);
+    const month = parseInt(spDraft.month, 10);
+    spError = "";
+    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= daysInMonth(month))) {
+      spError = "Elige un día y un mes válidos.";
+      paint();
+      return;
+    }
+    const entry = { month, day, status: spDraft.status === "24h" ? "24h" : spDraft.status === "hours" ? "hours" : "closed" };
+    if (entry.status === "hours") {
+      if (!spDraft.open || !spDraft.close || (spDraft.open >= spDraft.close && spDraft.close !== "24:00")) {
+        spError = "Escribe la apertura y el cierre de ese día.";
+        paint();
+        return;
+      }
+      entry.open = spDraft.open;
+      entry.close = spDraft.close;
+    }
+    const at = plan.special.findIndex((x) => x.month === month && x.day === day);
+    if (at >= 0) plan.special.splice(at, 1);
+    plan.special.push(entry);
+    plan.special.sort((a, b) => a.month - b.month || a.day - b.day);
+    spReset();
+    commit();
+    paint();
+  };
+
+  const spTime = (slot, label) => h("input", {
+    class: "input hours-time",
+    type: "time",
+    value: spDraft[slot] || "",
+    "aria-label": label,
+    onchange: (e) => { spDraft[slot] = e.target.value || ""; },
+  });
+
+  const specialForm = () => spOpen
+    ? h("div", { class: "hours-special-form" },
+        h("input", {
+          class: "input hours-sp-day",
+          type: "number",
+          min: "1",
+          max: "31",
+          inputmode: "numeric",
+          placeholder: "Día",
+          value: spDraft.day,
+          "aria-label": "Día de la fecha especial",
+          oninput: (e) => { spDraft.day = e.target.value; },
+        }),
+        h("select", {
+          class: "input select hours-sp-month",
+          "aria-label": "Mes de la fecha especial",
+          onchange: (e) => { spDraft.month = e.target.value; },
+        },
+          MONTHS_SHORT.map((m, i) => h("option", { value: String(i + 1), selected: spDraft.month === String(i + 1) }, m)),
+        ),
+        h("select", {
+          class: "input select hours-sp-status",
+          "aria-label": "Cómo atiendes ese día",
+          onchange: (e) => { spDraft.status = e.target.value; spError = ""; paint(); },
+        },
+          [
+            { id: "closed", label: "Cerrado" },
+            { id: "hours", label: "Horario especial" },
+            { id: "24h", label: "24 horas" },
+          ].map((o) => h("option", { value: o.id, selected: spDraft.status === o.id }, o.label)),
+        ),
+        spDraft.status === "hours" ? [
+          spTime("open", "Apertura de la fecha especial"),
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+          spTime("close", "Cierre de la fecha especial"),
+        ] : null,
+        h("button", { type: "button", class: "btn-secondary", onclick: saveSpecial }, "Guardar fecha"),
+        h("button", { type: "button", class: "text-action", onclick: () => { spReset(); paint(); } }, "Cancelar"),
+        spError ? h("p", { class: "input-error", role: "alert" }, spError) : null,
+      )
+    : h("button", {
+        type: "button",
+        class: "text-action hours-special-add",
+        onclick: () => { spOpen = true; paint(); },
+      }, "+ Agregar fecha especial (día festivo o cierre)");
+
+  const wrap = h("div", { class: "field hours-field", id: `${inputId}-field` });
+  const paint = () => {
+    wrap.replaceChildren(
+      h("span", { class: "hours-legend", id: `${inputId}-label` }, "Horario (opcional)"),
+      h("div", { class: "hours-days", role: "group", "aria-labelledby": `${inputId}-label` },
+        plan.days.map((_, i) => dayRow(i)),
+      ),
+      copyRow(),
+      h("div", { class: "hours-special" },
+        h("p", { class: "hours-special-title" }, "Fechas especiales (opcional)"),
+        h("div", { class: "hours-special-list" },
+          plan.special.length
+            ? plan.special.map((sp, idx) => specialItem(sp, idx))
+            : h("p", { class: "field-hint" }, "¿Cierras o cambias el horario un día festivo? Añádelo para que tus clientes lo sepan."),
+        ),
+        specialForm(),
+      ),
+      h("p", { class: "field-hint" }, "Un día a la vez, como en Google: se publica exactamente lo que ves aquí."),
+    );
+  };
+  paint();
+  return wrap;
 }
 
 /** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
@@ -1787,10 +1997,8 @@ function renderEditProfile() {
         whatsappField(d.contact, { phoneId: "pf-whatsapp", countryId: "pf-whatsapp-country", onChange: () => scheduleServerSync() }),
         profileField("Correo (opcional)", "pf-email", d.contact.email, { maxlength: 80, inputmode: "email", oninput: bind((v) => { d.contact.email = v; }) }),
       ),
-      h("div", { class: "form-two" },
-        profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
-        hoursField(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
-      ),
+      profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
+      hoursEditor(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
     ),
   );
 }
@@ -2656,14 +2864,12 @@ function renderStep4() {
 
     h("div", { class: "card-box" },
       h("h2", {}, "¿Cómo te contactan tus clientes?"),
-      h("div", { class: "form-two" },
-        whatsappField(d.contact, {
-          phoneId: "f-wa",
-          countryId: "f-wa-country",
-          onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
-        }),
-        hoursField(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
-      ),
+      whatsappField(d.contact, {
+        phoneId: "f-wa",
+        countryId: "f-wa-country",
+        onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
+      }),
+      hoursEditor(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
       h("div", { class: "field" },
         h("label", { for: "f-addr" }, "Dirección, colonia o zona de entrega (opcional)"),
         h("input", {

@@ -13,7 +13,16 @@ import {
   getPresetById,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
+  parseStockAmount,
   parseVariantsLine,
+  parseBusinessHours,
+  emptyBusinessHours,
+  formatBusinessHours,
+  mergeContactAddress,
+  daysInMonth,
+  MONTHS_SHORT,
+  WEEKDAY_LABELS,
+  splitContactAddress,
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
@@ -306,6 +315,70 @@ describe("Modo Fácil pure logic", () => {
     // Sin sujeto (o medidas inválidas): encuadre por omisión, nunca tira.
     expect(suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 800, imgH: 600, bounds: null })).toEqual({ zoom: 1, tx: 0, ty: 0, fitsFully: true, capped: false, snapped: true });
     expect(suggestProfileCrop({ frameW: 0, frameH: 0, imgW: 0, imgH: 0, bounds: { x: 1, y: 1, w: 10, h: 10 } }).zoom).toBe(1);
+  });
+});
+
+describe("Horario por días (tipo Google My Business)", () => {
+  test("parseBusinessHours traduce el texto común a un plan por días", () => {
+    const lunSab = parseBusinessHours("Lun a Sáb, 9:00 a 19:00")!;
+    expect(lunSab).not.toBeNull();
+    expect(lunSab.days.filter((d) => d.status === "hours")).toHaveLength(6);
+    expect(lunSab.days[0]).toMatchObject({ status: "hours", open: "09:00", close: "19:00" });
+    expect(lunSab.days[6]!.status).toBe("closed");
+    expect(lunSab.special).toEqual([]);
+
+    const always = parseBusinessHours("Abierto 24 horas")!;
+    expect(always.days.every((d) => d.status === "24h")).toBe(true);
+
+    // Dos tramos el mismo día (comida) y coloquial sin ceros «9 a 19».
+    const split = parseBusinessHours("Lun 9:00 a 14:00 y 16:00 a 20:00")!;
+    expect(split.days[0]).toMatchObject({ status: "hours", open: "09:00", close: "14:00", open2: "16:00", close2: "20:00" });
+    expect(split.days[1]!.status).toBe("closed");
+    expect(parseBusinessHours("Lun a Sáb 9 a 19")!.days[0]!.open).toBe("09:00");
+    expect(parseBusinessHours("Lun a Sáb 9 am a 7 pm")!.days[0]!.close).toBe("19:00");
+
+    // Texto libre que no sigue la gramática: null => la UI lo muestra legado, igual.
+    expect(parseBusinessHours("Solo con cita previa")).toBeNull();
+    expect(parseBusinessHours("")).toBeNull();
+    // Fecha especial con dos tramos: no se recorta a lo bruto => mejor legado.
+    expect(parseBusinessHours("Lun a Dom 9:00 a 19:00; 25 dic 9:00 a 13:00 y 16:00 a 20:00")).toBeNull();
+  });
+
+  test("fechas especiales se capturan y el texto canónico hace ida y vuelta", () => {
+    const plan = parseBusinessHours("Lun a Dom 9:00 a 19:00; 25 dic cerrado, 1 may 8:00 a 14:00")!;
+    expect(plan.special).toEqual([
+      { month: 5, day: 1, status: "hours", open: "08:00", close: "14:00" },
+      { month: 12, day: 25, status: "closed" },
+    ]);
+    const canonical = formatBusinessHours(plan);
+    expect(canonical).toBe("Lun a Dom 9:00 a 19:00; 1 may 8:00 a 14:00, 25 dic cerrado");
+    expect(parseBusinessHours(canonical)).toEqual(plan);
+    expect(formatBusinessHours(emptyBusinessHours())).toBe("Lun a Dom 9:00 a 19:00");
+    expect(formatBusinessHours({ days: [{ status: "closed" }, null, {}, { status: "closed" }, { status: "closed" }, { status: "closed" }, { status: "closed" }], special: [] })).toBe("Cerrado");
+    expect(daysInMonth(2)).toBe(29);
+    expect(daysInMonth(13)).toBe(0);
+    expect(daysInMonth("4")).toBe(30);
+  });
+
+  test("mergeContactAddress respeta el tope real del servidor (160) sin cortar cláusulas a medias", () => {
+    expect(mergeContactAddress("Calle 10", "Lun a Sáb 9:00 a 19:00")).toBe("Calle 10 · Lun a Sáb 9:00 a 19:00");
+    // La dirección manda: si no cabe ni una cláusula completa de horario, se omite el horario.
+    expect(mergeContactAddress("A".repeat(155), "Lun a Sáb 9:00 a 19:00")).toBe("A".repeat(155));
+    // Si no cabe todo, se recorta a la última cláusula completa (nunca a medias).
+    const trimmed = mergeContactAddress("B".repeat(118), "Lun a Sáb 9:00 a 19:00, Dom 10:00 a 12:00");
+    expect(trimmed).toBe("B".repeat(118) + " · Lun a Sáb 9:00 a 19:00");
+    expect(trimmed.length).toBeLessThanOrEqual(160);
+    // Horario sin dirección y vacío: casos de la tienda mínima.
+    expect(mergeContactAddress("", "Cerrado")).toBe("Cerrado");
+    expect(mergeContactAddress("", "")).toBe("");
+  });
+
+  test("splitContactAddress reconoce un horario guardado sin dirección y no secuestra direcciones", () => {
+    expect(splitContactAddress("Lun a Sáb, 9:00 a 19:00")).toEqual({ address: "", hours: "Lun a Sáb, 9:00 a 19:00" });
+    expect(splitContactAddress("Abierto 24 horas")).toEqual({ address: "", hours: "Abierto 24 horas" });
+    expect(splitContactAddress("Calle 5 · Col. Centro")).toEqual({ address: "Calle 5 · Col. Centro", hours: "" });
+    expect(splitContactAddress("Av. 9 a 15, Col. Centro")).toEqual({ address: "Av. 9 a 15, Col. Centro", hours: "" });
+    expect(splitContactAddress("Av. Juárez 12 · Lun a Sáb, 9 am a 7 pm")).toEqual({ address: "Av. Juárez 12", hours: "Lun a Sáb, 9 am a 7 pm" });
   });
 });
 

@@ -316,21 +316,80 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 }
 .field-hint { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
 
-/* Horario: sugerencias de un toque */
-.hours-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.hours-chips .chip {
-  font-size: 13px;
-  color: var(--ink-2);
-  padding: 7px 12px;
-  min-height: 34px;
+/* Horario: editor por días, tipo Google My Business */
+.hours-field { gap: 10px; }
+.hours-legend { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.hours-days { display: flex; flex-direction: column; gap: 8px; }
+.hours-day {
+  display: grid;
+  grid-template-columns: 44px minmax(96px, 128px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.hours-day-name { font-size: 14px; font-weight: 600; color: var(--ink-2); text-align: left; }
+.hours-day-status { min-height: 44px; padding: 8px 10px; }
+.hours-times { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.hours-times .hours-time { min-height: 44px; min-width: 0; width: 118px; padding: 8px 10px; }
+.hours-sep { font-size: 13px; color: var(--mute); flex: none; }
+.hours-tramo-toggle {
+  flex: none;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   border: 1.5px solid var(--fc-line-field);
   background: var(--surface);
+  color: var(--ink-2);
+  font-size: 18px;
+  line-height: 1;
   cursor: pointer;
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-.hours-chips .chip:hover { border-color: var(--ink-2); }
-.hours-chips .chip.on { border-color: var(--acc); color: var(--acc); background: var(--tint-mint); font-weight: 600; }
+.hours-tramo-toggle:hover { border-color: var(--acc); color: var(--acc); }
+.hours-copy { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.hours-copy .hours-copy-day { flex: 0 1 110px; min-height: 44px; }
+.hours-copy .hours-copy-btn { flex: 1 1 auto; white-space: nowrap; }
+.hours-special {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1.5px dashed var(--fc-line-field);
+  border-radius: var(--r-md);
+}
+.hours-special-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.hours-special-list { display: flex; flex-direction: column; gap: 6px; }
+.hours-special-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.hours-special-remove {
+  border: none;
+  background: none;
+  color: var(--danger);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.hours-special-remove:hover { text-decoration: underline; }
+.hours-special-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hours-special-form .hours-sp-day { width: 76px; flex: none; min-height: 44px; }
+.hours-special-form .hours-sp-month { width: 92px; flex: none; min-height: 44px; }
+.hours-special-form .hours-sp-status { width: 132px; flex: none; min-height: 44px; }
+.hours-special-form .hours-time { min-height: 44px; width: 112px; }
+.hours-special-form .btn-secondary { flex: none; }
+.hours-special-form .text-action { flex: none; }
+@media (max-width: 560px) {
+  .hours-day { grid-template-columns: 40px minmax(92px, 1fr); }
+  .hours-times { grid-column: 1 / -1; }
+  .hours-day { row-gap: 6px; }
+  .hours-copy { flex-wrap: wrap; }
+  .hours-copy .hours-copy-day { flex: 1 1 100%; }
+}
 
 .input-with-mic { display: flex;
   gap: 8px;

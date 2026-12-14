@@ -527,13 +527,341 @@ const HOURS_LIKE_RE = /(\d{1,2}\s*[:.]\s*\d{2}|\d{1,2}\s*(a\.?\s*m\.?|p\.?\s*m\.
 export function splitContactAddress(merged) {
   const raw = String(merged || "");
   const sep = raw.indexOf(" · ");
-  if (sep < 0) return { address: raw, hours: "" };
+  if (sep < 0) {
+    // Sin « · » puede ser (a) solo dirección, o (b) un horario que se guardó
+    // sin dirección. La gramática estricta del horario (parseBusinessHours)
+    // decide, para no secuestrar direcciones con «Calle Domingo» o similares.
+    if (parseBusinessHours(raw)) return { address: "", hours: raw.trim() };
+    return { address: raw, hours: "" };
+  }
   const head = raw.slice(0, sep).trim();
   const tail = raw.slice(sep + 3).trim();
-  if (tail && HOURS_LIKE_RE.test(tail) && !HOURS_LIKE_RE.test(head)) {
+  // El segundo trozo es horario si parece horario (RE difusa) o si cumple la
+  // gramática estricta («Cerrado», «24 horas»). El primero no debe serlo.
+  if (tail && !HOURS_LIKE_RE.test(head) && (HOURS_LIKE_RE.test(tail) || parseBusinessHours(tail))) {
     return { address: head, hours: tail };
   }
   return { address: raw, hours: "" };
+}
+
+/* ---------- Horario del negocio (editor por días, tipo Google My Business) ---------- */
+
+export const WEEKDAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+export const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const DAY_TO_IDX = {
+  lun: 0, lunes: 0, mar: 1, martes: 1, mie: 2, miercoles: 2, jue: 3, jueves: 3,
+  vie: 4, viernes: 4, sab: 5, sabado: 5, sabados: 5, dom: 6, domingo: 6, domingos: 6,
+};
+const MONTH_TO_IDX = {
+  ene: 1, enero: 1, feb: 2, febrero: 2, mar: 3, marzo: 3, abr: 4, abril: 4, may: 5, mayo: 5,
+  jun: 6, junio: 6, jul: 7, julio: 7, ago: 8, agosto: 8, sep: 9, sept: 9, septiembre: 9,
+  oct: 10, octubre: 10, nov: 11, noviembre: 11, dic: 12, diciembre: 12,
+};
+
+const deaccent = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const segmentOk = (a, b) => Boolean(a && b) && (a < b || b === "24:00");
+
+const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(a\\.?m\\.?|p\\.?m\\.?)?";
+const BETWEEN = "\\s*(?:a|a\\s+las|-)\\s*";
+const RANGE2_RE = new RegExp(`^${CLOCK}${BETWEEN}${CLOCK}\\s+y\\s+${CLOCK}${BETWEEN}${CLOCK}$`, "i");
+const RANGE1_RE = new RegExp(`^${CLOCK}${BETWEEN}${CLOCK}$`, "i");
+
+function clockFrom(hRaw, mRaw, apRaw) {
+  let h = parseInt(hRaw, 10);
+  const min = mRaw ? parseInt(mRaw, 10) : 0;
+  if (!Number.isFinite(h) || h < 0 || h > 24 || min < 0 || min > 59) return null;
+  if (h === 24 && min !== 0) return null;
+  const ap = apRaw ? apRaw.replace(/\./g, "").trim().toLowerCase() : "";
+  if (ap === "am") { if (h < 1 || h > 12) return null; if (h === 12) h = 0; }
+  else if (ap === "pm") { if (h < 1 || h > 12) return null; if (h < 12) h += 12; }
+  return String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0");
+}
+
+/** «9:00 a 19:00», «7-19», «9 am a 7 pm», «9:00 a 14:00 y 16:00 a 20:00» → plan | null */
+function parseTimeAction(raw) {
+  const s = String(raw).trim().replace(/\s+(hrs?|horas)$/i, "").trim();
+  let m = RANGE2_RE.exec(s);
+  if (m) {
+    const open = clockFrom(m[1], m[2], m[3]);
+    const close = clockFrom(m[4], m[5], m[6]);
+    const open2 = clockFrom(m[7], m[8], m[9]);
+    const close2 = clockFrom(m[10], m[11], m[12]);
+    if (!segmentOk(open, close) || !segmentOk(open2, close2) || close > open2) return null;
+    return { status: "hours", open, close, open2, close2 };
+  }
+  m = RANGE1_RE.exec(s);
+  if (!m) return null;
+  const open = clockFrom(m[1], m[2], m[3]);
+  let close = clockFrom(m[4], m[5], m[6]);
+  if (!open || !close) return null;
+  if (!m[3] && !m[6] && close <= open && close !== "24:00") {
+    // Coloquial «9 a 7»: sin am/pm, un cierre que queda atrás es de la tarde.
+    let ch = parseInt(close.slice(0, 2), 10);
+    if (ch > 12) return null; // «18 a 10» nocturno: no se adivina cruce de medianoche
+    close = String(ch === 12 ? 24 : ch + 12).padStart(2, "0") + close.slice(2);
+  }
+  return segmentOk(open, close) ? { status: "hours", open, close } : null;
+}
+
+/** «Lun», «Sáb y Dom», «Lun a Dom», «lun-dom», «domingo» → índices 0..6 (lun=0) | null */
+function parseDayList(raw) {
+  let s = deaccent(raw).trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  let m = /^(.+?)\s*-\s*(.+)$/.exec(s);
+  if (m) s = `${m[1]} a ${m[2]}`;
+  m = /^(.+?)\s+(a|y)\s+(.+)$/.exec(s);
+  if (m) {
+    const a = DAY_TO_IDX[m[1].trim()];
+    const b = DAY_TO_IDX[m[3].trim()];
+    if (a === undefined || b === undefined) return null;
+    if (m[2] === "y") return [a, b];
+    if (b < a) return null; // rangos invertidos (cruce de semana) no se adivinan
+    const out = [];
+    for (let i = a; i <= b; i++) out.push(i);
+    return out;
+  }
+  const single = DAY_TO_IDX[s];
+  return single === undefined ? null : [single];
+}
+
+function parseActionOnly(raw) {
+  const s = deaccent(raw).trim();
+  if (!s) return null;
+  if (/^cerrad[oa]s?$/.test(s)) return { status: "closed" };
+  if (/^(abierto\s+)?24\s*(hrs?|horas)?$/.test(s)) return { status: "24h" };
+  return parseTimeAction(s);
+}
+
+function daysFromPrefix(prefix) {
+  const trimmed = prefix.trim();
+  if (!trimmed) return ALL_DAYS;
+  return parseDayList(trimmed);
+}
+
+/** Una cláusula: «[días ]acción», «9:00 a 19:00», «25 dic cerrado»… */
+function parseHoursClause(raw) {
+  const s = deaccent(raw).trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  // Fecha especial: «25 dic cerrado» / «1 may 9:00 a 14:00». Si el mes no cuadra
+  // («9 am a 7 pm», «24 hrs»), sigue como cláusula de días/horas.
+  const md = /^(\d{1,2})\s+([a-z]+)\s*,?\s*(.*)$/.exec(s);
+  if (md && MONTH_TO_IDX[md[2]] !== undefined) {
+    const month = MONTH_TO_IDX[md[2]];
+    const day = parseInt(md[1], 10);
+    if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return null;
+    const action = parseActionOnly(md[3]);
+    return action ? { special: { month, day }, action } : null;
+  }
+  // Acción con horas: los días son el prefijo hasta el primer dígito.
+  const di = s.search(/\d/);
+  if (di >= 0) {
+    const action = parseActionOnly(s.slice(di));
+    if (!action) return null;
+    const prefix = s.slice(0, di).replace(/[\s,]+$/, "")
+      .replace(/^(?:abierto|abiertos)\b\s*/i, "")
+      .replace(/^de\b\s*/i, "")
+      .trim();
+    const days = daysFromPrefix(prefix);
+    return days ? { days, action } : null;
+  }
+  // Sin dígitos: «[días ]cerrado» / «[abierto ]24 horas»
+  let m = /^(.*?)[\s,]*(cerrad[oa]s?)$/.exec(s);
+  if (m) {
+    const days = daysFromPrefix(m[1]);
+    return days ? { days, action: { status: "closed" } } : null;
+  }
+  m = /^(.*?)[\s,]*((?:abierto\s+)?24\s*(?:hrs?|horas))$/.exec(s);
+  if (m) {
+    const days = daysFromPrefix(m[1]);
+    return days ? { days, action: { status: "24h" } } : null;
+  }
+  return null;
+}
+
+/**
+ * Texto de horario → plan estructurado del editor. Devuelve null con texto que
+ * no sigue la gramática (legado libre): el editor lo muestra tal cual, sin
+ * perder nada. Los días que el texto no menciona quedan cerrados.
+ */
+export function parseBusinessHours(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return null;
+  const days = [null, null, null, null, null, null, null];
+  const special = [];
+  const clauses = [];
+  for (const seg of raw.split(/\s*;\s*/)) {
+    const frags = seg.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+    for (let i = 0; i < frags.length; i++) {
+      const alone = parseHoursClause(frags[i]);
+      if (!alone) {
+        // Legado «Lun a Sáb, 9:00 a 19:00»: la coma partió la cláusula y solo
+        // junta si ambas mitades no tienen sentido por separado.
+        const daysOnly = parseDayList(frags[i]);
+        const joined = daysOnly && i + 1 < frags.length ? parseHoursClause(`${frags[i]} ${frags[i + 1]}`) : null;
+        if (!joined) return null;
+        clauses.push(joined);
+        i++;
+        continue;
+      }
+      clauses.push(alone);
+    }
+  }
+  if (!clauses.length) return null;
+  for (const c of clauses) {
+    if (c.special) {
+      if (c.action.status === "hours") {
+        if (c.action.open2 || !segmentOk(c.action.open, c.action.close)) return null;
+        // Fecha con dos tramos: se conserva como texto legado, no se recorta.
+      }
+      const sp = { month: c.special.month, day: c.special.day, status: c.action.status };
+      if (c.action.status === "hours") { sp.open = c.action.open; sp.close = c.action.close; }
+      const at = special.findIndex((x) => x.month === sp.month && x.day === sp.day);
+      if (at >= 0) special.splice(at, 1);
+      special.push(sp);
+    } else {
+      const entry = c.action.status === "hours"
+        ? { status: "hours", open: c.action.open, close: c.action.close, open2: c.action.open2 || "", close2: c.action.close2 || "" }
+        : { status: c.action.status, open: "", close: "", open2: "", close2: "" };
+      if (!c.days.every((idx) => idx >= 0 && idx <= 6)) return null;
+      for (const idx of c.days) days[idx] = { ...entry };
+    }
+  }
+  special.sort((a, b) => a.month - b.month || a.day - b.day);
+  return {
+    days: days.map((d) => d || { status: "closed", open: "", close: "", open2: "", close2: "" }),
+    special,
+  };
+}
+
+/** Plan por omisión del editor: todos los días de 9:00 a 19:00. */
+export function emptyBusinessHours() {
+  return {
+    days: Array.from({ length: 7 }, () => ({ status: "hours", open: "09:00", close: "19:00", open2: "", close2: "" })),
+    special: [],
+  };
+}
+
+function normalizeDayEntry(d) {
+  const ok = (t) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || "")) || String(t) === "24:00") ? String(t) : "";
+  const status = d?.status === "closed" || d?.status === "24h" ? d.status : "hours";
+  const entry = { status, open: ok(d?.open), close: ok(d?.close), open2: ok(d?.open2), close2: ok(d?.close2) };
+  if (status === "hours" && !segmentOk(entry.open, entry.close)) {
+    return { status: "closed", open: "", close: "", open2: "", close2: "" };
+  }
+  if (status === "hours" && entry.open2 && (!segmentOk(entry.open2, entry.close2) || entry.close > entry.open2)) {
+    entry.open2 = "";
+    entry.close2 = "";
+  }
+  return entry;
+}
+
+function clockLabel(t) {
+  const [h, m] = String(t).split(":");
+  return `${parseInt(h, 10)}:${m}`;
+}
+const segmentLabel = (a, b) => `${clockLabel(a)} a ${clockLabel(b)}`;
+const dayKey = (d) => `${d.status}|${d.open}|${d.close}|${d.open2}|${d.close2}`;
+
+function dayActionLabel(d) {
+  if (d.status === "closed") return "cerrado";
+  if (d.status === "24h") return "24 horas";
+  return d.open2 ? `${segmentLabel(d.open, d.close)} y ${segmentLabel(d.open2, d.close2)}` : segmentLabel(d.open, d.close);
+}
+
+function normalizeSpecialList(list) {
+  if (!Array.isArray(list)) return [];
+  const byDate = new Map();
+  for (const sp of list) {
+    const month = parseInt(sp?.month, 10);
+    const day = parseInt(sp?.day, 10);
+    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= DAYS_IN_MONTH[month - 1])) continue;
+    if (sp.status === "closed" || sp.status === "24h") {
+      byDate.set(`${month}-${day}`, { month, day, status: sp.status });
+    } else if (sp.status === "hours" && segmentOk(sp.open, sp.close)) {
+      byDate.set(`${month}-${day}`, { month, day, status: "hours", open: sp.open, close: sp.close });
+    }
+  }
+  return [...byDate.values()].sort((a, b) => a.month - b.month || a.day - b.day);
+}
+
+function specialClauseLabel(sp) {
+  const date = `${sp.day} ${MONTHS_SHORT[sp.month - 1]}`;
+  if (sp.status === "closed") return `${date} cerrado`;
+  if (sp.status === "24h") return `${date} 24 horas`;
+  return `${date} ${segmentLabel(sp.open, sp.close)}`;
+}
+
+/** Días válidos del mes (1-12); 0 si el mes no existe. */
+export function daysInMonth(month) {
+  const m = parseInt(month, 10);
+  return m >= 1 && m <= 12 ? DAYS_IN_MONTH[m - 1] : 0;
+}
+
+/** Serializa el plan del editor al texto canónico que se guarda y publica. */
+export function formatBusinessHours(schedule) {
+  const daysIn = Array.isArray(schedule?.days) ? schedule.days : null;
+  if (!daysIn) return "";
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(normalizeDayEntry(daysIn[i]));
+  const special = normalizeSpecialList(schedule?.special);
+  const closedAll = days.every((d) => d.status === "closed");
+  if (closedAll && !special.length) return "Cerrado";
+  const parts = [];
+  let i = 0;
+  while (i < 7) {
+    const start = i;
+    while (i + 1 < 7 && dayKey(days[i + 1]) === dayKey(days[i])) i++;
+    const end = i;
+    const len = end - start + 1;
+    const label = len === 1
+      ? WEEKDAY_LABELS[start]
+      : len === 2
+        ? `${WEEKDAY_LABELS[start]} y ${WEEKDAY_LABELS[end]}`
+        : `${WEEKDAY_LABELS[start]} a ${WEEKDAY_LABELS[end]}`;
+    parts.push(`${label} ${dayActionLabel(days[start])}`);
+    i++;
+  }
+  let out = closedAll ? "Cerrado" : parts.join(", ");
+  if (special.length) out += (out ? "; " : "") + special.map(specialClauseLabel).join(", ");
+  return out;
+}
+
+function trimHoursToClause(hours, budget) {
+  if (hours.length <= budget) return hours;
+  let best = "";
+  const re = /[,;]/g;
+  let m;
+  while ((m = re.exec(hours))) {
+    const cand = hours.slice(0, m.index).trim();
+    if (cand && cand.length <= budget) best = cand;
+    if (cand.length > budget) break;
+  }
+  return best;
+}
+
+/**
+ * Fusión «dirección · horario» respetando el contrato del servidor (160
+ * caracteres en contact.address). Si no cabe todo, la dirección tiene prioridad
+ * y el horario se recorta a su última cláusula completa; si no cabe ninguna,
+ * el horario se omite (nunca se recorta a medias una cláusula).
+ */
+export function mergeContactAddress(address, hours, limit = 160) {
+  const a = String(address ?? "").trim();
+  const hs = String(hours ?? "").trim();
+  const cap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 160;
+  if (!a && !hs) return "";
+  const sep = " · ";
+  if (!hs) return a.slice(0, cap);
+  if (!a) return hs.length <= cap ? hs : trimHoursToClause(hs, cap) || hs.slice(0, cap);
+  if (a.length + sep.length + hs.length <= cap) return a + sep + hs;
+  const bar = cap - a.length - sep.length;
+  if (bar < 8) return a.slice(0, cap);
+  const trimmed = trimHoursToClause(hs, bar);
+  return trimmed ? a + sep + trimmed : a.slice(0, cap);
 }
 
 const HERO_DEFAULT_EYEBROW = "Pedidos en línea · Pago directo con CoDi";
