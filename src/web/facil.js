@@ -2452,7 +2452,7 @@ function renderChrome() {
   if (publishEdits) {
     publishEdits.hidden = !state.editMode;
     publishEdits.disabled = state.publishing;
-    publishEdits.textContent = state.publishing ? "Publicando…" : "Publicar cambios";
+    publishEdits.textContent = state.publishing ? "Guardando…" : "Guardar cambios";
   }
 
   if (state.editMode) {
