@@ -15,6 +15,11 @@
   --acc-soft: color-mix(in srgb, var(--acc) 11%, transparent);
   --tint-mint: #d3f5e3;
   --terra: #a64b2a; --warn: #8f4700; --danger: #b42318; --ok: #1d6f46;
+  /* Fondos suaves derivados (badges/avisos del bloque «Cargar varios»): con
+     color-mix sobre el token base se adaptan solos al tema oscuro. */
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --font-mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", monospace;
@@ -810,6 +815,7 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
   z-index: 60;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.error { background: var(--danger); color: #fff; }
 
 /* ---------- Guía paso a paso ---------- */
 .guide-overlay {
@@ -1124,6 +1130,90 @@ body.edit-mode .progress-track { display: none; }
 }
 .photo-info-card ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .photo-info-card h2 { font-size: 15px; margin: 0; }
+
+/* ===========================================================================
+   Carga masiva («Cargar varios», catalog_import.js) en Productos
+   catalog_import.css trae el layout (.cargar*) pero asume las utilidades de
+   app.css; aquí se definen scoped al bloque: botones, avisos y texts.
+   =========================================================================== */
+.cargar .primary, .cargar .ghost {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--r-md);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.cargar .primary {
+  background: var(--acc);
+  color: var(--acc-fg);
+  border: 1px solid var(--acc);
+}
+.cargar .primary:hover:not(:disabled) { background: var(--acc-strong); border-color: var(--acc-strong); }
+.cargar .primary:active:not(:disabled) { transform: translateY(1px); }
+.cargar .primary.compact { padding: 0 14px; min-height: 36px; font-size: 13px; }
+.cargar .ghost {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--line-strong);
+}
+.cargar .ghost:hover:not(:disabled) { background: var(--sunken); border-color: var(--ink-2); }
+.cargar .primary:disabled, .cargar .ghost:disabled { opacity: .55; cursor: not-allowed; }
+.cargar button[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.cargar .row { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.cargar .meta { display: block; margin: 0; font-size: var(--t-sm); color: var(--mute); }
+.cargar .eyebrow { display: block; font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.cargar .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.cargar .notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.cargar .notice.stale { background: var(--warn-soft); }
+.cargar .notice.ok { background: var(--ok-soft); }
+.cargar .money { font-variant-numeric: tabular-nums; font-weight: 600; }
+.cargar summary { cursor: pointer; }
+.cargar textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  resize: vertical;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+.cargar textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* Diálogo de confirmación del import (<dialog> nativo). */
+.facil-confirm {
+  border: 0;
+  border-radius: var(--r-lg);
+  padding: 18px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+  max-width: min(440px, 92vw);
+}
+.facil-confirm::backdrop { background: rgb(0 0 0 / .5); }
+.facil-confirm h2 { margin: 0 0 8px; font-size: 16px; }
+.facil-confirm p { margin: 0 0 14px; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.facil-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* Encuadre: lo que se ve dentro del marco es exactamente el recorte guardado */
 .crop-stage {

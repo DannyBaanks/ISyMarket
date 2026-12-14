@@ -3,6 +3,9 @@ import { COVER_ART, paperPrint } from "./escaparate.js";
 // (la red la dispara el clic del comerciante; el canvas nunca llama a IA).
 import { assistProductPhoto, applyAssistMaskToCanvas, previewDataUrl } from "./product_photo_assist.js";
 import { enhanceProductPhotoCanvas } from "./product_photo_enhance.js";
+// Carga masiva del catálogo: el mismo bloque de la portada (catalog_import.js),
+// sin modificaciones; todo lo que cambia de página en página llega en deps.
+import { catalogImportBlock } from "./catalog_import.js";
 import {
   BUSINESS_PRESETS,
   BUTTON_SIZE_OPTIONS,
@@ -101,6 +104,7 @@ const state = {
   editSection: "perfil",
   photoGuideOpen: false,
   photoInfoRole: null, // ⓘ activo por foto: "logo" | "cover" | null
+  productsHelpOpen: false, // tarjeta «Consejos de CoDIA» en Productos
   profileCrop: null, // encuadre activo: { role, src, w, h, zoom, tx, ty, saving }
   productsFingerprint: null, // huella del catálogo: Perfil solo se guarda si NO cambió
   newOfferKind: "product",
@@ -138,13 +142,16 @@ const state = {
 let toastTimer = null;
 let previewTimer = null;
 let syncQueue = Promise.resolve();
-function toast(msg) {
+function toast(msg, kind = "") {
   const el = $("#toast");
   if (!el) return;
   el.textContent = msg;
   el.classList.add("show");
+  // «error» (bloque «Cargar varios», entre otros): aviso que no se va en un parpadeo.
+  el.classList.toggle("error", kind === "error");
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+  toastTimer = setTimeout(() => el.classList.remove("show"), kind === "error" ? 6000 : 3000);
 }
 
 function loadLocalState() {
@@ -251,6 +258,93 @@ async function api(method, path, body, tokenOverride) {
     throw err;
   }
   return j;
+}
+
+/* ---------- «Cargar varios» (carga masiva del catálogo, nodo 34) -----------
+ * Se reutiliza el bloque de la portada (catalog_import.js) tal cual: mismos
+ * endpoints (/catalog/import/preview y /commit), previsualización honesta e
+ * idempotencia. La adaptación al editor vive en las deps:
+ *  · api: ESTA envoltura deja plana la cola de autoguardado antes de tocar el
+ *    catálogo — un sync tardío (debounce de 550 ms) no puede pisar la
+ *    importación con el borrador viejo. Si el flush falla, se aborta (throw):
+ *    no se importa nada sin saber qué hay en el servidor.
+ *  · reload: rehidrata desde el servidor (hydrateExistingSite) y re-renderiza;
+ *    el nodo del bloque se conserva (cache) para no perder el pegado/estado.
+ *  · dirtyCount: si hay una ficha abierta o una eliminación por confirmar,
+ *    el commit avisa «guarda o descarta primero» en lugar de pisar nada.
+ * -------------------------------------------------------------------------- */
+const importKeep = (k) => k !== null && k !== undefined && k !== false && k !== "";
+const fillImportEl = (el, ...kids) => {
+  el.replaceChildren(...kids.flat().filter(importKeep).map((k) => (k instanceof Node ? k : document.createTextNode(String(k)))));
+};
+const runImportHandler = (fn) => async (e) => {
+  e?.preventDefault?.();
+  const btn = e?.currentTarget instanceof HTMLButtonElement ? e.currentTarget : null;
+  if (btn?.getAttribute("aria-busy") === "true") return;
+  btn?.setAttribute("aria-busy", "true");
+  try { await fn(e); } catch (err) { toast(err?.message || "Algo salió mal. Inténtalo de nuevo.", "error"); } finally { btn?.removeAttribute("aria-busy"); }
+};
+
+/** Confirmación modal del import: <dialog> nativo, foco en Cancelar. */
+function importConfirmDialog({ title, body, confirm: confirmLabel, danger = false }) {
+  return new Promise((resolve) => {
+    const cancel = h("button", { type: "button", class: "btn-secondary btn-sm" }, "Cancelar");
+    const ok = h("button", { type: "button", class: danger ? "btn-danger btn-sm" : "btn-primary btn-sm" }, confirmLabel);
+    const dlg = h("dialog", { class: "facil-confirm", "aria-labelledby": "facil-confirm-title" },
+      h("h2", { id: "facil-confirm-title" }, title),
+      h("p", {}, body),
+      h("div", { class: "facil-confirm-actions" }, cancel, ok));
+    const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    cancel.addEventListener("click", () => done(false));
+    ok.addEventListener("click", () => done(true));
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); done(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+    cancel.focus();
+  });
+}
+
+/** API del bloque con flush previo del autoguardado (ver comentario de sección). */
+async function importApi(method, path, body) {
+  await syncToServer({ createIfMissing: Boolean(state.account?.token || state.config.dev_signup) });
+  return api(method, path, body);
+}
+
+let catalogImportWidget = null; // { siteId, el }: el bloque se crea UNA vez por sitio
+function getCatalogImportWidget() {
+  const siteId = state.siteId;
+  if (!siteId || !state.account?.token) return null;
+  if (catalogImportWidget && catalogImportWidget.siteId !== siteId) catalogImportWidget = null;
+  if (!catalogImportWidget) {
+    catalogImportWidget = {
+      siteId,
+      el: catalogImportBlock({
+        siteId,
+        // Se evalúa en CADA preview/commit: siempre ve el catálogo vigente.
+        existingSkus: () => new Set((state.draft.products || []).map((p) => String(p?.sku ?? "").trim().toUpperCase()).filter(Boolean)),
+        dirtyCount: () => (state.editingProductIdx !== null || state.pendingDeleteIdx !== null ? 1 : 0),
+        reload: async () => {
+          // Tras importar: se trae LO QUE QUEDÓ en el servidor; se descarta
+          // cualquier ficha a medio editar para no revivir datos viejos.
+          state.editingProductIdx = null;
+          state.productDraft = null;
+          state.productError = "";
+          state.pendingDeleteIdx = null;
+          await hydrateExistingSite(state.siteId);
+          renderAll();
+        },
+        api: importApi,
+        h,
+        fill: fillImportEl,
+        icon: () => null, // facil.css no pinta .i-*: el bloque queda limpio sin iconos
+        toast,
+        run: runImportHandler,
+        confirmDialog: importConfirmDialog,
+        fmtMoney: (cents) => formatMxn(cents),
+      }),
+    };
+  }
+  return catalogImportWidget.el;
 }
 
 async function ensureServerAccount() {
@@ -2253,13 +2347,37 @@ function renderStep3() {
   );
 }
 
+/** Consejos prácticos de CoDIA para llenar fichas que venden (tarjeta plegable). */
+function renderProductsHelpCard(showImport) {
+  if (!state.productsHelpOpen) return null;
+  return h("section", { class: "photo-info-card products-help-card", id: "products-help-card", role: "region", "aria-labelledby": "products-help-title" },
+    h("div", { class: "photo-guide-head" },
+      h("h2", { id: "products-help-title" }, "Consejos de CoDIA para tus fichas"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.productsHelpOpen = false; renderStep(); } }, "Cerrar"),
+    ),
+    h("ul", {},
+      h("li", {}, h("b", {}, "Nombre claro"), ": lo que el cliente busca, sin claves raras («Concha de coco», no «CONX»)."),
+      h("li", {}, h("b", {}, "Precio completo"), ": con centavos (16.00, no 16.5). Se guarda en pesos mexicanos."),
+      h("li", {}, h("b", {}, "Foto"), ": cada ficha con foto vende más; súbela o usa «Foto con IA» en el editor de la ficha."),
+      h("li", {}, h("b", {}, "Descripción corta"), ": qué es y por qué conviene; el beneficio se lee primero."),
+      h("li", {}, h("b", {}, "Stock"), ": solo en productos físicos; los servicios van sin límite."),
+      showImport
+        ? h("li", {}, h("b", {}, "¿Muchos productos?"), " Usa «Cargar varios»: descarga la plantilla, llénala en Excel y súbela. Nada se guarda hasta confirmar.")
+        : h("li", {}, h("b", {}, "Poco a poco"), ": agrega primero tus 3–5 fichas estrella; el resto puede esperar."),
+    ),
+  );
+}
+
 function renderEditProducts() {
   const products = state.draft.products || [];
   const editing = state.editingProductIdx !== null;
+  // «Cargar varios» solo con sitio en el servidor (los endpoints son del sitio)
+  // y sin ficha abierta en el editor: no se compite con una edición en curso.
+  const importWidget = editing ? null : getCatalogImportWidget();
   return h("div", { class: "step-container edit-panel" },
     h("div", { class: "step-head" },
       h("h1", { tabindex: "-1" }, "Productos y servicios"),
-      h("p", {}, "Edita una ficha a la vez. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
+      h("p", {}, "Edita una ficha a la vez; si tienes muchos productos, «Cargar varios» los sube de golpe con una plantilla de Excel. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
     ),
     h("div", { class: "product-toolbar" },
       h("button", {
@@ -2274,9 +2392,18 @@ function renderEditProducts() {
         id: "add-service-btn",
         onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "service"; state.productDraft = null; state.productError = ""; renderStep(); },
       }, "Agregar servicio"),
+      h("button", {
+        type: "button",
+        class: "btn-secondary btn-sm",
+        "aria-expanded": state.productsHelpOpen ? "true" : "false",
+        "aria-controls": "products-help-card",
+        onclick: () => { state.productsHelpOpen = !state.productsHelpOpen; renderStep(); },
+      }, state.productsHelpOpen ? "Ocultar consejos" : "Consejos de CoDIA"),
       h("span", { class: "field-help" }, `${products.length} ficha${products.length === 1 ? "" : "s"} en tu catálogo`),
     ),
+    renderProductsHelpCard(Boolean(importWidget)),
     editing ? renderProductEditorForm() : null,
+    importWidget,
     products.length === 0 && !editing
       ? h("div", { class: "card-box" },
           h("strong", {}, "Tu catálogo todavía está vacío"),
@@ -3356,6 +3483,7 @@ async function boot() {
       state.productError = "";
       state.photoGuideOpen = false;
       state.photoInfoRole = null;
+      state.productsHelpOpen = false;
       try {
         const url = new URL(location.href);
         url.searchParams.set("seccion", state.editSection);
