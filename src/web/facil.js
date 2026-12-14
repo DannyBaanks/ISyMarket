@@ -2607,7 +2607,7 @@ function renderStep3() {
             const isPaused = p.active === false;
             const confirmingDel = state.pendingDeleteIdx === idx;
             const metaParts = [
-              `${formatMxn(p.price_cents)} MXN`,
+              formatMxn(p.price_cents),
               p.category || "General",
               isPaused ? "Agotado" : "Disponible",
               p.shippable === false ? "Solo en tienda" : null,
@@ -2756,7 +2756,7 @@ function renderEditProducts() {
             const kind = normalizeOfferKind(p.kind);
             const confirmingDel = state.pendingDeleteIdx === idx;
             const metaParts = [
-              `${formatMxn(p.price_cents)} MXN`,
+              formatMxn(p.price_cents),
               p.category || "General",
               kind === "service" ? "Servicio" : conditionLabel(p.condition),
               kind === "service" ? null : (Number.isInteger(p.stock_qty) ? `${p.stock_qty} en stock` : "Sin límite de stock"),
