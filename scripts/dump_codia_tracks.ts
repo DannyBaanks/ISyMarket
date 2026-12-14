@@ -12,6 +12,6 @@ for (const q of WIZARD_QUESTIONS) tracks[`q-${q.id}`] = questionSpeech(q).replac
 tracks["breath"] = BREATH_LINES.join(". ") + ".";
 tracks["created"] = CREATED_TEXT;
 tracks["opt-codi"] = "Códi";
-tracks["confirm-help"] = "Puedes decir sí, estoy de acuerdo, o no, quiero corregirlo.";
+tracks["confirm-help"] = "Puedes decir sí, o no, corrijo.";
 tracks["correction"] = "Va, dímelo de nuevo.";
 console.log(JSON.stringify(tracks, null, 2));

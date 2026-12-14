@@ -219,7 +219,7 @@ function afterSpeech(interim, action) {
 }
 
 function retrySpokenConfirmation() {
-  say("Puedes decir sí, estoy de acuerdo, o no, quiero corregirlo.", "confirm-help");
+  say("Puedes decir sí, o no, corrijo.", "confirm-help");
 }
 
 async function requestInitialMic() {
@@ -414,7 +414,7 @@ async function askFollowup(text) {
 /** CoDIA repite lo que entendió y abre el turno de confirmación al terminar. */
 function echoThen(text) {
   state.phase = "echo";
-  state.lastEcho = `${text.replace(/\s*¿Así es\?$/, "")} ¿Estás de acuerdo con esto?`;
+  state.lastEcho = `${text.replace(/\s*¿Así es\?$/, "")} ¿Sí o corrijo?`;
   state.draft = "";
   const playback = sayDalia(state.lastEcho);
   render();
@@ -514,7 +514,7 @@ function confirmTranscription() {
 async function confirmZone(text) {
   const cp = parseCp(text);
   if (!cp) {
-    state.qError = isValidCp(text) ? "Confirma el código postal tocando «Sí, así es»." : "Dame el código postal con sus cinco dígitos.";
+    state.qError = isValidCp(text) ? "Confirma el código postal tocando «Sí»." : "Dame el código postal con sus cinco dígitos.";
     render();
     return;
   }
@@ -1326,10 +1326,10 @@ function renderQuestion() {
 function renderEcho() {
   const box = h("div", { class: "dz-echo" });
   box.append(h("p", { class: "dz-echo-text" }, state.lastEcho || ""));
-  if (state.voiceMode === "listen") box.append(h("p", { class: "dz-transcribe-note" }, "Di «sí, así es» o «no, quiero corregirlo»."));
+  if (state.voiceMode === "listen") box.append(h("p", { class: "dz-transcribe-note" }, "Di «sí» o «no, corrijo»."));
   box.append(h("div", { class: "dz-echo-actions" },
-    h("button", { class: "btn primary", type: "button", onclick: confirmEcho }, "Sí, así es"),
-    h("button", { class: "btn ghost", type: "button", onclick: correctEcho }, "Corregir"),
+    h("button", { class: "btn primary", type: "button", onclick: confirmEcho }, "Sí"),
+    h("button", { class: "btn ghost", type: "button", onclick: correctEcho }, "Corrijo"),
   ));
   return box;
 }

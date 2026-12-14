@@ -145,9 +145,9 @@ export function stripLeadingArticle(text) {
 
 // ---------- Turnos reales: ecos de CoDIA ----------
 
-/** Q1. El eco confirma y avanza: no se pregunta «¿así es?», se pasa a la siguiente. */
+/** Q1. Eco uniforme con el resto del recorrido: «Entendí que ofreces …» + confirmación. */
 export function whatEcho(text) {
-  return `Entendí que ofreces ${String(text || "").trim()}. Vamos con la siguiente pregunta`;
+  return `Entendí que ofreces ${String(text || "").trim()}.`;
 }
 
 /** Q2. Eslogan: eco con confirmación. */
@@ -246,7 +246,7 @@ export function parseCustomers(text) {
 
 export function spokenConfirmation(text) {
   const answer = norm(text).trim();
-  if (/^(no\b|nop\b|negativo\b|incorrecto\b|para nada\b)|\b(corrige|corregir|cambiarlo|te equivocaste|no es correcto|no es asi|no estoy de acuerdo|no esta bien)\b/.test(answer)) return "no";
+  if (/^(no\b|nop\b|negativo\b|incorrecto\b|para nada\b)|\b(corrige|corregir|corregirlo|corrijo|correccion|cambiarlo|te equivocaste|no es correcto|no es asi|no estoy de acuerdo|no esta bien)\b/.test(answer)) return "no";
   if (/\bpero\b/.test(answer)) return null;
   if (/^(si\b|asi es\b|correcto\b|exacto\b|de acuerdo\b|estoy de acuerdo\b|esta bien\b|afirmativo\b|claro\b|confirmo\b|dale\b|perfecto\b)/.test(answer)) return "yes";
   return null;

@@ -23,7 +23,7 @@ import { harness } from "./helpers";
  *     prueba (jamás micrófono), síntesis que termina sola. La transcripción
  *     vive con aria-live="polite"; el eco se confirma POR VOZ tras la pausa
  *     del dictado, con variantes de sí/no y corrección SIN tocar la pantalla;
- *     los botones manuales («Sí, así es» / «Corregir») siguen presentes y
+ *     los botones manuales («Sí» / «Corrijo») siguen presentes y
  *     usables, y el eco por voz sigue funcionando después de la pausa amable.
  *
  * Lo que aquí NO se puede probar (sin teléfono físico, sin micrófono real ni
@@ -145,14 +145,14 @@ test("Nodo 9: con audio bloqueado el campo anticipado queda usable <300 ms y esc
         const field = page.locator("[data-dz-dictation]");
         expect(await field.isEnabled()).toBe(true); // y sigue ahí, sin esperas
 
-        // Escribir y confirmar avanza igual que por voz: eco + «Sí, así es» → pregunta 2.
+        // Escribir y confirmar avanza igual que por voz: eco + «Sí» → pregunta 2.
         await field.fill("Imprenta de lonas");
         await field.press("Enter");
         await page.locator(".dz-echo").waitFor();
         expect(await page.locator(".dz-echo-text").textContent()).toContain("Imprenta de lonas");
         const manual = page.locator(".dz-echo-actions .btn");
         expect(await manual.count()).toBe(2);
-        expect(await manual.first().isEnabled()).toBe(true); // «Sí, así es» manual sigue ahí
+        expect(await manual.first().isEnabled()).toBe(true); // «Sí» manual sigue ahí
         if (vw === 390) await page.screenshot({ path: `${OUT}/escritura-bloqueo-eco-390px.png` });
         await manual.first().click();
         await page.locator("#dz-question").filter({ hasText: "eslogan" }).waitFor();
@@ -269,7 +269,7 @@ test("Nodos 6 y 12 (dictado simulado, sin tocar la pantalla): transcripción ari
       const delivered = await page.evaluate((t) => (window as any).__dictate(t), text);
       expect(delivered).toBe(true); // habló al REC activo, no a uno pausado
     };
-    /** Los controles manuales no desaparecen: «Sí, así es» y «Corregir»
+    /** Los controles manuales no desaparecen: «Sí» y «Corrijo»
      *  habilitados, y el micrófono sigue armado («Detener»). */
     const manualIntact = async () => {
       const manual = page.locator(".dz-echo-actions .btn");

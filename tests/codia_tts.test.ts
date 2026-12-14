@@ -26,7 +26,7 @@ test("off: 503 explícito — el navegador sigue con la síntesis de siempre", a
 
 test("fixture: WAV silente válido, estable entre llamadas; nada de red", async () => {
   const h = harness(undefined, { tts: { mode: "fixture" } });
-  const text = "Tacos al pastor. ¿Estás de acuerdo con esto?";
+  const text = "Tacos al pastor. ¿Sí o corrijo?";
   const res = await post(h.app, text);
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toBe("audio/wav");

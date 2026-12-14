@@ -168,7 +168,7 @@ describe("recorrido de CoDIA (7 preguntas + pausa)", () => {
 describe("turnos reales: ecos de CoDIA", () => {
   test("el eco de la primera pregunta conserva lo que dijo el comerciante", () => {
     expect(whatEcho("Productos y servicios para las artes gráficas")).toBe(
-      "Entendí que ofreces Productos y servicios para las artes gráficas. Vamos con la siguiente pregunta",
+      "Entendí que ofreces Productos y servicios para las artes gráficas.",
     );
   });
 
