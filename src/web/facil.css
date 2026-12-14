@@ -1492,3 +1492,13 @@ body.edit-mode .progress-track { display: none; }
 .codia-sugg-t b { font-weight: 700; }
 
 @media(max-width:540px){.codia-sugg-t{font-size:13px}}
+
+/* Alerta de festivos fijos (plus): caja visible arriba del horario que
+   pregunta servicio normal/especial/cerrado. Nada se aplica sin clic. */
+.holiday-alert-box { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-left: 4px solid var(--acc); border-radius: var(--r-md); background: var(--tint-mint); }
+.holiday-alert-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.holiday-alert-text { margin: 0; font-size: 14px; color: var(--ink-2); }
+.holiday-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.holiday-alert-actions .btn-secondary { flex: none; }
+.holiday-alert-actions .text-action { flex: none; }
+@media(max-width:540px){.holiday-alert-title{font-size:14px}.holiday-alert-actions .btn-secondary,.holiday-alert-actions .text-action{min-height:var(--hit)}}

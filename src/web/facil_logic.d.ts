@@ -152,6 +152,33 @@ export declare function formatBusinessHours(schedule: unknown): string;
 export declare function daysInMonth(month: unknown): number;
 /** Fusión «dirección · horario» respetando el tope real del servidor (160). */
 export declare function mergeContactAddress(address: unknown, hours: unknown, limit?: number): string;
+
+/* ---------- Alertas por fechas especiales (festivos fijos de México) ----- */
+export interface HolidayMx {
+  month: number;
+  day: number;
+  name: string;
+}
+export interface HolidayAlert {
+  month: number;
+  day: number;
+  year: number;
+  iso: string;
+  name: string;
+  daysUntil: number;
+  isReminder: boolean;
+}
+export declare const HOLIDAYS_MX: HolidayMx[];
+export declare const HOLIDAY_ALERT_WINDOW_DAYS: number;
+export declare function holidayDaysUntil(month: number, day: number, today?: Date): number | null;
+export declare function pickHolidayAlert(args?: {
+  special?: SpecialDate[];
+  answeredNormal?: string[];
+  reminderDone?: string[];
+  today?: Date;
+}): HolidayAlert | null;
+export declare function holidayShortLabel(holiday: HolidayAlert | HolidayMx | null): string;
+export declare function holidayCountdownText(daysUntil: number): string;
 export declare function profileHeroFromDocument(doc: unknown): { coverUrl: string; promo: string };
 export declare function productsSyncFingerprint(products: unknown): string;
 export declare const FIXTURE_PAYOUT: Readonly<{ clabe: string; holder: string; label: string }>;

@@ -1526,3 +1526,118 @@ export function parseOpenFoodFactsProduct(raw) {
     barcode: String(raw.code || raw._id || "").replace(/\D+/g, ""),
   };
 }
+
+/* ---------- Alertas por fechas especiales (festivos fijos de México) ------
+ * Plus pedido por Diego: una semana antes de cada festivo fijo del calendario
+ * mexicano, el negocio recibe una alerta en el editor preguntando si atenderá
+ * servicio normal, especial o cerrado; un día antes se lo recuerda si no
+ * registró cambios. La lógica es pura y determinista: el «hoy» se inyecta
+ * para poder probarla con fechas arbitrarias.
+ * ---------------------------------------------------------------------- */
+
+/** Festivos fijos (no se mueven a lunes): los que de verdad cambian el
+ * servicio de un negocio local. Los movibles (Constitución, Juárez,
+ * Revolución) quedan fuera porque su fecha varía cada año. */
+export const HOLIDAYS_MX = [
+  { month: 1, day: 1, name: "Año Nuevo" },
+  { month: 5, day: 1, name: "Día del Trabajo" },
+  { month: 9, day: 16, name: "Independencia de México" },
+  { month: 11, day: 2, name: "Día de Muertos" },
+  { month: 12, day: 24, name: "Nochebuena" },
+  { month: 12, day: 25, name: "Navidad" },
+  { month: 12, day: 31, name: "Fin de año" },
+];
+
+/** Ventana máxima de aviso previo, en días (alerta una semana antes). */
+export const HOLIDAY_ALERT_WINDOW_DAYS = 7;
+
+function localMidnight(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** Días que faltan para la próxima ocurrencia del mes/día dado (repite cada
+ * año; hoy devuelve 0; ya pasado este año cuenta el siguiente). */
+export function holidayDaysUntil(month, day, today = new Date()) {
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= daysInMonth(month))) return null;
+  const base = localMidnight(today);
+  if (Number.isNaN(base.getTime())) return null;
+  const year = base.getFullYear();
+  let target = new Date(year, month - 1, day);
+  if (target < base) target = new Date(year + 1, month - 1, day);
+  return Math.round((target - base) / 86_400_000);
+}
+
+/** ISO «YYYY-MM-DD» de la ocurrencia que está por venir de un festivo. */
+function holidayIso(month, day, today) {
+  const base = localMidnight(today);
+  const year = base.getFullYear();
+  const target = new Date(year, month - 1, day);
+  const y = target < base ? year + 1 : year;
+  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Decide qué alerta de festivo mostrar (o ninguna). La respuesta del negocio
+ * puede ser: nada (null), alerta de ventana (≤7 días) o recordatorio final
+ * (≤1 día, cuando ya dijo «servicio normal» o nunca contestó).
+ *
+ * - Si ya registró una fecha especial para ese festivo, no se le vuelve a
+ *   preguntar (sí hubo cambios).
+ * - «Servicio normal» silencia la alerta de ventana; el recordatorio del día
+ *   anterior sigue apareciendo salvo que también lo haya cerrado.
+ */
+export function pickHolidayAlert({
+  special = [],
+  answeredNormal = [],
+  reminderDone = [],
+  today = new Date(),
+} = {}) {
+  const base = localMidnight(today);
+  if (Number.isNaN(base.getTime())) return null;
+  const normal = new Set(answeredNormal.map((x) => String(x)));
+  const done = new Set(reminderDone.map((x) => String(x)));
+  const withSpecial = new Set(
+    (Array.isArray(special) ? special : [])
+      .filter((s) => s && Number(s.month) >= 1 && Number(s.day) >= 1)
+      .map((s) => `${Number(s.month)}|${Number(s.day)}`),
+  );
+  let best = null;
+  for (const h of HOLIDAYS_MX) {
+    const daysUntil = holidayDaysUntil(h.month, h.day, base);
+    if (daysUntil === null || daysUntil < 0 || daysUntil > HOLIDAY_ALERT_WINDOW_DAYS) continue;
+    if (withSpecial.has(`${h.month}|${h.day}`)) continue;
+    const iso = holidayIso(h.month, h.day, base);
+    const isReminder = daysUntil <= 1;
+    if (isReminder) {
+      if (done.has(iso)) continue;
+    } else if (normal.has(iso)) {
+      continue;
+    }
+    if (!best || daysUntil < best.daysUntil) {
+      best = {
+        month: h.month,
+        day: h.day,
+        year: Number(iso.slice(0, 4)),
+        iso,
+        name: h.name,
+        daysUntil,
+        isReminder,
+      };
+    }
+  }
+  return best;
+}
+
+/** Etiqueta «24 dic» para mostrar en la alerta. */
+export function holidayShortLabel(holiday) {
+  if (!holiday) return "";
+  return `${holiday.day} ${MONTHS_SHORT[holiday.month - 1]}`;
+}
+
+/** Frase amable según cuánto falta: «hoy», «mañana», «en N días». */
+export function holidayCountdownText(daysUntil) {
+  if (daysUntil === 0) return "hoy";
+  if (daysUntil === 1) return "mañana";
+  return `en ${daysUntil} días`;
+}

@@ -58,11 +58,15 @@ import {
   renderQrSvg,
   slugifyStoreName,
   validateClabe,
+  pickHolidayAlert,
+  holidayShortLabel,
+  holidayCountdownText,
 } from "./facil_logic.js";
 
 const STUDIO_STORE_KEY = "ism.studio.v1";
 const FACIL_DRAFT_KEY = "ism.facil.draft.v1";
 const FACIL_GUIDE_KEY = "ism.facil.guide.v1";
+const HOLIDAY_ALERTS_KEY = "ism.holiday.alerts.v1";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1920,6 +1924,129 @@ function whatsappDisplay(contact) {
   return wa ? "+" + wa : (cleanWhatsAppDigits(contact?.whatsapp || "") || "No indicado");
 }
 
+/* ---------- Alerta de festivos fijos (plus de Diego) --------------------
+ * Una semana antes de cada festivo fijo del calendario mexicano, el negocio
+ * ve una alerta en el editor (Perfil y paso 4 del asistente) que pregunta si
+ * atenderá servicio normal, horario especial o cerrado. Un día antes se lo
+ * recuerda si no registró cambios. «Servicio normal» solo silencia (vive en
+ * localStorage); «Cerrado»/«Horario especial» escriben una fecha especial
+ * real en el horario, que se publica igual que siempre.
+ * El parámetro «hol-hoy» en la URL finge la fecha de hoy: es la palanca de
+ * prueba para verificar la ventana en la demo sin esperar al festivo.
+ * ---------------------------------------------------------------------- */
+let holidayToday = null;
+
+function holidayAnswersStore() {
+  try {
+    return JSON.parse(localStorage.getItem(HOLIDAY_ALERTS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function readHolidayAnswers() {
+  const store = holidayAnswersStore();
+  // En modo edición se suman las respuestas dadas como borrador (antes de
+  // publicar); si no, las del borrador actual.
+  const keys = state.siteId ? [state.siteId, "borrador"] : ["borrador"];
+  const normal = new Set();
+  const reminder = new Set();
+  for (const k of keys) {
+    for (const x of store[k]?.normal || []) normal.add(String(x));
+    for (const x of store[k]?.reminder || []) reminder.add(String(x));
+  }
+  return { normal: [...normal], reminder: [...reminder] };
+}
+
+function markHolidayAnswer(kind /* "normal" | "reminder" */, iso) {
+  try {
+    const store = holidayAnswersStore();
+    const key = state.siteId || "borrador";
+    const bucket = (store[key] = store[key] || { normal: [], reminder: [] });
+    const slot = kind === "reminder" ? "reminder" : "normal";
+    if (!bucket[slot].includes(iso)) bucket[slot].push(iso);
+    localStorage.setItem(HOLIDAY_ALERTS_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+function holidayAlertCard(contact, { onChange } = {}) {
+  const legacyText = String(contact.hours || "");
+  const plan = parseBusinessHours(legacyText);
+  const answers = readHolidayAnswers();
+  const alert = pickHolidayAlert({
+    special: plan?.special || [],
+    answeredNormal: answers.normal,
+    reminderDone: answers.reminder,
+    today: holidayToday || new Date(),
+  });
+  if (!alert) return null;
+
+  const label = holidayShortLabel(alert);
+  const when = holidayCountdownText(alert.daysUntil);
+
+  // Respuestas que sí cambian el horario: escriben (o anexan) una fecha
+  // especial real, visible y editable justo abajo en el editor de horario.
+  const applySpecial = (entry) => {
+    if (plan) {
+      const special = plan.special.filter((x) => !(x.month === alert.month && x.day === alert.day));
+      special.push(entry);
+      special.sort((a, b) => a.month - b.month || a.day - b.day);
+      contact.hours = formatBusinessHours({ days: plan.days, special });
+    } else {
+      // Horario legado de texto libre: se anexa la cláusula sin tocar lo escrito.
+      const clause = entry.status === "closed" ? `${label} cerrado` : `${label} ${entry.open} a ${entry.close}`;
+      const glued = legacyText.trim() ? `${legacyText.trim()}; ${clause}` : clause;
+      contact.hours = glued.slice(0, 140);
+    }
+    onChange?.();
+    toast(entry.status === "closed"
+      ? `Listo: el ${label} aparecerá «Cerrado» en tu página.`
+      : `Listo: horario especial del ${label} agregado. Ajústalo abajo si quieres.`);
+    renderStep();
+  };
+
+  // Sugerencia de horario especial: el mismo que ese día de la semana.
+  const weekdayIdx = (new Date(alert.year, alert.month - 1, alert.day).getDay() + 6) % 7;
+  const weekdayPlan = plan?.days[weekdayIdx];
+  const specialHours = weekdayPlan && weekdayPlan.status === "hours" && weekdayPlan.open && weekdayPlan.close
+    ? { open: weekdayPlan.open, close: weekdayPlan.close }
+    : { open: "09:00", close: "19:00" };
+
+  const answerNormal = () => {
+    markHolidayAnswer(alert.isReminder ? "reminder" : "normal", alert.iso);
+    toast(`Ok: servicio normal el ${label}.`);
+    renderStep();
+  };
+
+  return h("div", { class: "holiday-alert-box", "data-holiday": alert.iso, role: "status" },
+    h("p", { class: "holiday-alert-title" },
+      alert.isReminder
+        ? `Recuerda: ${alert.name} es ${when}`
+        : `${alert.name} es ${when}`),
+    h("p", { class: "holiday-alert-text" },
+      plan?.special?.length || (!plan && legacyText)
+        ? `Todavía no sabemos cómo atenderás el ${label}. ¿Cierras, cambias el horario o servicio normal?`
+        : `¿Cómo atenderás el ${label}? Tus clientes verán la respuesta en tu página.`),
+    h("div", { class: "holiday-alert-actions" },
+      h("button", {
+        type: "button",
+        class: "btn-secondary btn-sm",
+        onclick: () => applySpecial({ month: alert.month, day: alert.day, status: "closed" }),
+      }, "Estaré cerrado"),
+      h("button", {
+        type: "button",
+        class: "btn-secondary btn-sm",
+        onclick: () => applySpecial({ month: alert.month, day: alert.day, status: "hours", open: specialHours.open, close: specialHours.close }),
+      }, "Horario especial"),
+      h("button", {
+        type: "button",
+        class: "text-action",
+        onclick: answerNormal,
+      }, "Servicio normal"),
+    ),
+  );
+}
+
 /** Campo WhatsApp con país: se elige la lada y se escribe el número local;
  *  la lada se antepone sola al armar el enlace del chat. */
 function whatsappField(contact, { phoneId, countryId, onChange }) {
@@ -2000,6 +2127,7 @@ function renderEditProfile() {
       // Correo y WhatsApp no se editan aquí (pedido de Diego): solo en el
       // asistente, paso 4. El valor ya guardado se conserva intacto.
       profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
+      holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
       hoursEditor(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
     ),
   );
@@ -3000,6 +3128,7 @@ function renderStep4() {
         countryId: "f-wa-country",
         onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
       }),
+      holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
       hoursEditor(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
       h("div", { class: "field" },
         h("label", { for: "f-addr" }, "Dirección, colonia o zona de entrega (opcional)"),
@@ -3694,6 +3823,14 @@ async function boot() {
   if (paramStep >= 1 && paramStep <= 4) state.step = paramStep;
   const paramSite = params.get("site");
   if (paramSite) state.siteId = paramSite;
+  // Palanca de prueba de la alerta de festivos: «hol-hoy=YYYY-MM-DD» finge la
+  // fecha de hoy para poder verificar la ventana sin esperar al festivo.
+  const holHoy = params.get("hol-hoy") || "";
+  if (/^(\d{4})-(\d{2})-(\d{2})$/.test(holHoy)) {
+    const [hy, hm, hd] = holHoy.split("-").map(Number);
+    const fakeToday = new Date(hy, hm - 1, hd);
+    if (!Number.isNaN(fakeToday.getTime())) holidayToday = fakeToday;
+  }
   state.editMode = params.get("editar") === "1";
   if (state.editMode) {
     const navigation = $("#edit-navigation");
