@@ -103,7 +103,7 @@ describe.skipIf(!CG)("per-run cgroup (systemd --user transient scope)", () => {
     let props = "";
     for (let i = 0; i < 40 && !props.includes("ActiveState=active"); i++) {
       await Bun.sleep(50);
-      props = await shell("systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "MemoryMax", "-p", "MemorySwapMax", "-p", "TasksMax", "-p", "CPUQuotaPerSecUSec");
+      props = await shell("systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "MemoryMax", "-p", "MemorySwapMax", "-p", "TasksMax", "-p", "CPUQuotaPerSecUSec", "-p", "RuntimeMaxUSec", "-p", "KillSignal");
     }
     const r = await run;
     expect(r.status).toBe("SUCCEEDED");
@@ -113,6 +113,8 @@ describe.skipIf(!CG)("per-run cgroup (systemd --user transient scope)", () => {
     expect(props).toContain("MemorySwapMax=0");
     expect(props).toContain("TasksMax=8");
     expect(props).toContain("CPUQuotaPerSecUSec=500ms");
+    expect(props).toContain(`RuntimeMaxUSec=${L.wall_s + 2}s`);
+    expect(props).toContain("KillSignal=9");
     const after = await shell("systemctl", "--user", "show", unit, "-p", "LoadState");
     expect(after.trim()).toBe("LoadState=not-found");
   });
@@ -224,4 +226,38 @@ describe("cgroup mode", () => {
     expect(r.status).toBe("SUCCEEDED");
     expect(r.cgroup).toBe(false);
   });
+});
+
+describe("early-abort orphan prevention (bwrap clone -> PDEATHSIG race)", () => {
+  test("aborting across bwrap startup delays leaves zero orphan loops and no live scopes", async () => {
+    const prefix = `ismrace${process.pid}_`;
+    const delays = [2, 6, 10, 14, 18, 22, 26, 30, 40, 50];
+    const units: string[] = [];
+    for (const mode of (CG ? (["auto", "off"] as const) : (["off"] as const))) {
+      for (const ms of delays) {
+        const marker = `${prefix}${mode}_${ms}`;
+        const unit = mode === "auto" ? `isym-run-race-${crypto.randomUUID()}.scope` : undefined;
+        if (unit) units.push(unit);
+        const ac = new AbortController();
+        const lim: Limits = { wall_s: 5, mem_mb: 64, out_bytes: 4096 };
+        const p = runSandboxed(
+          sandboxArgv(lim, ["/usr/bin/bash", "--norc", "--noprofile", "-c", `: ${marker}; while :; do :; done`]),
+          new Uint8Array(),
+          lim,
+          ac.signal,
+          { cgroup: mode, unit },
+        );
+        await Bun.sleep(ms);
+        ac.abort();
+        const r = await p;
+        expect(r.status).toBe("CANCELLED");
+      }
+    }
+    await Bun.sleep(200);
+    const leaked = new TextDecoder().decode(Bun.spawnSync(["pgrep", "-af", prefix]).stdout).trim();
+    expect(leaked).toBe("");
+    for (const unit of units) {
+      expect((await shell("systemctl", "--user", "show", unit, "-p", "LoadState")).trim()).toBe("LoadState=not-found");
+    }
+  }, 20_000);
 });
