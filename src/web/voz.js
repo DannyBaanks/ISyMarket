@@ -14,7 +14,8 @@
 //     Requiere ISYMARKET_TTS=edge (o fixture para pruebas); apagado o fallido
 //     degrada al punto 3 como antes. El texto del eco son las palabras de la
 //     propia persona — no datos de terceros — y con edge viaja al servicio
-//     read-aloud de Microsoft igual que los textos fijos.
+//     read-aloud de Microsoft igual que los textos fijos. El MP3 llega como
+//     Blob directo a Web Audio: una URL blob: la bloquea el CSP de la página.
 //  3. Síntesis del navegador (speechSynthesis, es-MX) como respaldo dinámico.
 //     El navegador no entrega el audio
 //     sintetizado a Web Audio: el núcleo sigue el RITMO de los eventos de palabra
@@ -233,12 +234,15 @@ export async function codiaTrack(id) {
 // MISMA voz del recorrido: el servidor lo sintetiza con es-MX-DaliaNeural y lo
 // cachea por texto (ISYMARKET_TTS=edge; fixture en pruebas). Apagado o fallido
 // => null y la pantalla degrada a la síntesis del navegador, como siempre.
-const ttsCache = new Map(); // texto -> URL de blob | null (incluye el negativo)
+// El audio se entrega como Blob: crearle una URL blob: y pedirle un fetch
+// haría saltar el CSP de la página (default-src 'self') y caer de vuelta al
+// respaldo — exactamente el fallo que pintaba a CoDIA con otra voz.
+const ttsCache = new Map(); // texto -> Blob con el MP3 (solo aciertos)
 
-/** Pista Dalia para un texto dinámico, o null si el servidor no la tiene. */
+/** Audio Dalia para un texto dinámico, o null si el servidor no lo tiene. */
 export async function codiaTtsTrack(text) {
   const t = String(text ?? "").trim();
-  if (!t || t.length > 600) return null;
+  if (!t || t.length > 280) return null; // mismo límite que el endpoint (MAX_TTS_CHARS)
   if (ttsCache.has(t)) return ttsCache.get(t) ?? null;
   try {
     const res = await fetch("/v1/codia/tts", {
@@ -247,12 +251,11 @@ export async function codiaTtsTrack(text) {
       body: JSON.stringify({ text: t }),
     });
     if (!res.ok) throw new Error(`tts ${res.status}`);
-    const url = URL.createObjectURL(await res.blob());
-    ttsCache.set(t, url);
-    return url;
+    const blob = await res.blob(); // Blob directo: bytes ya en mano, sin URL blob:
+    ttsCache.set(t, blob);
+    return blob;
   } catch {
-    ttsCache.set(t, null);
-    return null;
+    return null; // el fallo NO se cachea: la próxima vez reintenta (el 503 es barato)
   }
 }
 
@@ -294,7 +297,8 @@ export function audioReady() {
 
 /**
  * CoDIA dice `text`.
- *  - Con pista local (`track`): Web Audio + AnalyserNode -> onLevel con la señal real.
+ *  - Con pista (`track`): Blob dinámico del eco o URL ./voz/*.wav — Web Audio +
+ *    AnalyserNode -> onLevel con la señal real.
  *  - Sin pista: speechSynthesis -> onLevel con el ritmo de eventos de palabra.
  * onState("speaking"|"rest") marca los estados del núcleo. resolve al terminar.
  * stop() cancela de inmediato (salir de la pantalla, Atrás, «Empezar de nuevo»).
@@ -306,7 +310,7 @@ export function codiaSay(text, { track = null, voice = null, onLevel = () => {},
   return sayWithSpeech(text, { voice, onLevel, onState });
 }
 
-function sayWithWav(text, url, { onLevel, onState }) {
+function sayWithWav(text, track, { onLevel, onState }) {
   return new Promise((resolve) => {
     const c = ctx();
     if (!c) { onState("rest"); resolve(false); return; }
@@ -327,9 +331,16 @@ function sayWithWav(text, url, { onLevel, onState }) {
       try {
         if (!(await unlockAudio())) { finish(false); return; }
         if (finished) return;
-        const res = await fetch(url);
-        if (!res.ok) { finish(false); return; }
-        const buf = await c.decodeAudioData(await res.arrayBuffer());
+        // Eco dinámico: Blob ya descargado por codiaTtsTrack (una URL blob: la
+        // bloquearía el CSP). Pistas fijas: URL ./voz/*.wav del mismo origen.
+        const sound = track instanceof Blob
+          ? await track.arrayBuffer()
+          : await (async () => {
+              const res = await fetch(track);
+              if (!res.ok) throw new Error(`track ${res.status}`);
+              return res.arrayBuffer();
+            })();
+        const buf = await c.decodeAudioData(sound);
         if (finished) return;
         src = c.createBufferSource();
         src.buffer = buf;

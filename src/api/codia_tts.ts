@@ -11,9 +11,13 @@
 //   - off (default): el endpoint responde 503 y el navegador habla como hasta
 //     ahora. Apagado por defecto para no cambiar el comportamiento de nadie.
 //   - fixture: WAV silente determinista para pruebas automatizadas (sin red).
-//   - edge: genera MP3 con edge-tts (python, ya presente) vía stdin — el texto
-//     nunca forma parte de un comando — y lo guarda en disco (una síntesis por
-//     texto). El texto del eco es la respuesta de la PROPIA persona al
+//   - edge: genera MP3 con es-MX-DaliaNeural vía edge-tts en un proceso Python
+//     PERMANENTE — una sola importación de edge_tts para todos los ecos, en
+//     vez de arrancar python de cero (~2-4 s) por cada texto. El texto viaja
+//     por stdin con longitud prefijada (4 bytes LE), jamás en un argumento o
+//     comando, y cada síntesis se guarda en disco por sha256: los aciertos no
+//     vuelven a tocar la red. El texto del eco es la respuesta de la PROPIA
+//     persona al
 //     recorrido; con edge viaja al servicio read-aloud gratuito de Microsoft,
 //     igual que los textos públicos fijos viajaron al generar las pistas.
 //     Actívalo explícito con ISYMARKET_TTS=edge cuando la persona acepte.
@@ -70,34 +74,140 @@ export function fixtureWav(): Uint8Array<ArrayBuffer> {
 }
 
 // --- edge: es-MX-DaliaNeural vía edge-tts ------------------------------------
-// Proceso con argumentos FIJOS; el texto entra únicamente por stdin. El texto
-// del usuario jamás se interpola en un comando (regla del worker, aplicada aquí).
+// Worker Python PERMANENTE: una sola importación de edge_tts para todos los
+// ecos, en vez de arrancar python de cero (~2-4 s) por cada texto. Protocolo
+// binario por mensaje, con argumentos del proceso FIJOS; el texto viaja por
+// stdin con longitud prefijada y jamás se interpola en un comando (regla del
+// worker, aplicada aquí):
+//   petición  = 4 bytes LE (longitud) + texto UTF-8
+//   respuesta = 4 bytes LE (longitud) + MP3
+// EOF en stdin termina al worker con limpieza; si muere o se cuelga, la
+// siguiente petición lo revive.
 
-const EDGE_PY = [
-  "import asyncio, sys, io",
+const WORKER_PY = [
+  "import sys, struct, io, asyncio",
   "import edge_tts",
-  "async def main():",
-  "    text = sys.stdin.buffer.read().decode('utf-8')",
-  "    if not text: sys.exit(1)",
+  "",
+  "async def synth(text):",
   "    com = edge_tts.Communicate(text, 'es-MX-DaliaNeural', rate='+0%', pitch='+0Hz', volume='+0%')",
   "    out = io.BytesIO()",
   "    async for chunk in com.stream():",
   "        if chunk['type'] == 'audio': out.write(chunk['data'])",
-  "    data = out.getvalue()",
-  "    if not data: sys.exit(1)",
-  "    sys.stdout.buffer.write(data)",
+  "    return out.getvalue()",
+  "",
+  "async def main():",
+  "    while True:",
+  "        head = sys.stdin.buffer.read(4)",
+  "        if not head or len(head) < 4: return",
+  "        (n,) = struct.unpack('<I', head)",
+  "        raw = sys.stdin.buffer.read(n)",
+  "        if len(raw) < n: return",
+  "        data = await synth(raw.decode('utf-8'))",
+  "        if not data: sys.exit(1)",
+  "        sys.stdout.buffer.write(struct.pack('<I', len(data)))",
+  "        sys.stdout.buffer.write(data)",
+  "        sys.stdout.buffer.flush()",
+  "",
   "asyncio.run(main())",
 ].join("\n");
 
 const DEFAULT_CACHE_DIR = join(tmpdir(), "isymarket-codia-tts");
+/** Tope por síntesis: un viaje atascado a la red de Edge no cuelga el eco entero. */
+const WORKER_TIMEOUT_MS = 20_000;
 
-// Una síntesis a la vez: edge-tts tarda 1-3 s; sin esto, el eco de dos turns
-// seguidos dispararía python en paralelo sin ganancia alguna.
+// Una síntesis a la vez: el worker es serie por construcción y dos turns
+// simultáneos no ganarían nada (además compartirían el mismo stdin).
 let chain: Promise<unknown> = Promise.resolve();
 function queue<T>(fn: () => Promise<T>): Promise<T> {
   const p = chain.then(fn, fn);
   chain = p.catch(() => {});
   return p;
+}
+
+// --- worker persistente --------------------------------------------------------
+
+type Bytes = Uint8Array<ArrayBuffer>;
+
+interface TtsWorker {
+  proc: Bun.Subprocess<"pipe", "pipe", "inherit">;
+  read: (n: number) => Promise<Bytes | null>;
+}
+let worker: TtsWorker | null = null;
+
+function cat(a: Bytes, b: Bytes): Bytes {
+  const c: Bytes = new Uint8Array(a.length + b.length);
+  c.set(a);
+  c.set(b, a.length);
+  return c;
+}
+
+function spawnWorker(cfg: CodiaTtsConfig): TtsWorker | null {
+  let proc: Bun.Subprocess<"pipe", "pipe", "inherit">;
+  try {
+    proc = Bun.spawn<"pipe", "pipe", "inherit">([cfg.python ?? "python", "-c", WORKER_PY], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  } catch {
+    return null; // python ausente: 503 y el navegador habla esa vez
+  }
+  const reader = new Response(proc.stdout).body!.getReader();
+  let pending: Bytes = new Uint8Array(0);
+  const read = async (n: number): Promise<Bytes | null> => {
+    while (pending.length < n) {
+      const { done, value } = await reader.read();
+      if (done || !value || !value.length) return null; // el worker murió a media respuesta
+      const chunk = value as Bytes;
+      pending = pending.length ? cat(pending, chunk) : chunk;
+    }
+    const out = pending.slice(0, n); // copia; subarray seguiría compartiendo el buffer
+    pending = pending.subarray(n);
+    return out;
+  };
+  const forget = () => {
+    if (worker?.proc === proc) worker = null;
+  };
+  proc.exited.then(forget, forget);
+  return { proc, read };
+}
+
+function dropWorker(w: TtsWorker): void {
+  if (worker?.proc === w.proc) worker = null;
+  try { w.proc.kill(); } catch {} // protocolo desincronizado: mejor revivirlo limpio
+}
+
+const sleepNull = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
+
+/** Una síntesis en el worker vivo; null => 503 y el navegador habla esa vez. */
+async function synthOnce(cfg: CodiaTtsConfig, text: string): Promise<Bytes | null> {
+  if (!worker) worker = spawnWorker(cfg);
+  const w = worker;
+  if (!w) return null;
+  const payload = Buffer.from(text, "utf-8");
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(payload.length, 0);
+  try {
+    w.proc.stdin.write(head);
+    w.proc.stdin.write(payload);
+    const timed = async (): Promise<Bytes | null> => {
+      const size = await w.read(4);
+      if (!size) return null;
+      const len = Buffer.from(size).readUInt32LE(0);
+      const audio = await w.read(len);
+      return audio && audio.length === len ? audio : null;
+    };
+    const bytes = await Promise.race([timed(), sleepNull(WORKER_TIMEOUT_MS)]);
+    if (!bytes || !bytes.length) {
+      dropWorker(w);
+      return null;
+    }
+    return bytes;
+  } catch {
+    dropWorker(w);
+    return null;
+  }
+}
+
+/** Arranca el worker de antemano (modo edge): el primer eco no espera a Python. */
+export function prewarmTts(cfg: CodiaTtsConfig | undefined): void {
+  if (cfg?.mode === "edge" && !worker) worker = spawnWorker(cfg);
 }
 
 async function synthEdge(cfg: CodiaTtsConfig, text: string): Promise<CodiaAudio | null> {
@@ -111,27 +221,20 @@ async function synthEdge(cfg: CodiaTtsConfig, text: string): Promise<CodiaAudio 
       return null;
     }
   };
+  // Acierto de disco fuera de la cola: re-escuchar un eco no espera detrás
+  // de una síntesis en curso.
   const hit = cachedHit();
   if (hit) return hit;
   return queue(async () => {
     const again = cachedHit(); // otra petición igual pudo sintetizarlo mientras esperábamos
     if (again) return again;
-    let out: ArrayBuffer;
-    try {
-      const proc = Bun.spawn([cfg.python ?? "python", "-c", EDGE_PY], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-      proc.stdin.write(text);
-      await proc.stdin.end();
-      out = await new Response(proc.stdout).arrayBuffer();
-      const code = await proc.exited;
-      if (code !== 0 || !out.byteLength) return null;
-    } catch {
-      return null;
-    }
+    const bytes = await synthOnce(cfg, text);
+    if (!bytes) return null;
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(file, Buffer.from(out));
+      writeFileSync(file, bytes);
     } catch {} // caché perdida no es error: el audio ya se entrega
-    return { bytes: new Uint8Array(out), contentType: "audio/mpeg", cache: "miss" };
+    return { bytes, contentType: "audio/mpeg", cache: "miss" };
   });
 }
 

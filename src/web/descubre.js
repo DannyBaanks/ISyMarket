@@ -340,7 +340,7 @@ async function say(text, trackId = null) {
   speaking = true;
   syncDictation();
   visual.setState("speaking");
-  const track = trackId ? (trackId.startsWith("blob:") ? trackId : await codiaTrack(trackId)) : null;
+  const track = trackId ? (trackId instanceof Blob ? trackId : await codiaTrack(trackId)) : null;
   if (token !== speakToken) return false;
   let played = await codiaSay(text, {
     track,

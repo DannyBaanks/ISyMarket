@@ -10,7 +10,7 @@ import { builderHealthy, builderSocket } from "../commerce/build";
 import { hostingFromEnv } from "../commerce/hosting";
 import { draftModelFromEnv } from "../commerce/assistant";
 import { createConverseAdapter } from "../commerce/conversation";
-import { ttsConfigFromEnv } from "./codia_tts";
+import { ttsConfigFromEnv, prewarmTts } from "./codia_tts";
 import { abortReapedSessions, reapOrphanSessions, workbenchFromEnv } from "../agents/workbench";
 import { expireDueProposals } from "../commerce/inventory_approval";
 import { FixturePeyClient } from "../payments/fixture_pey";
@@ -57,6 +57,7 @@ const hosting = hostingFromEnv();
 const siteModel = draftModelFromEnv();
 // Fase 1 de #27: voz Dalia para el eco dinámico (off por defecto; ver src/api/codia_tts.ts).
 const tts = ttsConfigFromEnv();
+prewarmTts(tts); // worker Dalia listo desde el arranque: el primer eco no espera a Python
 const workbench = workbenchFromEnv(process.env, dbPath);
 const orphanSessions = reapOrphanSessions(db);
 if (orphanSessions) console.error(`closed ${orphanSessions} agent session(s) left running by a previous process`);
