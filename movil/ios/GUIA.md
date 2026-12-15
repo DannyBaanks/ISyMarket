@@ -1,5 +1,7 @@
 # ISyMarket en iPhone
 
+Para la versión 0.7 con cuentas por internet, consulta [la guía del piloto central](../cuentas/GUIA.md). Las instrucciones de Wi-Fi de esta página corresponden a la variante local.
+
 La versión 0.6 incluye Cuenta y [avisos de pedidos](../GUIA.md#cuenta-y-avisos-de-pedidos). La app abre el menú permanente de Netlify y permite revisar pedidos al volver a la app. Para compartir el menú en internet o en la misma red, sigue [la guía de Mi negocio](../GUIA.md). Solo los modos en vivo y Wi-Fi requieren dejar la app abierta. El enlace permanente guarda el menú y los pedidos de práctica en Cloudflare. El historial de ventas permanece en el dispositivo. Compartir por Wi-Fi permite consultar el menú y enviar pedidos de práctica desde otro celular. NFC, QR y enlace simulan el pago en esta versión. La Caja no procesa tarjetas ni confirma depósitos reales.
 
 ## Prueba rápida

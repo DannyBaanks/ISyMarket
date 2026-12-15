@@ -1,4 +1,9 @@
 const $ = id => document.getElementById(id);
+const central = document.documentElement.dataset.central === 'true';
+if (central) {
+  $('privacy').textContent = 'Prueba por invitación. Usa un alias, un correo ficticio terminado en .test y una contraseña exclusiva. ' +
+    (location.hostname === 'localhost' ? 'Esta prueba guarda los datos en la computadora.' : 'Los datos se guardan en la nube.');
+}
 let register = false, pending = false, activeId;
 function message(text, ok = false) {
   $('message').classList.toggle('ok', ok);
@@ -14,6 +19,9 @@ function mode(signup) {
   $('title').textContent = register ? 'Crea tu cuenta' : 'Inicia sesión';
   $('submit').textContent = register ? 'Crear cuenta' : 'Entrar';
   $('toggle').textContent = register ? 'Ya tengo una cuenta' : 'Crear una cuenta';
+  $('invite-field').hidden = !central || !signup;
+  $('access').elements.namedItem('invite').disabled = !central || !signup;
+  $('access').elements.namedItem('invite').value = '';
   $('name-field').hidden = $('advice').hidden = !register;
   $('access').elements.namedItem('name').disabled = !register;
   $('password').autocomplete = register ? 'new-password' : 'current-password';

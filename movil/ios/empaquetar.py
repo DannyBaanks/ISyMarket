@@ -32,7 +32,11 @@ with zipfile.ZipFile(base/'xtool/ISyMarket.ipa') as orig, zipfile.ZipFile(target
             entry.create_system=3
         z.writestr(entry,body)
     # Optional sandbox pin lives outside the directory readable by WKWebView.
-    if os.environ.get('ISM_PHONE_IP'):
+    if os.environ.get('ISM_CENTRAL') == '1':
+        if os.environ.get('ISM_PHONE_IP'):
+            raise ValueError('Selecciona solo un servicio de identidad.')
+        z.writestr(bundle+'CuentaCentral.txt','https://isymarket-cuentas-practica.danielbaanksyy.workers.dev')
+    elif os.environ.get('ISM_PHONE_IP'):
         addr=ipaddress.IPv4Address(os.environ['ISM_PHONE_IP'])
         assert any(addr in ipaddress.ip_network(n) for n in ('10.0.0.0/8','192.168.0.0/16','172.16.0.0/12'))
         pin=ssl.PEM_cert_to_DER_cert(Path(os.environ['ISM_PHONE_CERT']).read_text())

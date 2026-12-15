@@ -2,8 +2,16 @@ import UIKit
 import WebKit
 import Security
 
-// Only this ephemeral session accepts the sandbox's bundled leaf as its trust anchor.
-private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+// Never follow a redirect carrying device credentials. Internet mode uses
+// URLSession's standard certificate validation, LAN mode a dedicated pin.
+private class DirectOnly: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private final class LocalTrust: DirectOnly, @unchecked Sendable {
     let ip: String
     let pin: Data
     init(_ ip: String, _ pin: Data) { self.ip = ip; self.pin = pin }
@@ -23,29 +31,34 @@ private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sen
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
+
 }
 
 @MainActor final class Cuenta {
     private struct Config: Decodable { let ip: String; let cert: Data }
+    private static let central = "https://isymarket-cuentas-practica.danielbaanksyy.workers.dev"
+    private var cloud: Bool { config == nil }
+    private var origin: String { config.map { "https://\($0.ip):18868" } ?? Self.central }
     private struct Profile: Decodable { let name: String; let email: String }
     private struct Reply: Decodable { let user: Profile; let token: String? }
     private let config: Config?
     private var busy = false
-    var enabled: Bool { config != nil }
+    private(set) var enabled = false
 
     init() {
         if let url = Bundle.main.url(forResource: "Cuenta", withExtension: "plist"),
            let data = try? Data(contentsOf: url) {
             config = try? PropertyListDecoder().decode(Config.self, from: data)
-        } else { config = nil }
+            enabled = config != nil
+        } else {
+            config = nil
+            enabled = Bundle.main.url(forResource: "CuentaCentral", withExtension: "txt")
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) } == Self.central
+        }
     }
 
     private var key: [String:Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "mx.isymarket.identidad.practica",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: cloud ? "mx.isymarket.identidad.central.practica" : "mx.isymarket.identidad.practica",
          kSecAttrAccount as String: "iphone"]
     }
 
@@ -70,8 +83,11 @@ private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sen
         if action == "me" { run(action, web: web); return }
         guard vc.presentedViewController == nil else { return }
         let pair = action == "pair"
+        let instruction = cloud ?
+            "Abre tu cuenta web, toca Vincular mi iPhone y vuelve aquí con los 8 dígitos. Usa solo tu propio código." :
+            "Conéctate al mismo Wi-Fi. En la cuenta web, toca Vincular mi iPhone. Escribe aquí los 8 dígitos de tu propia cuenta."
         let alert = UIAlertController(title: pair ? "Vincular con la web" : "¿Cerrar sesión?",
-            message: pair ? "Conéctate al mismo Wi-Fi. En la cuenta web, toca Vincular mi iPhone. Escribe aquí los 8 dígitos de tu propia cuenta." :
+            message: pair ? instruction :
             "Volverás al perfil local. Se conservan la tienda, los pedidos y los avisos.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title:"Cancelar", style:.cancel))
         let confirm = UIAlertAction(title:pair ? "Vincular" : "Cerrar sesión", style:pair ? .default : .destructive) { [weak alert] _ in
@@ -88,12 +104,17 @@ private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 }, for:.editingChanged)
             }
         }
+        if pair && cloud, let url = URL(string: Self.central) {
+            alert.addAction(UIAlertAction(title: "Abrir cuenta web", style: .default) { _ in
+                UIApplication.shared.open(url)
+            })
+        }
         alert.addAction(confirm)
         vc.present(alert, animated:true)
     }
 
     private func run(_ action: String, code: String = "", web: WKWebView) {
-        guard let config, !busy else { return }
+        guard enabled, !busy else { return }
         busy = true
         func report(_ active: Bool, _ note: String = "", _ user: Profile? = nil) {
             let info: Any = user.map { ["name":$0.name, "email":$0.email] as Any } ?? NSNull()
@@ -114,9 +135,10 @@ private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 settings.httpCookieStorage = nil
                 settings.urlCredentialStorage = nil
                 settings.urlCache = nil
-                let session = URLSession(configuration: settings, delegate: LocalTrust(config.ip, config.cert), delegateQueue:nil)
+                let delegate: DirectOnly = config.map { LocalTrust($0.ip, $0.cert) as DirectOnly } ?? DirectOnly()
+                let session = URLSession(configuration: settings, delegate: delegate, delegateQueue:nil)
                 defer { session.finishTasksAndInvalidate() }
-                guard let url = URL(string:"https://\(config.ip):18868/\(action)") else { throw URLError(.badURL) }
+                guard let url = URL(string:origin + "/" + action) else { throw URLError(.badURL) }
                 var req = URLRequest(url:url, timeoutInterval:8)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField:"Content-Type")
@@ -146,7 +168,7 @@ private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sen
             } catch {
                 report(linked, action == "logout" && !linked ?
                     "Sesión quitada del iPhone. Para revocarla, cierra todas las sesiones desde la web." :
-                    "Revisa el Wi-Fi, el permiso de red local y que la web de práctica esté activa.")
+                    (cloud ? "Revisa tu conexión a internet y vuelve a intentarlo." : "Revisa el Wi-Fi, el permiso de red local y que la web de práctica esté activa."))
             }
         }
     }

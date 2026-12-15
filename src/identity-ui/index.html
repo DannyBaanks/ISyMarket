@@ -45,6 +45,7 @@
     <p id="google-note" class="hint"></p>
     <div class="or">o con correo</div>
     <form id="access">
+      <label id="invite-field" hidden>Invitación de práctica<input name="invite" autocomplete="off" type="password" maxlength="100" required disabled></label>
       <label id="name-field" hidden>Tu nombre<input name="name" maxlength="60" autocomplete="nickname" disabled required></label>
       <label>Correo electrónico<input name="email" autocomplete="email" type="email" placeholder="nombre@ejemplo.test" maxlength="254" required></label>
       <label>Contraseña de ISyMarket<span class="pass"><input name="password" autocomplete="current-password" id="password" type="password" maxlength="256" required><button type="button" id="show" aria-controls="password">Mostrar</button></span></label>
@@ -52,7 +53,7 @@
       <button id="submit" class="primary">Entrar</button>
     </form>
     <button id="toggle" class="link">Crear una cuenta</button>
-    <p class="info">Usa datos de prueba. Aquí no se envían correos ni se verifica que la dirección te pertenezca.</p>
+    <p id="privacy" class="info">Usa datos de prueba. Aquí no se envían correos ni se verifica que la dirección te pertenezca.</p>
   </div>
   <div id="profile" hidden>
     <h2>Mi cuenta</h2>
