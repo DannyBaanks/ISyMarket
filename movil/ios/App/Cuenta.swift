@@ -4,7 +4,7 @@ import Security
 
 // Never follow a redirect carrying device credentials. Internet mode uses
 // URLSession's standard certificate validation, LAN mode a dedicated pin.
-private class DirectOnly: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+class DirectOnly: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -39,9 +39,15 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
     private static let central = "https://isymarket-cuentas-practica.danielbaanksyy.workers.dev"
     private var cloud: Bool { config == nil }
     private var origin: String { config.map { "https://\($0.ip):18868" } ?? Self.central }
-    private struct Profile: Decodable { let name: String; let email: String }
+    private struct Profile: Decodable { let id: String; let name: String; let email: String }
     private struct Reply: Decodable { let user: Profile; let token: String? }
     private let config: Config?
+    private let backup = Respaldo()
+    var supportsBackup: Bool { enabled && cloud }
+    func sync(_ action: String, _ shop: String, from vc: UIViewController, web: WKWebView) {
+        guard supportsBackup, !busy, let raw = try? token() else { return }
+        backup.handle(action, shop, raw: raw, from: vc, web: web)
+    }
     private var busy = false
     private var reading: Task<Void, Never>?
     private(set) var enabled = false
@@ -77,6 +83,7 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
     private func forget() throws {
         let status = SecItemDelete(key as CFDictionary)
         if status != errSecSuccess && status != errSecItemNotFound { throw URLError(.userAuthenticationRequired) }
+        backup.detach()
     }
 
     func handle(_ action: String, from vc: UIViewController, web: WKWebView) {
@@ -184,6 +191,9 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
                     }
                 }
                 report(true, "", result.user)
+                if supportsBackup {
+                    backup.bind(result.user.id, email:result.user.email, origin:origin, web:web)
+                }
             } catch {
                 if Task.isCancelled { return }
                 let unauthorized = (error as? RedCuenta.HTTP)?.status == 401

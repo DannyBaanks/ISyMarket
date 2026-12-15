@@ -43,7 +43,7 @@ with zipfile.ZipFile(base/'xtool/ISyMarket.ipa') as orig, zipfile.ZipFile(target
         z.writestr(bundle+'Cuenta.plist',plistlib.dumps({'ip':str(addr),'cert':pin}))
     z.writestr(app+'index.html',page)
     z.writestr(app+'caja.js',js)
-    for f in ['movil.css','centro.css','cliente.html','vitrina.js','horno.jpg','cuernito.jpg','pan.jpg','galleta.jpg','rol.jpg']:
+    for f in ['movil.css','centro.css','respaldo.css','cliente.html','vitrina.js','horno.jpg','cuernito.jpg','pan.jpg','galleta.jpg','rol.jpg']:
         z.write(mobile/f,app+f)
     for f in ['icon-192.png','codia.svg','font-fraunces.woff2','font-inter.woff2','ISyMarket_02_Alcancia.mp3']:
         z.write(web/f,app+f)

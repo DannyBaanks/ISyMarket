@@ -1,3 +1,4 @@
+import { BackupError, ShopBackup } from '../../src/market/shop_backup.js';
 import { DurableObject } from 'cloudflare:workers';
 import { Buffer } from 'node:buffer';
 import { argon2id } from '@noble/hashes/argon2.js';
@@ -14,9 +15,10 @@ function json(body,status=200,token=undefined) {
   if(token!==undefined) h.set('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+(token?ttl:0));
   return Response.json(body,{headers:h,status});
 }
-const native=new Set(['/pair','/me','/logout']);
-const web=new Set(['/auth/me','/auth/register','/auth/login','/auth/name','/auth/phone','/auth/logout','/auth/logout-all']);
-async function readBody(req) {
+const native=new Set(['/pair','/me','/logout','/shop/save','/shop/read']);
+const web=new Set(['/auth/shop','/auth/me','/auth/register','/auth/login','/auth/name','/auth/phone','/auth/logout','/auth/logout-all']);
+const bodyLimit=path=>path==='/shop/save'?2000000:4096;
+async function readBody(req,path) {
   if(req.headers.get('content-type')?.split(';')[0]!=='application/json' || !req.body ||
      req.headers.has('content-encoding')) throw new AccessError(400,'Se necesita JSON.');
   const reader=req.body.getReader();
@@ -26,7 +28,7 @@ async function readBody(req) {
     const {done,value}=await reader.read();
     if(done) break;
     size+=value.byteLength;
-    if(size>4096) { await reader.cancel(); throw new AccessError(413,'Demasiados datos.'); }
+    if(size>bodyLimit(path)) { await reader.cancel(); throw new AccessError(413,'Demasiados datos.'); }
     chunks.push(value);
   }
   const body=await new Blob(chunks).text().then(JSON.parse).catch(()=>null);
@@ -49,7 +51,7 @@ export default {
       if(req.headers.has('origin')||req.headers.has('cookie')) return json(null,403);
     } else if(req.headers.has('authorization') || (req.method!=='GET' && req.headers.get('origin')!==env.ORIGIN)) return json(null,403);
     if(req.method!==(path==='/auth/me'?'GET':'POST')) return json(null,405);
-    if(req.method==='POST' && Number(req.headers.get('content-length'))>4096) return json(null,413);
+    if(req.method==='POST' && Number(req.headers.get('content-length'))>bodyLimit(path)) return json(null,413);
     const h=new Headers(req.headers);
     h.set('X-Client-IP',req.headers.get('cf-connecting-ip') || 'local');
     const account=env.IDENTITY.getByName('practice-v1');
@@ -63,6 +65,7 @@ export class Cuentas extends DurableObject {
     super(ctx,env);
     this.accounts=new CloudIdentity(ctx.storage,(password,salt)=>
       Buffer.from(argon2id(password,salt,{m:19456,t:2,p:1,dkLen:32})));
+    this.shops=new ShopBackup(this.accounts);
   }
   async fetch(req) {
     const path=new URL(req.url).pathname;
@@ -79,7 +82,14 @@ export class Cuentas extends DurableObject {
         }
         return json({user,google:false,phone:true});
       }
-      const body=await readBody(req);
+      if(path==='/shop/save'){
+        db.owner(device,'phone');
+        db.limit('shop',ip,70,240);
+      }
+      const body=await readBody(req,path);
+      if(path==='/auth/shop') return json(this.shops.read(webToken,'web',body.id));
+      if(path==='/shop/read') return json(this.shops.read(device,'phone',body.id));
+      if(path==='/shop/save') return json(await this.shops.save(device,body));
       if(path==='/auth/register'||path==='/auth/login') {
         db.limit('login',ip,8,24);
         const signup=path==='/auth/register';
@@ -104,7 +114,7 @@ export class Cuentas extends DurableObject {
       if(path==='/logout') { db.logout(device,'phone'); return json({}); }
       return json(null,404);
     } catch(e) {
-      if(e instanceof AccessError) return json({error:e.message},e.status);
+      if(e instanceof AccessError || e instanceof BackupError) return json({error:e.message},e.status);
       return json({error:'No se pudo completar la operación.'},500);
     }
   }

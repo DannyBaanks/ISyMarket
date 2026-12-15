@@ -29,8 +29,22 @@ def demo(kind):
         assert file in assets,file
         route.fulfill(body=assets[file],content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream')
     shop.route('**/*',asset)
+    bridge=""
+    if 'respaldo.css' in assets:
+        bridge="""window.enviados=[];
+        Object.assign(window.CajaIOS,{
+          cuenta(){setTimeout(()=>cuentaEstado({name:'Miga',email:'miga@ejemplo.test'},true,''),10)},
+          respaldo(action,data){
+            enviados.push(action);
+            if(action==='manage'){
+              window.copia=JSON.parse(data);
+              respaldoEstado(true,false,'Copia guardada en tu cuenta.',null);
+            }
+            if(action==='read')respaldoEstado(true,false,'',{shop:copia,updated:Date.now()});
+          }
+        });"""
     shop.add_init_script("""window.CajaIOS={listen(){},nfc(){return 'preview'},cancel(){},
-      tienda(data){window.catalog=data;window.tiendaLocal(data?'http://menu.test/prueba/':'','')}}""")
+      tienda(data){window.catalog=data;window.tiendaLocal(data?'http://menu.test/prueba/':'','')}};"""+bridge)
     shop.goto('http://localhost/',wait_until='networkidle')
     def tap(key):
         target=shop.locator('dialog[open]') if shop.locator('dialog[open]').count() else shop
@@ -128,6 +142,25 @@ def demo(kind):
     assert shop.evaluate("recibirPedido('{}')")==0
     tap('inicio')
     expect(shop.locator('.balance')).to_contain_text('25.50')
+    if 'respaldo.css' in assets:
+        tap('cuenta')
+        expect(shop.locator('[data-act=configCopia]')).to_be_visible()
+        assert shop.evaluate('enviados')==[]
+        sizes(shop)
+        tap('configCopia')
+        tap('verCopia')
+        expect(shop.locator('dialog .copy')).to_contain_text('Pedidos (2)')
+        expect(shop.locator('dialog .copy')).to_contain_text('Tamal')
+        assert shop.evaluate('copia.items.some(x=>x.photo.startsWith("data:image/jpeg;base64,"))')
+        assert shop.evaluate('document.querySelector("dialog").scrollWidth<=innerWidth')
+        snap('copia')
+        tap('close')
+        for _ in range(40):
+            if shop.evaluate("enviados.includes('auto')"):break
+            shop.wait_for_timeout(100)
+        assert shop.evaluate("enviados.includes('auto')")
+        shop.evaluate("cuentaEstado(null,false,'')")
+        expect(shop.locator('[data-act=verCopia]')).to_have_count(0)
     assert not errors,errors
     print(kind.name,'OK · IPA web, edición y foto, dictado por texto, disponibilidad, dos pedidos, puente simulado y venta de práctica')
     browser.close()

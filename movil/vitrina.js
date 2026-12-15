@@ -56,7 +56,7 @@ export function storefront(el,shop,submit){
   update();
 }
 
-const client=document.getElementById('cliente');
+const client=globalThis.document?.getElementById('cliente');
 if(client){
   const load=async()=>{
     const r=await fetch('./menu.json');

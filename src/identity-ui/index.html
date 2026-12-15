@@ -63,14 +63,19 @@
       <label>Tu nombre<input name="name" autocomplete="nickname" maxlength="60" required></label>
       <button class="primary">Guardar nombre</button>
     </form>
+    <button id="business" class="outline" hidden>Ver tienda y pedidos</button>
     <button id="phone" class="outline" hidden>Vincular mi iPhone</button>
     <p id="pair" class="info" role="status" hidden></p>
     <a href="/movil/#cuenta" class="outline">Abrir mi cuenta en la versión móvil →</a>
-    <p class="info">Solo se comparte el perfil. La tienda y las ventas de práctica permanecen en este dispositivo.</p>
+    <p id="business-note" class="info">Solo se comparte el perfil. La tienda y las ventas de práctica permanecen en este dispositivo.</p>
     <button class="link" id="logout">Cerrar sesión</button>
     <button class="link" id="logout-all">Cerrar todas mis sesiones</button>
   </div>
   <p role="alert" id="message"></p>
 </section>
 </main>
+<dialog id="backup" aria-label="Tienda y pedidos">
+ <nav><button id="refresh-copy">Actualizar</button><button id="close-copy">Cerrar</button></nav>
+ <div id="copy-view" aria-live="polite"></div>
+</dialog>
 </body></html>

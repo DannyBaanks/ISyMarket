@@ -70,9 +70,11 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         config.userContentController.add(self, name: "vivo")
         config.userContentController.add(self, name: "permanente")
         config.userContentController.add(self, name: "cuenta")
+        config.userContentController.add(self, name: "respaldo")
         let bridge = """
         window.CajaIOS = Object.freeze({
           cuenta: \(cuenta.enabled ? "action => webkit.messageHandlers.cuenta.postMessage(action)" : "null"),
+          respaldo: \(cuenta.supportsBackup ? "(action,shop) => webkit.messageHandlers.respaldo.postMessage({action,shop})" : "null"),
           nfc: () => "preview",
           vivo: (slug,menu) => webkit.messageHandlers.vivo.postMessage({slug,menu}),
           avisos: action => webkit.messageHandlers.permanente.postMessage({action,menu:""}),
@@ -107,6 +109,11 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL == page.standardizedFileURL else { return }
+        if message.name == "respaldo", let values = message.body as? [String:String],
+           let action = values["action"], let shop = values["shop"] {
+            cuenta.sync(action, shop, from: self, web: web)
+            return
+        }
         if message.name == "cuenta", let action = message.body as? String {
             cuenta.handle(action, from: self, web: web)
             return

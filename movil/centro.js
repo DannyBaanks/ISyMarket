@@ -1,3 +1,4 @@
+import {businessCopy,copyView} from './respaldo.js';
 import {publicStore} from './publicar.js';
 import {initial,stages,menu,snapshot,changeItem,advance,receive,adopt,key,command,cleanLabel} from './negocio.js';
 import {esc,photo,storefront,price} from './vitrina.js';
@@ -70,9 +71,46 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   const shared = document.documentElement.dataset.identidad === 'sandbox';
   const phone = !shared && window.CajaIOS?.cuenta;
   let identity, linked=false, accountNote='';
+  const backup=phone && window.CajaIOS?.respaldo;
+  let copying=false,autoCopy=false,copyNote='',timer,copyOpen=false;
+  function scheduleCopy(){
+    clearTimeout(timer);
+    if(!backup||!autoCopy||!linked||locked)return;
+    timer=setTimeout(()=>{
+      if(!autoCopy||!linked||locked)return;
+      if(copying){scheduleCopy();return}
+      try{
+        if(!localStorage.getItem(key))return;
+        backup('auto',businessCopy(state));
+      }catch{copyNote='No se pudo leer el negocio guardado.'}
+    },1500);
+  }
+  if(backup){
+    window.respaldoEstado=(active,busy,note,data)=>{
+      const started=active&&!autoCopy;
+      autoCopy=active;copying=busy;copyNote=note;
+      if(started)scheduleCopy();
+      if(page==='cuenta')render(page,true);
+      if(data&&page==='cuenta'&&linked&&!sheet.open){
+        copyOpen=true;
+        modal('Tienda y pedidos',copyView(data)+btn('close','Cerrar'));
+        sheet.addEventListener('close',()=>{copyOpen=false},{once:true});
+      }
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden&&copyOpen)hide();
+      if(!document.hidden&&autoCopy)scheduleCopy();
+    });
+  }
   if(phone){
     window.cuentaEstado=(user,active,note)=>{
       identity=user;linked=active;accountNote=note;
+      if(active&&user&&autoCopy)scheduleCopy();
+      if(!active){
+        autoCopy=false;copyNote='';copying=false;
+        clearTimeout(timer);
+        if(copyOpen)hide();
+      }
       if(page==='cuenta')render(page,true);
     };
     document.addEventListener('visibilitychange',()=>{
@@ -107,12 +145,18 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       (phone?((linked?line('salirCuenta','cuenta','Cerrar sesión en el iPhone','Volver a mi perfil local'):
         line('enlazarCuenta','cuenta','Vincular con la web','Usar un código de mi cuenta de práctica'))+
         '<p role="status" class="note">'+esc(accountNote)+'</p>'):'')+
+      (backup&&linked&&identity?
+        title('Copia privada')+
+        line('configCopia','tienda',autoCopy?'Sincronización activada':'Sincronizar tienda y pedidos',
+          autoCopy?'Actualizar o pausar la copia':'Guardar en mi cuenta de práctica')+
+        line('verCopia','history','Ver mi copia','Consultar la última versión guardada')+
+        '<p class="note" role="status">'+esc(copyNote)+'</p>':'')+
       title('Mi negocio')+
       line('tienda','tienda',esc(state.name),online.published()?'Tienda publicada':'Administrar tienda')+
       (notify?line('avisos','bell','Avisos de pedidos',configuring?'Conectando…':status)+
       '<p role="status" class="note">'+esc(alertMessage)+'</p>':'')+
       line('ventas','history','Mis ventas','Historial de práctica de este dispositivo')+
-      title('Privacidad')+'<p class="privateNote">'+(shared||linked?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
+      title('Privacidad')+'<p class="privateNote">'+(backup&&linked?'La copia incluye productos, fotos y pedidos de práctica si la activas. Tus ventas siguen en el iPhone.':shared||linked?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
   }
   function editProfile(){
     modal('Mi perfil','<form id="details">'+entry('Nombre','owner',profile.name,50)+
@@ -167,6 +211,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     catch{throw Error('No se pudo guardar. Libera espacio o usa una foto más pequeña.')}
     if(state.rev!==next.rev){if(url||opening)stop();online.changed()}
     state=next;
+    scheduleCopy();
     return result;
   }
   function insert(data,kept=false){
@@ -281,6 +326,16 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='cuenta'||k==='actualizarCuenta')refreshIdentity();
     if(phone&&!linked&&k==='enlazarCuenta')phone('pair');
     if(phone&&linked&&k==='salirCuenta')phone('logout');
+    if(backup&&linked&&identity&&!copying){
+      if(k==='verCopia')backup('read','');
+      if(k==='configCopia'){
+        if(locked){modal('Copia privada','Revisa el almacenamiento de tu iPhone.');return}
+        try{
+          if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(state));
+          backup('manage',businessCopy(state));
+        }catch{modal('Copia privada','No hay espacio para guardar tu tienda.')}
+      }
+    }
     if(k==='datosPerfil'&&!shared)editProfile();
     if(k==='olvidarPerfil')modal('Quitar perfil local','<p>Se quitarán tu nombre y correo de este dispositivo. Tu tienda y pedidos se conservan.</p>'+primary('confirmarPerfil','Quitar nombre y correo')+btn('close','Cancelar'));
     if(k==='confirmarPerfil'){
@@ -302,6 +357,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='abrir'&&host&&!opening){opening=true;message='';network();host(JSON.stringify(snapshot(state)))}
     if(k==='parar'){stop();hide();render('tienda')}
   }
+  if(backup)refreshIdentity();
   return {render,route,menu:()=>menu(state),name:()=>state.name,command:t=>command(state,t),
     product:i=>state.items[i],refresh:()=>{if(page!=='caja')render(page,true)},
     back:()=>{if(page==='inicio')return false;render(page==='vista'?'tienda':'inicio');return true}};

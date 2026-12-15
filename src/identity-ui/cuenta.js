@@ -121,3 +121,35 @@ run(async () => {
     message('No se pudo iniciar sesión con Google. Si ya tienes cuenta, usa tu método original.');
   }
 });
+
+if (central) {
+  $('business').hidden = false;
+  $('business-note').textContent = 'Puedes consultar aquí la copia privada que autorices desde el iPhone. Las ventas siguen en tu dispositivo.';
+  const dialog = $('backup');
+  let generation = 0;
+  function closeCopy() {
+    generation++;
+    $('copy-view').replaceChildren();
+    if (dialog.open) dialog.close();
+  }
+  async function openCopy() {
+    const id = activeId;
+    if (!id) return;
+    const current = ++generation;
+    $('copy-view').textContent = 'Consultando la última copia…';
+    if (!dialog.open) dialog.showModal();
+    try {
+      const [{ copyView }, data] = await Promise.all([import('/movil/respaldo.js'), request('shop',{id})]);
+      if (current === generation && id === activeId) $('copy-view').innerHTML = copyView(data,true);
+    } catch (e) {
+      if (current !== generation) return;
+      if (!activeId) closeCopy();
+      else $('copy-view').textContent = 'No pudimos consultar la copia. Actualiza para reintentar.';
+    }
+  }
+  $('business').onclick = $('refresh-copy').onclick = openCopy;
+  $('close-copy').onclick = closeCopy;
+  dialog.addEventListener('cancel',closeCopy);
+  window.addEventListener('pagehide',closeCopy);
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) closeCopy(); });
+}

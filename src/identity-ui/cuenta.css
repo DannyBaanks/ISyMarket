@@ -42,3 +42,8 @@ label{display:block;font-weight:600;font-size:14px;margin:16px 0 0}
 #message.ok{color:var(--green)}
 #email{overflow-wrap:anywhere;margin-bottom:0}
 @media(max-width:740px){body{padding:0 16px 20px}main{display:block;border-radius:23px;max-width:460px}header{max-width:460px;padding:17px 0}.brand{font-size:21px}.brand img{width:30px}header span{font-size:12px}.hero{position:relative;padding:22px 6%}.hero svg{position:absolute;width:36%;right:3%;bottom:0;margin:0}.hero p,.kicker{display:none}h1{font-size:clamp(23px,6vw,30px);margin:0}.account{padding:24px 7%}h2{font-size:27px;margin-bottom:16px}}
+#business{margin:0 0 12px}
+#backup{width:min(92vw,500px);max-height:85dvh;border:none;border-radius:24px;padding:0 22px 20px;box-sizing:border-box}
+#backup::backdrop{background:rgb(6 45 38 / .54)}
+#backup nav{display:flex;justify-content:space-between;gap:10px;position:sticky;top:0;background:white;padding:12px 0;border-bottom:1px solid #dae5dd}
+#backup button{width:auto;padding:8px 15px;min-height:40px}
