@@ -13,6 +13,20 @@ La versión 0.6 incluye Cuenta y [avisos de pedidos](../GUIA.md#cuenta-y-avisos-
 
 La app usa el reconocimiento de voz de iOS en español de México. Si el dispositivo admite reconocimiento local, lo solicita. En otros casos Apple puede procesar la voz y necesitar conexión. La captura se detiene al cerrar el asistente, al pasar al fondo o al alcanzar 20 segundos.
 
+## Si la conexión tarda en la versión 0.7.1
+
+Si ves **Cuenta compartida** y falta tu nombre, toca el perfil para actualizarlo. Ante un error temporal la app vuelve a consultar el perfil una sola vez. Una falla de red conserva la sesión. Si el servidor confirma que la sesión venció o fue revocada, vincula otra vez. Puedes cerrar sesión mientras se actualiza el perfil.
+
+Si la conexión se interrumpe mientras introduces los ocho dígitos y sigues viendo **Perfil local**, espera a que se recupere la conexión y genera otro código en la web. Un intento anterior pudo consumir el primero. La app evita enviar automáticamente el mismo código dos veces.
+
+Para probar la lógica de reintentos desde esta carpeta sin usar cuentas ni red, ejecuta lo siguiente con Swift.
+
+```bash
+mkdir -p .build
+swiftc App/RedCuenta.swift Tests/RedCuentaTest.swift -o .build/prueba-red
+.build/prueba-red
+```
+
 ## Vincular con la web de práctica
 
 Si el IPA incluye el certificado de prueba, en **Cuenta** aparece **Vincular con la web**. Conecta el iPhone y la computadora al mismo Wi-Fi privado. El servicio de cuentas debe estar activo en la computadora.

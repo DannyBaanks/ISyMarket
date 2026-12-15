@@ -43,6 +43,7 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
     private struct Reply: Decodable { let user: Profile; let token: String? }
     private let config: Config?
     private var busy = false
+    private var reading: Task<Void, Never>?
     private(set) var enabled = false
 
     init() {
@@ -79,7 +80,7 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
     }
 
     func handle(_ action: String, from vc: UIViewController, web: WKWebView) {
-        guard enabled, !busy, ["pair", "me", "logout"].contains(action) else { return }
+        guard enabled, (!busy || (action == "logout" && reading != nil)), ["pair", "me", "logout"].contains(action) else { return }
         if action == "me" { run(action, web: web); return }
         guard vc.presentedViewController == nil else { return }
         let pair = action == "pair"
@@ -91,7 +92,15 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
             "Volverás al perfil local. Se conservan la tienda, los pedidos y los avisos.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title:"Cancelar", style:.cancel))
         let confirm = UIAlertAction(title:pair ? "Vincular" : "Cerrar sesión", style:pair ? .default : .destructive) { [weak alert] _ in
-            self.run(action, code: alert?.textFields?.first?.text ?? "", web: web)
+            if action == "logout", let read = self.reading {
+                read.cancel()
+                Task {
+                    await read.value
+                    self.run(action, web: web)
+                }
+            } else {
+                self.run(action, code: alert?.textFields?.first?.text ?? "", web: web)
+            }
         }
         if pair {
             confirm.isEnabled = false
@@ -121,38 +130,48 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
             web.callAsyncJavaScript("window.cuentaEstado?.(user,active,note)",
                 arguments:["user":info, "active":active, "note":note], in:nil, in:.page, completionHandler:nil)
         }
-        Task {
-            defer { busy = false }
+        let work = Task { @MainActor in
+            defer { busy = false; reading = nil }
             var linked = false
             do {
-                let raw = try token()
+                let raw: String?
+                do { raw = try token() }
+                catch {
+                    report(true, "No se pudo leer el llavero. Desbloquea el iPhone y toca tu perfil.")
+                    return
+                }
                 linked = raw != nil
                 if !linked && action != "pair" { report(false); return }
                 if linked && action == "pair" { report(true, "Actualiza tu cuenta antes de vincular otra."); return }
-                if action == "logout" { try forget(); linked = false }
+                if action == "logout" {
+                    do { try forget(); linked = false }
+                    catch { report(true, "No se pudo quitar la sesión del llavero. Intenta cerrar sesión de nuevo."); return }
+                }
                 report(linked, "Conectando…")
                 let settings = URLSessionConfiguration.ephemeral
                 settings.httpCookieStorage = nil
                 settings.urlCredentialStorage = nil
                 settings.urlCache = nil
+                settings.timeoutIntervalForResource = 25
                 let delegate: DirectOnly = config.map { LocalTrust($0.ip, $0.cert) as DirectOnly } ?? DirectOnly()
                 let session = URLSession(configuration: settings, delegate: delegate, delegateQueue:nil)
                 defer { session.finishTasksAndInvalidate() }
                 guard let url = URL(string:origin + "/" + action) else { throw URLError(.badURL) }
-                var req = URLRequest(url:url, timeoutInterval:8)
+                var req = URLRequest(url:url, timeoutInterval:20)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField:"Content-Type")
                 if let raw { req.setValue("Bearer " + raw, forHTTPHeaderField:"Authorization") }
                 req.httpBody = try JSONEncoder().encode(action == "pair" ? ["code":code] : [:])
-                let (data, response) = try await session.data(for:req)
-                let status = (response as? HTTPURLResponse)?.statusCode
-                if status == 401 {
-                    if action == "me" { try forget() }
-                    report(false, action == "pair" ? "Código inválido o vencido. Genera otro en la web." : "Sesión cerrada.")
-                    return
+                let data = try await RedCuenta.solicitar(action, reintentando: {
+                    report(true, "La conexión está lenta. Volviendo a consultar el perfil…")
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                }) {
+                    let (body, response) = try await session.data(for:req)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    guard status == 200 else { throw RedCuenta.HTTP(status:status) }
+                    return body
                 }
-                if status == 429 { report(linked, "Espera dos minutos y genera otro código."); return }
-                guard status == 200 else { throw URLError(.badServerResponse) }
+                try Task.checkCancellation()
                 if action == "logout" { report(false, "Sesión cerrada en este iPhone."); return }
                 let result = try JSONDecoder().decode(Reply.self, from:data)
                 if action == "pair" {
@@ -166,10 +185,20 @@ private final class LocalTrust: DirectOnly, @unchecked Sendable {
                 }
                 report(true, "", result.user)
             } catch {
-                report(linked, action == "logout" && !linked ?
-                    "Sesión quitada del iPhone. Para revocarla, cierra todas las sesiones desde la web." :
-                    (cloud ? "Revisa tu conexión a internet y vuelve a intentarlo." : "Revisa el Wi-Fi, el permiso de red local y que la web de práctica esté activa."))
+                if Task.isCancelled { return }
+                let unauthorized = (error as? RedCuenta.HTTP)?.status == 401
+                if action == "logout" && !linked {
+                    report(false, unauthorized ? "Sesión cerrada." :
+                        "Sesión quitada del iPhone. Para revocarla, cierra todas las sesiones desde la web.")
+                    return
+                }
+                if action == "me" && unauthorized {
+                    do { try forget(); linked = false }
+                    catch { report(true, "Sesión vencida. Desbloquea el iPhone y vuelve a cerrar sesión."); return }
+                }
+                report(linked, RedCuenta.mensaje(error, accion: action, nube: cloud))
             }
         }
+        if action == "me" { reading = work }
     }
 }
