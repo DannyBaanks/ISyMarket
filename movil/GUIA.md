@@ -127,3 +127,25 @@ chromium OK · IPA web, edición y foto, dictado por texto, disponibilidad, dos 
 ```
 
 Las fotos provienen de Horno de Miga, con fuentes en FOTOS.txt. En iOS se adaptó IOSWorkspace de ISyCodeMovil para guardar el menú en un archivo privado. La licencia MIT acompaña el código Swift.
+
+## Cuenta compartida en el sandbox local
+
+Esta prueba conecta una pantalla web de cuenta y la pestaña **Cuenta** de la versión móvil en el navegador. La instalación del iPhone, la demo pública y las cuentas del servidor comercial siguen independientes.
+
+### Probar con dos sesiones
+
+1. Desde la raíz del repositorio ejecuta `bun --no-env-file src/api/identity_sandbox.ts` si el servicio no está ya iniciado. Abre [Mi cuenta](http://localhost:18867/) en Chrome. Usa el nombre de host `localhost` y un perfil de pruebas.
+2. Pulsa **Crear una cuenta**. Prueba con un nombre ficticio, una dirección como `luz@example.test` y una frase única de 15 caracteres o más. Por seguridad, nunca reutilices la contraseña de tu correo. El sandbox no envía mensajes, no verifica la propiedad de la dirección escrita y no permite restablecer la contraseña por correo.
+3. Abre [Cuenta móvil](http://localhost:18867/movil/#cuenta) en una ventana de incógnito en la misma computadora. Pulsa **Cuenta ISyMarket**, entra con el mismo correo y selecciona **Abrir mi cuenta en la versión móvil**.
+4. Cambia el nombre en la ventana original y pulsa **Guardar nombre**. Al volver a **Cuenta** en la segunda ventana verás el nombre nuevo. El catálogo, las ventas y el perfil local anterior quedan en el dispositivo. Los datos locales de práctica pertenecen al navegador y no se aíslan por cuenta.
+5. **Cerrar sesión** afecta al navegador actual. **Cerrar todas mis sesiones** revoca las sesiones de esa identidad. Recarga la otra ventana para comprobar que vuelve a pedir acceso.
+
+La sesión dura ocho horas. El servidor escucha solo en la dirección local de la computadora. Si está en marcha como servicio de usuario, consulta `systemctl --user status isymarket-cuentas-demo` y detenlo con `systemctl --user stop isymarket-cuentas-demo`. En primer plano se detiene con Ctrl+C. Los perfiles permanecen en `data/cuentas-sandbox/accounts.sqlite`, fuera de Git. Ese archivo contiene nombres y direcciones de prueba en texto legible, hashes Argon2id de contraseña y huellas de sesión. No compartas la base ni expongas el servicio por un túnel.
+
+### Activar Google en el entorno de desarrollo
+
+El administrador necesita un cliente OAuth web dedicado a la prueba. Registra exactamente `http://localhost:18867/auth/google/callback` como URI de redirección. Con el servicio detenido, inyecta `ISM_GOOGLE_CLIENT_ID` e `ISM_GOOGLE_CLIENT_SECRET` desde el gestor de secretos del entorno y ejecuta el comando de inicio. El botón se habilita cuando están ambas variables. No pegues el secreto en el chat, el código, el navegador ni el historial de comandos.
+
+El flujo [OpenID Connect de Google](https://developers.google.com/identity/openid-connect/openid-connect) solicita `openid email`. Recibe el identificador de cuenta y la dirección de correo, sin acceso a mensajes, Drive ni contactos. El código se canjea en el servidor. No se guardan tokens de Google. La cuenta se reconoce por el identificador de Google. Si el correo ya pertenece a una cuenta con contraseña, usa el método original. El sistema no vincula cuentas por coincidencia de correo.
+
+Antes de admitir usuarios reales faltan la verificación y recuperación de correo, el aislamiento del contenido comercial por cuenta, un servidor HTTPS y la conexión nativa. Para ensayar sin contactar a Google, ejecuta `CHROME=/usr/bin/google-chrome bun --no-env-file test tests/identity_sandbox.test.ts tests/identity_browser.test.ts`. Las pruebas generan firmas temporales y usan una base en memoria.

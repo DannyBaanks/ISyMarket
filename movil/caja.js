@@ -290,6 +290,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&sheet.open
 const link=location.hash.match(/^#pedido=([0-9a-f-]{36})$/);
 const paid=id=>Boolean(id&&history.some(s=>s.orderId===id));
 const centre=business({review,paid,app,sheet,icon,action,modal,hide,primary,sales,home,qr:makeQR});
-if(link)buyer(link[1]);else centre.render();
-if(!native && 'serviceWorker' in navigator && window.isSecureContext)
+const identitySandbox = document.documentElement.dataset.identidad === 'sandbox';
+if(link)buyer(link[1]);
+else if(identitySandbox && location.hash==='#cuenta')centre.render('cuenta');
+else centre.render();
+if(!identitySandbox && !native && 'serviceWorker' in navigator && window.isSecureContext)
   navigator.serviceWorker.register('./sw.js').catch(()=>{});
