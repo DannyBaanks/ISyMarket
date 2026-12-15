@@ -1,0 +1,8 @@
+OK home, consent and CoDIA entry
+OK immediate typing, stable input, replay, silent mode and voice reactivation
+OK v2 draft, persistent region lists and municipality search
+OK payment choices use one reading control without changing selection
+OK create, publish, reopen and edit a browser-only store
+OK order, return, simulated CoDi and both receipt formats
+OK Caja, Mi clientela, 50 MXN on account and 20 MXN partial payment
+OK Studio fallback, 360px publication and browser-only catalog

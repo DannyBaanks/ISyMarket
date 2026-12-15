@@ -171,18 +171,26 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
   .dz-wave { gap: 3px; }
 }
 
-/* Botón «Escuchar / Escuchar de nuevo»: repetir la voz sin pantalla intermedia. */
-.dz-voice-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
-.dz-hear {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 9px 18px;
-  border: 1.5px dashed var(--border-strong); border-radius: 999px;
-  background: var(--surface); color: var(--ink);
-  font-family: var(--sans); font-size: .95rem; font-weight: 600;
-  cursor: pointer;
+/* La lectura es opcional. Su control no desplaza los campos al terminar. */
+.dz-qwrap > .dz-core-row { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 16px; }
+.dz-qwrap .codia-core { max-width: 104px; max-height: 104px; }
+.dz-voice-controls { display: flex; align-items: center; gap: 0 14px; flex-wrap: wrap; }
+.dz-voice-hint { width: 100%; color: var(--muted); font-size: .93rem; }
+.dz-hear, .dz-silence {
+  background: transparent; color: var(--accent); border: 0; padding: 4px 0;
+  min-height: 44px; font: 600 .94rem var(--sans); cursor: pointer; text-align: left;
 }
-.dz-hear:hover { border-color: var(--accent); background: var(--accent-soft); }
-.dz-hear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dz-hear:not([hidden]) { display: inline-flex; align-items: center; gap: 7px; }
+.dz-silence { text-decoration: underline; text-underline-offset: 3px; }
+.dz-hear:hover, .dz-silence:hover { color: var(--accent-hover); }
+.dz-hear:focus-visible, .dz-silence:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media(max-width: 560px) {
+  .dz-qwrap > .dz-core-row { gap: 6px; grid-template-columns: 54px minmax(0, 1fr); }
+  .dz-qwrap .codia-core { max-width: 54px; max-height: 54px; }
+  .dz-voice-controls { gap: 0 10px; }
+  .dz-hear, .dz-silence, .dz-voice-hint { font-size: .85rem; }
+  .dz-qwrap { gap: 12px; }
+}
 
 .dz-sug-list { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 0; }
 .dz-sug {
@@ -200,11 +208,19 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 .dz-answer { display: grid; gap: 12px; animation: dz-rise .35s ease both; }
 .dz-transcribe-note {
   margin: 0;
-  color: #6b7570; /* tenue pero legible (AA sobre --bg) */
+  color: var(--muted);
   font-size: .86rem;
 }
 .dz-slogan-edit, .dz-altzone-box { display: grid; gap: 10px; }
 .dz-altzone { justify-self: start; border-style: dashed; }
+.dz-zones { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); }
+.dz-zone-field { display: grid; gap: 8px; min-width: 0; }
+.dz-zone-field .dz-input { padding: 10px 12px; min-width: 0; font-size: 1rem; }
+.dz-zone-field select.dz-input { padding: 4px; height: 188px; }
+.dz-zone-field option { padding: 10px; min-height: 44px; white-space: normal; overflow-wrap: anywhere; border-radius: 9px; }
+.dz-zone-field option:checked { background: var(--accent); color: white; }
+.dz-zone-field select:disabled { background: var(--surface-subtle); }
+.dz-zone-field strong { font-size: .93rem; }
 
 /* ---------- Eco de CoDIA («así entendí») ---------- */
 .dz-echo {

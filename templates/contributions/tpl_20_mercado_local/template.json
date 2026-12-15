@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_20_mercado_local",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Territorio",
-  "description": "Mercado local: cartel de productores, mosaico de temporada y catálogo accesible",
+  "description": "Mercado local: papel kraft, letreros de puesto, pizarra de temporada y cajas de productor",
   "sector": "mercado_local",
   "aesthetic_tags": [
     "catalog",
     "mercado_local",
+    "mercado",
     "original"
   ],
   "layout_kind": "catalog_20",
@@ -29,21 +30,24 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#FFF0D6",
-    "color-surface": "#FFF9EA",
-    "color-primary": "#3E3927",
-    "color-accent": "#81521D",
-    "color-text": "#3E3927",
-    "color-muted": "#70644C",
-    "color-border": "#E1C99B",
-    "font-display": "Trebuchet MS, Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "8px"
+    "color-bg": "#F3E8D2",
+    "color-surface": "#FBF5E8",
+    "color-primary": "#1F2A1C",
+    "color-accent": "#C2452D",
+    "color-text": "#1F2A1C",
+    "color-muted": "#5E5A45",
+    "color-border": "#D8C7A4",
+    "color-mustard": "#E3AA2E",
+    "color-leaf": "#4F7A3A",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "font-accent": "\"ISM Fraunces\", Georgia, serif",
+    "radius-card": "6px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1320px",
-      "columns": 4,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
@@ -98,23 +102,26 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_20_mercado_local",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#FFF0D6",
-      "color-surface": "#FFF9EA",
-      "color-primary": "#3E3927",
-      "color-accent": "#81521D",
-      "color-text": "#3E3927",
-      "color-muted": "#70644C",
-      "color-border": "#E1C99B",
-      "font-display": "Trebuchet MS, Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "8px"
+      "color-bg": "#F3E8D2",
+      "color-surface": "#FBF5E8",
+      "color-primary": "#1F2A1C",
+      "color-accent": "#C2452D",
+      "color-text": "#1F2A1C",
+      "color-muted": "#5E5A45",
+      "color-border": "#D8C7A4",
+      "color-mustard": "#E3AA2E",
+      "color-leaf": "#4F7A3A",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "font-accent": "\"ISM Fraunces\", Georgia, serif",
+      "radius-card": "6px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1320px",
-        "columns": 4,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
@@ -151,7 +158,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "PRODUCTORES / MERCADO",
+            "eyebrow": "PRODUCTORES DE LA REGIÓN",
             "title": "Territorio",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +174,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Directo del productor",
+                "body": "Sin intermediarios: el precio justo llega a quien siembra."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Cosecha de la semana",
+                "body": "El catálogo cambia según la temporada."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Paga con CoDi",
+                "body": "Desde la app de tu banco, sin efectivo."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "catalog_grid",
@@ -191,7 +241,7 @@
               "type": "text",
               "props": {
                 "heading": "Compra con cercanía",
-                "body": ""
+                "body": "Trabajamos con productores de la región. Lo que ves aquí se cosechó esta semana y llega directo a tu mesa."
               }
             },
             {

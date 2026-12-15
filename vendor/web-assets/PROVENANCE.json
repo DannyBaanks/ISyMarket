@@ -1,11 +1,27 @@
 [
  {
+  "file": "src/web/colecciones.js",
+  "bytes": 190546,
+  "sha256": "16426666054cc8a97f958c6754719beea6063c63d1a2b11d21f85c0db3912385",
+  "package": "react-dom",
+  "version": "19.2.4",
+  "license": "MIT"
+ },
+ {
   "file": "src/web/showcase.js",
-  "bytes": 560437,
-  "sha256": "114a85e92f459bd6d687766ef0251be1dc16dc5b2305fcea2d70aa17b908578e",
+  "bytes": 560428,
+  "sha256": "a2b97ccbad86b88ff2cabd4371cbc103a66a799d27aeb1cc91e446adef82a036",
   "package": "three",
   "version": "0.187.0",
   "license": "MIT"
+ },
+ {
+  "file": "src/web/font-fraunces-text.woff2",
+  "bytes": 36620,
+  "sha256": "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
+  "package": "@fontsource-variable/fraunces",
+  "version": "5.3.0",
+  "license": "OFL-1.1"
  },
  {
   "file": "src/web/font-fraunces.woff2",

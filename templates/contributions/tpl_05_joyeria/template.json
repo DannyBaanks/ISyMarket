@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_05_joyeria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Áurea",
-  "description": "Joyería de autor: vitrina asimétrica, grandes márgenes y detalle de pieza",
+  "description": "Joyería de autor: vitrina de terciopelo, anillo con piedra, letras doradas y piezas numeradas",
   "sector": "joyeria",
   "aesthetic_tags": [
     "feature",
     "joyeria",
+    "lujo",
     "original"
   ],
   "layout_kind": "feature_05",
@@ -29,21 +30,22 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F9F7F1",
-    "color-surface": "#F0EBE1",
-    "color-primary": "#332B23",
-    "color-accent": "#725326",
-    "color-text": "#332B23",
-    "color-muted": "#71675C",
-    "color-border": "#D7CDBC",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
+    "color-bg": "#F7F2E8",
+    "color-surface": "#FFFDF8",
+    "color-primary": "#1C1813",
+    "color-accent": "#A9822F",
+    "color-text": "#2A231C",
+    "color-muted": "#776B5D",
+    "color-border": "#E2D6C0",
+    "color-gold-light": "#E8CF8F",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
     "radius-card": "0px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1160px",
-      "columns": 2,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
@@ -98,23 +100,24 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_05_joyeria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F9F7F1",
-      "color-surface": "#F0EBE1",
-      "color-primary": "#332B23",
-      "color-accent": "#725326",
-      "color-text": "#332B23",
-      "color-muted": "#71675C",
-      "color-border": "#D7CDBC",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
+      "color-bg": "#F7F2E8",
+      "color-surface": "#FFFDF8",
+      "color-primary": "#1C1813",
+      "color-accent": "#A9822F",
+      "color-text": "#2A231C",
+      "color-muted": "#776B5D",
+      "color-border": "#E2D6C0",
+      "color-gold-light": "#E8CF8F",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
       "radius-card": "0px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1160px",
-        "columns": 2,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
@@ -151,7 +154,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "PIEZAS DE AUTOR",
+            "eyebrow": "JOYERÍA HECHA A MANO",
             "title": "Áurea",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +170,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Plata y oro",
+                "body": "Trabajamos plata .925 y baño de oro de 18 k."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Hecho a mano",
+                "body": "Cada pieza pasa por nuestras manos de principio a fin."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Grabado",
+                "body": "Agrega iniciales o una fecha a tu pieza."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "feature_main",
@@ -186,21 +232,40 @@
           "type": "text",
           "props": {
             "heading": "El valor del detalle",
-            "body": ""
+            "body": "Cada pieza se funde, se lima y se pule a mano en nuestro taller. Hacemos pocas, para que la tuya sea casi única."
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

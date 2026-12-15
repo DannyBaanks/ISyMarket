@@ -1,0 +1,12 @@
+2 answering 1
+slogan [1340, 1340]
+3 answering 1
+4 answering 1
+municipio [1340, 1340]
+movil [360, 360]
+1 answering 1
+5 answering 1
+6 answering 1
+pagos [360, 360]
+7 answering 1
+metas [320, 320]

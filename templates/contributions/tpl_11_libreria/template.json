@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_11_libreria",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Margen",
-  "description": "Librería: índice editorial, estantes en filas y recomendación destacada",
+  "description": "Librería: libro abierto con cinta, estante de lomos, portadas como tarjetas y ficha de préstamo",
   "sector": "libreria",
   "aesthetic_tags": [
     "index",
     "libreria",
+    "literario",
     "original"
   ],
   "layout_kind": "index_11",
@@ -29,26 +30,28 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F7F1E3",
-    "color-surface": "#FFFCF3",
-    "color-primary": "#282B3B",
-    "color-accent": "#394975",
-    "color-text": "#282B3B",
-    "color-muted": "#666B76",
-    "color-border": "#D7CCB7",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "0px"
+    "color-bg": "#F3ECDC",
+    "color-surface": "#FBF7EC",
+    "color-primary": "#1E2132",
+    "color-accent": "#B23A2B",
+    "color-accent-2": "#2E4A7D",
+    "color-gold": "#C9A24A",
+    "color-text": "#1E2132",
+    "color-muted": "#5E6070",
+    "color-border": "#D8CDB4",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "2px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1160px",
-      "columns": 2,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
       "container_max": "100%",
-      "columns": 1,
+      "columns": 2,
       "padding": "16px"
     }
   },
@@ -98,28 +101,30 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_11_libreria",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F7F1E3",
-      "color-surface": "#FFFCF3",
-      "color-primary": "#282B3B",
-      "color-accent": "#394975",
-      "color-text": "#282B3B",
-      "color-muted": "#666B76",
-      "color-border": "#D7CCB7",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "0px"
+      "color-bg": "#F3ECDC",
+      "color-surface": "#FBF7EC",
+      "color-primary": "#1E2132",
+      "color-accent": "#B23A2B",
+      "color-accent-2": "#2E4A7D",
+      "color-gold": "#C9A24A",
+      "color-text": "#1E2132",
+      "color-muted": "#5E6070",
+      "color-border": "#D8CDB4",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "2px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1160px",
-        "columns": 2,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
         "container_max": "100%",
-        "columns": 1,
+        "columns": 2,
         "padding": "16px"
       }
     },
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Recomendaciones de verdad",
+                "body": "Cada libro trae una nota de quien lo leyó."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Pedidos especiales",
+                "body": "Si no lo tenemos, lo conseguimos para ti."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Envoltura para regalo",
+                "body": "Papel, listón y una dedicatoria si quieres."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "catalog_grid",
           "type": "product_grid",
           "props": {
@@ -181,7 +229,7 @@
           "type": "text",
           "props": {
             "heading": "Entre páginas",
-            "body": ""
+            "body": "Elegimos cada libro del estante porque alguien de aquí lo leyó y lo quiso recomendar. Si buscas algo y no sabes el título, cuéntanos de qué trata y lo encontramos."
           }
         },
         {
@@ -190,17 +238,36 @@
           "props": {}
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

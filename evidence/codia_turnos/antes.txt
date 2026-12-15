@@ -1,0 +1,6 @@
+1 asking 0
+2 asking 0
+3 asking 0
+municipio [True, True, 0, 'Mexicaltzingo', True]
+municipio [True, True, 0, 'Mexicaltzingo', True]
+municipio [True, True, 0, 'Mexicaltzingo', True]

@@ -209,6 +209,20 @@ function clearFieldError(input, id) {
   document.getElementById(id)?.remove();
 }
 
+// Pages has no separate /s/<slug> document for browser-created stores.
+async function addStoreCover({ storefront, name }) {
+  const title = $(".shop-title"), sub = $("#shop-sub");
+  if (!title || !sub) return;
+  const theme = ["technical-dark", "editorial-luxury"].includes(storefront.theme) ? storefront.theme : "clean-commerce";
+  const custom = storefront.cover_url || "";
+  const src = /^data:image\/(?:png|jpe?g|webp);base64,/i.test(custom) ? custom : validRemoteImage(custom);
+  const { paperPrint } = await import("./escaparate.js");
+  const cover = h("div", { class: "shop-cover", "data-theme": theme });
+  title.before(cover);
+  cover.append(h("div", { class: "shop-copy" }, title, sub),
+    h("img", { alt: "", referrerpolicy: "no-referrer", src: src || "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(theme, name, storefront.cover_art)) }));
+}
+
 async function store(slug) {
   const cat = await api("GET", `/v1/public/stores/${encodeURIComponent(slug)}`);
   const products = cat.products || [];
@@ -224,6 +238,7 @@ async function store(slug) {
   } catch { setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back"); }
   const sub = $("#shop-sub");
   if (sub) sub.textContent = cat.tagline || "Haz tu pedido y paga con CoDi";
+  if (cat.storefront) addStoreCover(cat).catch(() => {});
 
   const want = new URLSearchParams(location.search).get("sku");
   const cart = new Map();
@@ -394,6 +409,15 @@ async function store(slug) {
     if (Number.isInteger(c) && c > 0 && c <= 9999999) tipField.value = c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2);
   }
   if (shipping?.delivery_enabled && typeof draft?.delivery?.address === "string") addrInput.value = draft.delivery.address.slice(0, 240);
+  if (config?.linq_mode === "live") {
+    const contact = h("div");
+    sections.push(contact);
+    api("GET", `/v1/public/stores/${encodeURIComponent(slug)}/imessage`).then(info => {
+      if (!info.available || !/^\+[1-9]\d{9,14}$/.test(info.number)) return;
+      contact.append(h("a", { class: "primary", href: `sms:${info.number}&body=${encodeURIComponent(info.text)}` }, "Pedir por iMessage"),
+        h("p", {}, `Envía «${info.text}» al ${info.number} desde Mensajes.`));
+    }).catch(() => {}); // El canal es opcional, el carrito funciona sin él.
+  }
   main.replaceChildren(...sections);
   refresh();
   finish();
@@ -857,6 +881,11 @@ let isOrderPage = false;
   isOrderPage = m?.[1] === "pedido";
   if (!m) { notFoundState(); return; }
   if (isOrderPage) {
+    const incoming = new URLSearchParams(location.hash.slice(1)).get("t");
+    if (incoming && /^ord_tok_[A-Za-z0-9_-]{32}$/.test(incoming)) {
+      saveToken(m[2], incoming);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     main.replaceChildren(orderSkeleton());
     // Respaldo interno hasta conocer la tienda del pedido: la portada. orderPage la
     // sustituye por /tienda/<slug> en cuanto el pedido carga.

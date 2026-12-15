@@ -113,12 +113,12 @@ const state = {
   config: { dev_signup: false },
   proposal: null,
   // Turnos reales: CoDIA pregunta -> persona responde -> CoDIA repite lo entendido.
-  phase: "asking", // asking | answering | echo
+  phase: "answering", // answering | echo. La voz nunca bloquea el teclado.
   draft: "", // transcripción editable del turno actual
   submode: null, // null | "desired" | "examples" | "channel"
   examples: [],
   examplePicks: [],
-  voiceBlocked: false, // el navegador no dejó hablar: botón «Escuchar» a la vista
+  followup: "",
   breathDone: false,
 };
 
@@ -184,13 +184,12 @@ function resetAll() {
   state.namePicks = [];
   state.qError = "";
   state.proposal = null;
-  state.phase = "asking";
   state.draft = "";
   state.submode = null;
   state.breathDone = false;
   try { localStorage.removeItem(PROGRESS_KEY); localStorage.removeItem("ism.descubre.progress.v1"); } catch {}
   restartAttempt();
-  render();
+  askCurrent();
 }
 
 async function api(method, path, body, tokenOverride, idempotencyKey) {
@@ -211,9 +210,13 @@ async function api(method, path, body, tokenOverride, idempotencyKey) {
 // ---------- Voz de CoDIA ----------
 
 let speakToken = 0;
+const SILENT_KEY = "ism.descubre.silent";
+let silent = false;
+try { silent = sessionStorage.getItem(SILENT_KEY) === "1"; } catch {}
 
 /** CoDIA dice `text` (pista local si existe; síntesis dinámica si no). No toca fases. */
 async function say(text, trackId = null) {
+  if (silent) return false;
   const token = ++speakToken;
   codiaStop();
   visual.setState("speaking");
@@ -225,7 +228,7 @@ async function say(text, trackId = null) {
     onState: (s) => visual.setState(s),
   });
   if (token !== speakToken) return false;
-  if (!played) {
+  if (!played && track) {
     // Sin pista utilizable: síntesis dinámica de respaldo.
     played = await codiaSay(text, {
       onLevel: (v) => visual.setLevel(v),
@@ -235,33 +238,33 @@ async function say(text, trackId = null) {
   }
   visual.setState("rest");
   visual.setLevel(0);
-  state.voiceBlocked = !played;
   return played;
 }
 
-/** CoDIA pregunta y habilita la respuesta al terminar. */
-async function askCurrent() {
+// Renderizar una sola vez. La pista puede tardar, quedar bloqueada o terminar
+// durante la edición. Ningún evento de audio debe reconstruir los controles.
+function readPrompt() {
+  if (state.phase === "echo") return say(state.lastEcho);
   const q = WIZARD_QUESTIONS[state.qIndex];
-  state.qError = "";
-  state.phase = "asking";
-  render();
-  const played = await say(questionSpeech(q, state.answers), `q-${q.id}`);
-  if (state.screen !== "q" || WIZARD_QUESTIONS[state.qIndex]?.id !== q.id) return;
-  // Audio bloqueado o terminado: se habilita el turno de la persona.
-  state.phase = "answering";
-  state.voiceBlocked = !played;
-  render();
+  if (state.submode === "examples") return say([state.followup, ...state.examples].join(". "));
+  if (state.submode && state.followup) return say(state.followup);
+  if (q.id === "name" && state.namePicks.length) return say([q.title, ...state.namePicks].join(". "));
+  return say(questionSpeech(q, state.answers), `q-${q.id}`);
 }
 
-/** Pregunta de seguimiento (público deseado, ejemplos, canal). */
-async function askFollowup(text) {
-  state.phase = "asking";
-  render();
-  const played = await say(text, null);
-  if (state.screen !== "q") return;
+function askCurrent(followup = "") {
+  state.qError = "";
   state.phase = "answering";
-  state.voiceBlocked = !played;
+  state.followup = followup;
   render();
+  readPrompt().catch(() => {});
+}
+
+function stopPrompt() {
+  speakToken++;
+  codiaStop();
+  visual.setState("rest");
+  visual.setLevel(0);
 }
 
 /** CoDIA repite lo que entendió y espera confirmación (o avanza sola en la primera). */
@@ -271,12 +274,14 @@ async function echoThen(text, { advanceAfter = false } = {}) {
   state.draft = "";
   render();
   const echoQ = state.qIndex;
-  const played = await say(text, null);
-  if (!advanceAfter) return played;
+  const playback = say(text, null);
+  const token = speakToken;
+  const played = await playback;
+  if (token !== speakToken || !advanceAfter) return played;
   // Si la persona ya confirmó (o corrigió) mientras CoDIA hablaba, no avanzar dos veces.
   if (state.phase !== "echo" || state.qIndex !== echoQ) return played;
   if (played) advance();
-  else setTimeout(() => { if (state.phase === "echo" && state.qIndex === echoQ) advance(); }, 1600);
+  else setTimeout(() => { if (token === speakToken && state.phase === "echo" && state.qIndex === echoQ) advance(); }, 1600);
   return played;
 }
 
@@ -285,11 +290,10 @@ async function echoThen(text, { advanceAfter = false } = {}) {
 function advance() {
   state.qError = "";
   saveProgress();
-  if (state.qIndex === BREATH_AFTER - 1) { state.screen = "breath"; state.breathDone = false; render(); return; }
+  if (!silent && state.qIndex === BREATH_AFTER - 1) { state.screen = "breath"; state.breathDone = false; render(); return; }
   if (state.qIndex === WIZARD_QUESTIONS.length - 1) { startBuilding(); return; }
   state.qIndex++;
   saveProgress();
-  state.phase = "asking";
   state.draft = "";
   state.submode = null;
   state.examplePicks = [];
@@ -394,7 +398,7 @@ function openAltZone() {
   state.submode = "altzone";
   state.draft = "";
   state.qError = "";
-  askFollowup("¿No lo sabes? Elige tu estado y tu municipio.");
+  askCurrent("Elige tu estado y después tu municipio o alcaldía.");
 }
 
 async function confirmAltZone(estado, municipio) {
@@ -440,7 +444,7 @@ function confirmCustomers(text) {
     saveProgress();
     state.submode = "channel";
     state.draft = "";
-    askFollowup(`¿Quién te compra por ${channel}? Por ejemplo: vecinos, negocios, familias.`);
+    askCurrent(`¿Quién te compra por ${channel}? Por ejemplo: vecinos, negocios, familias.`);
     return;
   }
   if (notSelling(text)) {
@@ -449,7 +453,7 @@ function confirmCustomers(text) {
     saveProgress();
     state.submode = "desired";
     state.draft = "";
-    askFollowup(`${DESIRED_QUESTION} Dilo como te gustaría que llegaran.`);
+    askCurrent(`${DESIRED_QUESTION} Dilo como te gustaría que llegaran.`);
     return;
   }
   if (needsHelp(text)) {
@@ -457,7 +461,7 @@ function confirmCustomers(text) {
     state.examples = customerExamples(state.answers.what);
     state.examplePicks = [];
     state.draft = "";
-    askFollowup("No pasa nada. Te doy ideas parecidas a lo que ofreces: toca las que te sirvan o escribe otra.");
+    askCurrent("No pasa nada. Te doy ideas parecidas a lo que ofreces: toca las que te sirvan o escribe otra.");
     return;
   }
   state.answers.customersText = text;
@@ -473,6 +477,7 @@ function confirmEcho() {
 }
 
 function correctEcho() {
+  stopPrompt();
   // «Corregir»: vuelve el campo con lo dicho, editable.
   state.phase = "answering";
   const q = WIZARD_QUESTIONS[state.qIndex];
@@ -482,8 +487,7 @@ function correctEcho() {
 }
 
 function back() {
-  codiaStop();
-  speakToken++;
+  stopPrompt();
   state.qError = "";
   if (state.screen === "proposal") {
     state.screen = "q";
@@ -900,38 +904,42 @@ function coreEl() {
   return visual.el;
 }
 
-function voiceControls() {
-  const replay = () => {
-    if (state.screen === "breath") {
-      renderBreath();
-      return;
-    }
-    if (state.phase === "echo" && state.lastEcho) {
-      say(state.lastEcho, null);
-      return;
-    }
-    askCurrent();
+function voiceControls(q) {
+  const choices = q.options || state.submode === "examples" || (q.id === "name" && state.namePicks.length);
+  const label = state.phase === "echo" ? "Escuchar respuesta"
+    : choices ? "Escuchar pregunta y opciones" : "Escuchar pregunta";
+  const hint = h("span", { class: "dz-voice-hint", role: "status" });
+  const replay = h("button", { class: "dz-hear", type: "button", onclick: () => readPrompt().catch(() => {}) },
+    h("span", { "aria-hidden": "true" }, "🔊"), label);
+  const toggle = h("button", { class: "dz-silence", type: "button" });
+  const sync = () => {
+    replay.hidden = silent;
+    hint.textContent = silent ? "La lectura de CoDIA está desactivada." : "Si no oyes a CoDIA, sube el volumen.";
+    toggle.textContent = silent ? "Activar voz" : "Seguir sin voz";
   };
-  return h("div", { class: "dz-voice-controls" },
-    h("button", {
-      class: "dz-hear",
-      type: "button",
-      onclick: replay,
-    }, state.voiceBlocked ? "🔊 Escuchar" : "🔊 Escuchar de nuevo"),
-    state.voiceBlocked && state.phase === "asking" ? h("span", { class: "dz-skip" }, "Si no se oye, toca «Escuchar».") : null,
-  );
+  toggle.addEventListener("click", () => {
+    silent = !silent;
+    try { sessionStorage.setItem(SILENT_KEY, silent ? "1" : "0"); } catch {}
+    sync();
+    if (silent) stopPrompt();
+    else readPrompt().catch(() => {});
+  });
+  sync();
+  return h("div", { class: "dz-voice-controls" }, hint, replay, toggle);
 }
 
 function micRow(input) {
   if (!voiceSupported()) return null;
   const mic = voiceButton(input, { disabledReason: "" });
   if (!mic) return null;
+  mic.addEventListener("click", stopPrompt, { capture: true });
   // voiceButton() devuelve el elemento <button> (compatible con Modo Fácil).
   return h("div", { class: "dz-voice-row" }, mic);
 }
 
 /** Bocina independiente por opción: la escucha no cambia la selección. */
 function hearButton(text) {
+  if (silent) return null;
   const label = String(text || "").trim();
   return h("button", {
     class: "dz-hear-opt",
@@ -947,20 +955,13 @@ function hearButton(text) {
 }
 
 function multiChips(q, selection, onToggle) {
-  return h(
-    "div",
-    { class: "dz-chips" },
-    (q.options || []).map((o) =>
-      h("div", { class: "dz-chip-wrap" },
-        h("button", {
-          class: `dz-chip${selection.includes(o.id) ? " on" : ""}`,
-          type: "button",
-          "aria-pressed": selection.includes(o.id) ? "true" : "false",
-          onclick: () => onToggle(o.id),
-        }, o.label),
-        hearButton(o.label),
-      ),
-    ),
+  return h("div", { class: "dz-chips" },
+    (q.options || []).map((o) => h("button", {
+      class: `dz-chip${selection.includes(o.id) ? " on" : ""}`,
+      type: "button",
+      "aria-pressed": String(selection.includes(o.id)),
+      onclick: () => onToggle(o.id),
+    }, o.label)),
   );
 }
 
@@ -992,17 +993,16 @@ function renderQuestion() {
   const a = state.answers;
   const wrap = h("div", { class: "dz-qwrap", "data-phase": state.phase });
 
-  wrap.append(h("div", { class: "dz-core-row" }, coreEl()));
-  wrap.append(h("h2", { class: "dz-qtitle" }, q.title));
-  if (state.phase === "asking") wrap.append(h("p", { class: "dz-qhelp" }, q.help));
-
+  wrap.append(h("div", { class: "dz-core-row" }, coreEl(), voiceControls(q)));
+  const manual = state.submode === "altzone" && state.phase !== "echo";
+  wrap.append(h("h2", { class: "dz-qtitle" }, manual ? "¿Dónde está tu negocio?" : q.title));
   if (state.phase === "echo") {
     wrap.append(renderEcho());
-  } else if (state.phase === "answering") {
+  } else {
+    const help = q.options ? "Puedes elegir varias opciones o escribir tu respuesta." : q.help;
+    if (!manual) wrap.append(h("p", { class: "dz-qhelp" }, state.submode ? state.followup : help));
     wrap.append(renderAnswer(q, a));
   }
-
-  wrap.append(voiceControls());
   $("#dz-app").replaceChildren(wrap);
 }
 
@@ -1020,7 +1020,7 @@ function renderEcho() {
 function renderAnswer(q, a) {
   const box = h("div", { class: "dz-answer" });
 
-  // «Confirmar» se habita en vivo (dictado, teclado o toque) sin re-render: el foco
+  // «Confirmar» se habilita en vivo (dictado, teclado o toque) sin re-render: el foco
   // y el cursor no se mueven. Regla: oferta y CP exigen texto; el resto es opcional.
   const confirmDisabled = () => (q.id === "what" || q.id === "zone") && !String(state.draft || "").trim() && !(q.id === "zone" && state.answers.zone);
   const syncConfirm = () => {
@@ -1038,7 +1038,9 @@ function renderAnswer(q, a) {
       class: "dz-input",
       type: "text",
       value: state.draft,
-      placeholder: q.id === "zone" ? "Cinco dígitos, por ejemplo 06000" : q.id === "customers" ? state.submode === "desired" ? "A quién te gustaría llegar…" : "Quiénes te compran…" : "",
+      placeholder: q.id === "zone" ? "Cinco dígitos, por ejemplo 06000" : q.id === "customers" ? state.submode === "desired" ? "A quién te gustaría llegar…" : "Quiénes te compran…"
+        : q.id === "slogan" ? "Escribe tu eslogan (opcional)"
+        : q.id === "name" ? "Escribe el nombre de tu negocio" : "Escribe lo que vendes u ofreces",
       "aria-label": q.title,
       inputmode: q.id === "zone" ? "numeric" : undefined,
       maxlength: q.id === "zone" ? 5 : 160,
@@ -1069,7 +1071,6 @@ function renderAnswer(q, a) {
                 render();
               },
             }, ex),
-            hearButton(ex),
           ),
         ),
       ));
@@ -1107,7 +1108,6 @@ function renderAnswer(q, a) {
                 type: "button",
                 onclick: () => { state.draft = n; state.namePicks = []; syncConfirm(); render(); },
               }, n, h("span", { class: "dz-sug-sub" }, "Toca para usarlo")),
-              hearButton(n),
             ),
           ),
         ));
@@ -1141,7 +1141,7 @@ function renderAnswer(q, a) {
       class: "dz-input",
       type: "text",
       value: state.draft,
-      placeholder: "O dime cómo te pagan…",
+      placeholder: "O escribe cómo te pagan…",
       "aria-label": q.title,
       oninput: (e) => { state.draft = e.target.value; state.qError = ""; },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmTranscription(); } },
@@ -1190,42 +1190,17 @@ function renderAnswer(q, a) {
 }
 
 function renderAltZone() {
-  const box = h("div", { class: "dz-altzone-box" });
-  const estados = ZONAS_MX;
-  const selEstado = h("select", { class: "dz-input", "aria-label": "Estado" },
-    h("option", { value: "" }, "Elige tu estado…"),
-    estados.map((e) => h("option", { value: e.id }, e.label)),
+  const box = h("div", { class: "dz-altzone-box" },
+    h("p", { class: "dz-qhelp" }, "Elige tu estado y después tu municipio o alcaldía."),
+    renderZoneSelects("altEstado", "altMunicipio"),
   );
-  const selMunicipio = h("select", { class: "dz-input", "aria-label": "Municipio o alcaldía", disabled: true },
-    h("option", { value: "" }, "Elige tu municipio…"),
-  );
-  selEstado.addEventListener("change", () => {
-    state.altEstado = selEstado.value;
-    state.altMunicipio = "";
-    const e = estados.find((x) => x.id === selEstado.value);
-    selMunicipio.replaceChildren(
-      h("option", { value: "" }, "Elige tu municipio…"),
-      ...(e?.municipios || []).map((m) => h("option", { value: m }, m)),
-    );
-    selMunicipio.disabled = !e;
-  });
-  selMunicipio.addEventListener("change", () => { state.altMunicipio = selMunicipio.value; });
-  selEstado.value = state.altEstado;
-  if (state.altEstado) {
-    const e = estados.find((x) => x.id === state.altEstado);
-    selMunicipio.replaceChildren(h("option", { value: "" }, "Elige tu municipio…"), ...(e?.municipios || []).map((m) => h("option", { value: m }, m)));
-    selMunicipio.disabled = !e;
-    selMunicipio.value = state.altMunicipio;
-  }
-  box.append(h("p", { class: "dz-qhelp" }, "Elige estado y municipio; sin código postal no hay problema."));
-  box.append(selEstado, selMunicipio);
   if (state.qError) box.append(h("p", { class: "dz-qerror" }, state.qError));
   box.append(h("nav", { class: "dz-nav" },
-    h("button", { class: "btn ghost", type: "button", onclick: () => { state.submode = null; state.phase = "answering"; state.qError = ""; render(); } }, "Atrás"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => { stopPrompt(); state.submode = null; state.phase = "answering"; state.qError = ""; render(); } }, "Atrás"),
     h("button", {
       class: "btn primary",
       type: "button",
-      onclick: () => confirmAltZone(selEstado.selectedOptions[0]?.value ? selEstado.selectedOptions[0].textContent : "", selMunicipio.value),
+      onclick: () => confirmAltZone(ZONAS_MX.find(e => e.id === state.altEstado)?.label, state.altMunicipio),
     }, "Continuar"),
   ));
   return box;
@@ -1252,13 +1227,12 @@ function renderBreath() {
     state.qIndex++;
     saveProgress();
     state.screen = "q";
-    state.phase = "asking";
     state.draft = "";
     state.submode = null;
     askCurrent();
   };
-  // Sin acciones en pantalla: habla y avanza sola. Si el audio está bloqueado o
-  // falla, un intervalo breve alcanza para leer el mensaje y avanza igual.
+  // La pausa también se puede saltar si la reproducción queda pendiente.
+  box.append(h("button", { type: "button", class: "btn ghost", onclick: advanceOnce }, "Continuar"));
   say(BREATH_LINES.join(". ") + ".", "breath").then((played) => {
     if (state.screen !== "breath" || state.breathDone) return;
     breathTimer = setTimeout(advanceOnce, played ? 700 : BREATH_FALLBACK_MS);
@@ -1376,7 +1350,7 @@ function renderProposal() {
 function renderEditBox(field, attrs = {}) {
   const box = h("div", { class: "dz-edit" });
   if (field === "zone" && state.zoneAlt) {
-    box.append(renderZoneSelects());
+    box.append(renderZoneSelects("editEstado", "editMunicipio"));
   } else {
     box.append(h("input", {
       class: "dz-input",
@@ -1402,32 +1376,68 @@ function renderEditBox(field, attrs = {}) {
   return box;
 }
 
-function renderZoneSelects() {
-  const selEstado = h("select", { class: "dz-input", "aria-label": "Estado" },
-    h("option", { value: "" }, "Elige tu estado…"),
-    ZONAS_MX.map((e) => h("option", { value: e.id }, e.label)),
-  );
-  const selMunicipio = h("select", { class: "dz-input", "aria-label": "Municipio o alcaldía", disabled: true },
-    h("option", { value: "" }, "Elige tu municipio…"),
-  );
-  selEstado.value = state.editEstado || "";
-  const fillMunicipios = () => {
-    const e = ZONAS_MX.find((x) => x.id === selEstado.value);
-    selMunicipio.replaceChildren(
-      h("option", { value: "" }, "Elige tu municipio…"),
-      ...(e?.municipios || []).map((m) => h("option", { value: m }, m)),
-    );
-    selMunicipio.disabled = !e;
-    if (state.editMunicipio && e?.municipios?.includes(state.editMunicipio)) selMunicipio.value = state.editMunicipio;
-  };
-  fillMunicipios();
-  selEstado.addEventListener("change", () => {
-    state.editEstado = selEstado.value;
-    state.editMunicipio = "";
-    fillMunicipios();
+// Listas en la página para que el navegador no cierre un menú emergente al
+// cambiar el foco. La pregunta y el resumen comparten el mismo selector.
+function renderZoneSelects(stateKey, townKey) {
+  const normalize = text => text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const states = [...ZONAS_MX].sort((a, b) => a.label.localeCompare(b.label, "es-MX"));
+  const towns = () => states.find(e => e.id === state[stateKey])?.municipios || [];
+
+  function list(label, key, items, onChange) {
+    const search = h("input", {
+      type: "search", class: "dz-input", "aria-label": "Buscar " + label.toLowerCase(),
+      placeholder: "Buscar…", autocomplete: "off",
+    });
+    const select = h("select", { class: "dz-input", size: 4, "aria-label": label });
+    function fill() {
+      const term = normalize(search.value);
+      const matches = items().filter(item => normalize(item.label).includes(term));
+      select.replaceChildren(
+        h("option", { value: "", hidden: true }, "Elige una opción"),
+        ...matches.map(item => h("option", { value: item.id }, item.label)),
+      );
+      if (!matches.length) select.append(h("option", { disabled: true },
+        search.disabled ? "Elige primero el estado" : "Sin coincidencias"));
+      const prev = state[key] || "";
+      select.value = prev;
+      if (prev && !select.value) {
+        state[key] = "";
+        onChange?.();
+      }
+    }
+    const update = () => {
+      if (state[key] === select.value) return;
+      state[key] = select.value;
+      onChange?.();
+    };
+    select.addEventListener("change", update);
+    search.addEventListener("input", fill);
+    search.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      const first = select.querySelector("option:not([hidden]):not([disabled])");
+      if (!first) return;
+      select.value = first.value;
+      update();
+      select.focus();
+    });
+    return {
+      el: h("div", { class: "dz-zone-field" }, h("strong", {}, label), search, select),
+      reset(disabled = false) {
+        search.disabled = select.disabled = disabled;
+        search.value = "";
+        fill();
+      },
+    };
+  }
+  const town = list("Municipio o alcaldía", townKey, () => towns().map(m => ({ id: m, label: m })));
+  const region = list("Estado", stateKey, () => states, () => {
+    state[townKey] = "";
+    town.reset(!state[stateKey]);
   });
-  selMunicipio.addEventListener("change", () => { state.editMunicipio = selMunicipio.value; });
-  return h("div", { class: "dz-altzone-box" }, selEstado, selMunicipio);
+  region.reset();
+  town.reset(!state[stateKey]);
+  return h("div", { class: "dz-zones" }, region.el, town.el);
 }
 
 /** Error visible por campo. Vacío mientras no haya nada escrito. */
@@ -1551,7 +1561,7 @@ function render() {
 // ---------- Arranque ----------
 
 window.addEventListener("pagehide", () => {
-  codiaStop();
+  stopPrompt();
   cancelBreath();
 });
 
@@ -1563,10 +1573,8 @@ async function boot() {
     state.screen = "q";
     state.qIndex = 0;
   }
-  // Precalienta la pista de la primera pregunta visible.
-  codiaTrack(state.screen === "q" ? `q-${WIZARD_QUESTIONS[state.qIndex]?.id}` : "breath").catch(() => {});
-  render();
   if (state.screen === "q") askCurrent();
+  else render();
 }
 
 boot();

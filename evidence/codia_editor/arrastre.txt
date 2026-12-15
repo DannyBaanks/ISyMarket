@@ -1,0 +1,29 @@
+Antes ['header_main', 'hero_main', 'catalog_grid', 'contact_section', 'footer_main']
+estado true {'x': 470.5, 'y': 564.34375, 'width': 896, 'height': 260.453125} {'x': 470.5, 'y': 223.453125, 'width': 896, 'height': 312.890625}
+event dragstart SECTION catalog_grid 51 498
+event dragenter H2 catalog_grid 66 478
+event dragover H2 catalog_grid 66 478
+event dragover H2 catalog_grid 60 464
+event dragenter SECTION hero_main 69 430
+event dragenter DIV hero_main 78 395
+event dragenter A hero_main 87 361
+event dragenter DIV hero_main 97 327
+event dragenter P hero_main 106 293
+event dragenter H1 hero_main 115 258
+event dragover H1 hero_main 124 224
+event dragenter DIV hero_main 133 190
+event drop DIV hero_main 133 190
+event dragend SECTION catalog_grid 133 190
+Después de arrastrar ['header_main', 'catalog_grid', 'hero_main', 'contact_section', 'footer_main']
+console isymarket.editor.rect undefined 1
+console isymarket.editor.select undefined 2
+console isymarket.editor.rect undefined 3
+console isymarket.editor.select undefined 4
+active ['H1', '<h1 data-edit-field="title" contenteditable="plaintext-only" data-ism-editing="1">dicos danny</h1>']
+console isymarket.editor.rect undefined 5
+console isymarket.editor.inline_text Vinilos del barrio 6
+console isymarket.editor.rect undefined 1
+guardado Vinilos del barrio Cambio guardado en borrador 2
+reload Vinilos del barrio
+Doble clic, Enter y recarga OK
+Vista previa del borrador en Studio y Modo Fácil OK

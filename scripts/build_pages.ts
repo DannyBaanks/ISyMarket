@@ -3,6 +3,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compileDocumentToHtml, migrateSpecToDocument } from "../src/commerce/document";
+import { installEditorBridge } from "../src/web/editor_bridge.js";
 import type { ProductRow, SiteSpec } from "../src/commerce/sitegen";
 
 const root = join(import.meta.dir, "..");
@@ -13,6 +14,14 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 cpSync(webDir, outDir, { recursive: true });
 cpSync(join(import.meta.dir, "pages_demo_shim.js"), join(outDir, "pages_demo_shim.js"));
+// Lazy browser build of the same document compiler and patch validator used by Bun.
+const editor = await Bun.build({
+  entrypoints: [join(import.meta.dir, "pages_editor.ts")], target: "browser", format: "esm",
+  minify: true, define: { "import.meta.dir": '"/"' },
+});
+if (!editor.success || !editor.outputs[0]) throw new AggregateError(editor.logs, "Static editor build failed");
+writeFileSync(join(outDir, "pages_editor.js"), await editor.outputs[0].text());
+writeFileSync(join(outDir, "editor_bridge_runtime.js"), `(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`);
 writeFileSync(join(outDir, ".nojekyll"), "");
 
 const rewriteFile = (rel: string, fn: (s: string) => string) => {

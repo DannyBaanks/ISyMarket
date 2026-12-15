@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_06_restaurante",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Fuego & Mesa",
-  "description": "Restaurante: cartel gastronómico, menú en filas y contraste cálido",
+  "description": "Restaurante: brasa encendida, carta numerada con precios claros y horario a la vista",
   "sector": "restaurante",
   "aesthetic_tags": [
     "menu",
     "restaurante",
+    "brasa",
     "original"
   ],
   "layout_kind": "menu_06",
@@ -29,15 +30,17 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#201513",
-    "color-surface": "#32201B",
-    "color-primary": "#FFF0D9",
-    "color-accent": "#B43B25",
-    "color-text": "#FFF0D9",
-    "color-muted": "#D6BCAF",
-    "color-border": "#644036",
-    "font-display": "Impact, Arial Black, sans-serif",
-    "font-body": "system-ui, sans-serif",
+    "color-bg": "#17110E",
+    "color-surface": "#211813",
+    "color-primary": "#F6E7D0",
+    "color-accent": "#E4572E",
+    "color-text": "#F6E7D0",
+    "color-muted": "#BFA58C",
+    "color-border": "#3A2B23",
+    "color-ember": "#F2A541",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "font-accent": "\"ISM Fraunces\", Georgia, serif",
     "radius-card": "4px"
   },
   "breakpoints": {
@@ -98,17 +101,19 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_06_restaurante",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#201513",
-      "color-surface": "#32201B",
-      "color-primary": "#FFF0D9",
-      "color-accent": "#B43B25",
-      "color-text": "#FFF0D9",
-      "color-muted": "#D6BCAF",
-      "color-border": "#644036",
-      "font-display": "Impact, Arial Black, sans-serif",
-      "font-body": "system-ui, sans-serif",
+      "color-bg": "#17110E",
+      "color-surface": "#211813",
+      "color-primary": "#F6E7D0",
+      "color-accent": "#E4572E",
+      "color-text": "#F6E7D0",
+      "color-muted": "#BFA58C",
+      "color-border": "#3A2B23",
+      "color-ember": "#F2A541",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "font-accent": "\"ISM Fraunces\", Georgia, serif",
       "radius-card": "4px"
     },
     "breakpoints": {
@@ -151,7 +156,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "A LA MESA",
+            "eyebrow": "COCINA A LA BRASA",
             "title": "Fuego & Mesa",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -169,6 +174,49 @@
           ]
         },
         {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Comida",
+                "body": "De martes a domingo, de 13:00 a 17:00."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Cena",
+                "body": "De martes a sábado, de 19:00 a 23:30."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Para llevar",
+                "body": "Pide aquí y pasa por tu orden caliente."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
+        },
+        {
           "id": "menu_intro",
           "type": "section",
           "props": {},
@@ -178,7 +226,7 @@
               "type": "text",
               "props": {
                 "heading": "Una mesa, muchas historias",
-                "body": ""
+                "body": "Cocinamos con leña y fuego lento. Lo que llega a tu mesa se prepara al momento, con producto de temporada."
               }
             }
           ]
@@ -192,17 +240,36 @@
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
-          }
-        },
-        {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            },
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

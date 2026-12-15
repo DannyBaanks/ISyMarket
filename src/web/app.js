@@ -5,7 +5,8 @@
 // Hackatón §6 «Cobrar con CoDi»: encoder de QR (paulmillr/qr, ver licencia en qr.js).
 // Los QR presenciales codifican URLs REALES de la tienda publicada; el QR CoDi con importe
 // lo genera Pey por operación cuando el cliente paga. Ningún QR marca pagos por escaneo.
-import { encodeQR } from "./qr.js";
+import { initialConfig } from "./config_inicio.js";
+import { renderGallery } from "./galeria.js";
 // Primera visita, términos y cookies: compartidos con las entradas directas de la demo (first_visit.js).
 // El Aviso de privacidad es la página real /privacidad (PR #23); nunca el borrador local.
 import { hasConsent, openLegal, readCookies, showConsent } from "./avisos.js";
@@ -747,8 +748,7 @@ function explainChip(label, text) {
     h("p", {}, text));
 }
 
-async function market() {
-  const [tasks, services] = await Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]);
+function market() {
   // Portada del hackatón (Entrega A, 10.12.2026): móvil primero, fondo petróleo mate, sin confeti.
   // Logos oficiales de Pey/CoDi (docs.pey.mx/brand-assets) con ayuda independiente por marca.
   document.body.classList.add("home-cover");
@@ -776,7 +776,8 @@ async function market() {
           "CoDi permite pagar desde la app de un banco compatible, por ejemplo al escanear un QR."),
         brandChip("pey-codi", h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "im-brand-logo combo", decoding: "async" }),
           "Pey genera el cobro CoDi; tu banco lo autoriza y Pey avisa cuando quedó pagado.")),
-      h("h1", { id: "cover-title", class: "im-cover-title" }, "Compra cerca. Crea tu tienda."),
+      h("h1", { id: "cover-title", class: "im-cover-title" }, "Tu tienda, a la vuelta de un clic."),
+      h("p", { class: "im-intro" }, "Vende en tu colonia, cobra con CoDi y lleva la cuenta de cada abono."),
       h("div", { class: "im-cover-actions" },
         h("button", { type: "button", class: "im-access", onclick: goMarket },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("box")),
@@ -812,34 +813,51 @@ async function market() {
     ),
   );
 
+  const gallery = h("div", { class: "im-gallery", "aria-label": "Ejemplos de tiendas" });
+  cover.querySelector(".im-cover-inner").append(gallery);
+  cleanup.push(renderGallery(gallery, h, (products, accent) => vitrina(products, accent, false)));
+
+  // The cover and consent controls do not depend on the marketplace feeds.
   const liveMarket = h("section", { class: "im-section", id: "mercado-vivo" },
-    h("div", { class: "im-market-head" },
-      h("div", {},
-        h("h2", {}, "Encargos abiertos y servicios disponibles"),
-        h("p", { class: "im-scope-note" }, "Catálogo de la demo: encargos y servicios reales de esta base de prueba."),
+    h("p", { role: "status" }, "Cargando encargos y servicios…"));
+  if (!demoStore) {
+    Promise.all([api("GET", "/v1/tasks"), api("GET", "/v1/services")]).then(([tasks, services]) => {
+      if (liveMarket.isConnected) liveMarket.replaceChildren(...marketListings(tasks, services));
+    }).catch(() => {
+      liveMarket.replaceChildren(h("p", { role: "status" }, "No se pudieron cargar los encargos y servicios."),
+        h("button", { onclick: () => route("market") }, "Reintentar"));
+    });
+  }
+  function marketListings(tasks, services) {
+    return [
+      h("div", { class: "im-market-head" },
+        h("div", {},
+          h("h2", {}, "Encargos abiertos y servicios disponibles"),
+          h("p", { class: "im-scope-note" }, "Catálogo de la demo: encargos y servicios reales de esta base de prueba."),
+        ),
+        h("div", { class: "row" },
+          h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
+          h("button", { onclick: () => route("provider") }, "Ser proveedor"),
+        ),
       ),
-      h("div", { class: "row" },
-        h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
-        h("button", { onclick: () => route("provider") }, "Ser proveedor"),
+      h("div", { class: "kinds im-kinds" },
+        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
+        h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
+        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
       ),
-    ),
-    h("div", { class: "kinds im-kinds" },
-      h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
-      h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
-      h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
-    ),
-    h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
-    tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
-      h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
-      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
-      : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
-    h("h3", { class: "im-sub-h" }, "Servicios"),
-    services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
-      h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
-      h("p", {}, s.description),
-      h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
-      : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
-  );
+      h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
+      tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
+        h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
+        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
+        : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
+      h("h3", { class: "im-sub-h" }, "Servicios"),
+      services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
+        h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
+        h("p", {}, s.description),
+        h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
+        : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
+    ];
+  }
 
   page(
     cover,
@@ -1336,7 +1354,7 @@ async function site(id, opts = {}) {
 }
 
 /** 3D showcase of the catalog, with a flat CSS fallback that is always rendered first. */
-function vitrina(products, accent) {
+function vitrina(products, accent, autoDispose = true) {
   const flatTags = (list) => (list.length ? list.slice(0, 3) : [{ name: "Tu primer producto", price_cents: 0, category: "" }]).map((p) =>
     h("div", { class: "tag" }, h("span", {}, (p.category || "Producto").toUpperCase()), h("b", {}, p.name), h("span", { class: "p" }, p.price_cents ? fmtMoney(p.price_cents) : "")));
   const flat = h("div", { class: "flat", "aria-hidden": "true" }, flatTags(products));
@@ -1344,10 +1362,15 @@ function vitrina(products, accent) {
   const hint = h("span", {});
   const cap = h("figcaption", { class: "cap" }, h("span", {}, "Vitrina · así se ve tu catálogo"), hint);
   const el = h("figure", { class: "vitrina", style: `--vacc:${accent}`, "data-mode": "flat", "aria-label": `Vitrina con ${products.length} productos del catálogo` }, flat, canvas, cap);
+  let observer;
   let scene = null, pendingFocus = -1, latest = products, dead = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const why = navigator.connection?.saveData ? "ahorro de datos" : navigator.deviceMemory && navigator.deviceMemory < 4 ? "memoria baja" : null;
-  if (why) el.dataset.mode = "flat:" + why;
+  const useFlat = reason => {
+    el.dataset.mode = "flat:" + reason;
+    hint.textContent = "Vista 2D";
+  };
+  if (why) useFlat(why);
   else {
     const io = new IntersectionObserver(async ([e]) => {
       if (!e?.isIntersecting) return;
@@ -1355,21 +1378,22 @@ function vitrina(products, accent) {
       try {
         const mod = await import("/showcase.js");
         if (dead || !el.isConnected) return;
-        if (!mod.webglAvailable()) { el.dataset.mode = "flat:sin WebGL"; return; }
+        if (!mod.webglAvailable()) { useFlat("sin WebGL"); return; }
         const dark = matchMedia("(prefers-color-scheme: dark)").matches;
         scene = mod.mountShowcase(canvas, { products: latest, accent, dark, reducedMotion: reduced });
         el.dataset.mode = reduced ? "3d:estático" : "3d";
         hint.textContent = reduced ? "" : "Arrastra para girar";
         requestAnimationFrame(() => el.classList.add("ready"));
         if (pendingFocus >= 0) scene.focus(pendingFocus);
-      } catch (err) { el.dataset.mode = "flat:error"; console.warn("vitrina 3D no disponible:", err?.message); }
+      } catch (err) { useFlat("error"); console.warn("vitrina 3D no disponible:", err?.message); }
     });
     io.observe(el);
-    cleanup.push(() => io.disconnect());
+    observer = io;
   }
-  cleanup.push(() => { dead = true; scene?.dispose(); scene = null; });
+  const dispose = () => { dead = true; observer?.disconnect(); scene?.dispose(); scene = null; };
+  if (autoDispose) cleanup.push(dispose);
   return {
-    el,
+    el, dispose,
     update(list) { latest = list; fill(flat, flatTags(list)); el.setAttribute("aria-label", `Vitrina con ${list.length} productos del catálogo`); scene?.update(list); },
     focus(i) { pendingFocus = i; scene?.focus(i); },
   };
@@ -1887,7 +1911,7 @@ function tillTab(ctx) {
       return h("span", { class: "chip ok" }, FUL.DELIVERED);
     }
     if (o.status === "OPEN" && o.channel === "ONLINE" && (o.negotiation_status === null || o.negotiation_status === "EXPIRED")) {
-      if (!o.stock_approval_required && s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
+      if (!o.stock_approval_required && !o.approval_required && s.negotiation_required !== 1) return h("span", { class: "meta" }, "Esperando tu cobro");
       return h("div", {},
         h("div", { class: "order-actions" }, PREP_QUICK.map((m) => h("button", { class: "quick-min", "data-minutes": String(m), onclick: proposeTime(o.id) }, `${m} min`)),
           h("span", { class: "order-actions", style: "display:inline-flex" }, h("input", { class: "min", type: "number", min: "10", max: "240", step: "1", inputmode: "numeric", placeholder: "120", "aria-label": "Minutos personalizados" }), h("button", { class: "quick-min", onclick: proposeTime(o.id) }, "Enviar"))),
@@ -1935,7 +1959,7 @@ function tillTab(ctx) {
       h("button", { class: "primary", onclick: save }, "Guardar De vecinito"));
   };
   // Hackatón §6: pinta el QR en <canvas> desde la matriz cruda (nunca innerHTML, cero markup inyectado).
-  const qrCanvas = (url) => {
+  const qrCanvas = (url, encodeQR) => {
     const bits = encodeQR(url, "raw", { ecc: "medium", border: 4 });
     const px = 8;
     const c = document.createElement("canvas");
@@ -1953,7 +1977,17 @@ function tillTab(ctx) {
   const codiCard = () => {
     const storeUrl = `${location.origin}/tienda/${s.slug}`;
     const box = h("div", { class: "qr-box" });
-    const show = (url, label) => box.replaceChildren(qrCanvas(url), h("p", { class: "meta" }, label), h("a", { class: "meta", href: url, target: "_blank", rel: "noopener" }, url));
+    let selectedUrl;
+    const show = async (url, label) => {
+      selectedUrl = url;
+      box.replaceChildren(h("p", { class: "meta" }, label), h("a", { class: "meta", href: url, target: "_blank", rel: "noopener" }, url));
+      try {
+        const { encodeQR } = await import("./qr.js");
+        if (url === selectedUrl) box.prepend(qrCanvas(url, encodeQR));
+      } catch {
+        if (url === selectedUrl) box.append(h("p", {}, "No se pudo generar el QR. Puedes compartir el enlace."));
+      }
+    };
     const summary = h("summary", {}, "Cobrar con CoDi — QR presencial para imprimir o mostrar");
     if (s.status !== "PUBLISHED")
       return h("details", { class: "codi-qr" }, summary, h("p", { class: "meta" }, "Publica tu tienda para activar los QR: llevan a tu catálogo en línea."));
@@ -2257,7 +2291,7 @@ async function paymentPanel(c) {
 }
 
 async function boot() {
-  try { CONFIG = await api("GET", "/v1/config"); } catch {}
+  CONFIG = (await initialConfig) ?? CONFIG;
   const b = $("#mode-banner");
   b.className = "banner " + CONFIG.payments_mode;
   b.textContent = { off: "Contratos, entregas y aceptación funcionan; aceptado no es lo mismo que pagado.",

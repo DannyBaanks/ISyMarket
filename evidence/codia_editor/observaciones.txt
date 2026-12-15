@@ -1,0 +1,14 @@
+Pruebas locales en Brave con perfil temporal y tienda de ejemplo. Los datos de ChatGPT en las pruebas del servidor son simulados.
+Intentos iniciales que agotaron el tiempo. Se repitieron con PEY_MODE=fixture y bun test --timeout 30000 en un directorio temporal local.
+suite5:(fail) first visit shows the server's payment mode on direct and home entry [14183.10ms]
+suite8:(fail) F12 shared rate limits > re-opening a database leaves the one-open payment index in place (no DROP on every start-up) [16686.60ms]
+suite8:(fail) a pre-version store keeps its published files and prices only products the owner republishes [13005.22ms]
+suite8:(fail) migration from a phase-2 database > adds kind/expires_at, marks provider-bound rows as agents, keeps rows [18940.09ms]
+3bc3a78da7e1102e59211795983807d53d9205d6ac5d31acac6444014546c23f  suite5
+41679442a15740cf7fa5546342d772e755be9ca3e1f36cfde1af7c00e0ac63d8  suite8
+Antes del ajuste de carga se guardó el título y el marco quedó vacío al recargar. Antes de aceptar dragenter se podía perder una suelta rápida.
+playwright._impl._errors.TimeoutError: Locator.inner_text: Timeout 5500ms exceeded.
+Después de arrastrar ['header_main', 'hero_main', 'catalog_grid', 'contact_section', 'footer_main']
+b24ca99c607551f492e1c61473d471a58062fb1c42ceaa3c8fb4b26f7fe0af19  drag2-log
+4d689f8ddbf9dc76cbdf836449bec46df96ccc76b0726b9962cb4425c3034f01  xdrag3-log
+La repetición de la suelta rápida con Xvfb y xdotool consta en arrastre.txt. Las capturas del editor muestran el cambio de orden con la flecha.

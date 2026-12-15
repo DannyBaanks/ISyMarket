@@ -1,239 +1,159 @@
 <div align="center">
 
-<img src="src/web/icon.svg" alt="ISyMarket" width="64" height="64" />
+<img src="src/web/icon.svg" width="56" height="56" alt="" />
 
 # ISyMarket
 
-**Proyecto desarrollado para el Hackatón México 2026 · Integración del API de Pey y CoDi**
+**Abre tu tienda sin programar, recibe pedidos y cobra con CoDi a través de Pey.**
 
-**Tiendas sin custodia, Studio conversacional con CoDIA y mercado abierto de personas, cómputo y agentes — con cobros CoDi directos vía Pey.**
+[**Probar una compra**](https://nodannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe) · [Crear una tienda](https://nodannybaanks.github.io/ISyMarket/facil.html) · [Ver el cobro real](evidence/golive_20261207/RESULTADO.md)
 
-<p>
-  <a href="docs/HACKATHON.md"><img alt="Hackatón México 2026" src="https://img.shields.io/badge/Hackat%C3%B3n-M%C3%A9xico_2026-0d5c50?style=flat-square" /></a>
-  <a href="https://dannybaanks.github.io/ISyMarket/"><img alt="Demo en vivo" src="https://img.shields.io/badge/demo_en_vivo-GitHub_Pages-0d5c50?style=flat-square" /></a>
-  <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun_%2B_TypeScript-0d5c50?style=flat-square" />
-  <img alt="Pruebas" src="https://img.shields.io/badge/tests-197_pass_%2F_0_fail_(28_files)-1d6f46?style=flat-square" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/tsc_--noEmit-0_errors-0d5c50?style=flat-square" />
-  <img alt="Custodia" src="https://img.shields.io/badge/custodia_de_fondos-0%25_(CoDi_v%C3%ADa_Pey)-0c1411?style=flat-square" />
-  <img alt="Seguridad" src="https://img.shields.io/badge/CSP-strict_%2B_SHA--256-a64b2a?style=flat-square" />
-  <img alt="Modo de pago" src="https://img.shields.io/badge/PEY__MODE-fixture_verified-8f4700?style=flat-square" />
-</p>
-
-<p>
-  <a href="#hackaton-mexico-2026"><strong>Hackatón México 2026</strong></a> ·
-  <a href="#demo-en-vivo"><strong>Demo en vivo</strong></a> ·
-  <a href="#capacidades">Capacidades</a> ·
-  <a href="#galeria">Galería</a> ·
-  <a href="#inicio-rapido">Inicio rápido</a> ·
-  <a href="#arquitectura">Arquitectura</a> ·
-  <a href="#evidencia-y-rigor">Evidencia y rigor</a> ·
-  <a href="#alcance-y-licencia">Alcance</a>
-</p>
+[Hackatón México 2026](docs/HACKATHON.md) · [Guía de uso](GUIA.md) · [Documentación técnica](#arquitectura)
 
 </div>
-
----
-
-> **Interoperabilidad sin confianza implícita. Autonomía sin autoridad ilimitada. Pagos sin custodia ni sacrificio de seguridad.**
-
-<div align="center">
-  <a href="docs/assets/hero-dark.png">
-    <img src="docs/assets/hero-dark.png" alt="Pantalla principal de ISyMarket: hero sin custodia con telemetría CoDi vía Pey y campo magnético interactivo" width="100%" />
-  </a>
-  <br />
-  <sub><em>Captura directa en Chromium @2x (1440×900, tema oscuro, entorno local <code>PEY_MODE=fixture</code> · 2026-12-03).</em></sub>
-</div>
-
----
 
 <a id="hackaton-mexico-2026"></a>
-## Hackatón México 2026: origen y propósito
 
-ISyMarket nace como una propuesta para el **Hackatón México 2026**, orientada a impulsar el uso de CoDi mediante el API de Pey. El reto que aborda es la digitalización de pequeños comercios y negocios locales que necesitan vender y cobrar sin conocimientos técnicos ni infraestructura propia.
+Doña Lupe tiene dos pedidos de $25 en el mostrador. Acaba de recibir un pago. **¿Cuál de los dos puede entregar?**
 
-La propuesta es que cualquier comerciante pueda crear su tienda, gestionar su catálogo e inventario, recibir pedidos y generar cobros CoDi mediante QR o push. El flujo se complementa con CoDIA, un asistente conversacional, y un mercado de personas, cómputo y agentes como extensión del mismo núcleo.
+ISyMarket vincula cada cobro con su pedido, desde el catálogo hasta el recibo. El servidor verifica el aviso firmado de Pey y consulta la transacción antes de marcar el pedido como pagado. Así, Doña Lupe puede identificar la venta aunque los importes coincidan. El dinero llega a la cuenta del comercio sin pasar por ISyMarket.
 
-ISyMarket busca generar más oportunidades de cobro mediante Pey/CoDi, no sustituir ni revender el API de Pey. El diseño contempla pagos directos al comercio, sin custodia de fondos por ISyMarket y con autorización humana explícita para las operaciones sensibles.
-
-**Estado para el hackatón:** los recorridos simulados están demostrados en modo `fixture`, y el **2026-12-07 se ejecutó un cobro CoDi real de $0.01** con la cuenta demo de la Integradora: QR generado contra la API real, pago aprobado en BBVA y confirmación por webhook firmado con recibo verificable ([`evidence/golive_20261207/`](evidence/golive_20261207/)). Cobrar para comercios de terceros sigue pendiente de credenciales productivas y autorización §5.4; no se presenta como una integración financiera validada en producción.
-
-Consulta la [documentación del Hackatón México 2026](docs/HACKATHON.md) para conocer los requisitos, criterios de evaluación, entregables y estado de cumplimiento.
-
----
+**La demo pública simula los pagos.** Puedes recorrerla sin cuenta ni aplicación bancaria. También puedes revisar la [evidencia de un cobro real de $0.01 MXN](#evidencia-y-rigor) a la cuenta del equipo.
 
 <a id="demo-en-vivo"></a>
-## Demo interactiva en vivo (GitHub Pages)
 
-Prueba todas las superficies directamente en el navegador sin instalar nada en **[https://dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/)**:
+## Una compra en tres minutos
 
-| Superficie | URL directa | Qué puedes probar |
-|---|---|---|
-| **Inicio y mercado abierto** | [dannybaanks.github.io/ISyMarket/](https://dannybaanks.github.io/ISyMarket/) | Portada, publicación de encargos, contratos y telemetría de 0% custodia. |
-| **Modo Fácil (4 pasos)** | [dannybaanks.github.io/ISyMarket/facil.html](https://dannybaanks.github.io/ISyMarket/facil.html) | Constructor guiado con vista previa móvil/escritorio en tiempo real y edición en español. |
-| **Studio IA + CoDIA** | [dannybaanks.github.io/ISyMarket/studio.html](https://dannybaanks.github.io/ISyMarket/studio.html) | Editor conversacional sobre DocumentIR, plantillas rápidas y vista previa dividida. |
-| **Tienda publicada (DocumentIR)** | [dannybaanks.github.io/ISyMarket/s/tacos-lupe/](https://dannybaanks.github.io/ISyMarket/s/tacos-lupe/) | Sitio estático compilado por `compileDocumentToHtml` (Tacos Doña Lupe). |
-| **Checkout y QR CoDi (fixture)** | [dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe](https://dannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe) | Carrito → pedido → generación de QR CoDi sintético → **Simular pago** → `Pagado` y recibo JSON. |
-
-> **Transparencia de la demo estática:** la versión publicada en GitHub Pages se compila con [`scripts/build_pages.ts`](scripts/build_pages.ts) y ejecuta un shim determinista en navegador ([`scripts/pages_demo_shim.js`](scripts/pages_demo_shim.js)) con estado local en `localStorage` y pagos sintéticos (`fixture`); no realiza cobros reales ni requiere backend.
-
----
-
-## Para quién sirve
-
-ISyMarket cubre dos flujos integrados sobre un mismo núcleo verificable en TypeScript/Bun + SQLite:
-
-1. **Comerciantes y negocios locales (Modo Fácil + Studio CoDIA):** digitalizan catálogo, inventario, POS de mostrador, pedidos y página pública con QR en minutos, sin tocar código y con aprobación humana obligatoria antes de publicar o cobrar.
-2. **Compradores y proveedores en el mercado abierto (`HUMAN`, `COMPUTE`, `AGENT`):** publican encargos, comparan ofertas, firman contratos versionados por su hash SHA-256 y concilian el pago CoDi vía Pey directo a la cuenta del proveedor.
-
----
-
-<a id="capacidades"></a>
-## Tres pilares
-
-| Pilar | Qué resuelve | Garantía técnica |
-|---|---|---|
-| **01 · Modo Fácil (`/facil`)** | Asistente guiado en 4 pasos (negocio, estilo y fotos, productos, publicación con WhatsApp y QR) con vista previa en vivo para celular y escritorio. | Guardado automático, deshacer/rehacer, importación CSV con validación GTIN y cero publicación automática sin clic humano. |
-| **02 · Studio IA + CoDIA (`/studio`)** | Editor conversacional y visual sobre **DocumentIR**: edita textos, temas, bloques y catálogo con agentes locales o remotos. | Orquestador en 3 etapas (arquitectura, activos y validación de build), versiones inmutables con rollback y CSP estricta sin scripts inline. |
-| **03 · Mercado + Cobro CoDi vía Pey (`/`)** | Contratación de personas, cómputo aislado y agentes respaldados por un operador humano, más cobros QR/Push directos a la CLABE del comercio. | **0% custodia** en ISyMarket, cotizaciones autoritativas en servidor, webhooks verificados y bitácora encadenada con SHA-256. |
-
----
+1. **Arma el pedido.** Abre [Tacos Doña Lupe](https://nodannybaanks.github.io/ISyMarket/tienda.html?slug=tacos-lupe). En la primera visita, revisa el aviso y pulsa **Aceptar y continuar** si estás de acuerdo. Agrega un taco al pastor con **+** y pulsa **Pedir y pagar**.
+2. **Comprueba el importe.** Verás **$25.00 MXN** y **Pendiente de pago**. Pulsa **Pagar con CoDi**. El QR es de prueba. Sin escanearlo, baja hasta **Simular pago (modo prueba)** y pulsa el botón.
+3. **Comprueba el folio.** El número de pedido se conserva y el estado cambia a **Pago simulado · modo prueba**. Descarga el comprobante en PNG o el **Recibo de prueba (JSON)**.
 
 <a id="galeria"></a>
-## Galería de producto
 
-Todas las imágenes son **capturas directas en Chromium @2x** sobre el servidor local (`127.0.0.1`, `PEY_MODE=fixture`, 2026-12-03), sin mocks estáticos ni edición posterior.
+| 1 · Pedido | 2 · QR de prueba | 3 · Comprobante |
+| :---: | :---: | :---: |
+| [![Un taco al pastor de $25 pendiente de pago](docs/assets/demo-pedido.png)](docs/assets/demo-pedido.png) | [![El mismo pedido con un QR simulado por $25](docs/assets/demo-qr.png)](docs/assets/demo-qr.png) | [![Pago simulado con descarga del comprobante](docs/assets/demo-pagado.png)](docs/assets/demo-pagado.png) |
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/assets/hero-dark.png">
-        <img src="docs/assets/hero-dark.png" alt="Inicio de ISyMarket con telemetría de 0% custodia y cobro CoDi vía Pey" width="100%" />
-      </a>
-      <br />
-      <strong>Inicio y telemetría (<code>/</code>)</strong><br />
-      <sub>Captura directa @2x · Identidad editorial, badges de protocolo y tarjeta de flujo CoDi sin custodia.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/assets/ecosystem-dark.png">
-        <img src="docs/assets/ecosystem-dark.png" alt="Ecosistema modular y banda oscura de arquitectura de confianza con odómetros" width="100%" />
-      </a>
-      <br />
-      <strong>Ecosistema modular y arquitectura (<code>/</code>)</strong><br />
-      <sub>Captura directa @2x · Módulos editoriales, pills de capacidades y métricas con odómetro al scroll.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/assets/facil-desktop.png">
-        <img src="docs/assets/facil-desktop.png" alt="Modo Fácil de ISyMarket: constructor en 4 pasos con vista previa móvil en vivo" width="100%" />
-      </a>
-      <br />
-      <strong>Modo Fácil en 4 pasos (<code>/facil</code>)</strong><br />
-      <sub>Captura directa @2x · Asistente paso a paso, edición en español natural y vista previa móvil en tiempo real.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/assets/studio-dark.png">
-        <img src="docs/assets/studio-dark.png" alt="Studio IA de ISyMarket en tema obsidiana-pino con campo interactivo y plantillas rápidas" width="100%" />
-      </a>
-      <br />
-      <strong>Studio conversacional CoDIA (<code>/studio</code>)</strong><br />
-      <sub>Captura directa @2x · Consola oscura para diseñar y versionar tiendas sobre DocumentIR con vista previa dividida.</sub>
-    </td>
-  </tr>
-</table>
+[GitHub Pages](https://nodannybaanks.github.io/ISyMarket/) guarda tus cambios en este navegador. Usa datos ficticios. Las tiendas que crees aquí solo se pueden abrir desde el mismo perfil. Puedes compartir el enlace de la [tienda de ejemplo](https://nodannybaanks.github.io/ISyMarket/s/tacos-lupe/).
 
----
+<a id="evidencia-y-rigor"></a>
 
-<a id="inicio-rapido"></a>
-## Inicio rápido
+## Qué pasó cuando venció el primer QR
 
-**Requisitos:** [Bun](https://bun.sh/) (`>= 1.1`). Para pruebas de navegador se utiliza Chromium/Chrome; para aislamiento del worker local se requiere `bwrap` en Linux. No se requieren claves externas para correr la demo completa en modo fixture.
+El **7 de diciembre de 2026**, el primer QR de un pedido de prueba venció sin pago. El equipo generó otro para **el mismo pedido** y el comprador aprobó **$0.01 MXN** en la aplicación de BBVA. Así quedó registrado el cobro real.
 
-```bash
-bun install
-bun test
-ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun run src/api/main.ts
-```
+| Qué se comprobó | Dónde verlo |
+|---|---|
+| El primer QR venció y se pudo reintentar el cobro. | [Cronología e intentos](evidence/golive_20261207/RESULTADO.md) |
+| El servidor verificó la firma del aviso de Pey y procesó el evento de pago. | [Registro del webhook](evidence/golive_20261207/webhook_verificado.json) |
+| La consulta a Pey confirmó la liquidación de un centavo. | [Transacción](evidence/golive_20261207/transaccion.json) |
+| El recibo vincula el pedido con esa transacción e incluye su huella SHA-256. | [Recibo JSON](evidence/golive_20261207/receipt.json) · [Hashes de los archivos](evidence/golive_20261207/SHA256SUMS.txt) |
 
-CoDIA permite elegir estado y municipio desde el primer inicio. Para habilitar también la búsqueda por código postal, ejecuta `bun run scripts/build_cp_catalog.ts`. El servidor lee el archivo generado en `src/data/cp_catalog.txt` o en la ruta que indiques con `ISYMARKET_CP_CATALOG`.
-
-En la demo de GitHub Pages, las tiendas creadas y sus enlaces solo funcionan en el navegador donde se guardaron. Usa datos ficticios y elige estado y municipio manualmente. Los cobros son simulados. Para probar el recorrido de la demo estática en Chrome, ejecuta `bun run scripts/build_pages.ts` y luego `bun run scripts/ui_pages_check.ts`.
-
-**Resultado esperado al iniciar:**
-- Servidor HTTP activo en `http://127.0.0.1:8787` (puedes cambiar el puerto con `PORT=8788`).
-- Inicio y mercado abierto: `http://127.0.0.1:8787/`
-- Modo Fácil (4 pasos + vista previa + CoDIA): `http://127.0.0.1:8787/facil`
-- Studio IA (consola conversacional): `http://127.0.0.1:8787/studio`
-- En la barra superior aparece el aviso explícito de `MODO FIXTURE` y el botón **Nueva cuenta** (activo solo con `ISYMARKET_DEV_SIGNUP=1`).
+**Alcance de la prueba.** La Integradora cobró en su propia cuenta de demostración (`OWN_ACCOUNT`). Quedan pendientes las credenciales productivas, la autorización de Pey y la validación de cobros para terceros.
 
 <details>
-<summary>Recorridos E2E, pagos simulados, MCP y Docker</summary>
+<summary>Verificar la integridad del recibo con Bun</summary>
+
+Desde la raíz del repositorio, recalcula la huella del contenido con la misma función que usa ISyMarket.
 
 ```bash
-# Verificación de tipos y suite completa
-bunx tsc --noEmit
-bun test
-
-# E2E sobre HTTP real (mercado + contratos + entregas)
-bun run scripts/demo_slice.ts
-
-# E2E de cobro CoDi sintético (PEY_MODE=fixture)
-bun run scripts/demo_payment_fixture.ts
-
-# Verificación visual de cobro en navegador
-bun run scripts/ui_payment_check.ts
-
-# Auditoría de seguridad / XSS / CSP
-bash scripts/security_evidence.sh
-
-# Servidor MCP de comercio / workbench (stdio)
-bun run src/mcp/commerce.ts
-bun run src/mcp/workbench_stdio.ts
+bun --no-env-file -e '
+import { canonical, sha256Hex } from "./src/core/util";
+import data from "./evidence/golive_20261207/receipt.json";
+if (sha256Hex(canonical(data.receipt)) !== data.receipt_sha256) throw Error("SHA-256 distinto");
+console.log("La huella del recibo coincide");
+'
 ```
 
-**Variables de entorno principales:**
-- `PORT`, `HOST`: enlace HTTP (por defecto `127.0.0.1:8787`).
-- `ISYMARKET_DB`: ruta de la base SQLite (excluida en `.gitignore`).
-- `ISYMARKET_DEV_SIGNUP=1`: habilita creación rápida de cuentas de demostración en local.
-- `PEY_MODE`: `off` (por defecto) o `fixture` (cobros sintéticos claramente rotulados).
-- `ISYMARKET_AGENT_FIXTURE=1`: agente local determinista sin claves externas. Los backends externos (NVIDIA NIM, Codex, Claude Code, AGY) usan las credenciales propias del operador.
+Esta comprobación compara el contenido con la huella guardada. Para revisar cómo se confirmó el pago, consulta la [bitácora del cobro](evidence/golive_20261207/RESULTADO.md).
 
 </details>
 
----
+<a id="capacidades"></a>
+
+## Del lado del comercio
+
+- **Publica tu menú.** En [Modo Fácil](https://nodannybaanks.github.io/ISyMarket/facil.html) agrega productos, fotos y precios. En **Editar tienda → Editor visual**, arrastra una sección o haz doble clic en un título. Revisa la vista móvil antes de publicar.
+- **Diseña con CoDiA.** Explora el editor de [Studio en la demo pública](https://nodannybaanks.github.io/ISyMarket/studio.html). Para usar el chat, conecta un asistente en tu servidor local y pídele «Pon el horario junto al nombre de la tienda y conserva los precios». Revisa el borrador y decide cuándo publicarlo.
+- **Vende también en mostrador.** Usa el catálogo en Caja, controla existencias y consulta los pedidos. La [guía de Mi clientela](docs/CLIENTELA.md) explica cómo registrar ventas a crédito y abonos.
+
+<details>
+<summary>Ver Modo Fácil y Studio</summary>
+
+| Modo Fácil | Studio |
+| :---: | :---: |
+| [![Edición guiada con vista previa en celular](docs/assets/facil-desktop.png)](docs/assets/facil-desktop.png) | [![Área de conversación y diseño de Studio](docs/assets/studio-dark.png)](docs/assets/studio-dark.png) |
+
+Capturas del 3 de diciembre de 2026 en modo de prueba.
+
+</details>
+
+<a id="inicio-rapido"></a>
+
+## Prueba local para el jurado
+
+Para ver al comprador y al comercio en la misma pantalla, abre una terminal en la carpeta que contiene `wizard`. Necesitas Python 3.10 o posterior y conexión a internet.
+
+```bash
+python3 wizard setup --no-codex
+```
+
+Mantén abierta la terminal. En [Configuración](http://127.0.0.1:18842/setup) elige **Mensajes → Probar ahora**. La panadería de ejemplo simula Linq y Pey. Puedes completar el pedido sin iniciar sesión, enviar mensajes reales ni mover dinero.
+
+1. **Cliente.** Pulsa **Buscar cerca → Elegir Horno → Pedir pan · $15 → Sí**. El pedido incluye dos bolillos de $2.50 y una concha de $10.
+2. **Panadería.** Pulsa **Proponer tiempo**. Regresa al chat, acepta con **Sí** y pulsa **Simular pago**.
+3. **Entrega.** En la bandeja, pulsa **Preparar → Marcar listo → Entregar**. Comprueba que el cliente recibe los avisos en el chat.
+
+Para probar CoDiA con tu cuenta, ejecuta `python3 wizard setup` y sigue la [guía de conexión](GUIA.md#jurado). Cada proveedor gestiona su propio acceso.
 
 <a id="arquitectura"></a>
-## Arquitectura y fronteras de seguridad
 
-- **Núcleo DocumentIR (`src/commerce/`):** toda tienda publicada se compila desde un documento tipado e inmutable con sanitización estricta (`src/core/sanitize.ts`), control de derechos sobre activos (`src/commerce/assets.ts`) y cotización autoritativa en servidor (`src/commerce/quote.ts`).
-- **CSP estricta y aislamiento:** el frontend sirve CSS/JS externos sin scripts inline; cualquier contenido generado por usuarios, ofertas, entregas o agentes se marca y trata como no confiable (`untrusted`).
-- **Zero-custody por diseño:** ISyMarket genera la orden de cobro y verifica el webhook entrante con integridad criptográfica; los fondos se liquidan de banco a banco vía CoDi/Pey sin pasar por cuentas de ISyMarket.
-- **Superficie MCP (`src/mcp/`):** expone herramientas de comercio y workbench por stdio bajo el mismo modelo de permisos y aprobación humana.
+## Cómo funciona
 
----
+| Componente | Responsabilidad |
+|---|---|
+| [Editor y DocumentIR](src/commerce/document.ts) | Modo Fácil y Studio trabajan sobre un documento que describe la tienda. La publicación genera una versión que se puede consultar y recuperar. |
+| [Catálogo y pedidos](src/commerce/orders.ts) | El servidor calcula el total con los [precios de la tienda](src/commerce/quote.ts) y conserva el detalle del pedido. |
+| [Pagos](docs/PAYMENTS.md) | La integración con Pey distingue una solicitud de cobro de una transacción confirmada y emite el recibo. |
+| [Mercado de servicios](docs/ARCHITECTURE.md) | Permite contratar personas, cómputo y agentes mediante ofertas y contratos versionados. La entrega, la aceptación y el pago se registran por separado. |
+| [Herramientas MCP](docs/MCP.md) | Los agentes usan los permisos del núcleo de comercio. Firmar y aceptar contratos requiere intervención humana. |
 
-<a id="evidencia-y-rigor"></a>
-## Evidencia y rigor de verificación (Hackatón México 2026)
+<details>
+<summary>Desarrollo local, pruebas y configuración</summary>
 
-| Capacidad / Gate | Estado | Evidencia verificada (2026-12-03) |
-|---|---|---|
-| Compilación TypeScript (`bunx tsc --noEmit`) | `PASS` | `0` errores en todo el árbol. |
-| Suite automatizada (`bun test`) | `PASS` | **197 pass / 0 fail** en 28 archivos (comercio, DocumentIR, conversación, Modo Fácil, framework E2E, aislamiento entre tiendas, contratos y pagos fixture). |
-| Interfaz responsive (escritorio `1440×900` y móvil `390×844`) | `PASS` | Verificado en Chromium sobre `/`, `/facil` y `/studio`: `overflow: false`, `0` errores de consola, `prefers-reduced-motion` respetado. |
-| Seguridad XSS / CSP y auditoría | `PASS` | [evidence/audit_fixes_20261203/RESULT.md](evidence/audit_fixes_20261203/RESULT.md) · `evidence/security/xss/` · `scripts/security_evidence.sh`. |
-| Flujo de cobro CoDi sintético (`PEY_MODE=fixture`) | `PASS` | `scripts/demo_payment_fixture.ts` + capturas en `evidence/phase2_ui/` y `evidence/phase4_ui/`. |
-| Demo interactiva estática en GitHub Pages (`github.io`) | `PASS` | Publicada en [`https://dannybaanks.github.io/ISyMarket/`](https://dannybaanks.github.io/ISyMarket/) vía `.github/workflows/pages.yml`; verificada en Chromium sobre las 5 rutas y flujo completo carrito → QR CoDi → `Pagado` (fixture en navegador). |
-| Cobro CoDi real con Pey (Integradora, cuenta demo) | `DEMONSTRATED` (2026-12-07) | $0.01 MXN cobrados por QR CoDi, aprobados en BBVA y confirmados por **webhook firmado** + transacción `01M99BBWD1J9Y5YAPVRQ113VWP`; recibo con SHA-256 en [`evidence/golive_20261207/`](evidence/golive_20261207/). Cobrar para comercios de terceros sigue pendiente de acceso productivo y autorización §5.4. |
+Usa [Bun](https://bun.sh/) y una terminal compatible con Bash. El repositorio fija la versión de Bun en [package.json](package.json).
 
-**Documentación técnica completa:**
-[AGENTS.md](AGENTS.md) · [Guía del editor](GUIA.md) · [Arquitectura](docs/ARCHITECTURE.md) · [Modelo de amenazas](docs/THREAT_MODEL.md) · [API](docs/API.md) · [MCP](docs/MCP.md) · [Pagos](docs/PAYMENTS.md) · [Escrow simulado](docs/ESCROW.md) · [Aceptación](docs/ACCEPTANCE.md) · [Hackatón](docs/HACKATHON.md) · [Roadmap](docs/ROADMAP.md) · [Investigación](docs/RESEARCH.md) · [ADR](docs/adr/) · [Bitácora](docs/LOG.md)
+```bash
+bun install --frozen-lockfile
+ISYMARKET_DEV_SIGNUP=1 PEY_MODE=fixture ISYMARKET_DB=data/demo.sqlite bun --no-env-file src/api/main.ts
+```
 
----
+Abre [Inicio](http://127.0.0.1:8787/), [Modo Fácil](http://127.0.0.1:8787/facil) o [Studio](http://127.0.0.1:8787/studio). El alta rápida de cuentas es para desarrollo local. El modo `fixture` usa pagos simulados. Por defecto, `PEY_MODE` está en `off`.
+
+Para habilitar la búsqueda por código postal, ejecuta `bun run scripts/build_cp_catalog.ts`. También puedes seleccionar estado y municipio manualmente.
+
+```bash
+bunx tsc --noEmit
+bun test
+
+# Recorridos de comercio y cobro simulado
+bun run scripts/demo_slice.ts
+bun run scripts/demo_payment_fixture.ts
+bun run scripts/ui_payment_check.ts
+
+# Compilar y probar la demo estática
+bun run build:pages
+bun run scripts/ui_pages_check.ts
+```
+
+Las pruebas de navegador requieren Chrome o Chromium. Las pruebas de aislamiento del worker usan Linux y `bwrap`. Consulta los [resultados de CI de main](https://github.com/nodannybaanks/ISyMarket/actions/workflows/ci.yml) y el [despliegue de Pages](https://github.com/nodannybaanks/ISyMarket/actions/workflows/pages.yml).
+
+</details>
+
+[API](docs/API.md) · [Modelo de amenazas](docs/THREAT_MODEL.md) · [Decisiones técnicas](docs/adr/) · [Aceptación](docs/ACCEPTANCE.md) · [Escrow simulado](docs/ESCROW.md) · [Hoja de ruta](docs/ROADMAP.md) · [Investigación](docs/RESEARCH.md) · [Bitácora](docs/LOG.md)
 
 <a id="alcance-y-licencia"></a>
-## Alcance de la publicación y avisos
 
-- **Aviso de independencia:** ISyMarket es una propuesta independiente desarrollada para el Hackatón México 2026; **no tiene afiliación oficial con Pey ni con Banco de México (Banxico)** y **no custodia fondos**.
-- **Alcance de la demo:** este repositorio permite auditar el código y reproducir los flujos de tienda, Studio, mercado y cobros simulados; no constituye una certificación de operación financiera en producción.
-- **Higiene del repositorio:** `data/`, bases SQLite, archivos `.env`, credenciales y `node_modules/` se excluyen mediante `.gitignore`.
-- **Licencia:** el proyecto conserva `UNLICENSED` en `package.json`; las dependencias y recursos de terceros mantienen sus licencias y atribuciones originales en `vendor/`.
+## Independencia y licencia
+
+ISyMarket es un proyecto independiente para el Hackatón México 2026, sin afiliación oficial con Pey ni con Banco de México. El proyecto figura como `UNLICENSED` en [package.json](package.json). Los recursos de terceros conservan sus [licencias y atribuciones](vendor/).

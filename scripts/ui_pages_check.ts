@@ -40,12 +40,43 @@ try {
   await page.locator(".consent-doc-back").click();
   await acceptFirstVisitNotice(page);
   assert.equal(await page.locator(".im-video-note").count(), 0);
+  await page.locator(".im-caption a").waitFor();
+  const styleLink = await page.locator(".im-caption a").evaluate(a => (a as HTMLAnchorElement).href);
+  assert.equal(styleLink, home + "facil.html?estilo=editorial-luxury&arte=coffee");
   await page.getByRole("button", { name: /Probar una compra/ }).click();
   await page.waitForURL(home + "tienda.html?slug=tacos-lupe");
   await page.goto(home);
   await page.locator("a.im-access.is-create").click();
   await page.waitForURL(home + "descubre.html");
   console.log("OK home, consent and CoDIA entry");
+
+  // A delayed audio track must never gate typing or replace a live input.
+  let releaseAudio!: () => void;
+  const delayed = new Promise<void>(resolve => { releaseAudio = resolve; });
+  await page.route("**/voz/q-slogan.wav", async route => { await delayed; await route.abort(); });
+  await page.evaluate(() => localStorage.setItem("ism.descubre.progress.v2",
+    JSON.stringify({ qIndex: 1, answers: { what: "Pan dulce" } })));
+  await page.reload();
+  const slogan = page.getByRole("textbox", { name: /eslogan/ });
+  await slogan.fill("Recién horneado", { timeout: 3000 });
+  const original = await slogan.elementHandle();
+  await page.getByRole("button", { name: "Escuchar pregunta", exact: true }).click();
+  await slogan.focus();
+  releaseAudio();
+  await page.waitForFunction(() => document.querySelector(".codia-core")?.getAttribute("data-state") === "rest");
+  assert(await original.evaluate(el => el === document.activeElement));
+  assert.equal(await slogan.inputValue(), "Recién horneado");
+  await page.getByRole("button", { name: "Seguir sin voz" }).click();
+  await slogan.press("Enter");
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  const businessName = page.getByRole("textbox", { name: /llama tu negocio/ });
+  await businessName.fill("La Espiga");
+  await page.getByRole("button", { name: "Activar voz" }).click();
+  assert.equal(await businessName.inputValue(), "La Espiga");
+  await page.getByRole("button", { name: "Seguir sin voz" }).click();
+  await businessName.press("Enter");
+  await page.getByPlaceholder(/Cinco dígitos/).waitFor();
+  console.log("OK immediate typing, stable input, replay, silent mode and voice reactivation");
 
   // A current draft must win over v1 without shifting the question index.
   await page.evaluate(() => {
@@ -54,12 +85,23 @@ try {
   });
   await page.reload();
   const cp = page.getByPlaceholder(/Cinco dígitos/);
+  await page.getByRole("button", { name: "Activar voz" }).waitFor();
   await cp.fill("06000");
   await cp.press("Enter");
   await page.getByLabel("Estado", { exact: true }).selectOption({ index: 1 });
-  const municipio = page.getByLabel("Municipio o alcaldía");
+  const municipio = page.getByLabel("Municipio o alcaldía", { exact: true });
   const estado = page.getByLabel("Estado", { exact: true });
   assert(await municipio.isEnabled());
+  assert.equal(await municipio.getAttribute("size"), "4");
+  await page.getByRole("searchbox", { name: "Buscar estado" }).fill("mexico");
+  await estado.selectOption({ label: "México" });
+  const findTown = page.getByRole("searchbox", { name: /Buscar municipio/ });
+  await findTown.fill("mexical");
+  await findTown.press("Enter");
+  assert.equal(await municipio.inputValue(), "Mexicaltzingo");
+  await findTown.fill("");
+  assert.equal(await municipio.inputValue(), "Mexicaltzingo");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert(await municipio.locator("option").count() > 1);
   await municipio.selectOption({ index: 1 });
   await estado.selectOption({ label: "Ciudad de México" });
@@ -74,7 +116,17 @@ try {
   const zone = await page.evaluate(() => JSON.parse(localStorage.getItem("ism.descubre.progress.v2")!).answers.zone);
   assert.equal(zone.municipio, "Cuauhtémoc");
   assert.equal(zone.estado, "Ciudad de México");
-  console.log("OK v2 draft and municipality fallback");
+  console.log("OK v2 draft, persistent region lists and municipality search");
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.getByRole("textbox", { name: /clientes/ }).fill("Vecinos");
+  await page.locator("#dz-confirm").click();
+  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.getByRole("button", { name: "Activar voz" }).click();
+  await page.getByRole("button", { name: "Efectivo", exact: true }).click();
+  await page.getByRole("button", { name: "Escuchar pregunta y opciones" }).click();
+  assert.equal(await page.locator(".dz-hear-opt").count(), 0);
+  assert.equal(await page.locator('.dz-chip[aria-pressed="true"]').innerText(), "Efectivo");
+  console.log("OK payment choices use one reading control without changing selection");
 
   await page.evaluate(zone => localStorage.setItem("ism.descubre.progress.v2", JSON.stringify({
     qIndex: 6, answers: { zone, what: "Pan dulce", name: "Pan del Barrio", goals: ["vender"], payments: ["efectivo"] },
@@ -103,6 +155,76 @@ try {
   await page.locator("#edit-publish-btn").waitFor();
   assert(page.url().startsWith(home + "facil.html?site="));
   console.log("OK create, publish, reopen and edit a browser-only store");
+  const editedId = new URL(page.url()).searchParams.get("site");
+  assert(editedId);
+  const designer = page.getByRole("link", { name: "Edita tu página con CoDiA" });
+  await designer.waitFor();
+  for (const width of [320, 390, 768, 990, 1360, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    assert(await page.locator(".top-bar").evaluate(el => el.scrollWidth <= el.clientWidth), `Header at ${width}px`);
+    assert(await designer.isVisible());
+  }
+  await designer.click();
+  await page.getByRole("heading", { name: "CoDiA Diseñador" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  assert.match(await page.locator(".welcome-sub").innerText(), /Pan del Barrio.*aún no está conectado/);
+  await page.locator("#toggle-artifact").click();
+  const preview = page.frameLocator("#preview-frame");
+  await preview.locator("h1", { hasText: "Pan del Barrio" }).waitFor();
+  assert.doesNotMatch(await page.locator("#preview-frame").getAttribute("sandbox") || "", /allow-same-origin/);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.reload();
+  await preview.locator("h1", { hasText: "Pan del Barrio" }).waitFor();
+  await page.getByRole("button", { name: /Tacos Doña Lupe/ }).click();
+  await preview.getByText("Taco al pastor", { exact: true }).first().waitFor();
+  await page.getByRole("button", { name: /Pan del Barrio/ }).click();
+  await preview.locator("h1", { hasText: "Pan del Barrio" }).waitFor();
+  assert.equal(await preview.getByText("Taco al pastor", { exact: true }).count(), 0);
+  console.log("OK Studio shows the selected storefront inside its sandbox on mobile and desktop");
+  await page.getByRole("link", { name: "Volver a Modo Fácil" }).click();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.locator("#edit-publish-btn").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  console.log("OK CoDiA Designer opens the same store and returns to edit mode");
+
+  await page.getByRole("link", { name: "Editor visual" }).click();
+  const editor = page.frameLocator("#editor-frame");
+  await editor.locator("h1").first().waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("site"), editedId);
+  assert.equal(await page.locator("#tab-editor").getAttribute("aria-selected"), "true");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const blocks = editor.locator(".ism-page > [data-node-id]");
+  const order = () => blocks.evaluateAll(list => list.map(el => el.getAttribute("data-node-id")));
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "hero_main", "catalog_grid"]);
+  await editor.locator("h1").first().click();
+  await page.locator("#editor-floating-bar").getByRole("button", { name: "Bajar sección" }).click();
+  await page.locator("#editor-stage[aria-busy=false]").waitFor();
+  await page.reload();
+  await editor.locator("h1").first().waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "catalog_grid", "hero_main"]);
+  await page.locator("#editor-toolbar").getByRole("button", { name: "Deshacer" }).click();
+  await page.locator("#editor-stage[aria-busy=false]").waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "hero_main", "catalog_grid"]);
+  await page.setViewportSize({ width: 1650, height: 1280 });
+  const catalog = editor.locator('[data-node-id="catalog_grid"]');
+  await catalog.dragTo(editor.locator('[data-node-id="hero_main"]'), {
+    sourcePosition: { x: 12, y: 22 }, targetPosition: { x: 55, y: 20 },
+  });
+  await editor.locator(".ism-page > [data-node-id='catalog_grid']:nth-child(2)").waitFor();
+  const title = editor.locator("h1").first();
+  await title.dblclick();
+  await title.fill("Pan recién horneado");
+  await title.press("Enter");
+  await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("#editor-frame")?.srcdoc.includes("Pan recién horneado"));
+  await page.reload();
+  await editor.locator("h1", { hasText: "Pan recién horneado" }).waitFor();
+  assert.deepEqual((await order()).slice(0, 3), ["header_main", "catalog_grid", "hero_main"]);
+  await page.locator("#tab-preview").click();
+  await preview.locator(".ism-page h1", { hasText: "Pan recién horneado" }).waitFor();
+  await page.getByRole("link", { name: "Volver a Modo Fácil" }).click();
+  await page.frameLocator("#live-preview-frame").locator("h1", { hasText: "Pan recién horneado" }).waitFor();
+  console.log("OK visual editor, mobile entry, reorder, undo, drag, inline text, reload and both previews on Pages");
+  await page.setViewportSize({ width: 360, height: 780 });
 
   await page.goto(home + "tienda.html?slug=tacos-lupe");
   await page.getByRole("button", { name: "Agregar Taco al pastor" }).click();
@@ -190,6 +312,9 @@ try {
   await seller.getByText("Panadería y postres", { exact: true }).first().click();
   await seller.locator("#f-tagline").fill("Pan artesanal del día");
   await seller.locator("#next-btn").click();
+  const art = seller.getByRole("button", { name: "Flores", exact: true });
+  await art.click();
+  const expectedCover = await art.locator("img").getAttribute("src");
   await seller.locator("#next-btn").click();
   await seller.locator("#add-product-btn").click();
   await seller.locator("#p-name").fill("Concha de vainilla");
@@ -210,6 +335,10 @@ try {
   assert.equal(await seller.getByRole("button", { name: /Copiar enlace/ }).count(), 0);
   await seller.goto(target);
   await seller.getByRole("button", { name: "Agregar Concha de vainilla" }).waitFor();
+  await seller.locator('.shop-cover[data-theme="editorial-luxury"] img').waitFor();
+  assert(await seller.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await seller.locator(".shop-cover img").getAttribute("src"), expectedCover);
+  assert.equal(await seller.locator(".shop-cover .shop-name").innerText(), "Pan de prueba");
   assert.deepEqual(errors, []);
   console.log("OK Studio fallback, 360px publication and browser-only catalog");
 } finally {

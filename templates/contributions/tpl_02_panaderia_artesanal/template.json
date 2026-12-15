@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_02_panaderia_artesanal",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Miga & Tiempo",
-  "description": "Panadería editorial: portada de revista, relato de oficio y escaparate de horno",
+  "description": "Panadería editorial: arco de horno, sello de la casa, capitulares y catálogo en arco",
   "sector": "panaderia",
   "aesthetic_tags": [
-    "story",
+    "editorial",
     "panaderia",
+    "artesanal",
     "original"
   ],
   "layout_kind": "story_02",
@@ -29,16 +30,16 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F6ECD9",
-    "color-surface": "#FFFAF0",
-    "color-primary": "#43271C",
-    "color-accent": "#A34A24",
-    "color-text": "#43271C",
-    "color-muted": "#735748",
-    "color-border": "#DBC8AE",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "2px"
+    "color-bg": "#F5EBDA",
+    "color-surface": "#FBF4E8",
+    "color-primary": "#3B2218",
+    "color-accent": "#A6461F",
+    "color-text": "#3B2218",
+    "color-muted": "#76594A",
+    "color-border": "#DCC7AA",
+    "font-display": "\"ISM Fraunces\", Georgia, serif",
+    "font-body": "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+    "radius-card": "0px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +99,18 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_02_panaderia_artesanal",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F6ECD9",
-      "color-surface": "#FFFAF0",
-      "color-primary": "#43271C",
-      "color-accent": "#A34A24",
-      "color-text": "#43271C",
-      "color-muted": "#735748",
-      "color-border": "#DBC8AE",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "2px"
+      "color-bg": "#F5EBDA",
+      "color-surface": "#FBF4E8",
+      "color-primary": "#3B2218",
+      "color-accent": "#A6461F",
+      "color-text": "#3B2218",
+      "color-muted": "#76594A",
+      "color-border": "#DCC7AA",
+      "font-display": "\"ISM Fraunces\", Georgia, serif",
+      "font-body": "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "radius-card": "0px"
     },
     "breakpoints": {
       "desktop": {
@@ -209,17 +210,44 @@
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
+          "id": "quote_band",
+          "type": "text",
           "props": {
-            "heading": "Antes de pedir"
+            "heading": "El buen pan no se apura: se espera.",
+            "body": "Oficio · paciencia · masa madre"
           }
         },
         {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {

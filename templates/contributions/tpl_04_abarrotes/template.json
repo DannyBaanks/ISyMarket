@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_04_abarrotes",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "La Esquina",
-  "description": "Abarrotes: señalética de mercado, catálogo primero y fichas de compra rápidas",
+  "description": "Abarrotes: toldo de tiendita, letrero amarillo, etiquetas de precio y pedido rápido",
   "sector": "abarrotes",
   "aesthetic_tags": [
     "catalog",
     "abarrotes",
+    "tiendita",
     "original"
   ],
   "layout_kind": "catalog_04",
@@ -29,16 +30,17 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F6F6E8",
+    "color-bg": "#F8F4E8",
     "color-surface": "#FFFFFF",
-    "color-primary": "#183B27",
-    "color-accent": "#22723F",
-    "color-text": "#183B27",
-    "color-muted": "#51634D",
-    "color-border": "#D9E3CD",
-    "font-display": "Arial, sans-serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "12px"
+    "color-primary": "#0F3B22",
+    "color-accent": "#1E7A3C",
+    "color-text": "#14301F",
+    "color-muted": "#55644E",
+    "color-border": "#E2DCC6",
+    "color-sign": "#F4C430",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "radius-card": "16px"
   },
   "breakpoints": {
     "desktop": {
@@ -98,18 +100,19 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_04_abarrotes",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F6F6E8",
+      "color-bg": "#F8F4E8",
       "color-surface": "#FFFFFF",
-      "color-primary": "#183B27",
-      "color-accent": "#22723F",
-      "color-text": "#183B27",
-      "color-muted": "#51634D",
-      "color-border": "#D9E3CD",
-      "font-display": "Arial, sans-serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "12px"
+      "color-primary": "#0F3B22",
+      "color-accent": "#1E7A3C",
+      "color-text": "#14301F",
+      "color-muted": "#55644E",
+      "color-border": "#E2DCC6",
+      "color-sign": "#F4C430",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "radius-card": "16px"
     },
     "breakpoints": {
       "desktop": {
@@ -151,7 +154,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "TU TIENDA DE TODOS LOS DÍAS",
+            "eyebrow": "TU TIENDITA DE CONFIANZA",
             "title": "La Esquina",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +170,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Pide en minutos",
+                "body": "Elige tus productos y manda tu pedido sin hacer fila."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Paga con CoDi",
+                "body": "Pagas desde la app de tu banco, sin efectivo."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Atención de barrio",
+                "body": "Te conocemos y resolvemos tus dudas por nombre."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "catalog_grid",

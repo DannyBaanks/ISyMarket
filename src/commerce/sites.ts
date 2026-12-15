@@ -13,6 +13,7 @@ import {
   DOCUMENT_COMPILER_VERSION,
   ASSET_ROLES,
   compileDocumentToHtml,
+  type PhotoCredit,
   extractDocumentAssetUrls,
   getSiteDocument,
   migrateSpecToDocument,
@@ -415,6 +416,16 @@ function versionRow(db: DB, siteId: string, versionId: unknown) {
 const SUBTLE_ANIMATION_SNIPPET =
   `<style data-isymarket-anim>html{scroll-behavior:smooth}@keyframes ismFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}section,article{animation:ismFadeUp .55s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}section,article{animation:none}}</style>`;
 
+function photoCredits(db: DB, siteId: string, urls: string[]): PhotoCredit[] {
+  const used = new Set(urls.filter(u => u?.startsWith("https://")));
+  if (!used.size) return [];
+  const rows = db.query(`SELECT source_url, attribution_text, license_url, license_code,
+      json_extract(evidence_json,'$.provenance_url') AS provenance
+    FROM licensed_assets WHERE site_id=? AND approved_by IS NOT NULL AND revoked_at IS NULL
+      AND rights_decision='ALLOWED' ORDER BY approved_at DESC, id`).all(siteId) as PhotoCredit[];
+  return rows.filter(r => used.delete(r.source_url));
+}
+
 export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?: string | null) {
   requireScope(p, "site:write");
   const s = loadSite(db, id);
@@ -426,9 +437,11 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   const useLegacyWebbench = !docRow && (process.env.ISYMARKET_LEGACY_WEBBENCH === "1" || Boolean(builderSocket()));
   const compiledDoc: DocumentIR | null = docRow ? (JSON.parse(docRow.doc_json) as DocumentIR) : useLegacyWebbench ? null : migrateSpecToDocument(spec);
   const docAssetUrls = compiledDoc ? extractDocumentAssetUrls(compiledDoc) : [];
+  const credits = photoCredits(db, id, [...docAssetUrls, spec.logo_url ?? "", ...prods.map(p => p.image_url ?? "")]);
   const specFingerprint = compiledDoc
     ? canonical({
         ...spec,
+        ...(credits.length ? { _credits_sha256: sha256Hex(canonical(credits)) } : {}),
         _document_compiler: DOCUMENT_COMPILER_VERSION,
         _doc_sha256: docRow ? sha256Hex(docRow.doc_json) : sha256Hex(canonical(compiledDoc)),
         ...(docAssetUrls.length ? { _doc_asset_urls: docAssetUrls } : {}),
@@ -445,7 +458,7 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   let built: { files: Array<{ path: string; mime: string; content: Uint8Array; sha256: string }>; buildSha256: string; durationMs: number };
   if (compiledDoc) {
     const t0 = performance.now();
-    const html = compileDocumentToHtml(compiledDoc, spec, prods, orderPathFor(s.slug, publicUrl), { animations: spec.animations });
+    const html = compileDocumentToHtml(compiledDoc, spec, prods, orderPathFor(s.slug, publicUrl), { animations: spec.animations, credits });
     const bytes = new TextEncoder().encode(html);
     const hash = sha256Hex(bytes);
     built = {
@@ -691,6 +704,7 @@ export function renderDraftDocumentPreview(
   const docState = getSiteDocument(db, p, siteId);
   const nonce = opts.editorNonce && /^[a-zA-Z0-9_-]{8,64}$/.test(opts.editorNonce) ? opts.editorNonce : undefined;
   const html = compileDocumentToHtml(docState.document, spec, prods, orderPathFor(s.slug, opts.publicUrl), {
+    credits: photoCredits(db, siteId, [...extractDocumentAssetUrls(docState.document), spec.logo_url ?? "", ...prods.map(p => p.image_url ?? "")]),
     editorNonce: nonce,
     animations: spec.animations,
   });

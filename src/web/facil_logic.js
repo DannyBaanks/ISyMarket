@@ -3,6 +3,8 @@
  * Shared between /facil (browser) and automated unit tests.
  */
 
+import { paperPrint, storefrontCss } from "./escaparate.js";
+
 export const RESERVED_SLUGS = new Set([
   "tienda", "studio", "facil", "api", "v1", "s", "preview", "media", "pedido", "mcp", "admin", "login", "app", "www",
 ]);
@@ -566,16 +568,16 @@ export function renderLocalPreviewHtml(draft) {
     : "#contacto";
 
   const products = (Array.isArray(draft?.products) ? draft.products : []).filter((p) => p && p.active !== false);
-  const cards = products.map((p) => {
+  const cards = products.map((p, i) => {
     const img = safeImgUrl(p.image_url);
     const media = img
       ? `<img src="${escHtml(img)}" alt="${escHtml(p.name)}" class="p-img">`
-      : `<div class="p-ph">${escHtml(p.name)}</div>`;
+      : `<div class="menu-index" aria-hidden="true">${String(i+1).padStart(2,"0")}</div>`;
     const vars = Array.isArray(p.variants) && p.variants.length
       ? `<div class="chips">${p.variants.map((v) => `<span class="chip">${escHtml(v.label)}: ${escHtml((v.options || []).join(" / "))}</span>`).join("")}</div>`
       : "";
     const pickup = p.shippable === false ? `<div class="chips"><span class="chip dash">Solo en tienda</span></div>` : "";
-    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))} MXN</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
+    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))}</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
   }).join("\n");
 
   const faqItems = (Array.isArray(draft?.faq) ? draft.faq : [])
@@ -634,6 +636,7 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;line-height:1.18;margin:0 0 .45rem
 .faq-item{border-top:1px solid ${border};padding:10px 0}
 .faq-item summary{cursor:pointer;font-weight:600}
 .foot{border-top:1px solid ${border};padding-top:16px;font-size:.84rem;color:${muted}}
+${storefrontCss(style.id)}
 </style>
 </head>
 <body>
@@ -643,13 +646,13 @@ ${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
     <div class="brand">${logoUrl ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${name}" style="${frameCss(logoFrame)}">` : `<span class="mark">${escHtml((draft?.name?.trim() || "T").slice(0, 1).toUpperCase())}</span>`}<span>${name}</span></div>
     <nav class="nav"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a></nav>
   </header>
-  <section class="hero">
+  <section class="hero" data-shop-hero>
     <div>
       <h1>${name}</h1>
       <p class="lead">${tagline}</p>
       <div class="actions"><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a><a class="btn-ghost" href="#productos">Ver productos</a></div>
     </div>
-    ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}" style="${frameCss(coverFrame)}"></figure>` : ""}
+    ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}" style="${frameCss(coverFrame)}"></figure>` : `<figure class="print-cover">${paperPrint(style.id, draft?.name, draft?.cover_art)}</figure>`}
   </section>
   <section id="productos">
     <h2>Productos</h2>

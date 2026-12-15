@@ -1,4 +1,6 @@
 import { eventStream } from "./event_stream";
+import { localOptions, pairLocal, unlinkLocal } from "../agents/local_accounts";
+import { connectCodia, disconnectCodia, personalWorkbench } from "../agents/codia";
 import { installEditorBridge } from "../web/editor_bridge.js";
 import { authenticate, hashToken, listTokens, requireScope, revokeToken, type Principal } from "../core/auth";
 import { withIdempotency } from "../core/idempotency";
@@ -10,6 +12,7 @@ import { RateLimiter, DEFAULT_LIMITS, type Limits } from "../core/ratelimit";
 import { appendEvent, verifyChain } from "../core/audit";
 import { AnchorLog, AuditSigner, checkReceipt } from "../core/anchor";
 import type { DB } from "../core/db";
+import { photoResponse, staticFile, webResponse } from "./web_delivery";
 import { asObject, canonical, conflict, invalid, MarketError, newId, notFound, nowIso, sha256Hex } from "../core/util";
 import { createProvider, createService, getProvider, listServices } from "../market/catalog";
 import { amendContract, cancelContract, getContract, listMyContracts, signContract } from "../market/contracts";
@@ -39,6 +42,8 @@ import { buildDeploymentCapabilities } from "../core/capabilities";
 import { ComponentRegistry } from "../framework/components";
 import { createConverseAdapter, handleConversationalEdit, type AIProviderAdapter } from "../commerce/conversation";
 import { listZonas, lookupCp } from "../market/cp";
+import { connectSiteLinq, disconnectSiteLinq, flushLinqOutbox, getSiteLinq, handleLinqWebhook, publicImessageInfo, resolveLinqConversation, updateSiteLinq, type LinqConfig, type LinqDeps } from "../channels/linq_agent";
+
 import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
 
 export interface AppOptions {
@@ -76,11 +81,13 @@ export interface AppOptions {
   frameAncestors?: string[];
   /** Agent workbench backends (fixture, NIM, operator-only CLIs). Undefined = disabled. */
   workbench?: WorkbenchConfig;
+  /** Pedidos por iMessage (Linq). Undefined = apagado. docs/LINQ_POR_TIENDA.md. */
+  linq?: LinqConfig | null;
 }
 const LOCAL_HOSTING = new LocalHosting();
 
 /** Routes whose abuse has contractual or financial effect: limited per principal. */
-const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account(\/refresh)?)$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions|ai-generation-grants)(\/[^/]+)?$|agent-sessions\/[^/]+\/cancel$)/;
+const SENSITIVE = /^\/v1\/(tokens(\/|$)|providers\/[^/]+\/(grants|payout-account(\/refresh)?)$|grants\/[^/]+\/revoke$|contracts\/[^/]+\/worker-runs$|tasks\/[^/]+\/award$|contracts\/[^/]+\/(sign|amend|cancel|payments)$|deliveries\/[^/]+\/decision$|payments\/[^/]+\/refresh$|sites\/propose$|sites\/[^/]+\/(publish|rollback|versions|pos-orders|agent-sessions|ai-generation-grants)(\/[^/]+)?$|sites\/[^/]+\/linq\/(connect|disconnect)$|agent-sessions\/[^/]+\/cancel$)/;
 /** Anonymous store routes: limited per client IP. */
 const SHOP = /^\/v1\/(public\/stores\/[^/]+\/(orders|quote)|orders\/[^/]+\/(pay|refresh)|assistant\/converse)$/;
 /** Public PeyHost checkout routes eligible for allowlisted cross-origin browser requests (static storefronts on Netlify, etc.). */
@@ -185,7 +192,7 @@ r("GET", "/v1/contracts/:id/payments", ({ db, principal, params }) => listContra
 r("GET", "/v1/payments/:id", ({ db, principal, params }) => getPayment(db, principal(), params[0]!));
 r("POST", "/v1/payments/:id/refresh", ({ db, pay, principal, params }) => refreshPayment(db, pay, principal(), params[0]!));
 r("GET", "/v1/payments/:id/receipt", ({ db, principal, params }) => paymentReceipt(db, principal(), params[0]!));
-r("GET", "/v1/config", ({ pay, opts }) => ({ dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
+r("GET", "/v1/config", ({ pay, opts, req }) => ({ ...(opts.linq ? { linq_mode: opts.linq.mode } : {}), codia_local: localOptions(req, opts.workbench), codia_workspace: opts.workbench?.codia ? true : undefined, dev_signup: opts.devSignup, studio_available: !!opts.workbench?.backends.some(b => !b.operatorOnly), payments_mode: pay.mode, payments_real: pay.mode === "live", assistant: opts.siteModel ? { model: opts.siteModel.name, fixture: opts.siteModel.fixture } : null, ai_editor: opts.converseAdapter ? { configured: true, provider: opts.converseAdapter.id, model: opts.converseAdapter.model } : { configured: false, provider: "local-parser", model: "deterministic-es-en" }, hosting: { name: (opts.hosting ?? LOCAL_HOSTING).name, mock: (opts.hosting ?? LOCAL_HOSTING).mock }, demo_store: opts.demoStoreSlug ?? null, video_url: opts.videoUrl ?? null, video_embed: !!opts.videoEmbed }), false);
 r("POST", "/v1/assistant/converse", ({ db, req, principal, body, opts }) => {
   const p = req.headers.has("authorization") ? principal() : null;
   return handleConversationalEdit(db, p, body, opts.converseAdapter ?? null);
@@ -237,6 +244,14 @@ r("POST", "/v1/sites/:id/negotiation", ({ db, principal, params, body }) => setS
 r("GET", "/v1/sites/:id/notifications", ({ db, principal, params }) => listSiteNotifications(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/notifications/:id/read", ({ db, principal, params }) => markSiteNotificationRead(db, principal(), params[0]!, params[1]!));
 // Hackatón §9 «De vecinito»: el comerciante declara cobertura, horario, capacidad y tiempo.
+// Pedidos por iMessage (Linq): ajustes de la tienda, Linq propio (Fase 4) y atención humana.
+const linqDeps = (c: { db: DB; pay: PaymentsConfig; opts: AppOptions }): LinqDeps | null =>
+  c.opts.linq ? { db: c.db, linq: c.opts.linq, pay: c.pay, publicUrl: c.opts.publicUrl ?? null } : null;
+r("GET", "/v1/sites/:id/linq", (c) => getSiteLinq(linqDeps(c), c.principal(), c.params[0]!));
+r("POST", "/v1/sites/:id/linq", (c) => updateSiteLinq(linqDeps(c), c.principal(), c.params[0]!, c.body));
+r("POST", "/v1/sites/:id/linq/connect", (c) => connectSiteLinq(linqDeps(c), c.principal(), c.params[0]!, c.body));
+r("POST", "/v1/sites/:id/linq/disconnect", (c) => disconnectSiteLinq(linqDeps(c), c.principal(), c.params[0]!));
+r("POST", "/v1/sites/:id/linq/conversations/:id/resolve", (c) => resolveLinqConversation(linqDeps(c), c.principal(), c.params[0]!, c.params[1]!, c.body));
 r("POST", "/v1/sites/:id/vecinito", ({ db, principal, params, body }) => setSiteVecinito(db, principal(), params[0]!, body), true, true);
 // Zona por código postal: catálogo oficial de Correos de México (Sepomex) congelado en
 // src/data. Zona = municipio/estado; jamás una dirección exacta. CP no resuelto => 404
@@ -313,7 +328,18 @@ r("POST", "/v1/sites/:id/versions/:id/preview", ({ db, principal, params }) => p
 r("GET", "/v1/sites/:id/deploys", ({ db, principal, params }) => listDeploys(db, principal(), params[0]!));
 r("POST", "/v1/sites/:id/publish", ({ db, principal, params, body, opts }) => publishSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING, opts.publicUrl), true, true);
 r("POST", "/v1/sites/:id/rollback", ({ db, principal, params, body, opts }) => rollbackSite(db, principal(), params[0]!, body, opts.hosting ?? LOCAL_HOSTING), true, true);
-r("GET", "/v1/agent/backends", ({ db, principal, opts }) => ({ backends: availableBackends(db, principal(), opts.workbench) }));
+r("GET", "/v1/agent/backends", async ({ db, principal, opts, req }) => {
+  const p = principal();
+  return { backends: availableBackends(db, p, await personalWorkbench(db, p, req, opts.workbench)),
+    ...(opts.workbench?.codia && p.kind === "human" ? { codia_available: true } : {}) };
+});
+r("POST", "/v1/codia/local/pair", ({ db, principal, req, opts, body }) =>
+  pairLocal(db, principal(), req, opts.workbench, body.provider));
+r("POST", "/v1/codia/local/unlink", ({ db, principal, req, opts, body }) =>
+  unlinkLocal(db, principal(), req, opts.workbench, body.provider));
+r("POST", "/v1/codia/connect", ({ db, principal, opts, req, body }) =>
+  connectCodia(db, principal(), req, opts.workbench?.codia, body.token));
+r("POST", "/v1/codia/disconnect", ({ db, principal }) => disconnectCodia(db, principal()));
 r("GET", "/v1/capabilities", ({ pay, opts }) => buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }), false);
 r("GET", "/v1/framework/profiles", () => ({ schema: "isymarket.framework-profiles/v1", profiles: Object.values(FRAMEWORK_REGISTRY) }), false);
 r(
@@ -328,7 +354,10 @@ r(
   }),
   false,
 );
-r("POST", "/v1/sites/:id/agent-sessions", ({ db, principal, params, body, opts, pay }) => startSession(db, principal(), opts.workbench, params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl })));
+r("POST", "/v1/sites/:id/agent-sessions", async ({ db, principal, params, body, opts, pay, req }) => {
+  const p = principal();
+  return startSession(db, p, await personalWorkbench(db, p, req, opts.workbench, body.backend), params[0]!, body, buildDeploymentCapabilities({ payments: pay, hosting: opts.hosting ?? LOCAL_HOSTING, publicUrl: opts.publicUrl }));
+});
 r("POST", "/v1/sites/:id/ai-generation-grants", ({ db, principal, params, body }) => createAiGenerationGrant(db, principal(), params[0]!, body));
 r("POST", "/v1/sites/:id/ai-generation-grants/:id", ({ db, principal, params }) => revokeAiGenerationGrant(db, principal(), params[0]!, params[1]!));
 r("GET", "/v1/sites/:id/agent-sessions", ({ db, principal, params }) => listSessions(db, principal(), params[0]!));
@@ -341,6 +370,7 @@ r("POST", "/v1/sites/:id/customers", ({ db, principal, params, body }) => create
 r("GET", "/v1/sites/:id/customers", ({ db, principal, params }) => ({ customers: listCustomers(db, principal(), params[0]!) }));
 r("GET", "/v1/sites/:id/customers/:id", ({ db, principal, params }) => getCustomer(db, principal(), params[0]!, params[1]!));
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
+routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}/imessage$`), handler: (c) => publicImessageInfo(linqDeps(c), c.params[0]!), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/quote$`), handler: ({ db, params, body }) => quoteOnlineOrder(db, params[0]!, body), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/orders$`), handler: ({ db, params, body }) => createOnlineOrder(db, params[0]!, body), auth: false });
 r("GET", "/v1/orders/:id", ({ db, req, principal, params }) => getOrder(db, params[0]!, buyer(req, principal)), false);
@@ -643,12 +673,29 @@ export function createApp(db: DB, opts: AppOptions) {
         const res = await handlePeyWebhook(db, pay, raw, req.headers);
         return json(res.status, res.body);
       }
+      const linqHook = req.method === "POST" ? /^\/v1\/webhooks\/linq(?:\/([a-z]{3}_[0-9a-z]{26}))?$/.exec(url.pathname) : null;
+      if (linqHook) {
+        if ((retry = limiter.hit("webhook", ip))) return tooMany(retry);
+        let raw: string;
+        try {
+          raw = await readBodyText(req, MAX_WEBHOOK_BODY_BYTES);
+        } catch (e) {
+          if (isBodyTooLarge(e)) return json(413, { error: "too large" });
+          throw e;
+        }
+        const deps: LinqDeps | null = opts.linq ? { db, linq: opts.linq, pay, publicUrl: opts.publicUrl ?? null, limiter } : null;
+        const res = await handleLinqWebhook(deps, linqHook[1] ?? null, raw, req.headers);
+        // Contestar va por la cola de salida, fuera de la respuesta al webhook.
+        if (deps && res.status === 200) void flushLinqOutbox(deps).catch(() => {});
+        return json(res.status, res.body);
+      }
       if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "market");
       if (url.pathname === "/mcp/commerce") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "commerce");
       if (req.method === "GET" && url.pathname.startsWith("/media/")) {
         const m = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
         const res = m ? serveSiteMedia(db, m[1]!, m[2]!) : null;
-        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        if (res) return photoResponse(req, res, url.searchParams.get("w"));
+        return new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
       if (req.method === "POST" && /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.test(url.pathname)) {
         const m = /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.exec(url.pathname)!;
@@ -714,6 +761,9 @@ export function createApp(db: DB, opts: AppOptions) {
         const m = /^\/s\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/([A-Za-z0-9_/-]*\.?[a-z0-9]*))?$/.exec(url.pathname);
         if (m && m[2] === undefined) return new Response(null, { status: 301, headers: { location: `/s/${m[1]}/` } });
         const res = m && !(m[3] ?? "").includes("..") ? servePublicFile(db, m[1]!, m[3] ?? "") : null;
+        if (res && /^(text\/|application\/javascript)/.test(res.headers.get("content-type") ?? "")) {
+          return webResponse(req, new Uint8Array(await res.arrayBuffer()), new Headers(res.headers));
+        }
         return maybeHead(res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } }));
       }
       if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
@@ -724,46 +774,15 @@ export function createApp(db: DB, opts: AppOptions) {
       if (isGetOrHead && url.pathname === "/editor_bridge_runtime.js") {
         return maybeHead(new Response(`(${installEditorBridge.toString()})(document.currentScript.dataset.editorNonce);`, { headers: { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-cache" } }));
       }
-      if (isGetOrHead && opts.webDir && /^\/studio\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/studio.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/descubre\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/descubre.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/privacidad\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/privacidad.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/facil\/?$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/facil.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
-      if (isGetOrHead && opts.webDir && /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname)) {
-        return maybeHead(new Response(Bun.file(`${opts.webDir}/tienda.html`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-      }
       if (isGetOrHead && opts.webDir && !url.pathname.startsWith("/v1/")) {
-        const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-        // Un nivel de subcarpeta para assets propios (/voz/*.wav). Sin «.» ni «..»:
-        // nada de recorrer fuera de webDir.
-        const safe = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?$/i.test(name) && !name.split("/").some((seg) => seg === "." || seg === "..");
+        const page = /^\/(studio|descubre|privacidad|facil)\/?$/.exec(url.pathname);
+        const store = /^\/(tienda\/[a-z0-9-]{3,40}|pedido\/ord_[0-9a-z]{26})$/.test(url.pathname);
+        const name = page ? page[1] + ".html" : store ? "tienda.html" : url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+        // Only the web root and a single subdirectory (e.g. /voz/*.wav).
+        const safe = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?$/i.test(name) && !name.split("/").some(seg => seg === "." || seg === "..");
         if (safe) {
           const f = Bun.file(`${opts.webDir}/${name}`);
-          if (await f.exists()) {
-            const acceptEnc = req.headers.get("accept-encoding") ?? "";
-            const compressible = req.method === "GET" && /\.(html|css|js|mjs|json|svg)$/i.test(name) && f.size > 1024;
-            if (compressible && acceptEnc.includes("gzip")) {
-              const gz = Bun.gzipSync(new Uint8Array(await f.arrayBuffer()));
-              return new Response(gz, {
-                headers: {
-                  "content-type": f.type || "application/octet-stream",
-                  "content-encoding": "gzip",
-                  vary: "Accept-Encoding",
-                  "content-security-policy": webCsp,
-                  "x-content-type-options": "nosniff",
-                  "referrer-policy": "no-referrer",
-                },
-              });
-            }
-            return maybeHead(new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "content-security-policy": webCsp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } }));
-          }
+          if (await f.exists()) return staticFile(req, f, webCsp);
         }
       }
       for (const rt of routes) {
@@ -787,7 +806,7 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         };
         if (rt.auth) principal();
-        if (req.method === "POST" && SENSITIVE.test(url.pathname) && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
+        if (req.method === "POST" && (SENSITIVE.test(url.pathname) || url.pathname === "/v1/codia/connect" || url.pathname === "/v1/codia/local/pair") && (retry = limiter.hit("sensitive", principal().userId))) return tooMany(retry);
         if (req.method === "POST" && SHOP.test(url.pathname) && (retry = limiter.hit("shop", ip))) return tooMany(retry);
         let body: Record<string, unknown> = {};
         if (req.method === "POST") {

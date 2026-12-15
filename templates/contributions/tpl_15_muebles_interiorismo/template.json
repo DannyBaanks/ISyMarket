@@ -1,14 +1,15 @@
 {
   "schema": "isymarket.template/v1",
   "id": "tpl_15_muebles_interiorismo",
-  "revision": "1.0.0",
+  "revision": "1.1.0",
   "status": "PUBLISHED",
   "title": "Habitar",
-  "description": "Muebles: arquitectura, escala, galería horizontal y materiales",
+  "description": "Muebles e interiorismo: plano de arquitecto, cuadrícula de dibujo, cotas y galería de piezas",
   "sector": "muebles",
   "aesthetic_tags": [
     "gallery",
     "muebles",
+    "arquitectura",
     "original"
   ],
   "layout_kind": "gallery_15",
@@ -29,21 +30,23 @@
     "footer"
   ],
   "tokens": {
-    "color-bg": "#F0EBE3",
-    "color-surface": "#DDD4C7",
-    "color-primary": "#302B25",
-    "color-accent": "#66523F",
-    "color-text": "#302B25",
-    "color-muted": "#6B6258",
-    "color-border": "#CBC0B0",
-    "font-display": "Georgia, serif",
-    "font-body": "system-ui, sans-serif",
-    "radius-card": "2px"
+    "color-bg": "#EEE8DE",
+    "color-surface": "#F8F4EE",
+    "color-primary": "#24211D",
+    "color-accent": "#B0532D",
+    "color-text": "#24211D",
+    "color-muted": "#6E665C",
+    "color-border": "#CFC4B3",
+    "color-olive": "#7A7A55",
+    "font-display": "\"ISM Inter\", system-ui, sans-serif",
+    "font-body": "\"ISM Inter\", system-ui, sans-serif",
+    "font-accent": "\"ISM Fraunces\", Georgia, serif",
+    "radius-card": "0px"
   },
   "breakpoints": {
     "desktop": {
       "container_max": "1320px",
-      "columns": 2,
+      "columns": 3,
       "padding": "32px"
     },
     "mobile": {
@@ -98,23 +101,25 @@
   "document": {
     "schema": "isymarket.document/v1",
     "template_id": "tpl_15_muebles_interiorismo",
-    "template_revision": "1.0.0",
+    "template_revision": "1.1.0",
     "tokens": {
-      "color-bg": "#F0EBE3",
-      "color-surface": "#DDD4C7",
-      "color-primary": "#302B25",
-      "color-accent": "#66523F",
-      "color-text": "#302B25",
-      "color-muted": "#6B6258",
-      "color-border": "#CBC0B0",
-      "font-display": "Georgia, serif",
-      "font-body": "system-ui, sans-serif",
-      "radius-card": "2px"
+      "color-bg": "#EEE8DE",
+      "color-surface": "#F8F4EE",
+      "color-primary": "#24211D",
+      "color-accent": "#B0532D",
+      "color-text": "#24211D",
+      "color-muted": "#6E665C",
+      "color-border": "#CFC4B3",
+      "color-olive": "#7A7A55",
+      "font-display": "\"ISM Inter\", system-ui, sans-serif",
+      "font-body": "\"ISM Inter\", system-ui, sans-serif",
+      "font-accent": "\"ISM Fraunces\", Georgia, serif",
+      "radius-card": "0px"
     },
     "breakpoints": {
       "desktop": {
         "container_max": "1320px",
-        "columns": 2,
+        "columns": 3,
         "padding": "32px"
       },
       "mobile": {
@@ -151,7 +156,7 @@
           "id": "hero_main",
           "type": "hero",
           "props": {
-            "eyebrow": "ESPACIOS / OBJETOS",
+            "eyebrow": "MUEBLES · OBJETOS · ESPACIOS",
             "title": "Habitar",
             "tagline": "",
             "cta_label": "Hacer pedido",
@@ -167,6 +172,49 @@
               }
             }
           ]
+        },
+        {
+          "id": "benefits_strip",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 3,
+            "gap": "14px"
+          },
+          "children": [
+            {
+              "id": "benefit_1",
+              "type": "text",
+              "props": {
+                "heading": "Entrega y armado",
+                "body": "Llevamos y armamos tus muebles en casa."
+              }
+            },
+            {
+              "id": "benefit_2",
+              "type": "text",
+              "props": {
+                "heading": "Medidas claras",
+                "body": "Te damos alto, ancho y fondo antes de comprar."
+              }
+            },
+            {
+              "id": "benefit_3",
+              "type": "text",
+              "props": {
+                "heading": "Asesoría de espacio",
+                "body": "Mándanos una foto y te ayudamos a elegir."
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
+          }
         },
         {
           "id": "catalog_grid",
@@ -186,21 +234,40 @@
           "type": "text",
           "props": {
             "heading": "Un lugar propio",
-            "body": ""
+            "body": "Diseñamos muebles para casas reales: medidas justas, materiales que envejecen bien y piezas que se quedan contigo muchos años."
           }
         },
         {
-          "id": "faq_main",
-          "type": "faq",
-          "props": {
-            "heading": "Antes de pedir"
-          }
-        },
-        {
-          "id": "contact_section",
-          "type": "contact",
-          "props": {
-            "heading": "Contacto"
+          "id": "info_pair",
+          "type": "section",
+          "props": {},
+          "layout": {
+            "display": "grid",
+            "columns": 2,
+            "gap": "48px"
+          },
+          "children": [
+            {
+              "id": "faq_main",
+              "type": "faq",
+              "props": {
+                "heading": "Antes de pedir"
+              }
+            },
+            {
+              "id": "contact_section",
+              "type": "contact",
+              "props": {
+                "heading": "Contacto"
+              }
+            }
+          ],
+          "responsive": {
+            "mobile": {
+              "layout": {
+                "columns": 1
+              }
+            }
           }
         },
         {
