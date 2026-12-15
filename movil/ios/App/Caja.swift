@@ -19,12 +19,18 @@ final class ISyMarketApp: UIResponder, UIApplicationDelegate {
         (window?.rootViewController as? Caja)?.cancel()
         (window?.rootViewController as? Caja)?.tienda.stop()
         (window?.rootViewController as? Caja)?.vivo.stop()
+        (window?.rootViewController as? Caja)?.permanente.pause()
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        (window?.rootViewController as? Caja)?.permanente.resume()
     }
 }
 
 final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     let tienda = Tienda()
     let vivo = EnVivo()
+    let permanente = Permanente()
     private var web: WKWebView!
     private var page: URL!
     private let engine = AVAudioEngine()
@@ -46,10 +52,12 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         config.userContentController.add(self, name: "voz")
         config.userContentController.add(self, name: "tienda")
         config.userContentController.add(self, name: "vivo")
+        config.userContentController.add(self, name: "permanente")
         let bridge = """
         window.CajaIOS = Object.freeze({
           nfc: () => "preview",
           vivo: (slug,menu) => webkit.messageHandlers.vivo.postMessage({slug,menu}),
+          permanente: (action,menu) => webkit.messageHandlers.permanente.postMessage({action,menu}),
           tienda: menu => webkit.messageHandlers.tienda.postMessage(menu),
           listen: id => webkit.messageHandlers.voz.postMessage({id,action:"listen"}),
           cancel: () => webkit.messageHandlers.voz.postMessage({action:"cancel"})
@@ -61,6 +69,7 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         web.navigationDelegate = self
         tienda.web = web
         vivo.web = web
+        permanente.web = web
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.isOpaque = false
@@ -84,6 +93,11 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
             if slug == "@share" { vivo.share() }
             else if slug.isEmpty { vivo.stop() }
             else { tienda.stop(); vivo.start(slug:slug,catalog:menu) }
+            return
+        }
+        if message.name == "permanente", let values = message.body as? [String:String],
+           let action = values["action"], let menu = values["menu"] {
+            permanente.handle(action, menu)
             return
         }
         if message.name == "tienda", let menu = message.body as? String {

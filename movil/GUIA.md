@@ -1,8 +1,8 @@
-# ISyMarket Móvil · Mi negocio · iPhone 0.3 y Android 0.2
+# ISyMarket Móvil · Mi negocio · iPhone 0.4 y Android 0.2
 
 Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde el mismo celular.
 
-**Es una práctica.** Los pedidos son locales, los cobros son simulados y entregar un pedido jamás lo marca como pagado. No compartas datos bancarios ni personales.
+**Es una práctica.** El enlace permanente guarda los pedidos en la nube, los cobros son simulados y entregar un pedido jamás lo marca como pagado. No compartas datos bancarios ni personales.
 
 ## Prueba en un minuto
 
@@ -11,13 +11,19 @@ Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde
 3. En **Pedidos**, abre el folio y toca **Empezar a preparar**, **Marcar como listo** y **Entregar pedido**. También puedes cancelar antes de entregarlo. La opción **Cobrar** usa los importes que tenía el pedido al enviarse.
 4. En **Inicio**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
 
-## Abrir la tienda en internet desde el iPhone
+## Publicar con enlace permanente (Netlify)
 
-1. En **Mi tienda → Publicar en internet**, elige el nombre del enlace. Para el ensayo de Horno de Miga usa `horno-de-miga`.
-2. Pulsa **Abrir mi tienda en internet**. Cuando veas **Tienda en vivo**, muestra el QR o toca **Compartir enlace**. El enlace de la demo es [Horno de Miga](https://isymarket-vivo.danielbaanksyy.workers.dev/horno-de-miga/).
+En el iPhone vinculado abre **Mi tienda → Ver mi tienda en internet**. El primer QR abre [Horno de Miga](https://hornodemiga.netlify.app/). Toca **Compartir enlace** para enviarlo. Puedes bloquear el teléfono y apagar la PC. Al volver a ISyMarket revisa **Pedidos → Actualizar** y busca el mismo folio que recibió el cliente.
+
+Al editar el menú, toca **Publicar cambios** para que los visitantes lo vean. Usa solo datos de ejemplo. Para cerrarla toca **Pausar tienda**. Para volver a abrirla entra en **Publicar en internet → Publicar con enlace permanente**. Detalles en [la guía del enlace permanente](permanente/GUIA.md). `hornodemiga.vercel.app` queda solo como demo.
+
+## Abrir la tienda en vivo desde el iPhone
+
+1. En **Mi tienda → Publicar en internet → En vivo desde este iPhone**, elige el nombre del enlace. Para el ensayo de Horno de Miga usa `horno-de-miga`.
+2. Pulsa **Abrir en vivo**. Cuando veas **Tienda en vivo**, muestra el QR o toca **Compartir enlace**. El enlace de la demo es [Horno de Miga](https://isymarket-vivo.danielbaanksyy.workers.dev/horno-de-miga/).
 3. Deja ISyMarket en pantalla. La app mantendrá el iPhone despierto y consumirá batería. Puedes cerrar la ventana del QR con la cruz y seguir usando **Pedidos** o **Caja** dentro de ISyMarket. La computadora puede apagarse.
 4. Si cambias de app, bloqueas el teléfono, pierdes la conexión o editas el catálogo, vuelve a abrir la tienda y reutiliza el mismo nombre. Comprueba que diga **Tienda en vivo** antes de invitar a comprar. Al compartir por otra app puedes interrumpir la sesión.
-5. Para terminar toca **Mi tienda → Ver mi tienda en vivo → Cerrar tienda**. El enlace muestra la tienda cerrada. Si un cliente ya tenía abierto el menú, no recibirá un folio nuevo sin respuesta del vendedor.
+5. Para terminar toca **Mi tienda → Ver mi tienda en internet → Cerrar tienda**. El enlace muestra la tienda cerrada. Si un cliente ya tenía abierto el menú, no recibirá un folio nuevo sin respuesta del vendedor.
 
 Cualquier persona con el enlace puede ver el menú y enviar pedidos de práctica. No hay cobros reales ni verificación de identidad de compradores. Cloudflare entrega la página base, las imágenes de ejemplo y los mensajes de conexión. El iPhone entrega el catálogo actual y registra cada pedido antes de devolver su número. No hay una copia de la tienda que acepte pedidos automáticamente al desconectarse.
 

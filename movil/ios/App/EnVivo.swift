@@ -18,7 +18,8 @@ import WebKit
     private var identity = ""
     weak var web: WKWebView?
 
-    private func key() throws -> Curve25519.Signing.PrivateKey {
+    // Shared with Permanente: one enrolled key per iPhone.
+    static func key() throws -> Curve25519.Signing.PrivateKey {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "mx.isymarket.vivo",
@@ -77,7 +78,7 @@ import WebKit
             return
         }
         do {
-            let key = try key()
+            let key = try EnVivo.key()
             let pub = key.publicKey.rawRepresentation
             identity = SHA256.hash(data:pub).prefix(16).map { String(format:"%02x",$0) }.joined()
             let timestamp = String(Int(Date().timeIntervalSince1970))

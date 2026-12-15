@@ -46,6 +46,33 @@ export function receive(s,{id,rev,qty}){
   if(s.orders.length>200)s.orders.splice(s.orders.findLastIndex(o=>o.step>=3),1);
   return order;
 }
+// Orders kept by the permanent link while the phone was away. The server priced them with the menu this
+// phone signed; the phone still checks every line and keeps the folio the buyer saw.
+export function adopt(s,o){
+  if(typeof o?.id!=='string'||!/^sim_[a-f0-9]{32}$/.test(o.id))throw Error('Pedido inválido.');
+  if(!Number.isSafeInteger(o.seq)||o.seq<1||!Number.isSafeInteger(o.number)||o.number!==10000+o.seq)throw Error('Folio inválido.');
+  const id='web_'+o.id;
+  const prior=s.orders.find(p=>p.id===id);
+  if(prior&&prior.number===o.number)return prior;
+  if(prior||o.seq<=(s.webCursor||0)||s.orders.some(p=>p.number===o.number))throw Error('Folio inválido.');
+  if(s.orders.filter(p=>p.step<3).length>=30)throw Error('Hay demasiados pedidos en espera.');
+  if(!Array.isArray(o.rows)||!o.rows.length||o.rows.length>40)throw Error('Pedido inválido.');
+  let total=0;
+  const rows=o.rows.map(r=>{
+    const ok=typeof r?.name==='string'&&r.name.trim()&&r.name.length<=42&&Number.isInteger(r.qty)&&r.qty>0&&r.qty<=20&&
+      Number.isSafeInteger(r.amount)&&r.amount>0&&r.amount<=r.qty*9999999;
+    if(!ok)throw Error('Pedido inválido.');
+    total+=r.amount;
+    return {name:r.name,qty:r.qty,amount:r.amount};
+  });
+  if(total!==o.total||total>99999999)throw Error('Revisa el total del pedido.');
+  // Persist the cursor and the order in the same localStorage write.
+  s.webCursor=o.seq;
+  const order={id,number:o.number,rows,total,at:Number.isSafeInteger(o.at)?o.at:Date.now(),step:0};
+  s.orders.unshift(order);
+  if(s.orders.length>200)s.orders.splice(s.orders.findLastIndex(o=>o.step>=3),1);
+  return order;
+}
 export function advance(s,id,expected,cancel=false){
   const order=s.orders.find(o=>o.id===id);
   if(!order||order.step!==expected||order.step>=3)throw Error('Revisa el estado actual del pedido.');

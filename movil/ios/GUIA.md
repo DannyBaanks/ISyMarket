@@ -1,6 +1,6 @@
 # ISyMarket en iPhone
 
-La versión 0.3 permite abrir el menú en internet y reúne Inicio, Mi tienda, Pedidos y Caja. Para compartir el menú en internet o en la misma red, sigue [la guía de Mi negocio](../GUIA.md). Mantén la app abierta solo durante la prueba. Puedes abrirla sin el enlace temporal. Los cálculos y el historial se quedan en el dispositivo. Compartir por Wi-Fi permite consultar el menú y enviar pedidos de práctica desde otro celular. NFC, QR y enlace simulan el pago en esta versión. La Caja no procesa tarjetas ni confirma depósitos reales.
+La versión 0.4 abre el menú permanente de Netlify y permite revisar pedidos al volver a la app. Para compartir el menú en internet o en la misma red, sigue [la guía de Mi negocio](../GUIA.md). Solo los modos en vivo y Wi-Fi requieren dejar la app abierta. El enlace permanente guarda el menú y los pedidos de práctica en Cloudflare. El historial de ventas permanece en el dispositivo. Compartir por Wi-Fi permite consultar el menú y enviar pedidos de práctica desde otro celular. NFC, QR y enlace simulan el pago en esta versión. La Caja no procesa tarjetas ni confirma depósitos reales.
 
 ## Prueba rápida
 
@@ -24,4 +24,4 @@ El segundo comando incorpora la interfaz y los recursos de la Caja al IPA. Recha
 
 ## Instalar con AppLoader
 
-Con el iPhone desbloqueado y conectado por USB, abre sus documentos compartidos en Linux y copia el IPA a la carpeta AppLoader. Dentro de AppLoader elige **Instalar → Elegir archivo .ipa desde Archivos → En mi iPhone → AppLoader → ISyMarket.ipa**. Verifica el nombre y usa **Firmar e instalar en este iPhone** con tu configuración habitual. Si iOS solicita autorización, revísala en el dispositivo. Cuando caduque el perfil, renueva la firma en AppLoader.
+Con el iPhone desbloqueado y conectado por USB, abre sus documentos compartidos en Linux y copia el IPA a la carpeta AppLoader. Dentro de AppLoader elige **Instalar → Elegir archivo .ipa desde Archivos → En mi iPhone → AppLoader → ISyMarket-Netlify-04.ipa**. Verifica el nombre y usa **Firmar e instalar en este iPhone** con tu configuración habitual. Si iOS solicita autorización, revísala en el dispositivo. Cuando caduque el perfil, renueva la firma en AppLoader.

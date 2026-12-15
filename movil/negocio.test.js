@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {initial,menu,snapshot,receive,advance,command,changeItem} from './negocio.js';
+import {initial,menu,snapshot,receive,adopt,advance,command,changeItem} from './negocio.js';
 import {understand} from './codia.js';
 const order={id:'sim_'+'1'.repeat(32),qty:[2,1,0,0,0,0],rev:1};
 
@@ -53,4 +53,30 @@ test('Límite de pedidos pendientes con cancelación y reintento',()=>{
   expect(()=>receive(s,order)).toThrow();
   advance(s,s.orders[0].id,0,true);
   expect(receive(s,order).step).toBe(0);
+});
+
+test('Los pedidos del enlace permanente conservan su folio y no se duplican',()=>{
+  const s=initial();
+  const kept={id:'sim_'+'a'.repeat(32),number:10001,rows:[{name:'Café',qty:2,amount:6000},{name:'Concha',qty:1,amount:1500}],total:7500,at:5,step:2,seq:1,paid:true};
+  const one=adopt(s,kept);
+  expect(one).toEqual({id:'web_'+kept.id,number:10001,rows:kept.rows,total:7500,at:5,step:0});
+  expect(adopt(s,{...kept,total:1})).toBe(one);
+  expect(s.orders.length).toBe(1);
+  expect(s.seq).toBe(0);
+  expect(s.webCursor).toBe(1);
+  const other={...kept,id:'sim_'+'b'.repeat(32),number:10002,seq:2};
+  expect(()=>adopt(s,{...other,number:10001})).toThrow();
+  expect(()=>adopt(s,{...other,total:7501})).toThrow();
+  expect(()=>adopt(s,{...other,rows:[]})).toThrow();
+  expect(()=>adopt(s,{...other,rows:[{name:'Café',qty:0,amount:0}],total:0})).toThrow();
+  expect(()=>adopt(s,{...other,id:'x'})).toThrow();
+  expect(s.orders.length).toBe(1);
+  // A local order with the same client identifier cannot shadow a cloud order.
+  expect(receive(s,{...order,id:other.id}).number).toBe(1);
+  for(let i=0;i<28;i++)receive(s,{...order,id:'sim_'+String(i).padStart(32,'0')});
+  expect(()=>adopt(s,other)).toThrow();
+  expect(s.webCursor).toBe(1);
+  advance(s,s.orders[0].id,0,true);
+  expect(adopt(s,other).number).toBe(10002);
+  expect(s.webCursor).toBe(2);
 });

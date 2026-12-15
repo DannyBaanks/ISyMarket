@@ -1,5 +1,5 @@
 import {publicStore} from './publicar.js';
-import {initial,stages,menu,snapshot,changeItem,advance,receive,key,command,cleanLabel} from './negocio.js';
+import {initial,stages,menu,snapshot,changeItem,advance,receive,adopt,key,command,cleanLabel} from './negocio.js';
 import {esc,photo,storefront,price} from './vitrina.js';
 
 export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr,review,paid}){
@@ -11,7 +11,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   }catch{locked=true}
   const pending=()=>state.orders.filter(o=>o.step<3);
   const online=publicStore({action,icon,primary,modal,sheet,qr,
-    refresh:()=>{if(page==='inicio'||page==='tienda')render(page,true)},
+    refresh:()=>{if(page==='inicio'||page==='tienda'||page==='pedidos')render(page,true)},
     count:()=>pending().length,menu:()=>snapshot(state),closeWifi:stop,activeWifi:()=>!!url||opening});
   const btn=(k,t)=>action(k,t,'text');
   const title=(label,k,text)=>`<div class="bar"><h2>${label}</h2>${k?action(k,text):''}</div>`;
@@ -29,7 +29,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const {today,total}=sales();
     return `<div class="cover maincover"><nav>${mark()}</nav>
       <h1>${esc(state.name)}</h1>
-      ${action('tienda',icon('shop')+(online.live()?'Abierta en internet':url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
+      ${action('tienda',icon('shop')+(online.live()||online.published()?'Abierta en internet':url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
       <section class="inside overview">
       <div class="balance"><div><small>Ventas de hoy</small><strong>${price(total)}</strong>
         ${action('ventas',today.length+' '+(today.length===1?'venta':'ventas')+' de práctica'+icon('right'))}</div>
@@ -53,7 +53,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   function orders(){
     const closed=state.orders.filter(o=>o.step>=3);
     return `<div class="top"><nav>${mark()}</nav><h1>Pedidos</h1><p>Para recoger en el mostrador</p></div>
-      <section class="inside">${title('Pendientes · '+pending().length)}${pending().map(orderLine).join('')||empty()}
+      <section class="inside">${title('Pendientes · '+pending().length,window.CajaIOS?.permanente?'sincronizar':'','Actualizar')}${online.status()}${pending().map(orderLine).join('')||empty()}
       ${closed.length?title('Anteriores')+closed.map(orderLine).join(''):''}
       <p class="note">La entrega y el cobro se registran por separado.</p></section>`;
   }
@@ -76,18 +76,23 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const result=change(next);
     try{ localStorage.setItem(key,JSON.stringify(next)) }
     catch{throw Error('No se pudo guardar. Libera espacio o usa una foto más pequeña.')}
-    if(state.rev!==next.rev){if(url||opening)stop();online.stop()}
+    if(state.rev!==next.rev){if(url||opening)stop();online.changed()}
     state=next;
     return result;
   }
-  function insert(data){
-    const n=persist(s=>receive(s,data).number);
+  function insert(data,kept=false){
+    const n=persist(s=>(kept?adopt:receive)(s,data).number);
     if(page==='vista')app.querySelector('.dock').outerHTML=dock();
     else if(page!=='caja')render(page,true);
     if(sheet.open&&sheet.querySelector('#wifi'))network();
-    if(online.live()&&sheet.open&&sheet.querySelector('#online'))online.update();
+    if((online.live()||online.published())&&sheet.open&&sheet.querySelector('#online'))online.update();
     return n;
   }
+  // Orders the permanent link stored while the phone was away. Returns the folio once saved here.
+  window.cursorPedidos=()=>state.webCursor||0;
+  window.adoptarPedido=text=>{
+    try{return insert(JSON.parse(text),true)}catch{return 0}
+  };
   window.recibirPedido=text=>{
     if(!url&&!online.live())return 0;
     try{return insert(JSON.parse(text))}catch{return 0}
@@ -117,7 +122,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       ${window.CajaAndroid?'':`<label class="picker">${photo(p)}<span>Elegir foto</span><input type="file" accept="image/*"></label>`}`:
       entry('Nombre de tu negocio','shop',state.name,48)+entry('Descripción','line',state.line,100);
     modal(item?adding?'Nuevo producto':'Editar producto':'Mi tienda',`<form id="details">${content}
-      <p role="alert">${url||opening||online.active()?'Al guardar se cerrará la tienda. Vuelve a abrirla para compartir los cambios.':''}</p>
+      <p role="alert">${url||opening||online.active()?'Al guardar se cerrará la tienda. Vuelve a abrirla para compartir los cambios.':''}${online.published()?' Tu enlace permanente mostrará el menú anterior hasta que publiques los cambios.':''}</p>
       <button class="primary">Guardar cambios</button></form>`);
     const form=sheet.querySelector('form'),file=form.querySelector('[type=file]'),alert=form.querySelector('[role=alert]');
     let image=p.photo;
