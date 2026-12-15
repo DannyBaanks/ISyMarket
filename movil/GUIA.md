@@ -1,4 +1,4 @@
-# ISyMarket Móvil · Mi negocio 0.2
+# ISyMarket Móvil · Mi negocio · iPhone 0.3 y Android 0.2
 
 Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde el mismo celular.
 
@@ -11,7 +11,19 @@ Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde
 3. En **Pedidos**, abre el folio y toca **Empezar a preparar**, **Marcar como listo** y **Entregar pedido**. También puedes cancelar antes de entregarlo. La opción **Cobrar** usa los importes que tenía el pedido al enviarse.
 4. En **Inicio**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
 
-## Compartir con otro celular desde el iPhone
+## Abrir la tienda en internet desde el iPhone
+
+1. En **Mi tienda → Publicar en internet**, elige el nombre del enlace. Para el ensayo de Horno de Miga usa `horno-de-miga`.
+2. Pulsa **Abrir mi tienda en internet**. Cuando veas **Tienda en vivo**, muestra el QR o toca **Compartir enlace**. El enlace de la demo es [Horno de Miga](https://isymarket-vivo.danielbaanksyy.workers.dev/horno-de-miga/).
+3. Deja ISyMarket en pantalla. La app mantendrá el iPhone despierto y consumirá batería. Puedes cerrar la ventana del QR con la cruz y seguir usando **Pedidos** o **Caja** dentro de ISyMarket. La computadora puede apagarse.
+4. Si cambias de app, bloqueas el teléfono, pierdes la conexión o editas el catálogo, vuelve a abrir la tienda y reutiliza el mismo nombre. Comprueba que diga **Tienda en vivo** antes de invitar a comprar. Al compartir por otra app puedes interrumpir la sesión.
+5. Para terminar toca **Mi tienda → Ver mi tienda en vivo → Cerrar tienda**. El enlace muestra la tienda cerrada. Si un cliente ya tenía abierto el menú, no recibirá un folio nuevo sin respuesta del vendedor.
+
+Cualquier persona con el enlace puede ver el menú y enviar pedidos de práctica. No hay cobros reales ni verificación de identidad de compradores. Cloudflare entrega la página base, las imágenes de ejemplo y los mensajes de conexión. El iPhone entrega el catálogo actual y registra cada pedido antes de devolver su número. No hay una copia de la tienda que acepte pedidos automáticamente al desconectarse.
+
+Esta prueba admite un solo iPhone vinculado. Si la conexión falla y aparece un identificador, comprueba primero internet. Para cambiar de dispositivo, el operador del servicio debe verificar y registrar la nueva huella pública. Nunca compartas una clave privada. El Android de prueba aún no publica por internet.
+
+## Compartir por Wi-Fi local desde el iPhone
 
 En la app instalada, conecta ambos dispositivos al mismo Wi-Fi de confianza. Ve a **Mi tienda → Compartir por Wi-Fi → Crear QR del menú**. Revisa el permiso de red local si iOS lo solicita. El cliente escanea el QR desde el otro dispositivo, elige productos en el navegador y envía el pedido. El vendedor ve el contador en la pantalla del QR y puede ir a **Pedidos**.
 
@@ -24,7 +36,7 @@ En la app instalada, conecta ambos dispositivos al mismo Wi-Fi de confianza. Ve 
 | Ver QR de mi tienda | El menú sigue disponible. Entra aquí y pulsa **Dejar de compartir** para cerrarlo. |
 | El cliente no ve el menú | Comprueba la red. Las redes de invitados pueden aislar a los clientes. Genera otro QR después de salir de la app, editar, bloquear o cambiar de red. |
 
-Solo funciona en primer plano. El QR del menú abre una página HTTP local sin cifrado y con una dirección nueva cada vez. Cualquier persona con la dirección y acceso a la red puede consultar el menú y enviar pedidos. Comparte solo información pública de práctica. El servidor expone el menú y sus recursos, sin acceso a la Caja ni a las ventas. No hay dominio público, sincronización, reparto ni pagos reales. La app Android y el navegador permiten probar el menú en la misma pantalla. El QR de **Caja** es un ensayo de cobro distinto.
+Solo funciona en primer plano. El QR del menú abre una página HTTP local sin cifrado y con una dirección nueva cada vez. Cualquier persona con la dirección y acceso a la red puede consultar el menú y enviar pedidos. Comparte solo información pública de práctica. El servidor expone el menú y sus recursos, sin acceso a la Caja ni a las ventas. Este modo local no publica en internet. No hay sincronización, reparto ni pagos reales. La app Android y el navegador permiten probar el menú en la misma pantalla. El QR de **Caja** es un ensayo de cobro distinto.
 
 Se guardan hasta 40 productos y 200 pedidos en el dispositivo, con un máximo de 30 pendientes. La tienda compartida admite un menú de hasta 2.5 MB. Las fotos y el almacenamiento del navegador pueden limitar el espacio disponible. Cerrar la app conserva los datos locales. Al borrar los datos de la app se pierde el historial.
 

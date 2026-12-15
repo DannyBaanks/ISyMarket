@@ -1,3 +1,4 @@
+import {publicStore} from './publicar.js';
 import {initial,stages,menu,snapshot,changeItem,advance,receive,key,command,cleanLabel} from './negocio.js';
 import {esc,photo,storefront,price} from './vitrina.js';
 
@@ -9,6 +10,9 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(prior&&Array.isArray(prior.items)&&Array.isArray(prior.orders))state=prior;
   }catch{locked=true}
   const pending=()=>state.orders.filter(o=>o.step<3);
+  const online=publicStore({action,icon,primary,modal,sheet,qr,
+    refresh:()=>{if(page==='inicio'||page==='tienda')render(page,true)},
+    count:()=>pending().length,menu:()=>snapshot(state),closeWifi:stop,activeWifi:()=>!!url||opening});
   const btn=(k,t)=>action(k,t,'text');
   const title=(label,k,text)=>`<div class="bar"><h2>${label}</h2>${k?action(k,text):''}</div>`;
   const entry=(label,name,value,max)=>`<label>${label}<input name="${name}" maxlength="${max}" value="${esc(value)}" required></label>`;
@@ -25,7 +29,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const {today,total}=sales();
     return `<div class="cover maincover"><nav>${mark()}</nav>
       <h1>${esc(state.name)}</h1>
-      ${action('tienda',icon('shop')+(url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
+      ${action('tienda',icon('shop')+(online.live()?'Abierta en internet':url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
       <section class="inside overview">
       <div class="balance"><div><small>Ventas de hoy</small><strong>${price(total)}</strong>
         ${action('ventas',today.length+' '+(today.length===1?'venta':'ventas')+' de práctica'+icon('right'))}</div>
@@ -41,7 +45,8 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     return `<div class="cover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p></div>
       <section class="inside">
       <div class="duo">${action('perfil',icon('edit')+'Editar tienda')+action('vista',icon('shop')+'Ver menú')}</div>
-      ${host?primary('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi')):''}
+      ${online.button()}
+      ${host&&!online.active()?action('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi'),window.CajaIOS?.vivo?'text':'primary'):''}
       ${title('Productos','nuevo',icon('plus')+' Agregar')}
       ${state.items.map((p,i)=>action('editar'+i,photo(p)+'<div><b>'+esc(p.name)+'</b><small>'+(p.available?'Disponible':'Agotado')+'</small></div><b>'+price(p.price)+'</b>'+icon('right'),'line')).join('')}</section>`;
   }
@@ -71,7 +76,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const result=change(next);
     try{ localStorage.setItem(key,JSON.stringify(next)) }
     catch{throw Error('No se pudo guardar. Libera espacio o usa una foto más pequeña.')}
-    if(state.rev!==next.rev&&(url||opening))stop();
+    if(state.rev!==next.rev){if(url||opening)stop();online.stop()}
     state=next;
     return result;
   }
@@ -80,10 +85,11 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(page==='vista')app.querySelector('.dock').outerHTML=dock();
     else if(page!=='caja')render(page,true);
     if(sheet.open&&sheet.querySelector('#wifi'))network();
+    if(online.live()&&sheet.open&&sheet.querySelector('#online'))online.update();
     return n;
   }
   window.recibirPedido=text=>{
-    if(!url)return 0;
+    if(!url&&!online.live())return 0;
     try{return insert(JSON.parse(text))}catch{return 0}
   };
   function stop(){url='';opening=false;message='';host?.('')}
@@ -111,7 +117,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       ${window.CajaAndroid?'':`<label class="picker">${photo(p)}<span>Elegir foto</span><input type="file" accept="image/*"></label>`}`:
       entry('Nombre de tu negocio','shop',state.name,48)+entry('Descripción','line',state.line,100);
     modal(item?adding?'Nuevo producto':'Editar producto':'Mi tienda',`<form id="details">${content}
-      <p role="alert">${url||opening?'Al guardar se cerrará el QR anterior.':''}</p>
+      <p role="alert">${url||opening||online.active()?'Al guardar se cerrará la tienda. Vuelve a abrirla para compartir los cambios.':''}</p>
       <button class="primary">Guardar cambios</button></form>`);
     const form=sheet.querySelector('form'),file=form.querySelector('[type=file]'),alert=form.querySelector('[role=alert]');
     let image=p.photo;
@@ -176,6 +182,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     }
   }
   function route(k,cmd){
+    online.handle(k);
     if(k==='nuevo'){edit(state.items.length);return}
     if(/^editar\d+$/.test(k)){edit(+k.slice(6));return}
     if(cmd&&k===cmd.go&&/^stock\d+$/.test(k)){edit(cmd.i,cmd.available);return}

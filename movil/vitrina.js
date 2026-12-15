@@ -50,7 +50,7 @@ export function storefront(el,shop,submit){
       el.querySelector('button').onclick=()=>storefront(el,shop,submit);
     }catch{
       busy=false;update();
-      el.querySelector('[role=status]').textContent='No se pudo confirmar. Revisa el Wi-Fi o pregunta en el mostrador antes de repetir el pedido.';
+      el.querySelector('[role=status]').textContent='No se pudo confirmar. Revisa tu conexión o pregunta en el mostrador antes de repetir el pedido.';
     }
   };
   update();
@@ -60,6 +60,11 @@ const client=document.getElementById('cliente');
 if(client){
   const load=async()=>{
     const r=await fetch('./menu.json');
+    if(r.status===503||r.status===504){
+      client.innerHTML='<div class="cover"><span class="tag">ISyMarket · Práctica</span><h1>La tienda está cerrada</h1></div><section class="inside thanks"><p>Vuelve cuando el vendedor abra su tienda. No se recibió ningún pedido.</p><button class="primary">Volver a intentar</button></section>';
+      client.querySelector('button').onclick=()=>location.reload();
+      return;
+    }
     if(!r.ok)throw Error();
     storefront(client,await r.json(),async order=>{
       const res=await fetch('./pedido',{method:'POST',headers:{'Content-Type':'application/json','X-Mostrador':'1'},body:JSON.stringify(order)});

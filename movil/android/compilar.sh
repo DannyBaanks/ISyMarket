@@ -10,7 +10,7 @@ test -r "$key" || { echo 'Se requiere la llave de depuración local de Android S
 mkdir -p ../data/caja-movil
 out=$(mktemp -d "$PWD/../data/caja-movil/build-XXXXXX")
 mkdir -p "$out"/{assets,classes,dex,res/drawable}
-cp centro.js centro.css negocio.js vitrina.js horno.jpg cuernito.jpg pan.jpg galleta.jpg rol.jpg index.html caja.js codia.js movil.css manifest.webmanifest "$out/assets/"
+cp publicar.js centro.js centro.css negocio.js vitrina.js horno.jpg cuernito.jpg pan.jpg galleta.jpg rol.jpg index.html caja.js codia.js movil.css manifest.webmanifest "$out/assets/"
 cp ../src/web/{codia.svg,icon-192.png,icon-512.png,font-inter.woff2,font-fraunces.woff2,voz.js,qr.js,ISyMarket_02_Alcancia.mp3} "$out/assets/"
 cp ../src/web/icon-192.png "$out/res/drawable/icon.png"
 "$tools/aapt2" compile --dir "$out/res" -o "$out/res.zip"

@@ -18,11 +18,13 @@ final class ISyMarketApp: UIResponder, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
         (window?.rootViewController as? Caja)?.cancel()
         (window?.rootViewController as? Caja)?.tienda.stop()
+        (window?.rootViewController as? Caja)?.vivo.stop()
     }
 }
 
 final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     let tienda = Tienda()
+    let vivo = EnVivo()
     private var web: WKWebView!
     private var page: URL!
     private let engine = AVAudioEngine()
@@ -43,9 +45,11 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "voz")
         config.userContentController.add(self, name: "tienda")
+        config.userContentController.add(self, name: "vivo")
         let bridge = """
         window.CajaIOS = Object.freeze({
           nfc: () => "preview",
+          vivo: (slug,menu) => webkit.messageHandlers.vivo.postMessage({slug,menu}),
           tienda: menu => webkit.messageHandlers.tienda.postMessage(menu),
           listen: id => webkit.messageHandlers.voz.postMessage({id,action:"listen"}),
           cancel: () => webkit.messageHandlers.voz.postMessage({action:"cancel"})
@@ -56,6 +60,7 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
         tienda.web = web
+        vivo.web = web
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.isOpaque = false
@@ -74,8 +79,15 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL == page.standardizedFileURL else { return }
+        if message.name == "vivo", let values = message.body as? [String:String],
+           let slug = values["slug"], let menu = values["menu"] {
+            if slug == "@share" { vivo.share() }
+            else if slug.isEmpty { vivo.stop() }
+            else { tienda.stop(); vivo.start(slug:slug,catalog:menu) }
+            return
+        }
         if message.name == "tienda", let menu = message.body as? String {
-            if menu.isEmpty { tienda.stop() } else { tienda.start(menu) }
+            if menu.isEmpty { tienda.stop() } else { vivo.stop(); tienda.start(menu) }
             return
         }
         guard message.name == "voz",

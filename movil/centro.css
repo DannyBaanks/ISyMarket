@@ -79,3 +79,11 @@
   .bar h2{font-size:22px}
 }
 @media(min-height:860px){.maincover{min-height:calc(244px + env(safe-area-inset-top))}.bar{margin-top:24px}}
+
+#online{display:grid;gap:13px;text-align:center;line-height:1.48;overflow-wrap:anywhere}
+#online input{margin-top:6px}
+#online strong,#online code{display:block;max-width:100%;user-select:text;-webkit-user-select:text;font-size:14px}
+#online .note:empty{display:none}
+#online label{text-align:left;font-size:15px;font-weight:590}
+#online canvas{width:min(56vw,224px)}
+#online [data-act=apagar]{color:#953119}
