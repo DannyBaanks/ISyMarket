@@ -49,6 +49,7 @@ for (const tracked of [false, true]) test(`el comprador recibe y acepta una prop
     expect(inbox.json[0].stock_approval_required).toBe(tracked ? 1 : 0);
     await merchant.call("POST", `/v1/orders/${orderId}/propose-time`, { prep_minutes: 20 });
     await page.getByRole("button", { name: /Sí, me espero 20 minutos/ }).click();
+    await page.getByRole("button", { name: /Pagar por enlace/ }).waitFor();
     await pay.click();
     const image = page.locator("img.qr");
     await image.waitFor();

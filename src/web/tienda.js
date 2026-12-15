@@ -507,7 +507,7 @@ async function renderReceiptPng(order, receiptData) {
   const settlement = order.payment?.settlement || {};
   const paidAt = settlement.verified_at || order.updated_at || new Date().toISOString();
   const dateStr = new Date(paidAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
-  const methodLabel = settlement.payment_method === "CARD" ? "Tarjeta (pey)" : "CoDi directo (pey)";
+  const methodLabel = settlement.payment_method === "CARD" ? "Tarjeta (pey)" : order.payment?.method === "LINK" ? "CoDi por enlace (pey)" : "CoDi directo (pey)";
   const txId = settlement.transaction_id || receiptData?.receipt?.pey?.transaction_id || "—";
   const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 16);
   const rows = (order.items || []).map((it) => {
@@ -828,7 +828,7 @@ async function orderPage(id, latest) {
           return button;
         };
         const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
-        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con tarjeta"), h("span", { class: "choice-desc" }, "Si tu banco no tiene CoDi. Se abre el sitio seguro de Pey"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
+        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar por enlace"), h("span", { class: "choice-desc" }, "Revisa en Pey las formas de pago y el total con posibles comisiones"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
         parts.push(h("div", { class: "pay-choices" }, qr, link));
       }
     } else if (open) {
@@ -856,7 +856,7 @@ async function orderPage(id, latest) {
       }
       if (p.method === "PN") parts.push(h("p", {}, "Te mandamos una solicitud de cobro CoDi a tu celular. Ábrela en la app de tu banco y apruébala."), h("p", { class: "qr-where" }, PROMISE));
       if (p.method === "LINK") {
-        if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Ir a pagar con tarjeta")));
+        if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Abrir enlace de Pey")));
         else parts.push(h("p", { class: "qr-state" }, "Link de pago en modo prueba: ", p.link_url || "sin link"));
         parts.push(h("p", { class: "qr-where" }, PROMISE));
       }
