@@ -1,0 +1,54 @@
+/* Busco (encargos) — estilos propios de la sección. Se inyecta bajo demanda desde app.js
+   (publish/task); sólo usa tokens del sistema de diseño de app.css. Móvil primero. */
+
+/* Campo de texto con micrófono de dictado de CoDIA al lado. */
+.input-with-mic { display: flex; gap: var(--s-2); align-items: stretch; }
+.input-with-mic > input, .input-with-mic > textarea { flex: 1 1 auto; min-width: 0; }
+.mic-btn { flex: none; width: var(--hit); min-height: var(--hit); padding: 0; }
+.mic-btn:disabled { opacity: .45; cursor: not-allowed; }
+.mic-btn.listening { background: var(--acc-soft); border-color: var(--acc); color: var(--acc-ink); }
+.mic-btn.listening::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: busco-pulse 1.2s var(--ease) infinite; }
+@keyframes busco-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .mic-btn.listening::after { animation: none; } }
+
+/* Grupos de chips (condición: una; entrega: hasta dos). Mismo patrón de pastilla que .swatches. */
+.busco-group-label { display: grid; gap: 6px; font-size: var(--t-sm); font-weight: 500; color: var(--ink-2); margin-block: 4px 6px; }
+.busco-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.busco-chip { position: relative; display: inline-flex; }
+.busco-chip input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; pointer-events: none; }
+.busco-chip-pill { display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); cursor: pointer; font-size: var(--t-sm); font-weight: 500;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.busco-chip-pill:hover { border-color: var(--ink-2); }
+.busco-chip input:checked + .busco-chip-pill { background: var(--acc); border-color: var(--acc); color: var(--acc-fg); }
+.busco-chip input:focus-visible + .busco-chip-pill { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* Foto de referencia: agregador punteado, o bien vista previa con datos reales antes de enviar. */
+.busco-vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.busco-photo { margin-block: 4px; }
+.busco-photo-add { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border: 1.5px dashed var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink-2); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.busco-photo-add:hover { border-color: var(--acc); color: var(--acc-ink); }
+.busco-photo-add .i { flex: none; }
+.busco-photo-add > span { display: grid; gap: 2px; font-weight: 500; }
+.busco-photo-add .meta { font-weight: 400; color: var(--mute); }
+.busco-photo-frame img { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--sunken); }
+.busco-photo-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-1); }
+.busco-photo-btn { min-height: 34px; padding: 0 var(--s-2); font-size: var(--t-sm); }
+
+/* Vista del encargo: foto grande y fila de datos compacta. */
+.busco-task-photo { display: block; width: 100%; max-width: 460px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--sunken); margin-block: var(--s-2) var(--s-1); }
+.busco-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-block: var(--s-1) var(--s-2); }
+
+/* Ayuda de CoDIA: al final del formulario, cerrada ocupa una línea compacta; nunca envía nada por su cuenta. */
+.busco-codia { margin-block: var(--s-1); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); padding: 6px var(--s-2); }
+.busco-codia summary { display: inline-flex; align-items: center; gap: var(--s-2); cursor: pointer; color: var(--ink-2); font-weight: 600; font-size: var(--t-xs); }
+.busco-codia summary .i { flex: none; }
+.busco-codia ul { margin: var(--s-2) 0 2px; padding-inline-start: var(--s-4); color: var(--ink-2); display: grid; gap: 6px; font-size: var(--t-xs); }
+
+/* Debajo de la cabecera de la app: sólo «Atrás», compacto (el Menú superior no se duplica). */
+.busco-toprow { display: flex; align-items: center; justify-content: flex-start; gap: var(--s-2); margin-block: 2px var(--s-1); }
+.busco-toprow .ghost { min-height: 34px; padding: 0 var(--s-2); font-size: var(--t-sm); }
+
+/* El input de foto es invisible pero enfocable: el foco tomado con Tab se ve en su botón. */
+.busco-photo-field { position: relative; }
+.busco-vh:focus-visible + .busco-photo .busco-photo-add { outline: 2px solid var(--acc); outline-offset: 2px; }

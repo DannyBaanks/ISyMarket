@@ -72,6 +72,14 @@ export interface ProductRow {
   /** Absent = new / not stated. Only products can be USED. */
   condition?: "USED";
   stock_qty?: number;
+  /** Optional ficha video. Absent = none stored; null = explicitly cleared. Only /media/ uploads. */
+  video_url?: string | null;
+  /** Ordered photo gallery (max 10); the cover (image_url) is element [0]. Absent = legacy row without gallery. */
+  image_urls?: string[];
+  /** Optional finer classification under category (max 40). Absent = not set. */
+  subcategory?: string;
+  /** Informational delivery preferences among "HOME" | "MEET". Absent = none. Never affects pricing. */
+  delivery_options?: string[];
 }
 
 /**
@@ -106,6 +114,28 @@ export function safeImageUrl(v: unknown, field: string): string {
   if (!s) return "";
   if (LOCAL_MEDIA_RE.test(s)) return s;
   return safeRemoteImageUrl(s, field);
+}
+
+const LOCAL_VIDEO_RE = /^\/media\/(med_[A-Za-z0-9_-]{8,40})\.(mp4|webm)$/;
+
+/**
+ * Optional ficha video. Only server-stored /media/ uploads (site_product_videos is the referent):
+ * external URLs are never accepted — the video must be served by this marketplace, from this site.
+ * undefined = omitted by the caller (preserve any stored value); null/"" = clear it.
+ */
+export function safeVideoUrl(v: unknown, field: string): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const s = text(v, field, 120);
+  if (!s) return null;
+  if (!LOCAL_VIDEO_RE.test(s)) throw invalid(`${field} must be null, "" or a /media/<id>.mp4|.webm upload from this site`);
+  return s;
+}
+
+/** Inverse of safeVideoUrl: the media id + extension of an already-validated video_url. */
+export function videoMediaRef(v: string): { id: string; ext: "mp4" | "webm" } | null {
+  const m = LOCAL_VIDEO_RE.exec(v);
+  return m ? { id: m[1]!, ext: m[2]! as "mp4" | "webm" } : null;
 }
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -301,10 +331,17 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
             : "";
           const shipHint = p.shippable === false ? " · Solo en tienda" : "";
           const kindHint = p.kind === "SERVICE" ? " · Servicio" : p.condition === "USED" ? " · Usado" : "";
-          const fullDesc = `${p.description}${variantHint}${shipHint}${kindHint}`.trim();
+          // Entrega acordable (HOME|MEET) y subcategoría: informativas, mismo estilo de hint
+          // que los demás. Filas legacy sin estos campos salen exactamente igual que antes.
+          const deliveryHint = p.delivery_options?.length
+            ? " · Entrega: " + p.delivery_options.map((d) => (d === "HOME" ? "a domicilio" : "en persona")).join(" o ")
+            : "";
+          const fullDesc = `${p.description}${variantHint}${shipHint}${kindHint}${deliveryHint}`.trim();
+          const gallery = (p.image_urls ?? []).map((g, gi) => safeImageUrl(g, `products[${i}].image_urls[${gi}]`));
           return {
-            id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: p.category || "General",
-            image: safeImageUrl(p.image_url, `products[${i}].image_url`), short_description: fullDesc.slice(0, 160), description: fullDesc,
+            id: p.sku, name: p.name, price: p.price_cents / 100, currency: "MXN", category: [p.category || "General", p.subcategory || ""].filter(Boolean).join(" · "),
+            image: safeImageUrl(p.image_url, `products[${i}].image_url`), gallery: gallery.length ? gallery : undefined,
+            short_description: fullDesc.slice(0, 160), description: fullDesc,
             url: `${orderPath}?sku=${encodeURIComponent(p.sku)}`,
           };
         }),

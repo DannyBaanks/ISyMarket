@@ -34,3 +34,16 @@ Niveles: HYPOTHESIS · OBSERVED · VERIFIED (prueba automatizada) · DEMONSTRATE
 
 ## Delegación
 Los módulos tienen frontera de archivo: `src/mcp/`, `src/rae/`, `src/payments/` se pueden encargar a otro agente sin tocar `src/market/` salvo para añadir funciones nuevas. Commits pequeños, uno por paso verificado.
+
+## Cierre de cada cambio de ISyMarket
+
+Esta regla se aplica a todos los agentes, incluidos Codex y OpenCode.
+
+1. Antes de modificar algo, identifica la copia activa y revisa los cambios locales, la última entrega de Dany y la memoria del proyecto. Reproduce el problema en la versión integrada para evitar repetir trabajo.
+2. Al terminar cada cambio funcional o documental, comprueba el resultado y revisa el diff. En la interfaz, prueba el recorrido desde su entrada real en una pantalla móvil. Respeta las pruebas del repositorio.
+3. Haz un commit local por cambio terminado y comprobado. Incluye solo los archivos y fragmentos del cambio, incluidos los recursos nuevos necesarios. Excluye secretos, archivos temporales y trabajo ajeno. Si varios agentes comparten archivos, acuerden quién hará el commit tras la revisión conjunta.
+4. Confirma el SHA con `git log -1 --oneline`. Guarda enseguida el estado en `isymem add isymarket --state "Rama y SHA · cambio · pruebas y resultado · pendientes o siguiente paso"`. Verifica que se guardó. Cierra los pendientes resueltos con evidencia. Nunca guardes credenciales ni datos personales.
+5. Si hay conflictos, pruebas fallidas o un bloqueo para guardar, deja constancia en isymem e informa de lo pendiente. No declares cerrado un cambio a medias. Si falla la memoria después de un commit, registra ese mismo SHA al recuperarla, sin duplicar el commit.
+6. Hacer un commit local no autoriza subir cambios, abrir un PR ni publicar la demo.
+
+Excepción local autorizada por Diego para ISyMarket en Windows. Si la misma prueba ya falla en una copia limpia de la base de Dany, se permite el commit local del cambio verificado tras comprobar que no introduce nuevas fallas en su alcance. Registra en isymem la base de comparación, los fallos previos, las pruebas del cambio y el SHA. La excepción no autoriza push, PR ni despliegue.

@@ -13,11 +13,27 @@ import {
   getPresetById,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
+  parseStockAmount,
   parseVariantsLine,
+  parseBusinessHours,
+  emptyBusinessHours,
+  formatBusinessHours,
+  mergeContactAddress,
+  daysInMonth,
+  MONTHS_SHORT,
+  WEEKDAY_LABELS,
+  splitContactAddress,
   renderLocalPreviewHtml,
   renderQrSvg,
   slugifyStoreName,
+  splitWhatsAppNumber,
+  suggestProfileCrop,
+  cropDisplayMetrics,
   validateClabe,
+  whatsappCountry,
+  whatsappFullNumber,
+  WHATSAPP_COUNTRIES,
+  WHATSAPP_DEFAULT_COUNTRY,
 } from "../src/web/facil_logic.js";
 
 describe("Modo Fácil pure logic", () => {
@@ -212,6 +228,157 @@ describe("Modo Fácil pure logic", () => {
     // Rejects non-https image URLs and empty names
     expect(parseOpenFoodFactsProduct({ product_name: "Pan", image_url: "javascript:alert(1)" })?.image_url).toBe("");
     expect(parseOpenFoodFactsProduct({ brands: "SinNombre" })).toBeNull();
+  });
+
+  test("WhatsApp con lada y país: número completo y país por defecto", () => {
+    expect(WHATSAPP_DEFAULT_COUNTRY).toBe("mx");
+    expect(whatsappCountry("mx").cc).toBe("52");
+    expect(whatsappCountry("no-existe").id).toBe("mx");
+    expect(WHATSAPP_COUNTRIES.some((c) => c.id === "us" && c.cc === "1")).toBe(true);
+    expect(WHATSAPP_COUNTRIES.every((c) => c.example && c.cc)).toBe(true);
+
+    // Datos viejos sin país: 10 dígitos se entienden de México; largos van tal cual.
+    expect(whatsappFullNumber("55 1234 5678", "")).toBe("525512345678");
+    expect(whatsappFullNumber("5215512345678", "")).toBe("5215512345678");
+    expect(whatsappFullNumber("12345", "")).toBe("");
+
+    // Con país: la lada se antepone salvo que ya venga.
+    expect(whatsappFullNumber("55 1234 5678", "mx")).toBe("525512345678");
+    expect(whatsappFullNumber("415 555 2671", "us")).toBe("14155552671");
+    expect(whatsappFullNumber("14155552671", "us")).toBe("14155552671");
+    expect(whatsappFullNumber("2234 5678", "gt")).toBe("50222345678");
+    expect(whatsappFullNumber("612 345 678", "es")).toBe("34612345678");
+    // Número corto no creíble: vacío.
+    expect(whatsappFullNumber("123456", "mx")).toBe("");
+
+    // La vista previa arma wa.me con el número completo según el país.
+    const htmlUs = renderLocalPreviewHtml({ name: "Deli NY", contact: { whatsapp: "415 555 2671", whatsapp_country: "us" }, products: [{ name: "Bagel", price_cents: 8000, active: true }] });
+    expect(htmlUs).toContain("https://wa.me/14155552671");
+    const htmlLegacy = renderLocalPreviewHtml({ name: "Tacos Lupe", contact: { whatsapp: "5512345678" }, products: [{ name: "Taco", price_cents: 1500, active: true }] });
+    expect(htmlLegacy).toContain("https://wa.me/525512345678");
+    const htmlGt = renderLocalPreviewHtml({ name: "Café Antigua", contact: { whatsapp: "22345678", whatsapp_country: "gt" }, products: [{ name: "Café", price_cents: 2000, active: true }] });
+    expect(htmlGt).toContain("https://wa.me/50222345678");
+
+    // El checklist acepta el país: 8 dígitos locales de Guatemala ya son contacto válido.
+    const gtCheck = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678", whatsapp_country: "gt" } });
+    expect(gtCheck.canPublish).toBe(true);
+    const gtNoCountry = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678" } });
+    expect(gtNoCountry.canPublish).toBe(false);
+  });
+
+  test("splitWhatsAppNumber recupera país y número local para editar", () => {
+    // Número a 10 dígitos sin país jamás se toca (antes se entendían de México).
+    expect(splitWhatsAppNumber("5512345678", "")).toEqual({ country: "", local: "5512345678" });
+    // Completo con lada: separa país y local.
+    expect(splitWhatsAppNumber("525512345678", "")).toEqual({ country: "mx", local: "5512345678" });
+    expect(splitWhatsAppNumber("14155552671", "")).toEqual({ country: "us", local: "4155552671" });
+    expect(splitWhatsAppNumber("50222345678", "")).toEqual({ country: "gt", local: "22345678" });
+    expect(splitWhatsAppNumber("5255512345678", "mx")).toEqual({ country: "mx", local: "55512345678" });
+    // Sin coincidencia creíble queda tal cual (99 no es lada de la lista).
+    expect(splitWhatsAppNumber("99999999999", "")).toEqual({ country: "", local: "99999999999" });
+    // Un número que sí parece de otro país se recupera: 1 + 10 dígitos = EE. UU.
+    expect(splitWhatsAppNumber("12345678901", "")).toEqual({ country: "us", local: "2345678901" });
+  });
+
+  test("suggestProfileCrop centra el sujeto de CoDIA en el marco del recorte", () => {
+    // Marco cuadrado, foto cuadrada, sujeto 200×200 en (100,100): el zoom ideal
+    // (3.8×) se topa en 3 → capped, pero el centro del sujeto cae en el centro.
+    const s = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 100, y: 100, w: 200, h: 200 } });
+    expect(s.capped).toBe(true);
+    expect(s.zoom).toBe(3);
+    const m = cropDisplayMetrics({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, zoom: s.zoom, tx: s.tx, ty: s.ty });
+    expect(m.left + 200 * m.scale).toBeCloseTo(200, 0);
+    expect(m.top + 200 * m.scale).toBeCloseTo(200, 0);
+
+    // Portada panorámica: el sujeto (1000×800 en una foto 4000×1500) queda
+    // completo con margen y centrado sin tocar el tope de zoom.
+    const cover = suggestProfileCrop({ frameW: 800, frameH: 300, imgW: 4000, imgH: 1500, bounds: { x: 1500, y: 350, w: 1000, h: 800 } });
+    expect(cover.fitsFully).toBe(true);
+    expect(cover.capped).toBe(false);
+    expect(cover.snapped).toBe(false);
+    const mc = cropDisplayMetrics({ frameW: 800, frameH: 300, imgW: 4000, imgH: 1500, zoom: cover.zoom, tx: cover.tx, ty: cover.ty });
+    expect(mc.left + 2000 * mc.scale).toBeCloseTo(400, 0);
+    expect(mc.top + 750 * mc.scale).toBeCloseTo(150, 0);
+
+    // Sujeto descentrado: el encuadre lo busca; nada del marco queda descubierto.
+    const off = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 600, y: 200, w: 160, h: 160 }, margin: 0.1 });
+    const mo = cropDisplayMetrics({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, zoom: off.zoom, tx: off.tx, ty: off.ty });
+    expect(mo.left + 680 * mo.scale).toBeCloseTo(200, 0);
+    expect(mo.top + 280 * mo.scale).toBeCloseTo(200, 0);
+
+    // Sujeto grande y centrado que ya llena el marco a zoom 1: el encuadre por
+    // omisión basta (snapped) y no se recomienda acercar más.
+    const plain = suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 1000, imgH: 1000, bounds: { x: 120, y: 120, w: 760, h: 760 } });
+    expect(plain.zoom).toBe(1);
+    expect(plain.snapped).toBe(true);
+
+    // Sin sujeto (o medidas inválidas): encuadre por omisión, nunca tira.
+    expect(suggestProfileCrop({ frameW: 400, frameH: 400, imgW: 800, imgH: 600, bounds: null })).toEqual({ zoom: 1, tx: 0, ty: 0, fitsFully: true, capped: false, snapped: true });
+    expect(suggestProfileCrop({ frameW: 0, frameH: 0, imgW: 0, imgH: 0, bounds: { x: 1, y: 1, w: 10, h: 10 } }).zoom).toBe(1);
+  });
+});
+
+describe("Horario por días (tipo Google My Business)", () => {
+  test("parseBusinessHours traduce el texto común a un plan por días", () => {
+    const lunSab = parseBusinessHours("Lun a Sáb, 9:00 a 19:00")!;
+    expect(lunSab).not.toBeNull();
+    expect(lunSab.days.filter((d) => d.status === "hours")).toHaveLength(6);
+    expect(lunSab.days[0]).toMatchObject({ status: "hours", open: "09:00", close: "19:00" });
+    expect(lunSab.days[6]!.status).toBe("closed");
+    expect(lunSab.special).toEqual([]);
+
+    const always = parseBusinessHours("Abierto 24 horas")!;
+    expect(always.days.every((d) => d.status === "24h")).toBe(true);
+
+    // Dos tramos el mismo día (comida) y coloquial sin ceros «9 a 19».
+    const split = parseBusinessHours("Lun 9:00 a 14:00 y 16:00 a 20:00")!;
+    expect(split.days[0]).toMatchObject({ status: "hours", open: "09:00", close: "14:00", open2: "16:00", close2: "20:00" });
+    expect(split.days[1]!.status).toBe("closed");
+    expect(parseBusinessHours("Lun a Sáb 9 a 19")!.days[0]!.open).toBe("09:00");
+    expect(parseBusinessHours("Lun a Sáb 9 am a 7 pm")!.days[0]!.close).toBe("19:00");
+
+    // Texto libre que no sigue la gramática: null => la UI lo muestra legado, igual.
+    expect(parseBusinessHours("Solo con cita previa")).toBeNull();
+    expect(parseBusinessHours("")).toBeNull();
+    // Fecha especial con dos tramos: no se recorta a lo bruto => mejor legado.
+    expect(parseBusinessHours("Lun a Dom 9:00 a 19:00; 25 dic 9:00 a 13:00 y 16:00 a 20:00")).toBeNull();
+  });
+
+  test("fechas especiales se capturan y el texto canónico hace ida y vuelta", () => {
+    const plan = parseBusinessHours("Lun a Dom 9:00 a 19:00; 25 dic cerrado, 1 may 8:00 a 14:00")!;
+    expect(plan.special).toEqual([
+      { month: 5, day: 1, status: "hours", open: "08:00", close: "14:00" },
+      { month: 12, day: 25, status: "closed" },
+    ]);
+    const canonical = formatBusinessHours(plan);
+    expect(canonical).toBe("Lun a Dom 9:00 a 19:00; 1 may 8:00 a 14:00, 25 dic cerrado");
+    expect(parseBusinessHours(canonical)).toEqual(plan);
+    expect(formatBusinessHours(emptyBusinessHours())).toBe("Lun a Dom 9:00 a 19:00");
+    expect(formatBusinessHours({ days: [{ status: "closed" }, null, {}, { status: "closed" }, { status: "closed" }, { status: "closed" }, { status: "closed" }], special: [] })).toBe("Cerrado");
+    expect(daysInMonth(2)).toBe(29);
+    expect(daysInMonth(13)).toBe(0);
+    expect(daysInMonth("4")).toBe(30);
+  });
+
+  test("mergeContactAddress respeta el tope real del servidor (160) sin cortar cláusulas a medias", () => {
+    expect(mergeContactAddress("Calle 10", "Lun a Sáb 9:00 a 19:00")).toBe("Calle 10 · Lun a Sáb 9:00 a 19:00");
+    // La dirección manda: si no cabe ni una cláusula completa de horario, se omite el horario.
+    expect(mergeContactAddress("A".repeat(155), "Lun a Sáb 9:00 a 19:00")).toBe("A".repeat(155));
+    // Si no cabe todo, se recorta a la última cláusula completa (nunca a medias).
+    const trimmed = mergeContactAddress("B".repeat(118), "Lun a Sáb 9:00 a 19:00, Dom 10:00 a 12:00");
+    expect(trimmed).toBe("B".repeat(118) + " · Lun a Sáb 9:00 a 19:00");
+    expect(trimmed.length).toBeLessThanOrEqual(160);
+    // Horario sin dirección y vacío: casos de la tienda mínima.
+    expect(mergeContactAddress("", "Cerrado")).toBe("Cerrado");
+    expect(mergeContactAddress("", "")).toBe("");
+  });
+
+  test("splitContactAddress reconoce un horario guardado sin dirección y no secuestra direcciones", () => {
+    expect(splitContactAddress("Lun a Sáb, 9:00 a 19:00")).toEqual({ address: "", hours: "Lun a Sáb, 9:00 a 19:00" });
+    expect(splitContactAddress("Abierto 24 horas")).toEqual({ address: "", hours: "Abierto 24 horas" });
+    expect(splitContactAddress("Calle 5 · Col. Centro")).toEqual({ address: "Calle 5 · Col. Centro", hours: "" });
+    expect(splitContactAddress("Av. 9 a 15, Col. Centro")).toEqual({ address: "Av. 9 a 15, Col. Centro", hours: "" });
+    expect(splitContactAddress("Av. Juárez 12 · Lun a Sáb, 9 am a 7 pm")).toEqual({ address: "Av. Juárez 12", hours: "Lun a Sáb, 9 am a 7 pm" });
   });
 });
 

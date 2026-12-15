@@ -15,6 +15,11 @@
   --acc-soft: color-mix(in srgb, var(--acc) 11%, transparent);
   --tint-mint: #d3f5e3;
   --terra: #a64b2a; --warn: #8f4700; --danger: #b42318; --ok: #1d6f46;
+  /* Fondos suaves derivados (badges/avisos del bloque «Cargar varios»): con
+     color-mix sobre el token base se adaptan solos al tema oscuro. */
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --font-mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", monospace;
@@ -301,8 +306,92 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 .textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
 .input-error { font-size: 13px; color: var(--danger); font-weight: 500; margin: 0; }
 
-.input-with-mic {
+/* WhatsApp con lada y país: selector + número en una fila */
+.wa-country-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.wa-country-row select.input { flex: 0 1 44%; max-width: 230px; min-width: 0; }
+.wa-country-row input.input { flex: 1 1 180px; min-width: 0; }
+@media (max-width: 560px) {
+  .wa-country-row { flex-wrap: wrap; }
+  .wa-country-row select.input { flex: 1 1 100%; max-width: none; }
+}
+.field-hint { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+
+/* Horario: editor por días, tipo Google My Business */
+.hours-field { gap: 10px; }
+.hours-legend { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.hours-days { display: flex; flex-direction: column; gap: 8px; }
+.hours-day {
+  display: grid;
+  grid-template-columns: 44px minmax(96px, 128px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.hours-day-name { font-size: 14px; font-weight: 600; color: var(--ink-2); text-align: left; }
+.hours-day-status { min-height: 44px; padding: 8px 10px; }
+.hours-times { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.hours-times .hours-time { min-height: 44px; min-width: 0; width: 118px; padding: 8px 10px; }
+.hours-sep { font-size: 13px; color: var(--mute); flex: none; }
+.hours-tramo-toggle {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1.5px solid var(--fc-line-field);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.hours-tramo-toggle:hover { border-color: var(--acc); color: var(--acc); }
+.hours-copy { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.hours-copy .hours-copy-day { flex: 0 1 110px; min-height: 44px; }
+.hours-copy .hours-copy-btn { flex: 1 1 auto; white-space: nowrap; }
+.hours-special {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1.5px dashed var(--fc-line-field);
+  border-radius: var(--r-md);
+}
+.hours-special-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.hours-special-list { display: flex; flex-direction: column; gap: 6px; }
+.hours-special-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.hours-special-remove {
+  border: none;
+  background: none;
+  color: var(--danger);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.hours-special-remove:hover { text-decoration: underline; }
+.hours-special-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hours-special-form .hours-sp-day { width: 76px; flex: none; min-height: 44px; }
+.hours-special-form .hours-sp-month { width: 92px; flex: none; min-height: 44px; }
+.hours-special-form .hours-sp-status { width: 132px; flex: none; min-height: 44px; }
+.hours-special-form .hours-time { min-height: 44px; width: 112px; }
+.hours-special-form .btn-secondary { flex: none; }
+.hours-special-form .text-action { flex: none; }
+@media (max-width: 560px) {
+  .hours-day { grid-template-columns: 40px minmax(92px, 1fr); }
+  .hours-times { grid-column: 1 / -1; }
+  .hours-day { row-gap: 6px; }
+  .hours-copy { flex-wrap: wrap; }
+  .hours-copy .hours-copy-day { flex: 1 1 100%; }
+}
+
+.input-with-mic { display: flex;
   gap: 8px;
   align-items: stretch;
   min-width: 0;
@@ -785,6 +874,7 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
   z-index: 60;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.error { background: var(--danger); color: #fff; }
 
 /* ---------- Guía paso a paso ---------- */
 .guide-overlay {
@@ -1004,30 +1094,218 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-/* ---------- Editor posterior: Fotos, Productos y Cobro ---------- */
-.edit-panel { gap: 16px; }
-.edit-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.photo-row { align-items: start; }
-.photo-card { gap: 12px; }
-.photo-card-head { display: grid; gap: 3px; }
-.photo-frame {
+/* ---------- Editor posterior: Perfil, Productos y Cobro ---------- */
+.edit-panel { gap: 14px; }
+.edit-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.profile-fields { display: grid; gap: 14px; }
+
+/* Cromo compacto del modo edición: sin progreso, Deshacer, Modo avanzado ni
+   guía del asistente. Atrás y Menú siguen disponibles los dos. */
+body.edit-mode .meta-actions,
+body.edit-mode .progress-track { display: none; }
+
+/* Portada y foto de perfil: una sola composición compacta */
+.profile-hero { position: relative; margin: 0 0 26px; }
+.profile-photo {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--sunken);
+  color: var(--mute);
+  cursor: pointer;
+}
+.profile-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-photo:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.profile-photo.logo {
+  position: absolute;
+  left: 12px;
+  bottom: -26px;
+  width: 76px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid var(--paper);
+  box-shadow: var(--shadow-2);
+  background: var(--surface);
+}
+.profile-photo-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.camera-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(11 18 15 / .55);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1;
+}
+.profile-photo.logo .camera-chip { right: 3px; bottom: 3px; width: 22px; height: 22px; font-size: 13px; }
+
+/* ⓘ por foto: consejos de perfil/portada a un toque (hermano del botón-foto). */
+.photo-info-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(11 18 15 / .55);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.photo-info-chip.logo { top: auto; right: auto; left: 96px; bottom: -18px; width: 24px; height: 24px; font-size: 12px; }
+.photo-info-chip[aria-expanded="true"] { background: var(--acc); }
+.photo-info-chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* Tarjeta ⓘ de la foto abierta: forma, píxeles y formato, en lenguaje de comerciante. */
+.photo-info-card {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+}
+.photo-info-card ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.photo-info-card h2 { font-size: 15px; margin: 0; }
+
+/* ===========================================================================
+   Carga masiva («Cargar varios», catalog_import.js) en Productos
+   catalog_import.css trae el layout (.cargar*) pero asume las utilidades de
+   app.css; aquí se definen scoped al bloque: botones, avisos y texts.
+   =========================================================================== */
+.cargar .primary, .cargar .ghost {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--r-md);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.cargar .primary {
+  background: var(--acc);
+  color: var(--acc-fg);
+  border: 1px solid var(--acc);
+}
+.cargar .primary:hover:not(:disabled) { background: var(--acc-strong); border-color: var(--acc-strong); }
+.cargar .primary:active:not(:disabled) { transform: translateY(1px); }
+.cargar .primary.compact { padding: 0 14px; min-height: 36px; font-size: 13px; }
+.cargar .ghost {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--line-strong);
+}
+.cargar .ghost:hover:not(:disabled) { background: var(--sunken); border-color: var(--ink-2); }
+.cargar .primary:disabled, .cargar .ghost:disabled { opacity: .55; cursor: not-allowed; }
+.cargar button[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.cargar .row { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.cargar .meta { display: block; margin: 0; font-size: var(--t-sm); color: var(--mute); }
+.cargar .eyebrow { display: block; font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.cargar .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.cargar .notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.cargar .notice.stale { background: var(--warn-soft); }
+.cargar .notice.ok { background: var(--ok-soft); }
+.cargar .money { font-variant-numeric: tabular-nums; font-weight: 600; }
+.cargar summary { cursor: pointer; }
+.cargar textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  resize: vertical;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+.cargar textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* Diálogo de confirmación del import (<dialog> nativo). */
+.facil-confirm {
+  border: 0;
+  border-radius: var(--r-lg);
+  padding: 18px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+  max-width: min(440px, 92vw);
+}
+.facil-confirm::backdrop { background: rgb(0 0 0 / .5); }
+.facil-confirm h2 { margin: 0 0 8px; font-size: 16px; }
+.facil-confirm p { margin: 0 0 14px; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.facil-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Encuadre: lo que se ve dentro del marco es exactamente el recorte guardado */
+.crop-stage {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--sunken);
-  display: grid;
-  place-items: center;
   touch-action: none;
   user-select: none;
+  cursor: grab;
 }
-.photo-frame.square { aspect-ratio: 1; }
-.photo-frame img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: grab; }
-.photo-frame.dragging img { cursor: grabbing; }
-.photo-empty { padding: 18px; text-align: center; font-size: 13px; color: var(--mute); }
-.frame-controls { display: grid; grid-template-columns: 1fr; gap: 6px; padding-top: 4px; }
-.frame-controls label { font-size: 12px; color: var(--mute); font-weight: 600; }
-.frame-controls input[type="range"] { width: 100%; accent-color: var(--acc); min-height: 28px; }
+.crop-stage.square { aspect-ratio: 1; }
+.crop-stage img { position: absolute; max-width: none; }
+.crop-stage:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.crop-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Utilidades CoDIA de la foto abierta: mejorar, encuadre de IA y quitar fondo. */
+.crop-tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.crop-card { gap: 12px; }
+.crop-title { font-size: 16px; }
+/* Botones +/−: solo icono; el significado vive en su aria-label. */
+.crop-zoom {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+}
+.photo-card-head { display: grid; gap: 3px; }
 .photo-guide {
   background: var(--surface);
   border: 1.5px solid var(--acc);
@@ -1046,7 +1324,9 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 
 @media (max-width: 980px) {
   .edit-toolbar .btn-secondary { flex: 1 1 auto; }
-  .frame-controls { gap: 8px; }
+  .profile-hero { margin-bottom: 22px; }
+  .profile-photo.logo { width: 64px; bottom: -22px; left: 10px; }
+  .photo-info-chip.logo { left: 82px; bottom: -14px; }
 }
 
 /* ===========================================================================
@@ -1200,3 +1480,25 @@ h1[tabindex="-1"]:focus:not(:focus-visible), h1[tabindex="-1"]:focus { outline: 
 .art-grid button[aria-pressed=true]{outline:2px solid var(--acc-ink);background:var(--tint-mint)}
 .art-grid button:focus-visible{outline:3px solid var(--acc-ink);outline-offset:3px}
 @media(max-width:540px){.art-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.edit-navigation:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.edit-navigation a { text-decoration: none; }
+
+/* Sugerencias de CoDIA en la ficha (categoria/variantes, punto 38): una por
+   renglon, cada «Usar» es un clic explicito; nada se aplica solo. */
+.codia-sugg-box { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; padding: 10px 12px; border: 1px dashed var(--acc); border-radius: 12px; background: var(--tint-mint); }
+.codia-sugg-box[hidden] { display: none; }
+.codia-sugg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.codia-sugg-t { font-size: 14px; color: var(--ink); }
+.codia-sugg-t b { font-weight: 700; }
+
+@media(max-width:540px){.codia-sugg-t{font-size:13px}}
+
+/* Alerta de festivos fijos (plus): caja visible arriba del horario que
+   pregunta servicio normal/especial/cerrado. Nada se aplica sin clic. */
+.holiday-alert-box { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-left: 4px solid var(--acc); border-radius: var(--r-md); background: var(--tint-mint); }
+.holiday-alert-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.holiday-alert-text { margin: 0; font-size: 14px; color: var(--ink-2); }
+.holiday-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.holiday-alert-actions .btn-secondary { flex: none; }
+.holiday-alert-actions .text-action { flex: none; }
+@media(max-width:540px){.holiday-alert-title{font-size:14px}.holiday-alert-actions .btn-secondary,.holiday-alert-actions .text-action{min-height:var(--hit)}}

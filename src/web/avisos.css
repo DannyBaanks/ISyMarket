@@ -27,6 +27,11 @@ html.consent-open { overflow: hidden; }
 .cookie-row input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: #0d5c50; }
 .cookie-row b { display: block; font-size: .92rem; }
 .cookie-row em { display: block; font-style: normal; font-size: .8rem; line-height: 1.4; color: #56655d; }
+/* Filas informativas de la demo (tarjeta inicial y «Preferencias de privacidad»):
+   datos reales de almacenamiento y control, sin interruptores ficticios. */
+.consent-info { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.consent-info li { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid #dfe4e0; border-radius: 12px; background: #fff; font-size: .8rem; line-height: 1.45; color: #56655d; }
+.consent-info b { font-size: .92rem; color: #16211c; }
 .consent-check { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; font-size: .9rem; line-height: 1.45; cursor: pointer; }
 .consent-check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: #0d5c50; }
 .consent-actions { display: flex; justify-content: flex-end; }

@@ -66,12 +66,121 @@ export declare function generateSku(name: string, index?: number, existingSkus?:
 export declare function parseVariantsLine(text: string, label?: string): Array<{ label: string; options: string[] }>;
 export declare function cleanWhatsAppDigits(raw: unknown): string;
 export declare function buildWhatsAppShareUrl(storeName: string, storeUrl: string): string;
+
+/* ---------- WhatsApp con lada y país ---------- */
+export interface WhatsAppCountry {
+  id: string;
+  label: string;
+  cc: string;
+  localLens: number[];
+  example: string;
+}
+export declare const WHATSAPP_COUNTRIES: WhatsAppCountry[];
+export declare const WHATSAPP_DEFAULT_COUNTRY: string;
+export declare function whatsappCountry(id: unknown): WhatsAppCountry;
+export declare function whatsappFullNumber(raw: unknown, countryId: unknown): string;
+export declare function splitWhatsAppNumber(raw: unknown, countryId: unknown): { country: string; local: string };
 export declare function normalizeOfferKind(kind: unknown): "product" | "service";
 export declare function conditionLabel(id: unknown): "Nuevo" | "Usado";
 export declare function parseStockAmount(raw: unknown): { ok: boolean; amount: number | null; error: string | null };
 export declare function isHeicFile(fileLike?: { name?: string; type?: string } | null): boolean;
 export declare function clampPhotoFraming(value: unknown): { zoom: number; x: number; y: number };
 export declare function defaultPhotoFraming(): { zoom: number; x: number; y: number };
+export declare const PRODUCT_CONDITIONS: Array<{ id: "nuevo" | "usado"; label: "Nuevo" | "Usado" }>;
+
+/* ---------- Recorte real de Perfil (puro, sin DOM) ---------- */
+export declare const CROP_ZOOM_MAX: number;
+export interface CropGeometry {
+  frameW: number;
+  frameH: number;
+  imgW: number;
+  imgH: number;
+  zoom?: number;
+  tx?: number;
+  ty?: number;
+}
+export declare function clampCropZoom(raw: unknown): number;
+export declare function cropCoverScale(frameW: number, frameH: number, imgW: number, imgH: number): number;
+export declare function clampCropPan(g: CropGeometry): { tx: number; ty: number };
+export declare function cropDisplayMetrics(g: CropGeometry): {
+  scale: number;
+  dispW: number;
+  dispH: number;
+  left: number;
+  top: number;
+  tx: number;
+  ty: number;
+};
+export declare function cropZoomAbout(g: CropGeometry, nextZoom: unknown): { zoom: number; tx: number; ty: number };
+export declare function cropSourceRect(g: CropGeometry): { x: number; y: number; w: number; h: number };
+export declare function suggestProfileCrop(args: {
+  frameW: unknown;
+  frameH: unknown;
+  imgW: unknown;
+  imgH: unknown;
+  bounds?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null;
+  margin?: unknown;
+}): { zoom: number; tx: number; ty: number; fitsFully: boolean; capped: boolean; snapped: boolean };
+
+/* ---------- Perfil: hidratación y guardián del catálogo ---------- */
+export declare function splitContactAddress(merged: unknown): { address: string; hours: string };
+
+/* ---------- Horario del negocio (editor por días, tipo Google My Business) ---------- */
+export interface HoursDay {
+  status: "hours" | "closed" | "24h";
+  open: string;
+  close: string;
+  open2: string;
+  close2: string;
+}
+export interface SpecialDate {
+  month: number;
+  day: number;
+  status: "hours" | "closed" | "24h";
+  open?: string;
+  close?: string;
+}
+export interface BusinessHoursPlan {
+  days: HoursDay[];
+  special: SpecialDate[];
+}
+export declare const WEEKDAY_LABELS: string[];
+export declare const MONTHS_SHORT: string[];
+export declare function parseBusinessHours(text: unknown): BusinessHoursPlan | null;
+export declare function emptyBusinessHours(): BusinessHoursPlan;
+export declare function formatBusinessHours(schedule: unknown): string;
+export declare function daysInMonth(month: unknown): number;
+/** Fusión «dirección · horario» respetando el tope real del servidor (160). */
+export declare function mergeContactAddress(address: unknown, hours: unknown, limit?: number): string;
+
+/* ---------- Alertas por fechas especiales (festivos fijos de México) ----- */
+export interface HolidayMx {
+  month: number;
+  day: number;
+  name: string;
+}
+export interface HolidayAlert {
+  month: number;
+  day: number;
+  year: number;
+  iso: string;
+  name: string;
+  daysUntil: number;
+  isReminder: boolean;
+}
+export declare const HOLIDAYS_MX: HolidayMx[];
+export declare const HOLIDAY_ALERT_WINDOW_DAYS: number;
+export declare function holidayDaysUntil(month: number, day: number, today?: Date): number | null;
+export declare function pickHolidayAlert(args?: {
+  special?: SpecialDate[];
+  answeredNormal?: string[];
+  reminderDone?: string[];
+  today?: Date;
+}): HolidayAlert | null;
+export declare function holidayShortLabel(holiday: HolidayAlert | HolidayMx | null): string;
+export declare function holidayCountdownText(daysUntil: number): string;
+export declare function profileHeroFromDocument(doc: unknown): { coverUrl: string; promo: string };
+export declare function productsSyncFingerprint(products: unknown): string;
 export declare const FIXTURE_PAYOUT: Readonly<{ clabe: string; holder: string; label: string }>;
 export declare function computePublishChecklist(draft: Record<string, unknown>): {
   items: Array<{ id: string; label: string; done: boolean; required: boolean; step: number }>;

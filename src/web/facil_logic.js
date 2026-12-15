@@ -281,6 +281,70 @@ export function cleanWhatsAppDigits(raw) {
   return String(raw || "").replace(/[^\d]/g, "").slice(0, 15);
 }
 
+/* ---------- WhatsApp con lada y país ---------- */
+
+/** Países con lada para pedir por WhatsApp. México primero: es el predeterminado. */
+export const WHATSAPP_COUNTRIES = [
+  { id: "mx", label: "México", cc: "52", localLens: [10, 11], example: "55 1234 5678" },
+  { id: "us", label: "Estados Unidos / Canadá", cc: "1", localLens: [10], example: "415 555 2671" },
+  { id: "gt", label: "Guatemala", cc: "502", localLens: [8], example: "2234 5678" },
+  { id: "co", label: "Colombia", cc: "57", localLens: [10], example: "301 234 5678" },
+  { id: "ar", label: "Argentina", cc: "54", localLens: [10, 11], example: "11 2345 6789" },
+  { id: "cl", label: "Chile", cc: "56", localLens: [9], example: "9 1234 5678" },
+  { id: "pe", label: "Perú", cc: "51", localLens: [9], example: "987 654 321" },
+  { id: "es", label: "España", cc: "34", localLens: [9], example: "612 345 678" },
+  { id: "br", label: "Brasil", cc: "55", localLens: [10, 11], example: "11 91234 5678" },
+];
+
+export const WHATSAPP_DEFAULT_COUNTRY = "mx";
+
+/** Datos del país elegido; si llega un id desconocido, México (el predeterminado). */
+export function whatsappCountry(id) {
+  const hit = WHATSAPP_COUNTRIES.find((c) => c.id === id);
+  return hit || WHATSAPP_COUNTRIES[0];
+}
+
+/**
+ * Número completo (con lada) para wa.me, según el país elegido:
+ * - Sin país guardado (datos viejos): 10 dígitos se entienden de México;
+ *   más largos ya incluyen la lada y se respetan tal cual.
+ * - Con país: si ya empieza con la lada se respeta; si no, se antepone.
+ * Devuelve "" si no queda un número creíble (entre 10 y 15 dígitos).
+ */
+export function whatsappFullNumber(raw, countryId) {
+  const wa = cleanWhatsAppDigits(raw || "");
+  if (!wa) return "";
+  if (!countryId) {
+    if (wa.length < 10) return "";
+    return wa.length === 10 ? "52" + wa : wa;
+  }
+  const country = whatsappCountry(countryId);
+  if (wa.startsWith(country.cc)) return wa;
+  const full = country.cc + wa;
+  return full.length >= 10 && full.length <= 15 ? full : "";
+}
+
+/**
+ * Parte un número ya guardado (con lada) en país + número local para editar.
+ * Con lada conocida y longitud creíble deriva el país; jamás toca un número
+ * a 10 dígitos sin país (antes se entendían de México).
+ */
+export function splitWhatsAppNumber(raw, countryId) {
+  const full = cleanWhatsAppDigits(raw || "");
+  if (countryId) {
+    const country = whatsappCountry(countryId);
+    if (full.startsWith(country.cc)) return { country: country.id, local: full.slice(country.cc.length) };
+    return { country: country.id, local: full };
+  }
+  if (full.length > 10) {
+    const hit = WHATSAPP_COUNTRIES
+      .filter((c) => full.startsWith(c.cc) && c.localLens.includes(full.length - c.cc.length))
+      .sort((a, b) => b.cc.length - a.cc.length)[0];
+    if (hit) return { country: hit.id, local: full.slice(hit.cc.length) };
+  }
+  return { country: "", local: full };
+}
+
 /* ---------- Edición posterior: productos, fotos y cobro ---------- */
 
 export const PRODUCT_CONDITIONS = [
@@ -330,6 +394,522 @@ export function defaultPhotoFraming() {
   return { zoom: 1, x: 50, y: 50 };
 }
 
+/* ---------- Perfil de la tienda: recorte real de portada y foto de perfil ----------
+ * Perfil sustituye a la vieja pestaña «Fotos»: ninguna barra técnica; el recorte se
+ * mueve con el dedo / mouse y lo que se ve en pantalla es el recorte que se guarda
+ * (misma proporción del marco, sin deformar). Todo es puro y testeable sin DOM.
+ * -------------------------------------------------------------------------------- */
+
+/** Zoom del recorte: 1 = la foto cubre el marco; 3 = se ve mucho detalle. */
+export const CROP_ZOOM_MAX = 3;
+
+export function clampCropZoom(raw) {
+  const n = Number(raw);
+  return Math.min(CROP_ZOOM_MAX, Math.max(1, Number.isFinite(n) ? n : 1));
+}
+
+/** Escala «cover»: la foto llena el marco sin deformarse. */
+export function cropCoverScale(frameW, frameH, imgW, imgH) {
+  if (!(frameW > 0) || !(frameH > 0) || !(imgW > 0) || !(imgH > 0)) return 1;
+  return Math.max(frameW / imgW, frameH / imgH);
+}
+
+/** Límite del arrastre: nunca se destapa el marco (siempre hay foto en todo el marco). */
+export function clampCropPan({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const s = cropCoverScale(frameW, frameH, imgW, imgH) * clampCropZoom(zoom);
+  const maxX = Math.max(0, (imgW * s - frameW) / 2);
+  const maxY = Math.max(0, (imgH * s - frameH) / 2);
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  return {
+    tx: Math.min(maxX, Math.max(-maxX, num(tx))),
+    ty: Math.min(maxY, Math.max(-maxY, num(ty))),
+  };
+}
+
+/** Geometría de la foto dentro del marco (píxeles de pantalla). */
+export function cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const z = clampCropZoom(zoom);
+  const p = clampCropPan({ frameW, frameH, imgW, imgH, zoom: z, tx, ty });
+  const scale = cropCoverScale(frameW, frameH, imgW, imgH) * z;
+  const dispW = imgW * scale;
+  const dispH = imgH * scale;
+  return {
+    scale,
+    dispW,
+    dispH,
+    left: (frameW - dispW) / 2 + p.tx,
+    top: (frameH - dispH) / 2 + p.ty,
+    tx: p.tx,
+    ty: p.ty,
+  };
+}
+
+/** Cambia el zoom conservando el punto de la foto que está en el centro del marco. */
+export function cropZoomAbout({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }, nextZoom) {
+  const z0 = clampCropZoom(zoom);
+  const z1 = clampCropZoom(nextZoom);
+  if (!(frameW > 0) || !(frameH > 0) || !(imgW > 0) || !(imgH > 0)) return { zoom: z1, tx: 0, ty: 0 };
+  const m0 = cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom: z0, tx, ty });
+  // Punto de la foto (píxeles originales) que hoy cae en el centro del marco.
+  const ix = (frameW / 2 - m0.left) / m0.scale;
+  const iy = (frameH / 2 - m0.top) / m0.scale;
+  const scale1 = cropCoverScale(frameW, frameH, imgW, imgH) * z1;
+  const dispW = imgW * scale1;
+  const dispH = imgH * scale1;
+  const left = frameW / 2 - ix * scale1;
+  const top = frameH / 2 - iy * scale1;
+  const p = clampCropPan({
+    frameW, frameH, imgW, imgH,
+    zoom: z1,
+    tx: left - (frameW - dispW) / 2,
+    ty: top - (frameH - dispH) / 2,
+  });
+  return { zoom: z1, tx: p.tx, ty: p.ty };
+}
+
+/** Recorte de origen (píxeles de la foto) idéntico a lo que se ve en el marco. */
+export function cropSourceRect({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
+  const m = cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom, tx, ty });
+  const x = Math.max(0, Math.min(imgW, -m.left / m.scale));
+  const y = Math.max(0, Math.min(imgH, -m.top / m.scale));
+  return {
+    x,
+    y,
+    w: Math.max(1, Math.min(imgW - x, frameW / m.scale)),
+    h: Math.max(1, Math.min(imgH - y, frameH / m.scale)),
+  };
+}
+
+/**
+ * Encuadre sugerido por CoDIA para el recorte del perfil/portada: dado el sujeto
+ * (`bounds` en píxeles de la foto original, de planAssistFromResponse), centra
+ * el marco en él con margen y con el zoom justo para que quede completo (o el
+ * máximo permitido si es muy pequeño). Misma convención zoom/tx/ty del encuadre
+ * manual, así que el comerciante puede seguir ajustándolo a mano. Puro y testeable.
+ */
+export function suggestProfileCrop({ frameW, frameH, imgW, imgH, bounds, margin = 0.12 }) {
+  const fw = Number(frameW) || 0;
+  const fh = Number(frameH) || 0;
+  const iw = Number(imgW) || 0;
+  const ih = Number(imgH) || 0;
+  const fallback = { zoom: 1, tx: 0, ty: 0, fitsFully: true, capped: false, snapped: true };
+  if (!(fw > 0 && fh > 0 && iw > 0 && ih > 0) || !bounds || !(Number(bounds.w) > 0) || !(Number(bounds.h) > 0)) return fallback;
+  const m = Math.min(0.4, Math.max(0.02, Number(margin) > 0 ? Number(margin) : 0.12));
+  const k = 1 - 2 * m;
+  const bx = Math.max(0, Number(bounds.x) || 0);
+  const by = Math.max(0, Number(bounds.y) || 0);
+  const bw = Number(bounds.w);
+  const bh = Number(bounds.h);
+  const cover = cropCoverScale(fw, fh, iw, ih);
+  // Zoom ideal: el sujeto (con margen a cada lado) toca el marco en su eje más apretado.
+  const raw = Math.min((fw * k) / (bw * cover), (fh * k) / (bh * cover));
+  const fitsFully = raw >= 1;               // a zoom 1 cabe completo con margen…
+  const zoom = clampCropZoom(raw);
+  const capped = raw > CROP_ZOOM_MAX;       // …pero era tan pequeño que el zoom se topó
+  const scale = cover * zoom;
+  const dispW = iw * scale;
+  const dispH = ih * scale;
+  // El centro del sujeto cae en el centro del marco; clampCropPan respeta los bordes.
+  const tx = fw / 2 - (bx + bw / 2) * scale - (fw - dispW) / 2;
+  const ty = fh / 2 - (by + bh / 2) * scale - (fh - dispH) / 2;
+  const p = clampCropPan({ frameW: fw, frameH: fh, imgW: iw, imgH: ih, zoom, tx, ty });
+  const snapped = zoom === 1 && p.tx === 0 && p.ty === 0;
+  return { zoom, tx: p.tx, ty: p.ty, fitsFully, capped, snapped };
+}
+
+const HOURS_LIKE_RE = /(\d{1,2}\s*[:.]\s*\d{2}|\d{1,2}\s*(a\.?\s*m\.?|p\.?\s*m\.?)\b|\bhorario\b|\blun|\bmar\b|\bmi[eé]|\bjue|\bvie|\bs[áa]b|\bdom|\b24\s*hrs)/i;
+
+/**
+ * El SiteSpec guarda dirección y horario como un solo texto («calle · horario»).
+ * Al hidratar el editor se separan; si el segundo trozo no parece un horario, todo
+ * se queda en la dirección (nunca se corrompe una dirección con «·» adentro).
+ */
+export function splitContactAddress(merged) {
+  const raw = String(merged || "");
+  const sep = raw.indexOf(" · ");
+  if (sep < 0) {
+    // Sin « · » puede ser (a) solo dirección, o (b) un horario que se guardó
+    // sin dirección. La gramática estricta del horario (parseBusinessHours)
+    // decide, para no secuestrar direcciones con «Calle Domingo» o similares.
+    if (parseBusinessHours(raw)) return { address: "", hours: raw.trim() };
+    return { address: raw, hours: "" };
+  }
+  const head = raw.slice(0, sep).trim();
+  const tail = raw.slice(sep + 3).trim();
+  // El segundo trozo es horario si parece horario (RE difusa) o si cumple la
+  // gramática estricta («Cerrado», «24 horas»). El primero no debe serlo.
+  if (tail && !HOURS_LIKE_RE.test(head) && (HOURS_LIKE_RE.test(tail) || parseBusinessHours(tail))) {
+    return { address: head, hours: tail };
+  }
+  return { address: raw, hours: "" };
+}
+
+/* ---------- Horario del negocio (editor por días, tipo Google My Business) ---------- */
+
+export const WEEKDAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+export const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const DAY_TO_IDX = {
+  lun: 0, lunes: 0, mar: 1, martes: 1, mie: 2, miercoles: 2, jue: 3, jueves: 3,
+  vie: 4, viernes: 4, sab: 5, sabado: 5, sabados: 5, dom: 6, domingo: 6, domingos: 6,
+};
+const MONTH_TO_IDX = {
+  ene: 1, enero: 1, feb: 2, febrero: 2, mar: 3, marzo: 3, abr: 4, abril: 4, may: 5, mayo: 5,
+  jun: 6, junio: 6, jul: 7, julio: 7, ago: 8, agosto: 8, sep: 9, sept: 9, septiembre: 9,
+  oct: 10, octubre: 10, nov: 11, noviembre: 11, dic: 12, diciembre: 12,
+};
+
+const deaccent = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const segmentOk = (a, b) => Boolean(a && b) && (a < b || b === "24:00");
+
+const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(a\\.?m\\.?|p\\.?m\\.?)?";
+const BETWEEN = "\\s*(?:a|a\\s+las|-)\\s*";
+const RANGE2_RE = new RegExp(`^${CLOCK}${BETWEEN}${CLOCK}\\s+y\\s+${CLOCK}${BETWEEN}${CLOCK}$`, "i");
+const RANGE1_RE = new RegExp(`^${CLOCK}${BETWEEN}${CLOCK}$`, "i");
+
+function clockFrom(hRaw, mRaw, apRaw) {
+  let h = parseInt(hRaw, 10);
+  const min = mRaw ? parseInt(mRaw, 10) : 0;
+  if (!Number.isFinite(h) || h < 0 || h > 24 || min < 0 || min > 59) return null;
+  if (h === 24 && min !== 0) return null;
+  const ap = apRaw ? apRaw.replace(/\./g, "").trim().toLowerCase() : "";
+  if (ap === "am") { if (h < 1 || h > 12) return null; if (h === 12) h = 0; }
+  else if (ap === "pm") { if (h < 1 || h > 12) return null; if (h < 12) h += 12; }
+  return String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0");
+}
+
+/** «9:00 a 19:00», «7-19», «9 am a 7 pm», «9:00 a 14:00 y 16:00 a 20:00» → plan | null */
+function parseTimeAction(raw) {
+  const s = String(raw).trim().replace(/\s+(hrs?|horas)$/i, "").trim();
+  let m = RANGE2_RE.exec(s);
+  if (m) {
+    const open = clockFrom(m[1], m[2], m[3]);
+    const close = clockFrom(m[4], m[5], m[6]);
+    const open2 = clockFrom(m[7], m[8], m[9]);
+    const close2 = clockFrom(m[10], m[11], m[12]);
+    if (!segmentOk(open, close) || !segmentOk(open2, close2) || close > open2) return null;
+    return { status: "hours", open, close, open2, close2 };
+  }
+  m = RANGE1_RE.exec(s);
+  if (!m) return null;
+  const open = clockFrom(m[1], m[2], m[3]);
+  let close = clockFrom(m[4], m[5], m[6]);
+  if (!open || !close) return null;
+  if (!m[3] && !m[6] && close <= open && close !== "24:00") {
+    // Coloquial «9 a 7»: sin am/pm, un cierre que queda atrás es de la tarde.
+    let ch = parseInt(close.slice(0, 2), 10);
+    if (ch > 12) return null; // «18 a 10» nocturno: no se adivina cruce de medianoche
+    close = String(ch === 12 ? 24 : ch + 12).padStart(2, "0") + close.slice(2);
+  }
+  return segmentOk(open, close) ? { status: "hours", open, close } : null;
+}
+
+/** «Lun», «Sáb y Dom», «Lun a Dom», «lun-dom», «domingo» → índices 0..6 (lun=0) | null */
+function parseDayList(raw) {
+  let s = deaccent(raw).trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  let m = /^(.+?)\s*-\s*(.+)$/.exec(s);
+  if (m) s = `${m[1]} a ${m[2]}`;
+  m = /^(.+?)\s+(a|y)\s+(.+)$/.exec(s);
+  if (m) {
+    const a = DAY_TO_IDX[m[1].trim()];
+    const b = DAY_TO_IDX[m[3].trim()];
+    if (a === undefined || b === undefined) return null;
+    if (m[2] === "y") return [a, b];
+    if (b < a) return null; // rangos invertidos (cruce de semana) no se adivinan
+    const out = [];
+    for (let i = a; i <= b; i++) out.push(i);
+    return out;
+  }
+  const single = DAY_TO_IDX[s];
+  return single === undefined ? null : [single];
+}
+
+function parseActionOnly(raw) {
+  const s = deaccent(raw).trim();
+  if (!s) return null;
+  if (/^cerrad[oa]s?$/.test(s)) return { status: "closed" };
+  if (/^(abierto\s+)?24\s*(hrs?|horas)?$/.test(s)) return { status: "24h" };
+  return parseTimeAction(s);
+}
+
+function daysFromPrefix(prefix) {
+  const trimmed = prefix.trim();
+  if (!trimmed) return ALL_DAYS;
+  return parseDayList(trimmed);
+}
+
+/** Una cláusula: «[días ]acción», «9:00 a 19:00», «25 dic cerrado»… */
+function parseHoursClause(raw) {
+  const s = deaccent(raw).trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  // Fecha especial: «25 dic cerrado» / «1 may 9:00 a 14:00». Si el mes no cuadra
+  // («9 am a 7 pm», «24 hrs»), sigue como cláusula de días/horas.
+  const md = /^(\d{1,2})\s+([a-z]+)\s*,?\s*(.*)$/.exec(s);
+  if (md && MONTH_TO_IDX[md[2]] !== undefined) {
+    const month = MONTH_TO_IDX[md[2]];
+    const day = parseInt(md[1], 10);
+    if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return null;
+    const action = parseActionOnly(md[3]);
+    return action ? { special: { month, day }, action } : null;
+  }
+  // Acción con horas: los días son el prefijo hasta el primer dígito.
+  const di = s.search(/\d/);
+  if (di >= 0) {
+    const action = parseActionOnly(s.slice(di));
+    if (!action) return null;
+    const prefix = s.slice(0, di).replace(/[\s,]+$/, "")
+      .replace(/^(?:abierto|abiertos)\b\s*/i, "")
+      .replace(/^de\b\s*/i, "")
+      .trim();
+    const days = daysFromPrefix(prefix);
+    return days ? { days, action } : null;
+  }
+  // Sin dígitos: «[días ]cerrado» / «[abierto ]24 horas»
+  let m = /^(.*?)[\s,]*(cerrad[oa]s?)$/.exec(s);
+  if (m) {
+    const days = daysFromPrefix(m[1]);
+    return days ? { days, action: { status: "closed" } } : null;
+  }
+  m = /^(.*?)[\s,]*((?:abierto\s+)?24\s*(?:hrs?|horas))$/.exec(s);
+  if (m) {
+    const days = daysFromPrefix(m[1]);
+    return days ? { days, action: { status: "24h" } } : null;
+  }
+  return null;
+}
+
+/**
+ * Texto de horario → plan estructurado del editor. Devuelve null con texto que
+ * no sigue la gramática (legado libre): el editor lo muestra tal cual, sin
+ * perder nada. Los días que el texto no menciona quedan cerrados.
+ */
+export function parseBusinessHours(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return null;
+  const days = [null, null, null, null, null, null, null];
+  const special = [];
+  const clauses = [];
+  for (const seg of raw.split(/\s*;\s*/)) {
+    const frags = seg.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+    for (let i = 0; i < frags.length; i++) {
+      const alone = parseHoursClause(frags[i]);
+      if (!alone) {
+        // Legado «Lun a Sáb, 9:00 a 19:00»: la coma partió la cláusula y solo
+        // junta si ambas mitades no tienen sentido por separado.
+        const daysOnly = parseDayList(frags[i]);
+        const joined = daysOnly && i + 1 < frags.length ? parseHoursClause(`${frags[i]} ${frags[i + 1]}`) : null;
+        if (!joined) return null;
+        clauses.push(joined);
+        i++;
+        continue;
+      }
+      clauses.push(alone);
+    }
+  }
+  if (!clauses.length) return null;
+  for (const c of clauses) {
+    if (c.special) {
+      if (c.action.status === "hours") {
+        if (c.action.open2 || !segmentOk(c.action.open, c.action.close)) return null;
+        // Fecha con dos tramos: se conserva como texto legado, no se recorta.
+      }
+      const sp = { month: c.special.month, day: c.special.day, status: c.action.status };
+      if (c.action.status === "hours") { sp.open = c.action.open; sp.close = c.action.close; }
+      const at = special.findIndex((x) => x.month === sp.month && x.day === sp.day);
+      if (at >= 0) special.splice(at, 1);
+      special.push(sp);
+    } else {
+      const entry = c.action.status === "hours"
+        ? { status: "hours", open: c.action.open, close: c.action.close, open2: c.action.open2 || "", close2: c.action.close2 || "" }
+        : { status: c.action.status, open: "", close: "", open2: "", close2: "" };
+      if (!c.days.every((idx) => idx >= 0 && idx <= 6)) return null;
+      for (const idx of c.days) days[idx] = { ...entry };
+    }
+  }
+  special.sort((a, b) => a.month - b.month || a.day - b.day);
+  return {
+    days: days.map((d) => d || { status: "closed", open: "", close: "", open2: "", close2: "" }),
+    special,
+  };
+}
+
+/** Plan por omisión del editor: todos los días de 9:00 a 19:00. */
+export function emptyBusinessHours() {
+  return {
+    days: Array.from({ length: 7 }, () => ({ status: "hours", open: "09:00", close: "19:00", open2: "", close2: "" })),
+    special: [],
+  };
+}
+
+function normalizeDayEntry(d) {
+  const ok = (t) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || "")) || String(t) === "24:00") ? String(t) : "";
+  const status = d?.status === "closed" || d?.status === "24h" ? d.status : "hours";
+  const entry = { status, open: ok(d?.open), close: ok(d?.close), open2: ok(d?.open2), close2: ok(d?.close2) };
+  if (status === "hours" && !segmentOk(entry.open, entry.close)) {
+    return { status: "closed", open: "", close: "", open2: "", close2: "" };
+  }
+  if (status === "hours" && entry.open2 && (!segmentOk(entry.open2, entry.close2) || entry.close > entry.open2)) {
+    entry.open2 = "";
+    entry.close2 = "";
+  }
+  return entry;
+}
+
+function clockLabel(t) {
+  const [h, m] = String(t).split(":");
+  return `${parseInt(h, 10)}:${m}`;
+}
+const segmentLabel = (a, b) => `${clockLabel(a)} a ${clockLabel(b)}`;
+const dayKey = (d) => `${d.status}|${d.open}|${d.close}|${d.open2}|${d.close2}`;
+
+function dayActionLabel(d) {
+  if (d.status === "closed") return "cerrado";
+  if (d.status === "24h") return "24 horas";
+  return d.open2 ? `${segmentLabel(d.open, d.close)} y ${segmentLabel(d.open2, d.close2)}` : segmentLabel(d.open, d.close);
+}
+
+function normalizeSpecialList(list) {
+  if (!Array.isArray(list)) return [];
+  const byDate = new Map();
+  for (const sp of list) {
+    const month = parseInt(sp?.month, 10);
+    const day = parseInt(sp?.day, 10);
+    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= DAYS_IN_MONTH[month - 1])) continue;
+    if (sp.status === "closed" || sp.status === "24h") {
+      byDate.set(`${month}-${day}`, { month, day, status: sp.status });
+    } else if (sp.status === "hours" && segmentOk(sp.open, sp.close)) {
+      byDate.set(`${month}-${day}`, { month, day, status: "hours", open: sp.open, close: sp.close });
+    }
+  }
+  return [...byDate.values()].sort((a, b) => a.month - b.month || a.day - b.day);
+}
+
+function specialClauseLabel(sp) {
+  const date = `${sp.day} ${MONTHS_SHORT[sp.month - 1]}`;
+  if (sp.status === "closed") return `${date} cerrado`;
+  if (sp.status === "24h") return `${date} 24 horas`;
+  return `${date} ${segmentLabel(sp.open, sp.close)}`;
+}
+
+/** Días válidos del mes (1-12); 0 si el mes no existe. */
+export function daysInMonth(month) {
+  const m = parseInt(month, 10);
+  return m >= 1 && m <= 12 ? DAYS_IN_MONTH[m - 1] : 0;
+}
+
+/** Serializa el plan del editor al texto canónico que se guarda y publica. */
+export function formatBusinessHours(schedule) {
+  const daysIn = Array.isArray(schedule?.days) ? schedule.days : null;
+  if (!daysIn) return "";
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(normalizeDayEntry(daysIn[i]));
+  const special = normalizeSpecialList(schedule?.special);
+  const closedAll = days.every((d) => d.status === "closed");
+  if (closedAll && !special.length) return "Cerrado";
+  const parts = [];
+  let i = 0;
+  while (i < 7) {
+    const start = i;
+    while (i + 1 < 7 && dayKey(days[i + 1]) === dayKey(days[i])) i++;
+    const end = i;
+    const len = end - start + 1;
+    const label = len === 1
+      ? WEEKDAY_LABELS[start]
+      : len === 2
+        ? `${WEEKDAY_LABELS[start]} y ${WEEKDAY_LABELS[end]}`
+        : `${WEEKDAY_LABELS[start]} a ${WEEKDAY_LABELS[end]}`;
+    parts.push(`${label} ${dayActionLabel(days[start])}`);
+    i++;
+  }
+  let out = closedAll ? "Cerrado" : parts.join(", ");
+  if (special.length) out += (out ? "; " : "") + special.map(specialClauseLabel).join(", ");
+  return out;
+}
+
+function trimHoursToClause(hours, budget) {
+  if (hours.length <= budget) return hours;
+  let best = "";
+  const re = /[,;]/g;
+  let m;
+  while ((m = re.exec(hours))) {
+    const cand = hours.slice(0, m.index).trim();
+    if (cand && cand.length <= budget) best = cand;
+    if (cand.length > budget) break;
+  }
+  return best;
+}
+
+/**
+ * Fusión «dirección · horario» respetando el contrato del servidor (160
+ * caracteres en contact.address). Si no cabe todo, la dirección tiene prioridad
+ * y el horario se recorta a su última cláusula completa; si no cabe ninguna,
+ * el horario se omite (nunca se recorta a medias una cláusula).
+ */
+export function mergeContactAddress(address, hours, limit = 160) {
+  const a = String(address ?? "").trim();
+  const hs = String(hours ?? "").trim();
+  const cap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 160;
+  if (!a && !hs) return "";
+  const sep = " · ";
+  if (!hs) return a.slice(0, cap);
+  if (!a) return hs.length <= cap ? hs : trimHoursToClause(hs, cap) || hs.slice(0, cap);
+  if (a.length + sep.length + hs.length <= cap) return a + sep + hs;
+  const bar = cap - a.length - sep.length;
+  if (bar < 8) return a.slice(0, cap);
+  const trimmed = trimHoursToClause(hs, bar);
+  return trimmed ? a + sep + trimmed : a.slice(0, cap);
+}
+
+const HERO_DEFAULT_EYEBROW = "Pedidos en línea · Pago directo con CoDi";
+
+/** Lee portada y promoción publicadas del DocumentIR (nodo hero_main). */
+export function profileHeroFromDocument(doc) {
+  const out = { coverUrl: "", promo: "" };
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.id === "hero_main" && node.props) {
+      out.coverUrl = typeof node.props.image_url === "string" ? node.props.image_url : "";
+      const eyebrow = typeof node.props.eyebrow === "string" ? node.props.eyebrow.trim() : "";
+      out.promo = eyebrow && eyebrow !== HERO_DEFAULT_EYEBROW ? eyebrow : "";
+      return;
+    }
+    for (const child of Array.isArray(node.children) ? node.children : []) visit(child);
+  };
+  // El contrato real del servidor: GET /v1/sites/:id/document devuelve
+  // {…, document: {root…}} (getSiteDocument envuelve; studio.js usa .document?.root).
+  // Se tolera también el DocumentIR desnudo {root} para no romper otros call-sites.
+  visit(doc?.document?.root ?? doc?.root);
+  return out;
+}
+
+/**
+ * Huella del catálogo: si no cambia entre pasadas, /facil NO reenvía la lista de
+ * productos al servidor (un cambio solo de Perfil jamás reescribe fotos, vídeos
+ * ni fichas editadas en otra pantalla).
+ */
+export function productsSyncFingerprint(products) {
+  const list = Array.isArray(products) ? products : [];
+  return JSON.stringify(list
+    .filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
+    .map((p) => [
+      String(p.sku || ""),
+      String(p.name || ""),
+      Number(p.price_cents) || 0,
+      String(p.category || ""),
+      String(p.description || ""),
+      p.shippable !== false,
+      String(p.image_url || ""),
+      normalizeOfferKind(p.kind) === "service" ? "SERVICE" : "PRODUCT",
+      Number.isInteger(p.stock_qty) ? Number(p.stock_qty) : null,
+      p.condition === "usado" ? "usado" : "nuevo",
+      Array.isArray(p.variants) ? p.variants : null,
+    ]));
+}
+
 /**
  * Cuenta sintética inequívoca para el modo fixture. Nunca se usa en modo live:
  * el flujo real conserva su CLABE y validación propias.
@@ -355,8 +935,8 @@ export function computePublishChecklist(draft) {
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productsOk = activeProducts.length >= 1;
-  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const contactOk = waDigits.length >= 10 || String(draft?.contact?.email || "").includes("@");
+  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const contactOk = Boolean(waFull) || String(draft?.contact?.email || "").includes("@");
   const hasPhoto = Boolean(draft?.logo_url || draft?.cover_url || activeProducts.some((p) => p.image_url));
 
   const items = [
@@ -388,8 +968,8 @@ export function computeOnboardingTasks(draft, meta = {}) {
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productDone = activeProducts.length >= 1;
-  const waDigits = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const contactOrPublishDone = Boolean(meta.published || waDigits.length >= 10);
+  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const contactOrPublishDone = Boolean(meta.published || waFull);
 
   const tasks = [
     {
@@ -562,9 +1142,9 @@ export function renderLocalPreviewHtml(draft) {
   const logoFrame = clampPhotoFraming(draft?.framing?.logo);
   const coverFrame = clampPhotoFraming(draft?.framing?.cover);
   const frameCss = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.zoom});transform-origin:${f.x}% ${f.y}%`;
-  const wa = cleanWhatsAppDigits(draft?.contact?.whatsapp || "");
-  const waHref = wa.length >= 10
-    ? `https://wa.me/${wa.length === 10 ? "52" + wa : wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
+  const wa = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const waHref = wa
+    ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
     : "#contacto";
 
   const products = (Array.isArray(draft?.products) ? draft.products : []).filter((p) => p && p.active !== false);
@@ -945,4 +1525,119 @@ export function parseOpenFoodFactsProduct(raw) {
     image_url: img.trim(),
     barcode: String(raw.code || raw._id || "").replace(/\D+/g, ""),
   };
+}
+
+/* ---------- Alertas por fechas especiales (festivos fijos de México) ------
+ * Plus pedido por Diego: una semana antes de cada festivo fijo del calendario
+ * mexicano, el negocio recibe una alerta en el editor preguntando si atenderá
+ * servicio normal, especial o cerrado; un día antes se lo recuerda si no
+ * registró cambios. La lógica es pura y determinista: el «hoy» se inyecta
+ * para poder probarla con fechas arbitrarias.
+ * ---------------------------------------------------------------------- */
+
+/** Festivos fijos (no se mueven a lunes): los que de verdad cambian el
+ * servicio de un negocio local. Los movibles (Constitución, Juárez,
+ * Revolución) quedan fuera porque su fecha varía cada año. */
+export const HOLIDAYS_MX = [
+  { month: 1, day: 1, name: "Año Nuevo" },
+  { month: 5, day: 1, name: "Día del Trabajo" },
+  { month: 9, day: 16, name: "Independencia de México" },
+  { month: 11, day: 2, name: "Día de Muertos" },
+  { month: 12, day: 24, name: "Nochebuena" },
+  { month: 12, day: 25, name: "Navidad" },
+  { month: 12, day: 31, name: "Fin de año" },
+];
+
+/** Ventana máxima de aviso previo, en días (alerta una semana antes). */
+export const HOLIDAY_ALERT_WINDOW_DAYS = 7;
+
+function localMidnight(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** Días que faltan para la próxima ocurrencia del mes/día dado (repite cada
+ * año; hoy devuelve 0; ya pasado este año cuenta el siguiente). */
+export function holidayDaysUntil(month, day, today = new Date()) {
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= daysInMonth(month))) return null;
+  const base = localMidnight(today);
+  if (Number.isNaN(base.getTime())) return null;
+  const year = base.getFullYear();
+  let target = new Date(year, month - 1, day);
+  if (target < base) target = new Date(year + 1, month - 1, day);
+  return Math.round((target - base) / 86_400_000);
+}
+
+/** ISO «YYYY-MM-DD» de la ocurrencia que está por venir de un festivo. */
+function holidayIso(month, day, today) {
+  const base = localMidnight(today);
+  const year = base.getFullYear();
+  const target = new Date(year, month - 1, day);
+  const y = target < base ? year + 1 : year;
+  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Decide qué alerta de festivo mostrar (o ninguna). La respuesta del negocio
+ * puede ser: nada (null), alerta de ventana (≤7 días) o recordatorio final
+ * (≤1 día, cuando ya dijo «servicio normal» o nunca contestó).
+ *
+ * - Si ya registró una fecha especial para ese festivo, no se le vuelve a
+ *   preguntar (sí hubo cambios).
+ * - «Servicio normal» silencia la alerta de ventana; el recordatorio del día
+ *   anterior sigue apareciendo salvo que también lo haya cerrado.
+ */
+export function pickHolidayAlert({
+  special = [],
+  answeredNormal = [],
+  reminderDone = [],
+  today = new Date(),
+} = {}) {
+  const base = localMidnight(today);
+  if (Number.isNaN(base.getTime())) return null;
+  const normal = new Set(answeredNormal.map((x) => String(x)));
+  const done = new Set(reminderDone.map((x) => String(x)));
+  const withSpecial = new Set(
+    (Array.isArray(special) ? special : [])
+      .filter((s) => s && Number(s.month) >= 1 && Number(s.day) >= 1)
+      .map((s) => `${Number(s.month)}|${Number(s.day)}`),
+  );
+  let best = null;
+  for (const h of HOLIDAYS_MX) {
+    const daysUntil = holidayDaysUntil(h.month, h.day, base);
+    if (daysUntil === null || daysUntil < 0 || daysUntil > HOLIDAY_ALERT_WINDOW_DAYS) continue;
+    if (withSpecial.has(`${h.month}|${h.day}`)) continue;
+    const iso = holidayIso(h.month, h.day, base);
+    const isReminder = daysUntil <= 1;
+    if (isReminder) {
+      if (done.has(iso)) continue;
+    } else if (normal.has(iso)) {
+      continue;
+    }
+    if (!best || daysUntil < best.daysUntil) {
+      best = {
+        month: h.month,
+        day: h.day,
+        year: Number(iso.slice(0, 4)),
+        iso,
+        name: h.name,
+        daysUntil,
+        isReminder,
+      };
+    }
+  }
+  return best;
+}
+
+/** Etiqueta «24 dic» para mostrar en la alerta. */
+export function holidayShortLabel(holiday) {
+  if (!holiday) return "";
+  return `${holiday.day} ${MONTHS_SHORT[holiday.month - 1]}`;
+}
+
+/** Frase amable según cuánto falta: «hoy», «mañana», «en N días». */
+export function holidayCountdownText(daysUntil) {
+  if (daysUntil === 0) return "hoy";
+  if (daysUntil === 1) return "mañana";
+  return `en ${daysUntil} días`;
 }

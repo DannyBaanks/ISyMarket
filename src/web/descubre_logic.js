@@ -52,8 +52,8 @@ export const WIZARD_QUESTIONS = [
   },
   {
     id: "customers",
-    title: "¿Quiénes son tus clientes?",
-    help: "Dilo como te salga: con quién trabajas hoy o con quién te gustaría.",
+    title: "¿Quién te compra normalmente?",
+    help: "Dímelo con tus palabras o elige una o varias opciones.",
     kind: "customers",
     required: false,
   },
@@ -87,26 +87,20 @@ export const WIZARD_QUESTIONS = [
   },
 ];
 
-// La pausa amable: después de la zona (pregunta 4) y antes de los clientes.
-export const BREATH_AFTER = 4;
-export const BREATH_LINES = [
-  "Relax, esto no es un examen",
-  "Puedes cambiar todo después",
-  "Y te ayudo a hacerlo más fácil",
-];
-/** Si el audio está bloqueado o falla, cuánto tiempo se deja para leer las tres frases. */
-export const BREATH_FALLBACK_MS = 8000;
-
-export const CLOSING = "Listo, ya te conozco un poco. Ahora te armo tu página ideal…";
+// Cierre del asistente: tras las preguntas NO se muestra ni se habla ningún
+// texto de «Ya casi» (se repetía con la pantalla creada); la voz que sí suena
+// aquí es el título de la propuesta (PROPOSAL_TITLE, dicha con sayDalia).
 export const PROPOSAL_TITLE = "Esta es tu página ideal";
 export const PROPOSAL_NOTE = "Nada se publica solo: queda en borrador y la retocamos juntos cuando quieras.";
 export const CREATE_CTA = "Crear mi página";
 export const CREATE_ACCOUNT_CTA = "Crear mi cuenta";
 export const RETRY_CTA = "¿Lo intentamos otra vez?";
 export const CREATE_ERROR = "No pude crear tu página ahora. Tus respuestas siguen guardadas.";
-export const CREATED_TEXT = "¡Ya quedó tu tienda! Está lista para que la veas. Mucho éxito con tu negocio.";
-export const PUBLISH_CTA = "Publicar mi tienda";
-export const EDIT_CTA = "Editar tienda";
+export const CREATED_TEXT = "¡Ya Casi! ¡Hay poco por Editar y Muchos clientes esperándote!";
+export const EDIT_CTA = "Tienda";
+export const EDIT_PROFILE_CTA = "Perfil";
+export const EDIT_PRODUCTS_CTA = "Producto/Servicio";
+export const EDIT_CHARGES_CTA = "Cobros";
 export const CONTACT_HELP = "Tu correo y tu teléfono son para tu cuenta; no se publican en la tienda.";
 export const CONTACT_ERROR = "Revisa tu correo y tu teléfono de diez dígitos.";
 export const TRANSCRIBE_NOTE = "Verifica que los datos se transcriban conforme lo que tú necesitas.";
@@ -145,9 +139,9 @@ export function stripLeadingArticle(text) {
 
 // ---------- Turnos reales: ecos de CoDIA ----------
 
-/** Q1. El eco confirma y avanza: no se pregunta «¿así es?», se pasa a la siguiente. */
+/** Q1. Eco uniforme con el resto del recorrido: «Entendí que ofreces …» + confirmación. */
 export function whatEcho(text) {
-  return `Entendí que ofreces ${String(text || "").trim()}. Vamos con la siguiente pregunta`;
+  return `Entendí que ofreces ${String(text || "").trim()}.`;
 }
 
 /** Q2. Eslogan: eco con confirmación. */
@@ -232,6 +226,26 @@ export function customerExamples(what) {
   return ["Personas de tu zona", "Negocios que necesitan lo tuyo", "Quien ya te compra y quiere volver"];
 }
 
+export const CUSTOMER_OPTIONS = [
+  { id: "vecinos", label: "Vecinos de mi zona", match: /\b(vecin[oa]s?|barrio|colonia|gente de la zona)\b/ },
+  { id: "familias", label: "Familias", match: /\b(familias?|papas|mamas)\b/ },
+  { id: "negocios", label: "Otros negocios", match: /\b(negocios?|empresas?|tiendas?|comercios?|imprentas?|restaurantes?)\b/ },
+  { id: "escuelas", label: "Escuelas u oficinas", match: /\b(escuelas?|oficinas?|colegios?|universidades?)\b/ },
+];
+
+export function parseCustomers(text) {
+  const normalized = norm(text);
+  return CUSTOMER_OPTIONS.filter(({ match }) => match.test(normalized)).map(({ id }) => id);
+}
+
+export function spokenConfirmation(text) {
+  const answer = norm(text).trim();
+  if (/^(no\b|nop\b|negativo\b|incorrecto\b|para nada\b)|\b(corrige|corregir|corregirlo|corrijo|correccion|cambiarlo|te equivocaste|no es correcto|no es asi|no estoy de acuerdo|no esta bien)\b/.test(answer)) return "no";
+  if (/\bpero\b/.test(answer)) return null;
+  if (/^(si\b|asi es\b|correcto\b|exacto\b|de acuerdo\b|estoy de acuerdo\b|esta bien\b|afirmativo\b|claro\b|confirmo\b|dale\b|perfecto\b)/.test(answer)) return "yes";
+  return null;
+}
+
 // ---------- Q6: pagos ----------
 
 /**
@@ -246,9 +260,9 @@ export function parsePayments(text) {
   const add = (id) => { if (!picked.includes(id)) picked.push(id); };
   if (/\bninguna\b|\bninguno\b|\bno\s+(me\s+)?pagan\b|\bninguna\s+de\s+las\s+anteriores\b/.test(q)) return ["ninguna"];
   if (/\b(efectivo|billetes?|monedas?|cash)\b/.test(q)) add("efectivo");
-  if (/\b(transferencia|spei|deposito|banco|clabe|cuenta)\b/.test(q)) add("transferencia");
-  if (/\bcodi\b/.test(q)) add("codi");
-  if (/\b(terminal|tarjeta|datafono|dat[aá]fono|pos| debit|credito)\b/.test(q)) add("terminal");
+  if (/\b(transferencias?|spei|depositos?|clabe)\b/.test(q)) add("transferencia");
+  if (/\b(co\s?di|c\s*o\s*d\s*i|codee?|cody)\b/.test(q)) add("codi");
+  if (/\b(terminal|tarjetas?|datafono|pos|debito|credito)\b/.test(q)) add("terminal");
   return picked.length ? picked : null;
 }
 
@@ -747,18 +761,21 @@ export function validateQuestion(q, answers, resolvedWhat, showChoices) {
   return { ok: true };
 }
 
-/** Texto que CoDIA dice en cada pregunta fija (voz y pantalla dicen lo mismo). */
+/** Guion hablado de la pregunta fija: lo que CoDIA dice en voz alta.
+ * La ayuda visible (`q.help`) no se dicta ya: se lee en pantalla mientras
+ * CoDIA pregunta; el botón «volver a escuchar» repite este guion. */
 export function questionSpeech(q, answers) {
-  const say = [];
-  say.push(q.title);
-  if (q.id === "what") say.push("Dímelo con tus palabras; puedes hablar o escribir.");
+  // Bienvenida fluida: la pregunta, sin dictar la ayuda que ya está en pantalla.
+  if (q.id === "what") return "Cuéntame, ¿qué producto o servicio ofreces?";
+  // Pagos: las mismas cinco opciones, en forma conversacional (sin «formas reales»).
+  if (q.id === "payments") {
+    return "¿Cómo te pagan hoy? ¿En efectivo, por transferencia, con CoDi o con terminal? También puedes decir ninguna de las anteriores.";
+  }
+  const say = [q.title];
   if (q.id === "slogan") say.push("Si no tiene, no te apures: lo inventamos juntos o lo dejamos para después.");
   if (q.id === "name") say.push("Si todavía no tiene nombre, te ayudo a bautizarlo.");
   if (q.id === "zone") say.push("Dímelo con sus cinco dígitos; si no lo sabes, te ayudo.");
-  if (q.id === "customers") say.push("Dilo como te salga.");
-  if (q.id === "payments") {
-    say.push(`Puedes elegir: ${q.options.map((o) => o.label).join(", ")}. Puedes combinar las formas reales.`);
-  }
+  if (q.id === "customers") say.push("Por ejemplo, vecinos, familias u otros negocios. Dímelo con tus palabras o elige una opción.");
   if (q.id === "goals") say.push(`Puedes elegir varias: ${q.options.map((o) => o.label).join(", ")}.`);
   return say.filter(Boolean).join(" ");
 }

@@ -1,4 +1,15 @@
 import { COVER_ART, paperPrint } from "./escaparate.js";
+// CoDIA en las fotos del perfil: la misma IA de las fotos de producto
+// (la red la dispara el clic del comerciante; el canvas nunca llama a IA).
+import { assistProductPhoto, applyAssistMaskToCanvas, previewDataUrl } from "./product_photo_assist.js";
+import { enhanceProductPhotoCanvas } from "./product_photo_enhance.js";
+// Carga masiva del catálogo: el mismo bloque de la portada (catalog_import.js),
+// sin modificaciones; todo lo que cambia de página en página llega en deps.
+import { catalogImportBlock } from "./catalog_import.js";
+// Categoría asistida en la ficha: solo los 12 estantes de taxonomy.js y la
+// misma heurística local de Studio para sugerir (nada generativo, sin red).
+import { CATEGORIES } from "./taxonomy.js";
+import { suggestCatalogListing } from "./catalog_suggestions.js";
 import {
   BUSINESS_PRESETS,
   BUTTON_SIZE_OPTIONS,
@@ -7,7 +18,17 @@ import {
   applyProposedActionsToDraft,
   buildWhatsAppShareUrl,
   cleanWhatsAppDigits,
-  clampPhotoFraming,
+  splitWhatsAppNumber,
+  WHATSAPP_COUNTRIES,
+  WHATSAPP_DEFAULT_COUNTRY,
+  whatsappCountry,
+  whatsappFullNumber,
+  clampCropPan,
+  clampCropZoom,
+  cropDisplayMetrics,
+  cropSourceRect,
+  cropZoomAbout,
+  suggestProfileCrop,
   computeOnboardingTasks,
   computePublishChecklist,
   conditionLabel,
@@ -18,6 +39,16 @@ import {
   getPresetById,
   isHeicFile,
   normalizeOfferKind,
+  profileHeroFromDocument,
+  productsSyncFingerprint,
+  splitContactAddress,
+  parseBusinessHours,
+  emptyBusinessHours,
+  formatBusinessHours,
+  mergeContactAddress,
+  daysInMonth,
+  WEEKDAY_LABELS,
+  MONTHS_SHORT,
   parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseStockAmount,
@@ -27,11 +58,15 @@ import {
   renderQrSvg,
   slugifyStoreName,
   validateClabe,
+  pickHolidayAlert,
+  holidayShortLabel,
+  holidayCountdownText,
 } from "./facil_logic.js";
 
 const STUDIO_STORE_KEY = "ism.studio.v1";
 const FACIL_DRAFT_KEY = "ism.facil.draft.v1";
 const FACIL_GUIDE_KEY = "ism.facil.guide.v1";
+const HOLIDAY_ALERTS_KEY = "ism.holiday.alerts.v1";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -81,8 +116,12 @@ const state = {
   guideOpen: true,
   guideSelectedTaskId: null,
   editMode: false,
-  editSection: "fotos",
+  editSection: "perfil",
   photoGuideOpen: false,
+  photoInfoRole: null, // ⓘ activo por foto: "logo" | "cover" | null
+  productsHelpOpen: false, // tarjeta «Consejos de CoDIA» en Productos
+  profileCrop: null, // encuadre activo: { role, src, w, h, zoom, tx, ty, saving }
+  productsFingerprint: null, // huella del catálogo: Perfil solo se guarda si NO cambió
   newOfferKind: "product",
   presetTouched: false,
   styleTouched: false,
@@ -105,7 +144,7 @@ const state = {
     logo_url: "",
     cover_url: "",
     cover_art: "",
-    contact: { whatsapp: "", address: "", hours: "", email: "" },
+    contact: { whatsapp: "", whatsapp_country: WHATSAPP_DEFAULT_COUNTRY, address: "", hours: "", email: "" },
     framing: {
       logo: { zoom: 1, x: 50, y: 50 },
       cover: { zoom: 1, x: 50, y: 50 },
@@ -118,13 +157,16 @@ const state = {
 let toastTimer = null;
 let previewTimer = null;
 let syncQueue = Promise.resolve();
-function toast(msg) {
+function toast(msg, kind = "") {
   const el = $("#toast");
   if (!el) return;
   el.textContent = msg;
   el.classList.add("show");
+  // «error» (bloque «Cargar varios», entre otros): aviso que no se va en un parpadeo.
+  el.classList.toggle("error", kind === "error");
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+  toastTimer = setTimeout(() => el.classList.remove("show"), kind === "error" ? 6000 : 3000);
 }
 
 function loadLocalState() {
@@ -133,6 +175,22 @@ function loadLocalState() {
     if (studioRaw?.account?.token) state.account = studioRaw.account;
     if (studioRaw?.activeSiteId) state.siteId = studioRaw.activeSiteId;
   } catch {}
+  // Sesión de la portada (/entrar · app.js): «ism.current» + «ism.accounts».
+  // Adopción aditiva: si hay una sesión activa, el editor carga el sitio de ESA
+  // cuenta (la que abrió «Mi negocio»); nunca se borra ni cambia otra cuenta.
+  try {
+    const handle = localStorage.getItem("ism.current") || "";
+    const cur = handle ? (JSON.parse(localStorage.getItem("ism.accounts") || "{}") || {})[handle] : null;
+    if (cur?.token && (!state.account || state.account.handle !== handle)) {
+      let name = handle;
+      try {
+        const meta = JSON.parse(localStorage.getItem("ism.accountMeta") || "{}") || {};
+        name = meta?.[handle]?.providerName || (state.account?.handle === handle ? state.account.name : handle);
+      } catch {}
+      state.account = { handle, name, token: cur.token, providerId: cur.id || state.account?.providerId || "" };
+    }
+  } catch {}
+
   try {
     const draftRaw = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
     if (draftRaw && typeof draftRaw === "object") {
@@ -157,18 +215,29 @@ function saveLocalState() {
       slug: state.slug,
       published: state.published,
       publishedUrl: state.publishedUrl,
-      payoutSummary: state.payoutSummary,
+      payoutSummary: state.config.browser_demo
+        // Demo estática: en el borrador local solo sobrevive la cuenta ficticia fija;
+        // metadatos bancarios previos no se arrastran.
+        ? (isDemoPayoutSummary(state.payoutSummary) ? state.payoutSummary : null)
+        : state.payoutSummary,
     }));
   } catch (err) {
     if (err?.name === "QuotaExceededError") toast("El almacenamiento local está lleno. Quita alguna foto o descarga una copia HTML.");
   }
   try {
     const prev = JSON.parse(localStorage.getItem(STUDIO_STORE_KEY) || "{}") || {};
-    localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({
-      ...prev,
-      account: state.account || prev.account || null,
-      activeSiteId: state.siteId || prev.activeSiteId || null,
-    }));
+    // Nunca se pisa la cuenta guardada con la de otra sesión: sólo se escribe si
+    // es la misma cuenta o si no había ninguna (adopción, no reemplazo).
+    if (!prev.account?.token || prev.account.handle === state.account?.handle) {
+      localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({
+        ...prev,
+        account: state.account || prev.account || null,
+        activeSiteId: state.siteId || prev.activeSiteId || null,
+      }));
+    } else if (prev.activeSiteId !== state.siteId && state.siteId) {
+      // Cuenta distinta: sólo se registra su sitio activo, sin tocar la cuenta.
+      localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify({ ...prev, activeSiteId: prev.activeSiteId || state.siteId }));
+    }
   } catch {}
 }
 
@@ -206,13 +275,106 @@ async function api(method, path, body, tokenOverride) {
   return j;
 }
 
+/* ---------- «Cargar varios» (carga masiva del catálogo, nodo 34) -----------
+ * Se reutiliza el bloque de la portada (catalog_import.js) tal cual: mismos
+ * endpoints (/catalog/import/preview y /commit), previsualización honesta e
+ * idempotencia. La adaptación al editor vive en las deps:
+ *  · api: ESTA envoltura deja plana la cola de autoguardado antes de tocar el
+ *    catálogo — un sync tardío (debounce de 550 ms) no puede pisar la
+ *    importación con el borrador viejo. Si el flush falla, se aborta (throw):
+ *    no se importa nada sin saber qué hay en el servidor.
+ *  · reload: rehidrata desde el servidor (hydrateExistingSite) y re-renderiza;
+ *    el nodo del bloque se conserva (cache) para no perder el pegado/estado.
+ *  · dirtyCount: si hay una ficha abierta o una eliminación por confirmar,
+ *    el commit avisa «guarda o descarta primero» en lugar de pisar nada.
+ * -------------------------------------------------------------------------- */
+const importKeep = (k) => k !== null && k !== undefined && k !== false && k !== "";
+const fillImportEl = (el, ...kids) => {
+  el.replaceChildren(...kids.flat().filter(importKeep).map((k) => (k instanceof Node ? k : document.createTextNode(String(k)))));
+};
+const runImportHandler = (fn) => async (e) => {
+  e?.preventDefault?.();
+  const btn = e?.currentTarget instanceof HTMLButtonElement ? e.currentTarget : null;
+  if (btn?.getAttribute("aria-busy") === "true") return;
+  btn?.setAttribute("aria-busy", "true");
+  try { await fn(e); } catch (err) { toast(err?.message || "Algo salió mal. Inténtalo de nuevo.", "error"); } finally { btn?.removeAttribute("aria-busy"); }
+};
+
+/** Confirmación modal del import: <dialog> nativo, foco en Cancelar. */
+function importConfirmDialog({ title, body, confirm: confirmLabel, danger = false }) {
+  return new Promise((resolve) => {
+    const cancel = h("button", { type: "button", class: "btn-secondary btn-sm" }, "Cancelar");
+    const ok = h("button", { type: "button", class: danger ? "btn-danger btn-sm" : "btn-primary btn-sm" }, confirmLabel);
+    const dlg = h("dialog", { class: "facil-confirm", "aria-labelledby": "facil-confirm-title" },
+      h("h2", { id: "facil-confirm-title" }, title),
+      h("p", {}, body),
+      h("div", { class: "facil-confirm-actions" }, cancel, ok));
+    const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    cancel.addEventListener("click", () => done(false));
+    ok.addEventListener("click", () => done(true));
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); done(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+    cancel.focus();
+  });
+}
+
+/** API del bloque con flush previo del autoguardado (ver comentario de sección). */
+async function importApi(method, path, body) {
+  await syncToServer({ createIfMissing: Boolean(state.account?.token || state.config.dev_signup) });
+  return api(method, path, body);
+}
+
+let catalogImportWidget = null; // { siteId, el }: el bloque se crea UNA vez por sitio
+function getCatalogImportWidget() {
+  const siteId = state.siteId;
+  if (!siteId || !state.account?.token) return null;
+  if (catalogImportWidget && catalogImportWidget.siteId !== siteId) catalogImportWidget = null;
+  if (!catalogImportWidget) {
+    catalogImportWidget = {
+      siteId,
+      el: catalogImportBlock({
+        siteId,
+        // Se evalúa en CADA preview/commit: siempre ve el catálogo vigente.
+        existingSkus: () => new Set((state.draft.products || []).map((p) => String(p?.sku ?? "").trim().toUpperCase()).filter(Boolean)),
+        dirtyCount: () => (state.editingProductIdx !== null || state.pendingDeleteIdx !== null ? 1 : 0),
+        reload: async () => {
+          // Tras importar: se trae LO QUE QUEDÓ en el servidor; se descarta
+          // cualquier ficha a medio editar para no revivir datos viejos.
+          state.editingProductIdx = null;
+          state.productDraft = null;
+          state.productError = "";
+          state.pendingDeleteIdx = null;
+          await hydrateExistingSite(state.siteId);
+          renderAll();
+        },
+        api: importApi,
+        h,
+        fill: fillImportEl,
+        icon: () => null, // facil.css no pinta .i-*: el bloque queda limpio sin iconos
+        toast,
+        run: runImportHandler,
+        confirmDialog: importConfirmDialog,
+        fmtMoney: (cents) => formatMxn(cents),
+      }),
+    };
+  }
+  return catalogImportWidget.el;
+}
+
 async function ensureServerAccount() {
   if (state.account?.token && state.account?.providerId) return state.account;
+  // Editar una tienda existente nunca crea cuentas nuevas: si no hay sesión,
+  // se pide abrir la edición desde «Mi negocio» (nadie hereda la tienda de nadie).
+  if (state.editMode) return state.account?.token ? state.account : null;
   if (!state.config.dev_signup) return null;
   const suffix = Math.random().toString(36).slice(2, 7);
+  // Contrato real de /v1/users: handle + display_name (opcional). El campo
+  // «name» nunca existió en el servidor y «name» de la respuesta tampoco:
+  // devolvemos display_name; se conserva la lectura tolerante por si acaso.
   const u = await api("POST", "/v1/users", { handle: `comerciante_${suffix}`, display_name: state.draft.name || "Mi Negocio" }, null);
   const prov = await api("POST", "/v1/providers", { display_name: state.draft.name || "Mi Negocio", kind: "HUMAN", capabilities: ["commerce"] }, u.token);
-  state.account = { handle: u.user.handle, name: u.user.display_name, token: u.token, providerId: prov.id };
+  state.account = { handle: u.user.handle, name: u.user.display_name || u.user.name, token: u.token, providerId: prov.id };
   saveLocalState();
   return state.account;
 }
@@ -302,6 +464,11 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     setSaveStatus("local", "Guardado aquí");
     return null;
   }
+  // Modo edición sin sitio explícito: nunca se inventa una segunda tienda.
+  if (state.editMode && !state.siteId) {
+    setSaveStatus("local", "Guardado aquí");
+    return null;
+  }
 
   setSaveStatus("saving", "Guardando…");
   try {
@@ -320,9 +487,12 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
         accent: state.draft.accent || "#0f766e",
       },
       contact: {
-        whatsapp: cleanWhatsAppDigits(state.draft.contact.whatsapp),
+        whatsapp: whatsappFullNumber(state.draft.contact.whatsapp, state.draft.contact.whatsapp_country) || cleanWhatsAppDigits(state.draft.contact.whatsapp),
         email: state.draft.contact.email.trim(),
-        address: [state.draft.contact.address.trim(), state.draft.contact.hours.trim()].filter(Boolean).join(" · ").slice(0, 180),
+        // Dirección y horario viajan juntos en contact.address; el servidor
+        // exige ≤160: la dirección manda y el horario se recorta por cláusulas
+        // completas (nunca a medias, jamás se pierde la dirección).
+        address: mergeContactAddress(state.draft.contact.address.trim(), state.draft.contact.hours.trim()),
       },
       faq: (state.draft.faq || []).filter((f) => f?.q && f?.a).slice(0, 6),
     };
@@ -348,7 +518,11 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     }
 
     const products = buildServerProductsPayload();
-    if (products.length) {
+    // Guardián del catálogo: los productos (sus fotos y vídeos incluidos) sólo se
+    // reenvían si la persona los TOCÓ en esta sesión. Un cambio solo de Perfil
+    // nunca reescribe ni desactiva fichas editadas en otra pantalla.
+    const fp = productsSyncFingerprint(state.draft.products);
+    if (products.length && fp !== state.productsFingerprint) {
       const saved = await api("POST", `/v1/sites/${state.siteId}/products`, { products });
       // El servidor es la fuente de verdad del inventario (merchant_offers) y de los
       // metadatos existentes: refleja en el borrador lo que quedó guardado, sin
@@ -362,6 +536,9 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
         local.condition = sp.condition === "usado" ? "usado" : "nuevo";
         local.kind = normalizeOfferKind(sp.kind || local.kind);
       }
+      // Lo guardado ya es lo publicado: la huella se actualiza para que el silencio
+      // posterior (p. ej. sólo Perfil) no vuelva a mandar la lista completa.
+      state.productsFingerprint = productsSyncFingerprint(state.draft.products);
     }
 
     // Sync DocumentIR (single source of truth): cover image, button size tokens, promo eyebrow
@@ -398,6 +575,12 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       });
       if (hero && (changed("cover_url") || (docRes.migrated_on_read && visual.cover_url)) && (!visual.cover_url || /^(\/media\/|https:\/\/)/.test(visual.cover_url))) {
         docOps.push({ op: "node.set_asset", node_id: hero.id, url: visual.cover_url, role: "hero", alt: name });
+      }
+      // El logo recortado también vive en el documento: la vitrina /s/ compila el
+      // header desde header_main.props.logo_url (no desde el spec). Sin este op,
+      // el directorio Comprar muestra el recorte pero la vitrina conserva el original.
+      if (state.draft.logo_url && (state.draft.logo_url.startsWith("/media/") || state.draft.logo_url.startsWith("https://"))) {
+        docOps.push({ op: "node.set_asset", node_id: "header_main", url: state.draft.logo_url, role: "logo", alt: name });
       }
       if (hero && state.draft.promoBanner && state.draft.promoBanner.trim()) {
         docOps.push({ op: "node.set_text", node_id: "hero_main", field: "eyebrow", value: state.draft.promoBanner.trim().slice(0, 120) });
@@ -616,7 +799,30 @@ function loadSampleProductsForPreset() {
   toast("Se agregaron 3 productos de ejemplo. Tócalos para cambiarles el precio o nombre.");
 }
 
+// Cuenta ficticia única que la demo estática (GitHub Pages) reconoce como
+// configuración de cobro. Debe coincidir con DEMO_PAYOUT de scripts/pages_demo_shim.js;
+// holder y últimos 4 dígitos derivan de la CLABE sintética de facil_logic (FIXTURE_PAYOUT).
+// La demo nunca pide, envía ni guarda CLABE, titular ni ID bancario del visitante.
+const DEMO_PAYOUT = Object.freeze({
+  holder: FIXTURE_PAYOUT.holder,
+  clabeLast4: FIXTURE_PAYOUT.clabe.slice(-4),
+  peyAccountId: "fxba_demo_prueba_cuenta_01",
+});
+
+function isDemoPayoutSummary(summary) {
+  return Boolean(summary?.configured)
+    && summary.holder_name === DEMO_PAYOUT.holder
+    && summary.clabe_last4 === DEMO_PAYOUT.clabeLast4
+    && summary.pey_bank_account_id === DEMO_PAYOUT.peyAccountId;
+}
+
 async function syncPayoutAccountIfNeeded(acc, { strict = false } = {}) {
+  if (state.config.browser_demo) {
+    // Privacidad de la demo estática: ningún dato bancario del visitante saldrá de
+    // aquí. La cuenta de cobro solo se configura con saveDemoPayoutAccount(), que
+    // envía la cuenta ficticia fija etiquetada; esto no rompe el flujo de publicar.
+    return state.payoutSummary || null;
+  }
   const rawClabe = state.payoutInput?.clabe || "";
   const rawPeyId = (state.payoutInput?.peyAccountId || "").trim();
   if (!rawClabe.trim() && !rawPeyId) return state.payoutSummary;
@@ -638,6 +844,27 @@ async function syncPayoutAccountIfNeeded(acc, { strict = false } = {}) {
   state.payoutInput.peyAccountId = "";
   saveLocalState();
   return res;
+}
+
+async function saveDemoPayoutAccount() {
+  try {
+    const acc = await ensureServerAccount();
+    if (!acc) {
+      toast("Conecta tu cuenta primero para guardar la cuenta de prueba.");
+      return;
+    }
+    // Demo estática (privacidad): no se envía CLABE, titular ni ID bancario del
+    // visitante. El cuerpo solo marca la intención demo; el simulador responde
+    // siempre con la cuenta ficticia fija identificada, manteniendo el flujo.
+    const res = await api("POST", `/v1/providers/${acc.providerId}/payout-account`, { demo_fixture: true });
+    state.payoutSummary = isDemoPayoutSummary(res) ? res : null;
+    state.payoutInput = { clabe: "", peyAccountId: "", holderName: "" };
+    saveLocalState();
+    renderStep();
+    toast("Cuenta de prueba configurada (sin datos bancarios reales).");
+  } catch (err) {
+    toast(err?.message || "No se pudo guardar la cuenta de prueba.");
+  }
 }
 
 async function savePayoutAccountFromStep4() {
@@ -670,7 +897,9 @@ async function refreshPayoutAccountStatus() {
   if (!state.account?.providerId) return;
   try {
     const res = await api("POST", `/v1/providers/${state.account.providerId}/payout-account/refresh`, {});
-    state.payoutSummary = res;
+    // En la demo estática solo se acepta la cuenta ficticia fija; cualquier metadato
+    // previo que el simulador aún arrastrara se descarta y no llega al borrador local.
+    state.payoutSummary = state.config.browser_demo && !isDemoPayoutSummary(res) ? null : res;
     saveLocalState();
     renderStep();
     toast(state.config.payments_mode === "fixture"
@@ -887,221 +1116,1030 @@ function renderStep1() {
   );
 }
 
-function getDraftFrame(role) {
-  return clampPhotoFraming(state.draft.framing?.[role]);
-}
+/* ---------- Perfil: galería y encuadre (recorte real, sin controles técnicos) ----------
+ * Tocar la foto elige una nueva; luego se arrastra con el dedo o el mouse, se
+ * acerca con pellizco, rueda, botones +/− o teclado, y «Guardar recorte» guarda
+ * exactamente lo que se ve en el marco, sin deformar la foto.
+ * ---------------------------------------------------------------------------------- */
 
-function applyFrameToImage(img, role) {
-  if (!img) return;
-  const f = getDraftFrame(role);
-  img.style.objectPosition = `${f.x}% ${f.y}%`;
-  img.style.transform = `scale(${f.zoom})`;
-  img.style.transformOrigin = `${f.x}% ${f.y}%`;
-}
+const PROFILE_PHOTO_META = {
+  logo: {
+    title: "Foto de perfil", help: "Se ve junto al nombre de tu tienda.", uploadRole: "logo", square: true, alt: "Foto de perfil de tu tienda", short: "Perfil",
+    // Recomendaciones ⓘ honestas: el marco del recorte es cuadrado y el editor
+    // guarda hasta 1600 px por lado; en la tienda se muestra como círculo pequeño.
+    info: {
+      shape: "Cuadrada (1:1)",
+      px: "nítida desde 400 × 400 px; ideal 800 × 800 o mayor",
+      tip: "Se ve como círculo junto al nombre de tu tienda: usa tu logo o el rostro del negocio, con luz pareja y fondo limpio.",
+    },
+  },
+  cover: {
+    title: "Foto de portada", help: "Aparece al abrir tu tienda.", uploadRole: "hero", square: false, alt: "Foto de portada de tu tienda", short: "Portada",
+    // El marco del recorte es 16:9 (panorámica) y se guarda hasta 1600 × 900 px.
+    info: {
+      shape: "Horizontal (16:9), panorámica",
+      px: "nítida desde 1280 × 720 px; ideal 1600 × 900 o mayor",
+      tip: "Es lo primero que ven al abrir tu tienda: muestra tu local o tu producto estrella y deja aire alrededor de lo importante.",
+    },
+  },
+};
 
-function setDraftFrame(role, patch, { rerender = false } = {}) {
-  const next = clampPhotoFraming({ ...getDraftFrame(role), ...patch });
-  state.draft.framing = { ...(state.draft.framing || {}), [role]: next };
-  const img = $(`[data-frame-img="${role}"]`);
-  applyFrameToImage(img, role);
-  for (const [axis, value] of [["zoom", next.zoom], ["x", next.x], ["y", next.y]]) {
-    const input = $(`#frame-${axis}-${role}`);
-    if (input) input.value = String(value);
-  }
-  if (rerender) renderStep();
-  else {
-    saveLocalState();
-    schedulePreview();
-  }
-}
+const CROP_PAN_STEP = 12; // px por bloqueo de teclado; con Shift, el triple
+let cropResizeFallbackBound = false; // fallback window-resize para navegadores sin ResizeObserver
 
-function wireFrameDrag(stage, role) {
-  if (!stage) return;
-  let dragging = false;
-  let startX = 0;
-  let startY = 0;
-  let originX = 50;
-  let originY = 50;
-  stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, input, a")) return;
-    dragging = true;
-    stage.setPointerCapture?.(e.pointerId);
-    startX = e.clientX;
-    startY = e.clientY;
-    const f = getDraftFrame(role);
-    originX = f.x;
-    originY = f.y;
-    stage.classList.add("dragging");
+/** Lee un archivo o blob como data: URL. La CSP del sitio es
+ *  img-src 'self' data: https:, así que data: carga y blob: no. */
+function readFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
   });
-  const move = (e) => {
-    if (!dragging) return;
-    const rect = stage.getBoundingClientRect();
-    const dx = ((e.clientX - startX) / Math.max(1, rect.width)) * 100;
-    const dy = ((e.clientY - startY) / Math.max(1, rect.height)) * 100;
-    setDraftFrame(role, { x: originX - dx, y: originY - dy });
-  };
-  stage.addEventListener("pointermove", move);
-  const stop = () => { dragging = false; stage.classList.remove("dragging"); };
-  stage.addEventListener("pointerup", stop);
-  stage.addEventListener("pointercancel", stop);
+}
+
+/** Decodifica una imagen ya en data: URL (misma CSP, lienzo limpio al recortar). */
+function decodeDataUrlForCrop(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ src, w: img.naturalWidth || 0, h: img.naturalHeight || 0 });
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Trae el JPG que el servidor convirtió (HEIC) o la foto ya guardada, lo pasa
+ *  a data: y lo decodifica: el lienzo del recorte nunca queda contaminado. */
+async function decodeUrlForCrop(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) {
+      const dataUrl = await readFileAsDataUrl(await res.blob());
+      if (dataUrl) return decodeDataUrlForCrop(dataUrl);
+    }
+  } catch {}
+  return decodeDataUrlForCrop(url); // último recurso: URL directa ('self' y https: sí cargan)
+}
+
+/**
+ * Prepara la foto elegida para encuadrarla. NUNCA se aplica automáticamente al
+ * fallar: si el navegador no la decodifica (HEIC sin códec), sube el original al
+ * servidor y se encuadra el JPG convertido; si tampoco, se avisa y el borrador
+ * queda intacto.
+ */
+async function preparePhotoForCrop(role, file) {
+  const localData = await readFileAsDataUrl(file);
+  const local = localData ? await decodeDataUrlForCrop(localData) : null;
+  if (local?.w) return local;
+  const converted = await handleImageFile(file, PROFILE_PHOTO_META[role].uploadRole);
+  if (!converted) return null;
+  const remote = await decodeUrlForCrop(converted);
+  return remote?.w ? remote : null;
+}
+
+function openProfileCrop(role, decoded) {
+  state.profileCrop = { role, src: decoded.src, w: decoded.w, h: decoded.h, zoom: 1, tx: 0, ty: 0, saving: false };
+  renderStep();
+  requestAnimationFrame(() => $("#crop-stage")?.focus({ preventScroll: true }));
+}
+
+/** Reencuadra la foto ya guardada, sin volver a elegirla del dispositivo. */
+async function reframeExistingPhoto(role) {
+  if (state.profileCrop) return;
+  const url = role === "logo" ? state.draft.logo_url : state.draft.cover_url;
+  if (!url) return;
+  const decoded = await decodeUrlForCrop(url);
+  if (!decoded?.w) {
+    toast("No pudimos abrir la foto para reencuadrarla.");
+    return;
+  }
+  openProfileCrop(role, decoded);
+}
+
+/** Pinta en pantalla el encuadre actual: lo que se ve es el recorte que se guarda. */
+function applyCropToStage() {
+  const crop = state.profileCrop;
+  const stage = $("#crop-stage");
+  const img = $("#crop-img");
+  if (!crop || !stage || !img) return;
+  const rect = stage.getBoundingClientRect();
+  const m = cropDisplayMetrics({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
+  img.style.width = `${m.dispW}px`;
+  img.style.height = `${m.dispH}px`;
+  img.style.left = `${m.left}px`;
+  img.style.top = `${m.top}px`;
+}
+
+/** Acercar / alejar conservando el punto de la foto que está en el centro del marco. */
+function cropStepZoom(factor) {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  const rect = $("#crop-stage")?.getBoundingClientRect();
+  const next = cropZoomAbout({
+    frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
+    zoom: crop.zoom, tx: crop.tx, ty: crop.ty,
+  }, crop.zoom * factor);
+  Object.assign(crop, next);
+  applyCropToStage();
+}
+
+/** Arrastre con dedo, mouse o flechas; nunca se desnuda el marco. */
+function cropPanBy(dx, dy) {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  const rect = $("#crop-stage")?.getBoundingClientRect();
+  const p = clampCropPan({
+    frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
+    zoom: crop.zoom, tx: crop.tx + dx, ty: crop.ty + dy,
+  });
+  crop.tx = p.tx;
+  crop.ty = p.ty;
+  applyCropToStage();
+}
+
+function resetProfileCrop() {
+  const crop = state.profileCrop;
+  if (!crop) return;
+  crop.zoom = 1;
+  crop.tx = 0;
+  crop.ty = 0;
+  applyCropToStage();
+}
+
+function cancelProfileCrop() {
+  const crop = state.profileCrop;
+  if (typeof crop?.src === "string" && crop.src.startsWith("blob:")) URL.revokeObjectURL(crop.src);
+  state.profileCrop = null;
+  renderStep();
+}
+
+/** Guarda el recorte visible: recorta los píxeles reales y lo sube como foto final. */
+async function saveProfileCrop() {
+  const crop = state.profileCrop;
+  if (!crop || crop.saving) return;
+  const stage = $("#crop-stage");
+  const img = $("#crop-img");
+  const rect = stage?.getBoundingClientRect();
+  if (!stage || !img || !rect?.width) { cancelProfileCrop(); return; }
+  const src = cropSourceRect({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
+  const outW = Math.max(1, Math.min(1600, Math.round(src.w)));
+  const outH = Math.max(1, Math.round(outW * (rect.height / rect.width)));
+  crop.saving = true;
+  const saveBtn = $("#crop-save-btn");
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Guardando recorte…"; }
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    canvas.getContext("2d")?.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, outW, outH);
+    // «Quitar fondo» deja transparencia: se guarda PNG; el resto, JPG ligero.
+    const asPng = !!crop.hasAlpha;
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, asPng ? "image/png" : "image/jpeg", asPng ? undefined : 0.88));
+    if (!blob) throw new Error("recorte vacío");
+    const file = new File([blob], asPng ? "recorte.png" : "recorte.jpg", { type: asPng ? "image/png" : "image/jpeg" });
+    const uploaded = await handleImageFile(file, PROFILE_PHOTO_META[crop.role].uploadRole);
+    if (!uploaded) throw new Error("no se pudo subir el recorte");
+    pushUndoSnapshot();
+    if (crop.role === "logo") state.draft.logo_url = uploaded;
+    else state.draft.cover_url = uploaded;
+    state.draft.framing = { ...(state.draft.framing || {}), [crop.role]: defaultPhotoFraming() };
+    if (typeof crop.src === "string" && crop.src.startsWith("blob:")) URL.revokeObjectURL(crop.src);
+    state.profileCrop = null;
+    scheduleServerSync();
+    renderStep();
+    toast(crop.role === "logo" ? "Foto de perfil actualizada" : "Foto de portada actualizada");
+  } catch {
+    crop.saving = false;
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Guardar recorte"; }
+    toast("No se pudo guardar el recorte. Inténtalo de nuevo.");
+  }
+}
+
+/* ---------- CoDIA en las fotos del perfil: las mismas utilidades de la ficha ----------
+ * «Mejorar foto» es local y determinista (luces y nitidez de lo que ya existe);
+ * «Encuadre de CoDIA» y «Quitar fondo» usan la IA del servidor con el clic del
+ * comerciante, igual que en la ficha de producto. Ninguna se aplica a ciegas:
+ * el comerciante ve el resultado en el marco y decide si guarda el recorte.
+ * -------------------------------------------------------------------------------------- */
+
+/** adopta un canvas mejorado/mascarado: actualiza medidas y repinta el encuadre. */
+async function adoptCropCanvas(canvas, { png = false } = {}) {
+  const crop = state.profileCrop;
+  const img = $("#crop-img");
+  if (!crop || !img) return;
+  const asPng = png || !!crop.hasAlpha;
+  const dataUrl = previewDataUrl(canvas, { max: 1600, type: asPng ? "image/png" : "image/jpeg" });
+  if (!dataUrl) throw new Error("No pudimos preparar la foto.");
+  await new Promise((resolve) => {
+    img.onload = () => resolve(null);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+  crop.src = dataUrl;
+  crop.w = img.naturalWidth || canvas.width;
+  crop.h = img.naturalHeight || canvas.height;
+  // El aspecto no cambia: el encuadre en pantalla sigue describiendo el mismo recorte.
+  applyCropToStage();
+}
+
+/** fetch con el Bearer de la sesión (igual que api()): CoDIA lo usa para /media/assist. */
+async function assistFetch(path, options) {
+  const tok = state.account?.token;
+  if (!tok) throw new Error("Entra a tu cuenta para usar la IA de fotos.");
+  return fetch(path, { ...options, headers: { ...(options?.headers || {}), authorization: `Bearer ${tok}` } });
+}
+
+/** Pide el análisis de CoDIA de la foto en pantalla (con caché por foto abierta). */
+async function codiaAnalyzeCrop() {
+  const crop = state.profileCrop;
+  if (!crop) throw new Error("Abre una foto para que CoDIA pueda analizarla.");
+  if (crop.assist) return crop.assist;
+  if (crop.assistBusy) throw new Error("Ya estamos analizando esta foto: espera un momento.");
+  crop.assistBusy = true;
+  try {
+    // Igual que al subir una foto: si aún no hay sitio, se crea el borrador primero.
+    let siteId = state.siteId;
+    if (!siteId && !state.editMode) siteId = await syncToServer({ createIfMissing: true });
+    if (!siteId) throw new Error("Guarda tu tienda primero para que CoDIA pueda analizar tus fotos.");
+    const img = $("#crop-img");
+    if (!img) throw new Error("Abre la foto para que CoDIA pueda analizarla.");
+    const res = await assistProductPhoto(img, { siteId, authFetch: assistFetch });
+    if (state.profileCrop === crop) crop.assist = res; // se guarda sólo si sigue abierta
+    return res;
+  } finally {
+    crop.assistBusy = false;
+  }
+}
+
+/** «Mejorar foto»: luz y nitidez conservadoras, local, sin red y sin inventar nada. */
+async function codiaEnhanceCrop() {
+  const crop = state.profileCrop;
+  const img = $("#crop-img");
+  const btn = $("#crop-enhance-btn");
+  if (!crop || !img || crop.enhanceBusy) return;
+  if (crop.enhanced) { toast("Esta foto ya está mejorada."); return; }
+  crop.enhanceBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = "Mejorando…"; }
+  try {
+    const { canvas } = enhanceProductPhotoCanvas(img);
+    await adoptCropCanvas(canvas);
+    crop.enhanced = true;
+    if (btn) btn.textContent = "Foto mejorada";
+    toast("Foto mejorada: ajusta el encuadre y guarda el recorte.");
+  } catch {
+    toast("No pudimos mejorar esta foto. Queda como está.");
+    if (btn) { btn.disabled = false; btn.textContent = "Mejorar foto"; }
+  } finally {
+    crop.enhanceBusy = false;
+  }
+}
+
+/** «Encuadre de CoDIA»: centra el marco en el sujeto detectado; el ajuste sigue a mano. */
+async function codiaSuggestCrop() {
+  const crop = state.profileCrop;
+  const btn = $("#crop-frame-btn");
+  if (!crop) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Analizando…"; }
+  try {
+    const res = await codiaAnalyzeCrop();
+    if (state.profileCrop !== crop) return; // se cerró o cambió la foto: no se toca nada
+    if (!res.detected) {
+      resetProfileCrop();
+      toast(res.note || "No detectamos un sujeto claro: te sugerimos el encuadre centrado.");
+      return;
+    }
+    const rect = $("#crop-stage")?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const s = suggestProfileCrop({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, bounds: res.boundsSource });
+    crop.zoom = s.zoom;
+    crop.tx = s.tx;
+    crop.ty = s.ty;
+    applyCropToStage();
+    toast(res.note || "Encuadre de CoDIA aplicado: ajústalo a tu gusto antes de guardar.");
+  } catch (e) {
+    toast(e?.message || "No pudimos pedir el encuadre a CoDIA. Inténtalo de nuevo.");
+  } finally {
+    if (btn && state.profileCrop === crop) { btn.disabled = false; btn.textContent = "Encuadre de CoDIA"; }
+  }
+}
+
+/** «Quitar fondo» (solo foto de perfil): recorta el sujeto con la máscara de CoDIA
+ *  y se guarda con transparencia (PNG). La foto original jamás se toca. */
+async function codiaRemoveBg() {
+  const crop = state.profileCrop;
+  const btn = $("#crop-bg-btn");
+  if (!crop || crop.role !== "logo") return;
+  if (crop.hasAlpha) { toast("El fondo ya está quitado en esta foto."); return; }
+  if (btn) { btn.disabled = true; btn.textContent = "Analizando…"; }
+  try {
+    const res = await codiaAnalyzeCrop();
+    if (state.profileCrop !== crop) return;
+    if (!res.mask) {
+      toast(res.detected
+        ? "Esta foto no trajo una máscara válida para quitar el fondo; queda como está."
+        : "No detectamos un sujeto claro en la foto: no podemos quitar el fondo.");
+      return;
+    }
+    const img = $("#crop-img");
+    if (!img) return;
+    await adoptCropCanvas(applyAssistMaskToCanvas(img, res.mask), { png: true });
+    crop.hasAlpha = true;
+    toast("Fondo quitado: guarda el recorte y tu perfil se verá limpio.");
+  } catch (e) {
+    toast(e?.message || "No pudimos quitar el fondo. Inténtalo de nuevo.");
+    if (btn) { btn.disabled = false; btn.textContent = "Quitar fondo"; }
+  } finally {
+    if (btn && state.profileCrop === crop && !crop.hasAlpha) { btn.disabled = false; btn.textContent = "Quitar fondo"; }
+  }
 }
 
 function renderPhotoGuideCard() {
   if (!state.photoGuideOpen) return null;
-  return h("section", { class: "photo-guide", role: "dialog", "aria-modal": "true", "aria-labelledby": "photo-guide-title" },
+  return h("section", { class: "photo-guide", role: "dialog", "aria-labelledby": "photo-guide-title" },
     h("div", { class: "photo-guide-head" },
-      h("h2", { id: "photo-guide-title" }, "Guía para fotos"),
+      h("h2", { id: "photo-guide-title" }, "Guía para tus fotos"),
       h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.photoGuideOpen = false; renderStep(); } }, "Cerrar"),
     ),
-    h("p", {}, "Formatos: JPG, PNG, WebP y HEIC/HEIF (se convierten a un formato web). Límite: 5 MB por foto."),
+    h("p", {}, "Formatos: JPG, PNG, WebP y HEIC (se convierte automáticamente). Máximo 5 MB por foto."),
     h("ul", {},
-      h("li", {}, "Portada: 1600 × 900 (horizontal). Perfil: 512 × 512 (cuadrada). Producto: 1200 × 1200."),
-      h("li", {}, "Usa luz natural, fondo limpio y enfoca el centro de la imagen."),
-      h("li", {}, "Deja margen alrededor de lo importante: así el encuadre y el zoom quedan bien en celular y computadora."),
-      h("li", {}, "La foto de perfil es el logo o retrato del negocio. La portada es tu local o el producto estrella."),
+      h("li", {}, "Foto de perfil: tu logo o el rostro del negocio; se ve junto al nombre. Cuadrada (1:1), ideal 800 × 800 px o mayor."),
+      h("li", {}, "Portada: tu local o tu producto estrella; es lo primero que ven al abrir tu tienda. Panorámica (16:9), ideal 1600 × 900 px o mayor."),
+      h("li", {}, "Usa luz natural y un fondo limpio; deja aire alrededor de lo importante."),
+      h("li", {}, "El encuadre lo ajustas tú: arrastra la foto hasta que se vea como quieras y guarda el recorte."),
     ),
   );
 }
 
-function renderPhotoFrameCard({ role, title, help, url, roleForUpload, square }) {
-  const frame = getDraftFrame(role);
+/** Tarjeta de la galería: tocar la foto (o el botón) elige una nueva y abre el encuadre. */
+/** Botón-foto compacto con acción de cámara: tocar elige archivo y abre el encuadre. */
+function profilePhotoPickControl(role) {
+  const meta = PROFILE_PHOTO_META[role];
+  const url = role === "logo" ? state.draft.logo_url : state.draft.cover_url;
   const input = h("input", {
     type: "file",
     accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
     hidden: true,
     onchange: async (e) => {
       const f = e.target.files?.[0];
+      e.target.value = "";
       if (!f) return;
-      pushUndoSnapshot();
-      const uploaded = await handleImageFile(f, roleForUpload);
-      if (uploaded) {
-        if (role === "logo") state.draft.logo_url = uploaded;
-        else state.draft.cover_url = uploaded;
-        state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
-        scheduleServerSync();
-        renderStep();
-        toast(role === "logo" ? "Foto de perfil guardada" : "Foto de portada guardada");
+      if (f.size > 5 * 1024 * 1024) { toast("La foto es muy pesada (máximo 5 MB)."); return; }
+      const decoded = await preparePhotoForCrop(role, f);
+      if (!decoded?.w) {
+        // Nunca se aplica la foto completa a ciegas: sin encuadre no hay cambio.
+        toast("No pudimos abrir esa foto para encuadrarla. Prueba con un JPG o PNG.");
+        return;
       }
+      openProfileCrop(role, decoded);
     },
   });
-  const img = url
-    ? h("img", { src: url, alt: `${title} de tu tienda`, "data-frame-img": role, draggable: "false" })
-    : null;
-  if (img) applyFrameToImage(img, role);
-  const stage = h("div", {
-    class: `photo-frame ${role}${url ? " has-image" : ""}${square ? " square" : ""}`,
-    "data-frame-stage": role,
-  }, img || h("span", { class: "photo-empty" }, square ? "Aún no hay foto de perfil" : "Aún no hay foto de portada"));
-  wireFrameDrag(stage, role);
+  const btn = h("button", {
+    type: "button",
+    class: `profile-photo ${role}${url ? " has-image" : ""}`,
+    "aria-label": `${meta.title}: ${url ? "tocar para cambiarla y encuadrarla" : "tocar para elegir una foto"}`,
+    onclick: () => input.click(),
+  },
+    url
+      ? h("img", { src: url, alt: meta.alt, draggable: "false" })
+      : h("span", { class: "profile-photo-empty" }, meta.short),
+    h("span", { class: "camera-chip", "aria-hidden": "true" }, "＋"),
+  );
+  return { btn, input };
+}
 
-  return h("div", { class: "upload-card photo-card" },
-    h("div", { class: "photo-card-head" },
-      h("strong", {}, title),
-      h("span", { class: "field-help" }, help),
-    ),
-    stage,
-    input,
-    h("div", { class: "upload-actions" },
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => input.click() }, url ? "Cambiar foto" : "Subir foto"),
-      url ? h("button", {
-        type: "button",
-        class: "btn-danger btn-sm",
-        onclick: () => {
-          pushUndoSnapshot();
-          if (role === "logo") state.draft.logo_url = "";
-          else state.draft.cover_url = "";
-          state.draft.framing = { ...(state.draft.framing || {}), [role]: defaultPhotoFraming() };
-          scheduleServerSync();
-          renderStep();
-        },
-      }, "Quitar") : null,
-    ),
-    url ? h("div", { class: "frame-controls" },
-      h("label", { for: `frame-zoom-${role}` }, "Zoom"),
-      h("input", { id: `frame-zoom-${role}`, type: "range", min: "1", max: "2.5", step: "0.05", value: String(frame.zoom), oninput: (e) => setDraftFrame(role, { zoom: e.target.value }) }),
-      h("label", { for: `frame-x-${role}` }, "Mover a los lados"),
-      h("input", { id: `frame-x-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.x), oninput: (e) => setDraftFrame(role, { x: e.target.value }) }),
-      h("label", { for: `frame-y-${role}` }, "Mover arriba / abajo"),
-      h("input", { id: `frame-y-${role}`, type: "range", min: "0", max: "100", step: "1", value: String(frame.y), oninput: (e) => setDraftFrame(role, { y: e.target.value }) }),
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => setDraftFrame(role, defaultPhotoFraming(), { rerender: true }) }, "Restablecer encuadre"),
-    ) : null,
+/** Portada horizontal y foto de perfil en una sola composición compacta. */
+function renderProfileHeroComposition() {
+  const cover = profilePhotoPickControl("cover");
+  const logo = profilePhotoPickControl("logo");
+  // ⓘ por foto: hermano del control (un botón no puede vivir dentro de otro botón),
+  // flotando sobre la foto; abre los consejos de esa foto.
+  const infoChip = (role) => h("button", {
+    type: "button",
+    class: `photo-info-chip ${role}`,
+    "aria-label": `Consejos para la ${PROFILE_PHOTO_META[role].title.toLowerCase()}`,
+    "aria-expanded": state.photoInfoRole === role ? "true" : "false",
+    onclick: (e) => {
+      e.stopPropagation();
+      state.photoInfoRole = state.photoInfoRole === role ? null : role;
+      renderStep();
+    },
+  }, "ⓘ");
+  return h("div", { class: "profile-hero" },
+    cover.btn, cover.input,
+    logo.btn, logo.input,
+    infoChip("cover"), infoChip("logo"),
   );
 }
 
-function renderEditPhotos() {
-  return h("div", { class: "step-container edit-panel" },
-    h("div", { class: "step-head" },
-      h("h1", { tabindex: "-1" }, "Fotos de tu tienda"),
-      h("p", {}, "Perfil y portada son independientes. Sube una foto y ajusta el encuadre: acerca, aleja y mueve la imagen hasta que se vea bien en celular."),
+/** Tarjeta ⓘ de una foto (rol): forma, píxeles recomendados, formatos y encuadre. */
+function renderPhotoInfoCard() {
+  const role = state.photoInfoRole;
+  if (!role) return null;
+  const meta = PROFILE_PHOTO_META[role];
+  return h("section", { class: "photo-info-card", role: "region", "aria-labelledby": "photo-info-title" },
+    h("div", { class: "photo-guide-head" },
+      h("h2", { id: "photo-info-title" }, `${meta.title}: consejos`),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.photoInfoRole = null; renderStep(); } }, "Cerrar"),
     ),
-    h("div", { class: "edit-toolbar" },
+    h("ul", {},
+      h("li", {}, h("b", {}, meta.info.shape), ` · ${meta.info.px}.`),
+      h("li", {}, "Formatos: JPG, PNG, WebP o HEIC (se convierte automáticamente). Máximo 5 MB por foto."),
+      h("li", {}, meta.info.tip),
+      h("li", {}, "Si sale chica o borrosa, encuádrala de nuevo: «Mejorar foto» arregla luz y nitidez antes de guardar el recorte."),
+    ),
+  );
+}
+
+/** Encuadre en pantalla: dedo/mouse, pellizco, rueda, +/− y teclado, todo accesible. */
+function renderCropEditor() {
+  const crop = state.profileCrop;
+  const meta = PROFILE_PHOTO_META[crop.role];
+  const stage = h("div", {
+    id: "crop-stage",
+    class: `crop-stage${meta.square ? " square" : ""}`,
+    role: "application",
+    tabindex: "0",
+    "aria-label": `Encuadre de tu ${meta.title.toLowerCase()}: arrastra con el dedo o el mouse; acerca con dos dedos, la rueda o los botones más y menos.`,
+  },
+    h("img", { id: "crop-img", src: crop.src, alt: meta.alt, draggable: "false" }),
+  );
+
+  // Arrastre con un dedo / mouse y pellizco con dos (Pointer Events cubre ambos).
+  const pointers = new Map();
+  let pinchDist = 0;
+  stage.addEventListener("pointerdown", (e) => {
+    stage.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    }
+    e.preventDefault();
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      cropPanBy(e.clientX - prev.x, e.clientY - prev.y);
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || pinchDist || 1;
+      if (pinchDist > 0) cropStepZoom(dist / pinchDist);
+      pinchDist = dist;
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
+  };
+  stage.addEventListener("pointerup", endPointer);
+  stage.addEventListener("pointercancel", endPointer);
+
+  // Rueda del mouse o trackpad: acercar y alejar.
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    cropStepZoom(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+  }, { passive: false });
+
+  // Teclado: flechas mueven, +/− acercan, 0 restablece, Esc cancela.
+  stage.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? CROP_PAN_STEP * 3 : CROP_PAN_STEP;
+    if (e.key === "ArrowLeft") { cropPanBy(step, 0); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { cropPanBy(-step, 0); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { cropPanBy(0, step); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { cropPanBy(0, -step); e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") { cropStepZoom(1.2); e.preventDefault(); }
+    else if (e.key === "-" || e.key === "_") { cropStepZoom(1 / 1.2); e.preventDefault(); }
+    else if (e.key === "0") { resetProfileCrop(); e.preventDefault(); }
+    else if (e.key === "Escape") { cancelProfileCrop(); e.preventDefault(); }
+  });
+
+  // Al girar el móvil o redimensionar la ventana el marco se recalcula solo:
+  // el encuadre visible vuelve a corresponderse con el recorte que se guardará.
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => requestAnimationFrame(applyCropToStage)).observe(stage);
+  } else if (!cropResizeFallbackBound) {
+    cropResizeFallbackBound = true;
+    window.addEventListener("resize", () => { if (state.profileCrop) requestAnimationFrame(applyCropToStage); });
+  }
+
+  requestAnimationFrame(applyCropToStage);
+
+  return h("div", { class: "upload-card photo-card crop-card" },
+    // Solo el título se ve. El «cómo» (arrastra, pellizca, rueda, flechas) vive
+    // en el aria-label del marco y en este párrafo sr-only: cero texto visual.
+    h("strong", { class: "crop-title" }, `Encuadra tu ${meta.title.toLowerCase()}`),
+    h("p", { class: "sr-only" }, "Arrastra la foto para moverla; pellizca con dos dedos o usa la rueda para acercar. Con teclado: flechas mueven, + y − acercan, 0 restablece, Esc cancela. También puedes pedir a CoDIA el encuadre, mejorar la foto o quitar el fondo."),
+    stage,
+    h("div", { class: "crop-tools", role: "group", "aria-label": "Utilidades de CoDIA para esta foto" },
+      h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-enhance-btn", onclick: () => { codiaEnhanceCrop(); } }, "Mejorar foto"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-frame-btn", onclick: () => { codiaSuggestCrop(); } }, "Encuadre de CoDIA"),
+      crop.role === "logo"
+        ? h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-bg-btn", onclick: () => { codiaRemoveBg(); } }, "Quitar fondo")
+        : null,
+    ),
+    h("div", { class: "crop-controls" },
+      h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Alejar la foto", onclick: () => cropStepZoom(1 / 1.25) }, "−"),
+      h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Acercar la foto", onclick: () => cropStepZoom(1.25) }, "+"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: resetProfileCrop }, "Restablecer"),
+    ),
+    h("div", { class: "upload-actions crop-actions" },
+      h("button", { type: "button", class: "btn-secondary", onclick: cancelProfileCrop }, "Cancelar"),
+      h("button", { type: "button", class: "btn-primary", id: "crop-save-btn", onclick: saveProfileCrop }, "Guardar recorte"),
+    ),
+  );
+}
+
+function profileField(label, id, value, { oninput, placeholder = "", maxlength, inputmode, textarea = false } = {}) {
+  if (textarea) {
+    return h("div", { class: "field" },
+      h("label", { for: id }, label),
+      h("textarea", { id, class: "textarea", maxlength, placeholder, oninput }, value || ""),
+    );
+  }
+  return h("div", { class: "field" },
+    h("label", { for: id }, label),
+    h("input", { id, class: "input", maxlength, inputmode, placeholder, value: value || "", oninput }),
+  );
+}
+
+const HOURS_STATUS_OPTIONS = [
+  { id: "hours", label: "Abierto" },
+  { id: "closed", label: "Cerrado" },
+  { id: "24h", label: "24 horas" },
+];
+
+/** Editor de horario tipo Google My Business: estado por día (abierto,
+ *  cerrado, 24 horas), uno o dos tramos, copiar un día a toda la semana y
+ *  fechas especiales. Todo se serializa al texto canónico que ya publica la
+ *  tienda; el texto heredado que no sigue esa gramática se muestra tal cual
+ *  (legado), sin perder nada. */
+function hoursEditor(contact, { inputId, onChange }) {
+  const legacyText = String(contact.hours || "");
+  const parsed = parseBusinessHours(legacyText);
+  const plan = parsed ?? emptyBusinessHours();
+  const commit = () => {
+    contact.hours = formatBusinessHours(plan);
+    onChange?.();
+  };
+  // Transitorios: día origen de «Aplicar a todos» y la forma de fecha especial.
+  let copyFrom = 0;
+  let spOpen = false;
+  let spDraft = { day: "", month: "", status: "closed", open: "", close: "" };
+  let spError = "";
+  const spReset = () => {
+    spOpen = false;
+    spDraft = { day: "", month: "", status: "closed", open: "", close: "" };
+    spError = "";
+  };
+
+  if (legacyText && !parsed) {
+    // Legado: texto libre que no supimos traducir a días. Se conserva igual.
+    return h("div", { class: "field" },
+      h("label", { for: inputId }, "Horario (opcional)"),
+      h("input", {
+        id: inputId,
+        class: "input",
+        maxlength: 140,
+        placeholder: "Ej. Lun a Sáb, 9:00 a 19:00",
+        value: legacyText,
+        oninput: (e) => { contact.hours = e.target.value; onChange?.(); },
+      }),
+      h("p", { class: "field-hint" }, "Este horario está escrito a mano: lo dejamos igual para no cambiar tu texto."),
+    );
+  }
+
+  const dayStatus = (d) => (d?.status === "24h" ? "24h" : d?.status === "hours" ? "hours" : "closed");
+
+  const dayTimes = (i) => {
+    const d = plan.days[i];
+    const t = (slot, label) => h("input", {
+      class: "input hours-time",
+      type: "time",
+      value: d[slot] || "",
+      "aria-label": `${label} ${WEEKDAY_LABELS[i]}`,
+      onchange: (e) => { d[slot] = e.target.value || ""; commit(); },
+    });
+    const secondTramo = d.open2 || d.close2
+      ? [
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "y"),
+          t("open2", "Segunda apertura"),
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+          t("close2", "Segundo cierre"),
+          h("button", {
+            type: "button",
+            class: "hours-tramo-toggle",
+            "aria-label": `Quitar el segundo tramo del ${WEEKDAY_LABELS[i]}`,
+            onclick: () => { d.open2 = ""; d.close2 = ""; commit(); paint(); },
+          }, "–"),
+        ]
+      : h("button", {
+          type: "button",
+          class: "hours-tramo-toggle",
+          "aria-label": `Agregar un segundo tramo al ${WEEKDAY_LABELS[i]}`,
+          title: "Ej. cierras al mediodía y vuelves a abrir por la tarde",
+          onclick: () => { d.open2 = "16:00"; d.close2 = "20:00"; commit(); paint(); },
+        }, "+");
+    return h("div", { class: "hours-times", hidden: dayStatus(d) !== "hours" },
+      t("open", "Apertura"),
+      h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+      t("close", "Cierre"),
+      secondTramo,
+    );
+  };
+
+  const dayRow = (i) => {
+    const d = plan.days[i];
+    const status = dayStatus(d);
+    return h("div", { class: "hours-day" },
+      h("span", { class: "hours-day-name" }, WEEKDAY_LABELS[i]),
+      h("select", {
+        class: "input select hours-day-status",
+        "aria-label": `Horario del ${WEEKDAY_LABELS[i]}`,
+        onchange: (e) => {
+          const next = e.target.value;
+          if (next === "hours") {
+            d.status = "hours";
+            if (!d.open) d.open = "09:00";
+            if (!d.close) d.close = "19:00";
+          } else {
+            d.status = next;
+            d.open = ""; d.close = ""; d.open2 = ""; d.close2 = "";
+          }
+          commit();
+          paint();
+        },
+      },
+        HOURS_STATUS_OPTIONS.map((o) => h("option", { value: o.id, selected: o.id === status }, o.label)),
+      ),
+      dayTimes(i),
+    );
+  };
+
+  const copyRow = () => h("div", { class: "hours-copy" },
+    h("select", {
+      class: "input select hours-copy-day",
+      "aria-label": "Día cuyo horario se copiará",
+      onchange: (e) => { copyFrom = parseInt(e.target.value, 10) || 0; },
+    },
+      WEEKDAY_LABELS.map((label, i) => h("option", { value: String(i), selected: i === copyFrom }, label)),
+    ),
+    h("button", {
+      type: "button",
+      class: "btn-secondary hours-copy-btn",
+      onclick: () => {
+        const src = plan.days[copyFrom] || plan.days[0];
+        plan.days = plan.days.map(() => ({ ...src }));
+        commit();
+        paint();
+      },
+    }, "Aplicar a todos los días"),
+  );
+
+  const specialLabel = (sp) =>
+    sp.status === "closed" ? "Cerrado" : sp.status === "24h" ? "24 horas" : `${sp.open} a ${sp.close}`;
+
+  const specialItem = (sp, idx) => h("div", { class: "hours-special-item" },
+    h("span", {}, `${sp.day} ${MONTHS_SHORT[sp.month - 1]} · ${specialLabel(sp)}`),
+    h("button", {
+      type: "button",
+      class: "hours-special-remove",
+      "aria-label": `Quitar la fecha especial del ${sp.day} de ${MONTHS_SHORT[sp.month - 1]}`,
+      onclick: () => { plan.special.splice(idx, 1); commit(); paint(); },
+    }, "Quitar"),
+  );
+
+  const saveSpecial = () => {
+    const day = parseInt(spDraft.day, 10);
+    const month = parseInt(spDraft.month, 10);
+    spError = "";
+    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= daysInMonth(month))) {
+      spError = "Elige un día y un mes válidos.";
+      paint();
+      return;
+    }
+    const entry = { month, day, status: spDraft.status === "24h" ? "24h" : spDraft.status === "hours" ? "hours" : "closed" };
+    if (entry.status === "hours") {
+      if (!spDraft.open || !spDraft.close || (spDraft.open >= spDraft.close && spDraft.close !== "24:00")) {
+        spError = "Escribe la apertura y el cierre de ese día.";
+        paint();
+        return;
+      }
+      entry.open = spDraft.open;
+      entry.close = spDraft.close;
+    }
+    const at = plan.special.findIndex((x) => x.month === month && x.day === day);
+    if (at >= 0) plan.special.splice(at, 1);
+    plan.special.push(entry);
+    plan.special.sort((a, b) => a.month - b.month || a.day - b.day);
+    spReset();
+    commit();
+    paint();
+  };
+
+  const spTime = (slot, label) => h("input", {
+    class: "input hours-time",
+    type: "time",
+    value: spDraft[slot] || "",
+    "aria-label": label,
+    onchange: (e) => { spDraft[slot] = e.target.value || ""; },
+  });
+
+  const specialForm = () => spOpen
+    ? h("div", { class: "hours-special-form" },
+        h("input", {
+          class: "input hours-sp-day",
+          type: "number",
+          min: "1",
+          max: "31",
+          inputmode: "numeric",
+          placeholder: "Día",
+          value: spDraft.day,
+          "aria-label": "Día de la fecha especial",
+          oninput: (e) => { spDraft.day = e.target.value; },
+        }),
+        h("select", {
+          class: "input select hours-sp-month",
+          "aria-label": "Mes de la fecha especial",
+          onchange: (e) => { spDraft.month = e.target.value; },
+        },
+          MONTHS_SHORT.map((m, i) => h("option", { value: String(i + 1), selected: spDraft.month === String(i + 1) }, m)),
+        ),
+        h("select", {
+          class: "input select hours-sp-status",
+          "aria-label": "Cómo atiendes ese día",
+          onchange: (e) => { spDraft.status = e.target.value; spError = ""; paint(); },
+        },
+          [
+            { id: "closed", label: "Cerrado" },
+            { id: "hours", label: "Horario especial" },
+            { id: "24h", label: "24 horas" },
+          ].map((o) => h("option", { value: o.id, selected: spDraft.status === o.id }, o.label)),
+        ),
+        spDraft.status === "hours" ? [
+          spTime("open", "Apertura de la fecha especial"),
+          h("span", { class: "hours-sep", "aria-hidden": "true" }, "a"),
+          spTime("close", "Cierre de la fecha especial"),
+        ] : null,
+        h("button", { type: "button", class: "btn-secondary", onclick: saveSpecial }, "Guardar fecha"),
+        h("button", { type: "button", class: "text-action", onclick: () => { spReset(); paint(); } }, "Cancelar"),
+        spError ? h("p", { class: "input-error", role: "alert" }, spError) : null,
+      )
+    : h("button", {
+        type: "button",
+        class: "text-action hours-special-add",
+        onclick: () => { spOpen = true; paint(); },
+      }, "+ Agregar fecha especial (día festivo o cierre)");
+
+  const wrap = h("div", { class: "field hours-field", id: `${inputId}-field` });
+  const paint = () => {
+    wrap.replaceChildren(
+      h("span", { class: "hours-legend", id: `${inputId}-label` }, "Horario (opcional)"),
+      h("div", { class: "hours-days", role: "group", "aria-labelledby": `${inputId}-label` },
+        plan.days.map((_, i) => dayRow(i)),
+      ),
+      copyRow(),
+      h("div", { class: "hours-special" },
+        h("p", { class: "hours-special-title" }, "Fechas especiales (opcional)"),
+        h("div", { class: "hours-special-list" },
+          plan.special.length
+            ? plan.special.map((sp, idx) => specialItem(sp, idx))
+            : h("p", { class: "field-hint" }, "¿Cierras o cambias el horario un día festivo? Añádelo para que tus clientes lo sepan."),
+        ),
+        specialForm(),
+      ),
+      h("p", { class: "field-hint" }, "Un día a la vez, como en Google: se publica exactamente lo que ves aquí."),
+    );
+  };
+  paint();
+  return wrap;
+}
+
+/** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
+
+/** Versión para mostrar en confirmaciones: completa con lada («+52 55 …») o tal cual. */
+function whatsappDisplay(contact) {
+  const wa = whatsappFullNumber(contact?.whatsapp, contact?.whatsapp_country);
+  return wa ? "+" + wa : (cleanWhatsAppDigits(contact?.whatsapp || "") || "No indicado");
+}
+
+/* ---------- Alerta de festivos fijos (plus de Diego) --------------------
+ * Una semana antes de cada festivo fijo del calendario mexicano, el negocio
+ * ve una alerta en el editor (Perfil y paso 4 del asistente) que pregunta si
+ * atenderá servicio normal, horario especial o cerrado. Un día antes se lo
+ * recuerda si no registró cambios. «Servicio normal» solo silencia (vive en
+ * localStorage); «Cerrado»/«Horario especial» escriben una fecha especial
+ * real en el horario, que se publica igual que siempre.
+ * El parámetro «hol-hoy» en la URL finge la fecha de hoy: es la palanca de
+ * prueba para verificar la ventana en la demo sin esperar al festivo.
+ * ---------------------------------------------------------------------- */
+let holidayToday = null;
+
+function holidayAnswersStore() {
+  try {
+    return JSON.parse(localStorage.getItem(HOLIDAY_ALERTS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function readHolidayAnswers() {
+  const store = holidayAnswersStore();
+  // En modo edición se suman las respuestas dadas como borrador (antes de
+  // publicar); si no, las del borrador actual.
+  const keys = state.siteId ? [state.siteId, "borrador"] : ["borrador"];
+  const normal = new Set();
+  const reminder = new Set();
+  for (const k of keys) {
+    for (const x of store[k]?.normal || []) normal.add(String(x));
+    for (const x of store[k]?.reminder || []) reminder.add(String(x));
+  }
+  return { normal: [...normal], reminder: [...reminder] };
+}
+
+function markHolidayAnswer(kind /* "normal" | "reminder" */, iso) {
+  try {
+    const store = holidayAnswersStore();
+    const key = state.siteId || "borrador";
+    const bucket = (store[key] = store[key] || { normal: [], reminder: [] });
+    const slot = kind === "reminder" ? "reminder" : "normal";
+    if (!bucket[slot].includes(iso)) bucket[slot].push(iso);
+    localStorage.setItem(HOLIDAY_ALERTS_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+function holidayAlertCard(contact, { onChange } = {}) {
+  const legacyText = String(contact.hours || "");
+  const plan = parseBusinessHours(legacyText);
+  const answers = readHolidayAnswers();
+  const alert = pickHolidayAlert({
+    special: plan?.special || [],
+    answeredNormal: answers.normal,
+    reminderDone: answers.reminder,
+    today: holidayToday || new Date(),
+  });
+  if (!alert) return null;
+
+  const label = holidayShortLabel(alert);
+  const when = holidayCountdownText(alert.daysUntil);
+
+  // Respuestas que sí cambian el horario: escriben (o anexan) una fecha
+  // especial real, visible y editable justo abajo en el editor de horario.
+  const applySpecial = (entry) => {
+    if (plan) {
+      const special = plan.special.filter((x) => !(x.month === alert.month && x.day === alert.day));
+      special.push(entry);
+      special.sort((a, b) => a.month - b.month || a.day - b.day);
+      contact.hours = formatBusinessHours({ days: plan.days, special });
+    } else {
+      // Horario legado de texto libre: se anexa la cláusula sin tocar lo escrito.
+      const clause = entry.status === "closed" ? `${label} cerrado` : `${label} ${entry.open} a ${entry.close}`;
+      const glued = legacyText.trim() ? `${legacyText.trim()}; ${clause}` : clause;
+      contact.hours = glued.slice(0, 140);
+    }
+    onChange?.();
+    toast(entry.status === "closed"
+      ? `Listo: el ${label} aparecerá «Cerrado» en tu página.`
+      : `Listo: horario especial del ${label} agregado. Ajústalo abajo si quieres.`);
+    renderStep();
+  };
+
+  // Sugerencia de horario especial: el mismo que ese día de la semana.
+  const weekdayIdx = (new Date(alert.year, alert.month - 1, alert.day).getDay() + 6) % 7;
+  const weekdayPlan = plan?.days[weekdayIdx];
+  const specialHours = weekdayPlan && weekdayPlan.status === "hours" && weekdayPlan.open && weekdayPlan.close
+    ? { open: weekdayPlan.open, close: weekdayPlan.close }
+    : { open: "09:00", close: "19:00" };
+
+  const answerNormal = () => {
+    markHolidayAnswer(alert.isReminder ? "reminder" : "normal", alert.iso);
+    toast(`Ok: servicio normal el ${label}.`);
+    renderStep();
+  };
+
+  return h("div", { class: "holiday-alert-box", "data-holiday": alert.iso, role: "status" },
+    h("p", { class: "holiday-alert-title" },
+      alert.isReminder
+        ? `Recuerda: ${alert.name} es ${when}`
+        : `${alert.name} es ${when}`),
+    h("p", { class: "holiday-alert-text" },
+      plan?.special?.length || (!plan && legacyText)
+        ? `Todavía no sabemos cómo atenderás el ${label}. ¿Cierras, cambias el horario o servicio normal?`
+        : `¿Cómo atenderás el ${label}? Tus clientes verán la respuesta en tu página.`),
+    h("div", { class: "holiday-alert-actions" },
       h("button", {
         type: "button",
-        class: "btn-secondary",
+        class: "btn-secondary btn-sm",
+        onclick: () => applySpecial({ month: alert.month, day: alert.day, status: "closed" }),
+      }, "Estaré cerrado"),
+      h("button", {
+        type: "button",
+        class: "btn-secondary btn-sm",
+        onclick: () => applySpecial({ month: alert.month, day: alert.day, status: "hours", open: specialHours.open, close: specialHours.close }),
+      }, "Horario especial"),
+      h("button", {
+        type: "button",
+        class: "text-action",
+        onclick: answerNormal,
+      }, "Servicio normal"),
+    ),
+  );
+}
+
+/** Campo WhatsApp con país: se elige la lada y se escribe el número local;
+ *  la lada se antepone sola al armar el enlace del chat. */
+function whatsappField(contact, { phoneId, countryId, onChange }) {
+  const current = contact.whatsapp_country || WHATSAPP_DEFAULT_COUNTRY;
+  const country = whatsappCountry(current);
+  return h("div", { class: "field" },
+    h("label", { for: phoneId }, "WhatsApp (lada y país)"),
+    h("div", { class: "wa-country-row" },
+      h("select", {
+        id: countryId,
+        class: "input select",
+        "aria-label": "País de tu WhatsApp",
+        onchange: (e) => {
+          contact.whatsapp_country = e.target.value;
+          const input = document.getElementById(phoneId);
+          if (input) input.placeholder = `Ej. ${whatsappCountry(contact.whatsapp_country).example}`;
+          onChange?.();
+        },
+      },
+        ...WHATSAPP_COUNTRIES.map((c) =>
+          h("option", { value: c.id, selected: c.id === current }, `${c.label} +${c.cc}`),
+        ),
+      ),
+      h("input", {
+        id: phoneId,
+        class: "input",
+        type: "tel",
+        inputmode: "tel",
+        maxlength: 16,
+        placeholder: `Ej. ${country.example}`,
+        value: contact.whatsapp || "",
+        oninput: (e) => {
+          contact.whatsapp = e.target.value;
+          onChange?.();
+        },
+      }),
+    ),
+    h("p", { class: "field-hint" }, "Elige tu país y escribe tu número sin la lada internacional: se agrega sola al abrir el chat."),
+  );
+}
+function profilePhotoTools() {
+  const d = state.draft;
+  const removePhoto = (role) => () => {
+    pushUndoSnapshot();
+    if (role === "logo") d.logo_url = "";
+    else d.cover_url = "";
+    d.framing = { ...(d.framing || {}), [role]: defaultPhotoFraming() };
+    scheduleServerSync();
+    renderStep();
+  };
+  return h("div", { class: "edit-toolbar profile-photo-tools" },
+      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("cover") }, "Reencuadrar portada") : null,
+      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("logo") }, "Reencuadrar foto") : null,
+      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("cover") }, "Quitar portada") : null,
+      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("logo") }, "Quitar foto") : null,
+      h("button", {
+        type: "button",
+        class: "text-action",
         "aria-expanded": state.photoGuideOpen ? "true" : "false",
         onclick: () => { state.photoGuideOpen = !state.photoGuideOpen; renderStep(); },
-      }, state.photoGuideOpen ? "Ocultar guía para fotos" : "Guía para fotos"),
-    ),
+      }, state.photoGuideOpen ? "Ocultar guía" : "Guía para fotos"),
+    );
+}
+function renderEditProfile() {
+  const d = state.draft;
+  const bind = (setter) => (e) => { setter(e.target.value); scheduleServerSync(); };
+  if (state.profileCrop) {
+    return h("div", { class: "step-container edit-panel" }, renderCropEditor());
+  }
+  return h("div", { class: "step-container edit-panel" },
+    // Sin rótulo repetido: la pestaña ya dice «Perfil»; el h1 queda para lectores de pantalla.
+    h("h1", { class: "sr-only", tabindex: "-1" }, "Perfil"),
+    renderProfileHeroComposition(),
+    renderPhotoInfoCard(),
+    profilePhotoTools(),
     renderPhotoGuideCard(),
-    h("div", { class: "upload-row photo-row" },
-      renderPhotoFrameCard({
-        role: "logo",
-        title: "Foto de perfil",
-        help: "512 × 512 · logo o retrato del negocio",
-        url: state.draft.logo_url,
-        roleForUpload: "logo",
-        square: true,
-      }),
-      renderPhotoFrameCard({
-        role: "cover",
-        title: "Foto de portada",
-        help: "1600 × 900 · tu local o producto estrella",
-        url: state.draft.cover_url,
-        roleForUpload: "hero",
-        square: false,
-      }),
+    h("div", { class: "profile-fields" },
+      profileField("Nombre de tu tienda", "pf-name", d.name, { maxlength: 80, oninput: bind((v) => { d.name = v; }) }),
+      profileField("Descripción corta", "pf-tagline", d.tagline, { maxlength: 140, placeholder: "La frase principal de tu tienda", oninput: bind((v) => { d.tagline = v; }) }),
+      profileField("Sobre tu negocio", "pf-about", d.about, { maxlength: 800, textarea: true, placeholder: "Cuenta qué vendes o qué hace especial a tu negocio", oninput: bind((v) => { d.about = v; }) }),
+      profileField("Aviso o promoción breve", "pf-promo", d.promoBanner, { maxlength: 120, placeholder: "p. ej. Hoy: 2×1 en cafés de olla", oninput: bind((v) => { d.promoBanner = v; }) }),
+      // Correo y WhatsApp no se editan aquí (pedido de Diego): solo en el
+      // asistente, paso 4. El valor ya guardado se conserva intacto.
+      profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
+      holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
+      hoursEditor(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
     ),
-    h("p", { class: "field-help" }, "JPG, PNG, WebP y HEIC/HEIF. Tamaño máximo: 5 MB. El encuadre se guarda con tu borrador."),
   );
 }
 
 
 function renderStep2() {
   const d = state.draft;
-  const logoInput = h("input", {
-    type: "file",
-    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
-    hidden: true,
-    onchange: async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      pushUndoSnapshot();
-      const url = await handleImageFile(f, "logo");
-      if (url) {
-        state.draft.logo_url = url;
-        scheduleServerSync();
-        renderStep();
-        toast("Logo guardado");
-      }
-    },
-  });
-  const coverInput = h("input", {
-    type: "file",
-    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
-    hidden: true,
-    onchange: async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      pushUndoSnapshot();
-      const url = await handleImageFile(f, "hero");
-      if (url) {
-        state.draft.cover_url = url;
-        scheduleServerSync();
-        renderStep();
-        toast("Foto de portada guardada");
-      }
-    },
-  });
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
@@ -1200,29 +2238,41 @@ function renderStep2() {
 
     h("div", { class: "field" },
       h("label", {}, "Tus fotos (opcional)"),
-      h("div", { class: "upload-row" },
-        h("div", { class: "upload-card" },
-          h("strong", {}, "Foto o logo del negocio"),
-          d.logo_url ? h("img", { class: "upload-thumb", src: d.logo_url, alt: "Logo del negocio" }) : h("span", { class: "field-help" }, "Se muestra arriba junto al nombre."),
-          logoInput,
-          h("div", { class: "upload-actions" },
-            h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => logoInput.click() }, d.logo_url ? "Cambiar logo" : "Subir logo"),
-            d.logo_url ? h("button", { type: "button", class: "btn-danger btn-sm", onclick: () => { pushUndoSnapshot(); state.draft.logo_url = ""; scheduleServerSync(); renderStep(); } }, "Quitar") : null,
-          ),
-        ),
-        h("div", { class: "upload-card" },
-          h("strong", {}, "Foto principal de portada"),
-          d.cover_url ? h("img", { class: "upload-thumb", src: d.cover_url, alt: "Foto de portada" }) : h("span", { class: "field-help" }, "Una foto de tu local o tu producto estrella."),
-          coverInput,
-          h("div", { class: "upload-actions" },
-            h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => coverInput.click() }, d.cover_url ? "Cambiar foto" : "Subir foto"),
-            d.cover_url ? h("button", { type: "button", class: "btn-danger btn-sm", onclick: () => { pushUndoSnapshot(); state.draft.cover_url = ""; scheduleServerSync(); renderStep(); } }, "Quitar") : null,
-          ),
-        ),
-      ),
+      state.profileCrop
+        ? renderCropEditor()
+        : renderProfileHeroComposition(),
+      !state.profileCrop && (d.cover_url || d.logo_url) ? profilePhotoTools() : null,
+      !state.profileCrop ? renderPhotoInfoCard() : null,
+      !state.profileCrop && (d.cover_url || d.logo_url) ? renderPhotoGuideCard() : null,
     ),
   );
 }
+
+/* ---------- Categoría asistida en la ficha (punto 38) -------------------
+ * La categoría se elige de los 12 estantes de taxonomy.js (el vocabulario
+ * de toda la plataforma) o se escribe una propia con «Otra…». La sugerencia
+ * de CoDIA es la heurística local y determinista de Studio
+ * (catalog_suggestions.js): NADA se aplica solo, cada «Usar» es un clic
+ * explícito del comerciante.
+ * ---------------------------------------------------------------------- */
+const PRODUCT_CATEGORY_OTHER = "__otra__";
+const PRODUCT_CATEGORY_LABELS = CATEGORIES.map((c) => c.label);
+// Variantes típicas por subcategoría/categoría de la taxonomía: solo donde
+// el giro de verdad las usa. Nada fuera del estante, nada inventado.
+const VARIANT_HINTS_BY_SUB = {
+  "Ropa de mujer": "Chica, Mediana, Grande, Extra grande",
+  "Ropa de hombre": "Chica, Mediana, Grande, Extra grande",
+  "Ropa de niños": "2 a 4, 6 a 8, 10 a 12, 14 a 16",
+  "Ropa y calzado deportivo": "Chica, Mediana, Grande",
+  "Calzado": "Talla 22, Talla 24, Talla 26, Talla 28",
+  "Café y bebidas preparadas": "Chico, Mediano, Grande",
+  "Bebidas sin alcohol": "355 ml, 600 ml, 1 L",
+  "Postres y helados": "Chico, Mediano, Grande",
+  "Perfumes y aromas": "30 ml, 50 ml, 100 ml",
+};
+const VARIANT_HINTS_BY_CATEGORY = {
+  "Moda y accesorios": "Chica, Mediana, Grande, Extra grande",
+};
 
 function renderProductEditorForm() {
   const isNew = state.editingProductIdx === -1;
@@ -1247,7 +2297,7 @@ function renderProductEditorForm() {
   const editMode = state.editMode;
   let tempImage = pd.image;
 
-  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; } });
+  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; paintSuggestions(); } });
   const priceInp = h("input", {
     id: "p-price",
     class: "input",
@@ -1256,10 +2306,103 @@ function renderProductEditorForm() {
     value: pd.price,
     oninput: (e) => { pd.price = e.target.value; },
   });
-  const catInp = h("input", { id: "p-cat", class: "input", placeholder: "Ej. Platillos, Bebidas", value: pd.category, oninput: (e) => { pd.category = e.target.value; } });
-  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; } });
-  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
+  // Categoría: los 12 estantes de la taxonomía o «Otra…» con texto propio.
+  // Un valor heredado que no calce con ningún estante queda en «Otra…»
+  // visible en el campo de texto: sin pérdida, siempre editable.
+  const initialCat = String(pd.category || "");
+  const catIsPreset = PRODUCT_CATEGORY_LABELS.includes(initialCat);
+  const catCustomInp = h("input", {
+    id: "p-cat-custom",
+    class: "input",
+    "aria-label": "Otra categoría (escríbela)",
+    placeholder: "Escribe tu categoría",
+    maxlength: 40,
+    value: catIsPreset ? "" : initialCat,
+    hidden: !initialCat || catIsPreset,
+    oninput: (e) => { pd.category = e.target.value; },
+  });
+  const catSel = h("select", {
+    id: "p-cat",
+    class: "input",
+    onchange: (e) => {
+      const v = e.target.value;
+      if (v === PRODUCT_CATEGORY_OTHER) {
+        catCustomInp.hidden = false;
+        pd.category = catCustomInp.value;
+        catCustomInp.focus();
+      } else {
+        catCustomInp.hidden = true;
+        catCustomInp.value = "";
+        pd.category = v;
+      }
+      paintSuggestions();
+    },
+  },
+    h("option", { value: "", selected: !initialCat }, "Sin categoría"),
+    ...PRODUCT_CATEGORY_LABELS.map((label) => h("option", { value: label, selected: initialCat === label }, label)),
+    h("option", { value: PRODUCT_CATEGORY_OTHER, selected: Boolean(initialCat) && !catIsPreset }, "Otra (la escribo yo)"),
+  );
+  const readCategory = () => (catSel.value === PRODUCT_CATEGORY_OTHER ? catCustomInp.value : catSel.value);
+  const setCategory = (value) => {
+    const v = String(value || "").trim();
+    pd.category = v;
+    if (PRODUCT_CATEGORY_LABELS.includes(v)) {
+      catSel.value = v;
+      catCustomInp.hidden = true;
+      catCustomInp.value = "";
+    } else {
+      catSel.value = PRODUCT_CATEGORY_OTHER;
+      catCustomInp.hidden = false;
+      catCustomInp.value = v;
+    }
+  };
+  const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; paintSuggestions(); } });
+  const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
+
+  // Sugerencias de CoDIA (categoría y variantes) según lo ya escrito. La caja
+  // se recalcula al escribir el nombre, la descripción o el tipo de ficha; y
+  // cada «Usar» es un clic explícito: nada se pisa sin permiso.
+  const suggBox = h("div", { class: "codia-sugg-box", id: "p-codia-sugg", hidden: true });
+  const paintSuggestions = () => {
+    const sg = suggestCatalogListing({
+      name: pd.name,
+      description: pd.description,
+      kind: pd.kind === "service" ? "SERVICE" : "PRODUCT",
+      storeName: state.draft.name,
+      tagline: state.draft.tagline || "",
+    });
+    const rows = [];
+    const currentCat = String(pd.category || "").trim();
+    if (sg.category && PRODUCT_CATEGORY_LABELS.includes(sg.category) && sg.category !== currentCat) {
+      const detail = sg.subcategory && sg.subcategory !== sg.category ? ` — ${sg.subcategory}` : "";
+      rows.push(h("div", { class: "codia-sugg-row" },
+        h("span", { class: "codia-sugg-t" }, "CoDIA sugiere: ", h("b", {}, `${sg.category}${detail}`)),
+        h("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          onclick: () => { setCategory(sg.category); paintSuggestions(); },
+        }, "Usar"),
+      ));
+    }
+    const variantHint =
+      VARIANT_HINTS_BY_SUB[sg.subcategory] ||
+      VARIANT_HINTS_BY_CATEGORY[sg.category] ||
+      VARIANT_HINTS_BY_CATEGORY[currentCat];
+    if (pd.kind !== "service" && variantHint && variantHint !== String(pd.variants || "").trim()) {
+      rows.push(h("div", { class: "codia-sugg-row" },
+        h("span", { class: "codia-sugg-t" }, "Variantes típicas: ", h("b", {}, variantHint)),
+        h("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          onclick: () => { varsInp.value = variantHint; pd.variants = variantHint; paintSuggestions(); },
+        }, "Usar"),
+      ));
+    }
+    suggBox.replaceChildren(...rows);
+    suggBox.hidden = rows.length === 0;
+  };
+  paintSuggestions();
 
   const stockInp = h("input", {
     id: "p-stock",
@@ -1288,6 +2431,7 @@ function renderProductEditorForm() {
         state.newOfferKind = "product";
         stockConditionHost.hidden = false;
         pickupHost.hidden = false;
+        paintSuggestions();
       },
     }), h("span", {}, "Producto (lleva stock y condición)")),
     h("label", { class: "check-line" }, h("input", {
@@ -1304,6 +2448,7 @@ function renderProductEditorForm() {
         conditionSel.value = "nuevo";
         stockConditionHost.hidden = true;
         pickupHost.hidden = true;
+        paintSuggestions();
       },
     }), h("span", {}, "Servicio (sin stock ni condición)")),
   );
@@ -1312,7 +2457,7 @@ function renderProductEditorForm() {
     Object.assign(pd, {
       name: nameInp.value,
       price: priceInp.value,
-      category: catInp.value,
+      category: readCategory(),
       description: descInp.value,
       variants: varsInp.value,
       image: tempImage,
@@ -1368,7 +2513,7 @@ function renderProductEditorForm() {
     const keepDraft = () => Object.assign(pd, {
       name: nameInp.value,
       price: priceInp.value,
-      category: catInp.value,
+      category: readCategory(),
       description: descInp.value,
       variants: varsInp.value,
       image: tempImage,
@@ -1408,7 +2553,7 @@ function renderProductEditorForm() {
       sku: existing?.sku || generateSku(cleanName, state.draft.products.length, existingSkus),
       name: cleanName.slice(0, 80),
       price_cents: parsedPrice.cents,
-      category: catInp.value.trim().slice(0, 40) || "General",
+      category: readCategory().trim().slice(0, 40) || "General",
       description: descInp.value.trim().slice(0, 240),
       variants: parseVariantsLine(varsInp.value, "Opciones"),
       shippable: kind === "service" ? false : !pickupChk.checked,
@@ -1440,7 +2585,7 @@ function renderProductEditorForm() {
   const applyOffItem = (item) => {
     nameInp.value = item.name;
     pd.name = item.name;
-    if (item.category) { catInp.value = item.category; pd.category = item.category; }
+    if (item.category) setCategory(item.category);
     if (item.description && !descInp.value.trim()) { descInp.value = item.description; pd.description = item.description; }
     if (item.image_url) {
       tempImage = item.image_url;
@@ -1452,6 +2597,7 @@ function renderProductEditorForm() {
     offResults.replaceChildren();
     offStatus.textContent = `Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
     priceInp.focus();
+    paintSuggestions();
   };
   const offSearchBtn = h("button", {
     type: "button",
@@ -1510,9 +2656,11 @@ function renderProductEditorForm() {
       h("div", { class: "field" }, h("label", { for: "p-name" }, "Nombre"), nameInp),
       h("div", { class: "field" }, h("label", { for: "p-price" }, "Precio ($ MXN)"), priceInp),
     ),
+    suggBox,
     h("div", { class: "form-two" },
-      h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catInp),
-      h("div", { class: "field" }, h("label", { for: "p-vars" }, "Tallas o sabores (opcional)"), varsInp),
+      h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catSel, catCustomInp),
+      h("div", { class: "field" }, h("label", { for: "p-vars" }, "Variantes (opcional)"), varsInp,
+        h("span", { class: "field-help" }, "Tallas, sabores, colores o presentaciones, separadas por comas.")),
     ),
     h("div", { class: "field" }, h("label", { for: "p-desc" }, "Descripción corta (opcional)"), descInp),
     stockConditionHost,
@@ -1551,6 +2699,9 @@ function renderProductEditorForm() {
 function renderStep3() {
   const products = state.draft.products || [];
   const preset = getPresetById(state.draft.presetId);
+  // «Cargar varios» igual que en el editor de productos: solo con sitio en el
+  // servidor (los endpoints son del sitio) y sin ficha abierta en curso.
+  const importWidget = state.editingProductIdx === null ? getCatalogImportWidget() : null;
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
@@ -1577,6 +2728,8 @@ function renderStep3() {
 
     state.editingProductIdx !== null ? renderProductEditorForm() : null,
 
+    importWidget,
+
     products.length === 0 && state.editingProductIdx === null
       ? h("div", { class: "card-box" },
           h("strong", {}, "Tu catálogo todavía está vacío"),
@@ -1587,7 +2740,7 @@ function renderStep3() {
             const isPaused = p.active === false;
             const confirmingDel = state.pendingDeleteIdx === idx;
             const metaParts = [
-              `${formatMxn(p.price_cents)} MXN`,
+              formatMxn(p.price_cents),
               p.category || "General",
               isPaused ? "Agotado" : "Disponible",
               p.shippable === false ? "Solo en tienda" : null,
@@ -1668,13 +2821,37 @@ function renderStep3() {
   );
 }
 
+/** Consejos prácticos de CoDIA para llenar fichas que venden (tarjeta plegable). */
+function renderProductsHelpCard(showImport) {
+  if (!state.productsHelpOpen) return null;
+  return h("section", { class: "photo-info-card products-help-card", id: "products-help-card", role: "region", "aria-labelledby": "products-help-title" },
+    h("div", { class: "photo-guide-head" },
+      h("h2", { id: "products-help-title" }, "Consejos de CoDIA para tus fichas"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.productsHelpOpen = false; renderStep(); } }, "Cerrar"),
+    ),
+    h("ul", {},
+      h("li", {}, h("b", {}, "Nombre claro"), ": lo que el cliente busca, sin claves raras («Concha de coco», no «CONX»)."),
+      h("li", {}, h("b", {}, "Precio completo"), ": con centavos (16.00, no 16.5). Se guarda en pesos mexicanos."),
+      h("li", {}, h("b", {}, "Foto"), ": cada ficha con foto vende más; súbela o usa «Foto con IA» en el editor de la ficha."),
+      h("li", {}, h("b", {}, "Descripción corta"), ": qué es y por qué conviene; el beneficio se lee primero."),
+      h("li", {}, h("b", {}, "Stock"), ": solo en productos físicos; los servicios van sin límite."),
+      showImport
+        ? h("li", {}, h("b", {}, "¿Muchos productos?"), " Usa «Cargar varios»: descarga la plantilla, llénala en Excel y súbela. Nada se guarda hasta confirmar.")
+        : h("li", {}, h("b", {}, "Poco a poco"), ": agrega primero tus 3–5 fichas estrella; el resto puede esperar."),
+    ),
+  );
+}
+
 function renderEditProducts() {
   const products = state.draft.products || [];
   const editing = state.editingProductIdx !== null;
+  // «Cargar varios» solo con sitio en el servidor (los endpoints son del sitio)
+  // y sin ficha abierta en el editor: no se compite con una edición en curso.
+  const importWidget = editing ? null : getCatalogImportWidget();
   return h("div", { class: "step-container edit-panel" },
     h("div", { class: "step-head" },
       h("h1", { tabindex: "-1" }, "Productos y servicios"),
-      h("p", {}, "Edita una ficha a la vez. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
+      h("p", {}, "Edita una ficha a la vez; si tienes muchos productos, «Cargar varios» los sube de golpe con una plantilla de Excel. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
     ),
     h("div", { class: "product-toolbar" },
       h("button", {
@@ -1689,9 +2866,18 @@ function renderEditProducts() {
         id: "add-service-btn",
         onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "service"; state.productDraft = null; state.productError = ""; renderStep(); },
       }, "Agregar servicio"),
+      h("button", {
+        type: "button",
+        class: "btn-secondary btn-sm",
+        "aria-expanded": state.productsHelpOpen ? "true" : "false",
+        "aria-controls": "products-help-card",
+        onclick: () => { state.productsHelpOpen = !state.productsHelpOpen; renderStep(); },
+      }, state.productsHelpOpen ? "Ocultar consejos" : "Consejos de CoDIA"),
       h("span", { class: "field-help" }, `${products.length} ficha${products.length === 1 ? "" : "s"} en tu catálogo`),
     ),
+    renderProductsHelpCard(Boolean(importWidget)),
     editing ? renderProductEditorForm() : null,
+    importWidget,
     products.length === 0 && !editing
       ? h("div", { class: "card-box" },
           h("strong", {}, "Tu catálogo todavía está vacío"),
@@ -1703,7 +2889,7 @@ function renderEditProducts() {
             const kind = normalizeOfferKind(p.kind);
             const confirmingDel = state.pendingDeleteIdx === idx;
             const metaParts = [
-              `${formatMxn(p.price_cents)} MXN`,
+              formatMxn(p.price_cents),
               p.category || "General",
               kind === "service" ? "Servicio" : conditionLabel(p.condition),
               kind === "service" ? null : (Number.isInteger(p.stock_qty) ? `${p.stock_qty} en stock` : "Sin límite de stock"),
@@ -1762,7 +2948,36 @@ function renderEditProducts() {
   );
 }
 
+function renderDemoPayoutCard() {
+  const configured = Boolean(state.payoutSummary?.configured);
+  return h("div", { class: "card-box", id: "payout-account-box" },
+    h("h2", {}, "Cobro de prueba (demo)"),
+    h("p", { class: "field-help" }, "Esta demo estática no acepta datos bancarios reales: no pedimos CLABE, titular ni cuentas Pey. Todos los cobros son simulados."),
+    h("div", { class: "published-box" },
+      h("strong", {}, configured ? "Cuenta de prueba configurada" : "Cuenta de prueba fija"),
+      h("p", { class: "field-help" }, `Titular: ${DEMO_PAYOUT.holder} · CLABE sintética ••••${DEMO_PAYOUT.clabeLast4} · ID Pey ${DEMO_PAYOUT.peyAccountId}`),
+      h("p", { class: "field-help" }, configured
+        ? "Activa en modo prueba en este navegador; sin dinero real."
+        : "Presiona «Guardar cuenta de prueba» para activarla en este navegador."),
+    ),
+    h("div", { class: "upload-actions" },
+      h("button", { type: "button", class: "btn-primary", id: "save-payout-btn", onclick: saveDemoPayoutAccount }, configured ? "Actualizar cuenta de prueba" : "Guardar cuenta de prueba"),
+    ),
+    h("p", { class: "field-help" }, "Ningún dato bancario del visitante se captura, se guarda ni se envía en esta demo."),
+  );
+}
+
 function renderEditPayment() {
+  if (state.config.browser_demo) {
+    // Demo estática: sin campos de CLABE/titular/Pey; solo la cuenta ficticia fija.
+    return h("div", { class: "step-container edit-panel" },
+      h("div", { class: "step-head" },
+        h("h1", { tabindex: "-1" }, "Cobro"),
+        h("p", {}, "Configura la cuenta destino de CoDi vía Pey. ISyMarket no retiene tu dinero y no realiza cargos desde esta pantalla."),
+      ),
+      renderDemoPayoutCard(),
+    );
+  }
   const fixture = state.config.payments_mode === "fixture";
   const summary = state.payoutSummary;
   if (fixture && !state.fixturePayoutPrefilled) {
@@ -1915,34 +3130,13 @@ function renderStep4() {
 
     h("div", { class: "card-box" },
       h("h2", {}, "¿Cómo te contactan tus clientes?"),
-      h("div", { class: "form-two" },
-        h("div", { class: "field" },
-          h("label", { for: "f-wa" }, "Tu WhatsApp (10 dígitos)"),
-          h("input", {
-            id: "f-wa",
-            class: "input",
-            type: "tel",
-            placeholder: "Ej. 55 1234 5678",
-            value: d.contact.whatsapp,
-            oninput: (e) => {
-              state.draft.contact.whatsapp = e.target.value;
-              scheduleServerSync();
-              updateChecklistBanner();
-              renderGuideOverlay();
-            },
-          }),
-        ),
-        h("div", { class: "field" },
-          h("label", { for: "f-hours" }, "Horario (opcional)"),
-          h("input", {
-            id: "f-hours",
-            class: "input",
-            placeholder: "Ej. 9:00 a 19:00",
-            value: d.contact.hours,
-            oninput: (e) => { state.draft.contact.hours = e.target.value; scheduleServerSync(); },
-          }),
-        ),
-      ),
+      whatsappField(d.contact, {
+        phoneId: "f-wa",
+        countryId: "f-wa-country",
+        onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
+      }),
+      holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
+      hoursEditor(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
       h("div", { class: "field" },
         h("label", { for: "f-addr" }, "Dirección, colonia o zona de entrega (opcional)"),
         h("input", {
@@ -1957,6 +3151,7 @@ function renderStep4() {
     ),
 
     (() => {
+      if (state.config.browser_demo) return renderDemoPayoutCard();
       const clabeStatus = validateClabe(state.payoutInput.clabe);
       const hintText = !clabeStatus.empty
         ? (clabeStatus.valid ? `CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
@@ -2032,7 +3227,7 @@ function renderStep4() {
         h("li", {}, state.config.browser_demo
           ? "Disponible en esta sesión después de publicar"
           : `URL: ${state.publishedUrl || publishedStoreUrl(slugifyStoreName(d.name || "mi-tienda"))}`),
-        h("li", {}, `WhatsApp: ${cleanWhatsAppDigits(d.contact.whatsapp) || "No indicado"}`),
+        h("li", {}, `WhatsApp: ${whatsappDisplay(d.contact)}`),
         h("li", {}, `Cuenta destino CoDi/Pey (privada, 0% custodia): ${!validateClabe(state.payoutInput.clabe).empty && validateClabe(state.payoutInput.clabe).valid ? `CLABE ••••${validateClabe(state.payoutInput.clabe).last4}` : state.payoutSummary?.configured ? (state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`) : "Pendiente (pedidos por WhatsApp)"}`),
       ),
       h("div", { class: "upload-actions" }, h("button", { type: "button", class: "btn-primary", onclick: publishStoreNow }, "Sí, publicar"), h("button", { type: "button", class: "btn-secondary", onclick: () => { state.publishConfirmOpen = false; renderAll(); } }, "Cancelar")),
@@ -2113,9 +3308,10 @@ function renderStep() {
       ? renderEditProducts()
       : state.editSection === "cobro"
         ? renderEditPayment()
-        : renderEditPhotos();
+        : renderEditProfile();
     container.replaceChildren(view);
     lastRenderedStep = state.editSection;
+    if (state.profileCrop) requestAnimationFrame(applyCropToStage);
     const heading = container.querySelector("h1");
     if (heading) requestAnimationFrame(() => heading.focus({ preventScroll: true }));
     return;
@@ -2126,6 +3322,7 @@ function renderStep() {
   else if (state.step === 3) view = renderStep3();
   else view = renderStep4();
   container.replaceChildren(view);
+  if (state.profileCrop) requestAnimationFrame(applyCropToStage);
   const stepChanged = lastRenderedStep !== null && lastRenderedStep !== state.step;
   lastRenderedStep = state.step;
   const heading = container.querySelector("h1");
@@ -2138,20 +3335,25 @@ function renderChrome() {
   const fill = $("#progress-fill");
   const nav = $("#step-nav");
   const publishEdits = $("#edit-publish-btn");
+  // El modo edición tiene su propio cromo compacto (CSS body.edit-mode).
+  document.body.classList.toggle("edit-mode", state.editMode);
   if (publishEdits) {
     publishEdits.hidden = !state.editMode;
     publishEdits.disabled = state.publishing;
-    publishEdits.textContent = state.publishing ? "Publicando…" : "Publicar cambios";
+    publishEdits.textContent = state.publishing ? "Guardando…" : "Guardar cambios";
   }
 
   if (state.editMode) {
     const sections = [
-      { id: "fotos", label: "Fotos" },
-      { id: "productos", label: "Productos" },
-      { id: "cobro", label: "Cobro" },
+      { id: "perfil", label: "Perfil" },
+      { id: "productos", label: "Producto/Servicio" },
+      { id: "cobro", label: "Cobros" },
     ];
-    if (counter) counter.textContent = "Editando tu tienda";
-    if (announcer) announcer.textContent = "Editor de tu tienda: Fotos, Productos y Cobro";
+    if (counter) {
+      counter.textContent = "Editar";
+      counter.dataset.edit = "1";
+    }
+    if (announcer) announcer.textContent = "Editar: Perfil, Producto/Servicio y Cobros";
     if (fill) fill.style.width = "100%";
     if (nav) {
       nav.replaceChildren(...sections.map((s) => h("button", {
@@ -2170,7 +3372,10 @@ function renderChrome() {
     const guideBtn = $("#guide-toggle-btn");
     if (guideBtn) guideBtn.hidden = true;
   } else {
-    if (counter) counter.textContent = `Paso ${state.step} de 4`;
+    if (counter) {
+      counter.textContent = `Paso ${state.step} de 4`;
+      counter.dataset.edit = "";
+    }
     if (announcer) announcer.textContent = `Paso ${state.step} de 4`;
     if (fill) fill.style.width = `${state.step * 25}%`;
 
@@ -2551,6 +3756,11 @@ async function hydrateExistingSite(siteId) {
       const hero = doc?.document?.root?.children?.find(n => n.id === "hero_main");
       cover = hero?.props?.image_url || "";
     }
+    // La dirección se guarda junto con el horario («calle · horario»): se separa
+    // sin corromper jamás una dirección que traiga «·» adentro.
+    const { address, hours } = splitContactAddress(sp.contact?.address || "");
+    // El país del WhatsApp se recupera de la lada ya guardada en el número.
+    const waParts = splitWhatsAppNumber(sp.contact?.whatsapp, sp.contact?.whatsapp_country);
     state.draft = {
       ...state.draft,
       name: sp.name || state.draft.name,
@@ -2561,10 +3771,13 @@ async function hydrateExistingSite(siteId) {
       logo_url: sp.logo_url || state.draft.logo_url,
       cover_art: sp.cover_art || "",
       cover_url: cover,
+      // El recorte vive en la propia foto guardada (portada = asset hero del documento).
+      framing: { logo: defaultPhotoFraming(), cover: defaultPhotoFraming() },
       contact: {
-        whatsapp: sp.contact?.whatsapp || "",
-        address: sp.contact?.address || "",
-        hours: "",
+        whatsapp: waParts.local,
+        whatsapp_country: waParts.country || WHATSAPP_DEFAULT_COUNTRY,
+        address,
+        hours,
         email: sp.contact?.email || "",
       },
       faq: Array.isArray(sp.faq) ? sp.faq : [],
@@ -2581,9 +3794,18 @@ async function hydrateExistingSite(siteId) {
         };
       }) : [],
     };
+    // Portada y promoción publicadas viven en el documento (hero_main), no en el spec.
+    const doc = await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
+    const hero = profileHeroFromDocument(doc);
+    if (hero.coverUrl) state.draft.cover_url = hero.coverUrl;
+    if (hero.promo) state.draft.promoBanner = hero.promo;
+    // Catálogo del servidor = línea base: si Perfil no toca las fichas, no se reenvían.
+    state.productsFingerprint = productsSyncFingerprint(state.draft.products);
     if (state.account?.providerId) {
       const pa = await api("GET", `/v1/providers/${state.account.providerId}/payout-account`).catch(() => null);
-      if (pa?.configured) state.payoutSummary = pa;
+      // En la demo estática solo se acepta la cuenta ficticia fija; cualquier otra
+      // respuesta (metadatos previos arrastrados) se descarta.
+      if (pa?.configured && (!state.config.browser_demo || isDemoPayoutSummary(pa))) state.payoutSummary = pa;
     }
     saveLocalState();
   } catch {}
@@ -2608,9 +3830,38 @@ async function boot() {
   if (paramStep >= 1 && paramStep <= 4) state.step = paramStep;
   const paramSite = params.get("site");
   if (paramSite) state.siteId = paramSite;
+  // Palanca de prueba de la alerta de festivos: «hol-hoy=YYYY-MM-DD» finge la
+  // fecha de hoy para poder verificar la ventana sin esperar al festivo.
+  const holHoy = params.get("hol-hoy") || "";
+  if (/^(\d{4})-(\d{2})-(\d{2})$/.test(holHoy)) {
+    const [hy, hm, hd] = holHoy.split("-").map(Number);
+    const fakeToday = new Date(hy, hm - 1, hd);
+    if (!Number.isNaN(fakeToday.getTime())) holidayToday = fakeToday;
+  }
   state.editMode = params.get("editar") === "1";
-  const paramSection = params.get("seccion");
-  if (["fotos", "productos", "cobro"].includes(String(paramSection))) state.editSection = String(paramSection);
+  if (state.editMode) {
+    const navigation = $("#edit-navigation");
+    const backLink = $("#edit-back");
+    if (navigation) navigation.hidden = false;
+    if (backLink && paramSite && params.get("desde") === "codia") {
+      const returnUrl = new URL("./descubre", import.meta.url);
+      returnUrl.searchParams.set("tienda", paramSite);
+      backLink.href = returnUrl;
+    } else if (backLink && params.get("desde") === "negocio") {
+      // Desde «Mi negocio» (la app): se vuelve al panel de la app, nunca a descubre.
+      backLink.href = new URL("./", import.meta.url).pathname;
+    } else if (backLink) {
+      backLink.addEventListener("click", (event) => {
+        if (!document.referrer || new URL(document.referrer).origin !== location.origin) return;
+        event.preventDefault();
+        history.back();
+      });
+    }
+  }
+  const paramSection = String(params.get("seccion") || "");
+  // Compat: los enlaces existentes (app.js, CoDIA) todavía traen «fotos».
+  if (paramSection === "fotos") state.editSection = "perfil";
+  else if (["perfil", "productos", "cobro"].includes(paramSection)) state.editSection = paramSection;
   if (state.editMode) state.guideOpen = false;
 
   // Getting started overlay: open by default for brand-new users unless dismissed or ?autostart=1 / ?guia=0
@@ -2629,15 +3880,34 @@ async function boot() {
     state.config = await api("GET", "/v1/config", undefined, null);
   } catch {}
 
+  // Privacidad de la demo estática: descarta metadatos bancarios previos (titular,
+  // terminación CLABE, ID Pey) que el borrador local haya arrastrado de versiones
+  // anteriores y reescribe ya el borrador limpio. Cuentas, tiendas y pedidos se
+  // conservan; el simulador guarda lo suyo en su propia clave de localStorage.
+  if (state.config.browser_demo && state.payoutSummary && !isDemoPayoutSummary(state.payoutSummary)) {
+    state.payoutSummary = null;
+    state.payoutInput = { clabe: "", peyAccountId: "", holderName: "" };
+    saveLocalState();
+  }
+
   // Pages storefronts are backed by this browser's local demo data, so rebuild
   // any saved URL using the shim route rather than the production /s/ route.
   if (state.config.browser_demo && state.published && state.slug) {
     state.publishedUrl = publishedStoreUrl(state.slug);
   }
 
+  // Modo edición sin ?site=: con la sesión de /entrar se adopta el sitio de ESA
+  // cuenta si tiene exactamente uno. Con varios sitios no se adivina (jamás se
+  // mezclan dos tiendas): se entra desde la tienda correcta («Mi negocio»).
+  if (state.editMode && !state.siteId && state.account?.token) {
+    try {
+      const mine = await api("GET", "/v1/sites");
+      if (Array.isArray(mine) && mine.length === 1 && mine[0]?.id) state.siteId = String(mine[0].id);
+    } catch {}
+  }
   if (state.siteId && state.account?.token) {
     await hydrateExistingSite(state.siteId);
-  } else if (state.editMode && state.siteId && !state.account?.token) {
+  } else if (state.editMode) {
     toast("Abre la edición desde tu tienda para cargar sus datos.");
   }
 
@@ -2645,8 +3915,8 @@ async function boot() {
 
   if (state.editMode) {
     const link = $("#studio-link");
-    const visual = h("a", { id: "visual-editor-link", class: "btn-secondary btn-sm" }, "Editor visual");
-    link.before(visual);
+    const visual = h("a", { id: "visual-editor-link", class: "text-action" }, "Editor visual");
+    $(".meta-info").after(visual);
     link.textContent = "Edita tu página con CoDiA";
     link.className = "btn-secondary top-cta codia-link";
     $("#edit-publish-btn").before(link);
@@ -2685,11 +3955,21 @@ async function boot() {
   $("#step-nav")?.addEventListener("click", (e) => {
     const editBtn = e.target.closest("[data-edit-section]");
     if (editBtn && state.editMode) {
+      // Cambiar de sección descarta el encuadre en curso (sin perder la foto actual).
+      if (typeof state.profileCrop?.src === "string" && state.profileCrop.src.startsWith("blob:")) URL.revokeObjectURL(state.profileCrop.src);
+      state.profileCrop = null;
       state.editSection = editBtn.dataset.editSection;
       state.editingProductIdx = null;
       state.productDraft = null;
       state.productError = "";
       state.photoGuideOpen = false;
+      state.photoInfoRole = null;
+      state.productsHelpOpen = false;
+      try {
+        const url = new URL(location.href);
+        url.searchParams.set("seccion", state.editSection);
+        history.replaceState(null, "", url);
+      } catch {}
       renderAll();
       return;
     }

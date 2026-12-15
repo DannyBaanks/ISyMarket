@@ -146,6 +146,99 @@ test("product updates preserve omitted editor metadata and respect an explicitly
   expect(cleared).not.toHaveProperty("condition");
 });
 
+test("public store directory lists the published names and skips drafts", async () => {
+  const env = setup();
+  const live = await store(env, { slug: "directorio-tacos" });
+  const draft = await store(env, { slug: "directorio-borrador", publish: false });
+  await live.merchant.call("POST", `/v1/sites/${live.siteId}/spec`, { ...SPEC, name: "Nombre todavía en borrador" });
+
+  const response = await env.h.anon.call("GET", "/v1/public/stores");
+  expect(response.status).toBe(200);
+  // El directorio publica nombre/eslogan/urls de la versión en línea; logo_url y
+  // cover_url viajan ya (nulos sin fotos). Otras facetas (categories, types) son
+  // trabajo en curso ajeno: no se congelan aquí, sólo se garantiza este contrato.
+  const listing = response.json.find((x: any) => x.slug === live.slug);
+  expect(response.json.length).toBe(1);
+  expect(listing).toMatchObject({
+    name: SPEC.name, tagline: SPEC.tagline,
+    logo_url: null, cover_url: null, order_url: `/tienda/${live.slug}`,
+  });
+  expect(response.json.some((site: { slug: string }) => site.slug === draft.slug)).toBe(false);
+});
+
+test("public store directory: the browse facets (kind and categories) come from the live snapshot and never from drafts", async () => {
+  const env = setup();
+  const tacos = await store(env, { slug: "directorio-facetos" });
+
+  // Solo servicios: otra tienda publica dos servicios en categorías distintas.
+  const oficios = await env.h.user("oficios" + Math.random().toString(36).slice(2, 8));
+  const prov = await oficios.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Cuidados Luz María", capabilities: ["cuidado"] });
+  const site = await oficios.call("POST", "/v1/sites", { provider_id: prov.json.id, slug: "directorio-oficios", ...SPEC, name: "Cuidados Luz María" });
+  expect(site.status).toBe(201);
+  expect((await oficios.call("POST", `/v1/sites/${site.json.id}/products`, { products: [
+    { sku: "MASAJE", name: "Masaje relajante 60 min", price_cents: 45000, category: "Masaje", kind: "SERVICE" },
+    { sku: "ACOMPANIA", name: "Acompañamiento de personas adultas", price_cents: 30000, category: "Cuidado personal", kind: "SERVICE" },
+  ] })).status).toBe(201);
+  expect((await oficios.call("POST", `/v1/sites/${site.json.id}/publish`)).status).toBe(201);
+
+  const dir = async () => (await env.h.anon.call("GET", "/v1/public/stores")).json;
+  // Productos: PRODUCT con las categorías publicadas (en el orden del snapshot).
+  expect((await dir()).find((s: any) => s.slug === tacos.slug)).toMatchObject({
+    types: ["PRODUCT"], categories: { PRODUCT: ["Tacos", "Bebidas"], SERVICE: [] },
+  });
+  // Servicios: SERVICE, sin facetas de producto.
+  expect((await dir()).find((s: any) => s.slug === "directorio-oficios")).toMatchObject({
+    types: ["SERVICE"], categories: { PRODUCT: [], SERVICE: ["Masaje", "Cuidado personal"] },
+  });
+
+  // Mixta: publicar también un servicio hace a la tienda visible en ambos tipos.
+  expect((await tacos.merchant.call("POST", `/v1/sites/${tacos.siteId}/products`, { products: [...PRODUCTS, { sku: "CATERING", name: "Catering para evento", price_cents: 900000, category: "Catering", kind: "SERVICE" }] })).status).toBe(201);
+  expect((await tacos.merchant.call("POST", `/v1/sites/${tacos.siteId}/publish`)).status).toBe(201);
+  expect((await dir()).find((s: any) => s.slug === tacos.slug)).toMatchObject({
+    types: ["PRODUCT", "SERVICE"], categories: { PRODUCT: ["Tacos", "Bebidas"], SERVICE: ["Catering"] },
+  });
+
+  // El borrador nunca fila: quitar el servicio SIN publicar deja las facetas públicas
+  // intactas; al republicar sin él, SERVICE desaparece del directorio.
+  expect((await tacos.merchant.call("POST", `/v1/sites/${tacos.siteId}/products`, { products: PRODUCTS })).status).toBe(201);
+  expect((await dir()).find((s: any) => s.slug === tacos.slug).types).toEqual(["PRODUCT", "SERVICE"]);
+  expect((await tacos.merchant.call("POST", `/v1/sites/${tacos.siteId}/publish`)).status).toBe(201);
+  expect((await dir()).find((s: any) => s.slug === tacos.slug).types).toEqual(["PRODUCT"]);
+
+  // Tienda VACÍA: publicada sin catálogo -> sigue siendo una tienda real del
+  // directorio, pero sus facetas son [] y [] (ningún tipo, ninguna categoría):
+  // Comprar no la ofrece ni como productos ni como servicios.
+  const vaciaUser = await env.h.user("vacia" + Math.random().toString(36).slice(2, 8));
+  const vprov = await vaciaUser.call("POST", "/v1/providers", { kind: "HUMAN", display_name: "Tienda Sin Catalogo", capabilities: ["demo"] });
+  const vsite = await vaciaUser.call("POST", "/v1/sites", { provider_id: vprov.json.id, slug: "directorio-vacia", ...SPEC, name: "Tienda Sin Catalogo" });
+  expect(vsite.status).toBe(201);
+  expect((await vaciaUser.call("POST", `/v1/sites/${vsite.json.id}/publish`)).status).toBe(201);
+  expect((await dir()).find((s: any) => s.slug === "directorio-vacia"))
+    .toMatchObject({ types: [], categories: { PRODUCT: [], SERVICE: [] } });
+});
+
+test("published avatar and cover reach Comprar only in their safe public forms", async () => {
+  const env = setup();
+  const s = await store(env, { slug: "directorio-media" });
+  // Un logo https público viaja al directorio y al catálogo de la ficha.
+  const upd = await s.merchant.call("POST", `/v1/sites/${s.siteId}/spec`, { ...SPEC, logo_url: "https://cdn.example.mx/logo.png" });
+  expect(upd.status).toBeLessThan(300);
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/publish`)).status).toBe(201);
+  const dir = await env.h.anon.call("GET", "/v1/public/stores");
+  const listing = dir.json.find((x: any) => x.slug === s.slug);
+  expect(listing.logo_url).toBe("https://cdn.example.mx/logo.png");
+  // La portada del documento compilado (cover_url) existe como campo; sin hero en el
+  // fixture llega null y nunca inventa una imagen.
+  expect(listing.cover_url).toBe(null);
+  const cat = await env.h.anon.call("GET", `/v1/public/stores/${s.slug}`);
+  expect(cat.json.logo_url).toBe("https://cdn.example.mx/logo.png");
+  expect(cat.json.cover_url).toBe(null);
+  // Valores inseguros no se aceptan al escribir y jamás llegan al comprador.
+  expect((await s.merchant.call("POST", `/v1/sites/${s.siteId}/spec`, { ...SPEC, logo_url: "javascript:alert(1)" })).status).toBe(400);
+  const after = await env.h.anon.call("GET", "/v1/public/stores");
+  expect(JSON.stringify(after.json)).not.toContain("javascript:");
+});
+
 test("online order: anonymous, prices from the server, token required to see it", async () => {
   const env = setup();
   const s = await store(env);

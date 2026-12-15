@@ -28,8 +28,13 @@ beforeAll(async () => {
   }
   throw new Error("builder did not start");
 });
-afterAll(() => {
-  proc.kill();
+afterAll(async () => {
+  // if beforeAll failed to spawn the sidecar (e.g. no /usr/bin/python3 on this platform),
+  // proc is undefined: report only the real failure, not a TypeError from cleanup.
+  if (proc) {
+    proc.kill();
+    await proc.exited; // release the socket/dir before the rmSync below (EBUSY on Windows otherwise)
+  }
   delete process.env.ISYMARKET_BUILDER_SOCKET;
   rmSync(dir, { recursive: true, force: true });
 });

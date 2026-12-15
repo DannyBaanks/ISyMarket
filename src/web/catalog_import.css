@@ -1,0 +1,65 @@
+/* Carga masiva del catálogo (#carga) — hoja del bloque «Cargar varios».
+   La carga el propio módulo catalog_import.js (<link id="ism-carga-css">) para no editar
+   index.html ni app.css. Sólo tokens del design system de app.css; móvil primero. */
+
+.cargar { margin-top: var(--s-6); display: grid; gap: var(--s-3); }
+.cargar-bar { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.cargar-bar .primary.compact { padding: 0 14px; min-height: 36px; font-size: var(--t-sm); }
+
+.cargar-panel {
+  display: grid; gap: var(--s-3);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: var(--s-4); box-shadow: var(--shadow-1);
+}
+.cargar-panel[hidden] { display: none; }
+
+/* Elegir archivo: etiqueta-boton amplia (44 px táctil), input oculto pero focuseable vía .sr del sistema. */
+.cargar-file {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: var(--hit); padding: 0 var(--s-3);
+  border: 1px dashed var(--line-strong); border-radius: var(--r-md);
+  background: var(--sunken); color: var(--ink-2);
+  font-size: var(--t-sm); font-weight: 600; cursor: pointer; text-align: center;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.cargar-file:hover, .cargar-file:focus-within { color: var(--ink); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 6%, transparent); }
+
+.cargar-paste { display: grid; gap: 4px; }
+.cargar-paste textarea, .cargar textarea { font-family: var(--font-mono); font-size: var(--t-sm); }
+
+/* Previsualización: lista compacta de filas con su badge; role="status" anuncia el resultado. */
+.cargar-prev { display: grid; gap: var(--s-2); justify-items: start; }
+.cargar-prev .notice { flex-wrap: wrap; }
+.cargar-rows { margin: 0; padding: 0 0 0 var(--s-5); display: grid; gap: 4px; width: 100%; }
+.cargar-rows > li { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; font-size: var(--t-sm); min-width: 0; }
+.cargar-rows > li b, .cargar-rows > li span { max-width: 100%; overflow-wrap: anywhere; }
+.cargar-rows .money { font-size: 1em; }
+
+.badge { flex: none; border-radius: var(--r-pill); padding: 1px 8px; font-size: var(--t-xs); font-weight: 600; }
+.badge-new { background: var(--ok-soft); color: var(--ok); }
+.badge-upd { background: var(--warn-soft); color: var(--warn); }
+
+/* Errores por fila: bloque calmado, abierto por defecto, legible en ambos temas.
+   El texto crudo del sistema vive bajo «Detalle del sistema», oculto por defecto. */
+.cargar-err { background: var(--danger-soft); border-radius: var(--r-md); padding: var(--s-2) var(--s-3); display: grid; gap: 4px; font-size: var(--t-sm); }
+.cargar-err summary { min-height: 32px; }
+.cargar-err ul { margin: 0; padding-left: var(--s-4); display: grid; gap: 4px; color: var(--ink-2); }
+.cargar-err ul b { color: var(--ink); }
+.cargar-err-tech { margin-top: 4px; }
+.cargar-err-tech summary { min-height: 28px; font-size: var(--t-xs); color: var(--mute); }
+.cargar-err-tech ul { padding-left: var(--s-4); }
+.cargar-err-tech code { font-family: var(--font-mono); font-size: var(--t-xs); overflow-wrap: anywhere; }
+
+.cargar-prev .ok { background: var(--ok-soft); color: var(--ink); }
+.cargar-prev .stale { background: var(--warn-soft); }
+
+.cargar-help summary { min-height: 36px; }
+.cargar-help ol { margin: 0; padding-left: var(--s-4); display: grid; gap: 6px; font-size: var(--t-sm); color: var(--ink-2); }
+
+/* Móvil primero: panel y botones respiran; la lista usa todo el ancho disponible. */
+@media (max-width: 560px) {
+  .cargar { margin-top: var(--s-5); }
+  .cargar-bar .primary.compact { min-height: var(--hit); padding: 0 var(--s-4); }
+  .cargar-panel { padding: var(--s-3); }
+  .cargar-rows { padding-left: var(--s-4); }
+}

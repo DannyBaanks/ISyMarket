@@ -21,7 +21,10 @@ import { mintAgentToken, mintDelegateToken, registerUser, whoami } from "../mark
 import { heartbeat, inspectContract, listMyEvents, paymentQuote, reportProgress, requestAcceptance, setWorkerAvailability, setWorkerCapabilities, taskFeedback, taskStatus, workerStatus } from "../market/work";
 import { awardBid, getTask, listBids, listTasks, publishTask, submitBid } from "../market/tasks";
 import type { FixturePeyClient } from "../payments/fixture_pey";
-import { buildVersion, createSite, getSite, listDeploys, listMySites, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, setSiteNegotiation, setSiteVecinito, updateSite, uploadSiteMedia } from "../commerce/sites";
+import { buildVersion, createSite, getSite, listDeploys, listMySites, listPublishedStores, listSiteMedia, listVersions, previewLink, publicCatalog, publishSite, renderDraftDocumentPreview, rollbackSite, servePreviewFile, servePublicFile, serveSiteMedia, setProducts, setSiteNegotiation, setSiteVecinito, updateSite, uploadSiteMedia } from "../commerce/sites";
+import { MAX_VIDEO_BYTES, serveProductVideo, uploadProductVideo } from "../commerce/product_video";
+// CoDIA: import en línea propia para no ensanchar el diff de /media$ (otro agente).
+import { analyzeSiteMediaAssist } from "../commerce/sites";
 import { compileDocumentToHtml, getSiteDocument, patchSiteDocument, undoRedoSiteDocument } from "../commerce/document";
 import { convertHeicToJpeg, isHeicUpload } from "../commerce/image_convert";
 import { FRAMEWORK_REGISTRY } from "../commerce/design_engine";
@@ -45,6 +48,7 @@ import { listZonas, lookupCp } from "../market/cp";
 import { connectSiteLinq, disconnectSiteLinq, flushLinqOutbox, getSiteLinq, handleLinqWebhook, publicImessageInfo, resolveLinqConversation, updateSiteLinq, type LinqConfig, type LinqDeps } from "../channels/linq_agent";
 
 import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
+import { codiaSynthesize, MAX_TTS_CHARS, TTS_OFF, ttsAllow, type CodiaTtsConfig } from "./codia_tts";
 
 export interface AppOptions {
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
@@ -83,6 +87,8 @@ export interface AppOptions {
   workbench?: WorkbenchConfig;
   /** Pedidos por iMessage (Linq). Undefined = apagado. docs/LINQ_POR_TIENDA.md. */
   linq?: LinqConfig | null;
+  /** CoDIA dynamic voice (#27 fase 1): the echo «¿es correcto?» and follow-ups sound with the SAME Dalia as the fixed tracks. off = 503 and the browser speaks as before (default), fixture = silent WAV for tests, edge = es-MX-DaliaNeural via edge-tts with disk cache. */
+  tts?: CodiaTtsConfig;
 }
 const LOCAL_HOSTING = new LocalHosting();
 
@@ -266,6 +272,20 @@ r("GET", "/v1/giro-requests", ({ db, principal, url }) => listGiroRequests(db, p
 r("POST", "/v1/giro-requests/decision", ({ db, principal, body }) => decideGiro(db, principal(), body));
 // Decisión reutilizable para un giro (la consulta el resumen de futuros borradores): lectura pública.
 routes.push({ method: "GET", pattern: /^\/v1\/giro-resoluciones$/, auth: false, handler: ({ db, url }) => lookupGiroDecision(db, url.searchParams.get("giro") ?? "") });
+// Fase 1 del recorrido hablado de CoDIA (#27): el eco «¿es correcto?» y los
+// seguimientos se sintetizan con la MISMA voz Dalia de las pistas fijas. El
+// texto es la respuesta de la propia persona (dato, nunca instrucción): se
+// valida, se acota y viaja por JSON al sintetizador, jamás en un comando.
+// off (default) => 503 honesto y el navegador habla como hasta ahora;
+// fixture => WAV silente para pruebas; edge => es-MX-DaliaNeural con caché.
+r("POST", "/v1/codia/tts", async ({ body, ip, opts }) => {
+  const text = String(body.text ?? "").trim();
+  if (text.length < 2 || text.length > MAX_TTS_CHARS) throw invalid(`text must be 2..${MAX_TTS_CHARS} characters`);
+  if (!ttsAllow(ip)) throw new MarketError(429, "RATE_LIMITED", "too many voice requests; wait a minute");
+  const audio = await codiaSynthesize(opts.tts ?? TTS_OFF, text);
+  if (!audio) throw new MarketError(503, "TTS_UNAVAILABLE", "voice synthesis is off or unavailable; the browser speaks it instead");
+  return new Response(audio.bytes, { headers: { "content-type": audio.contentType, "cache-control": "private, max-age=86400", "x-ism-tts-cache": audio.cache } });
+}, false);
 r("POST", "/v1/sites/:id/products", ({ db, principal, params, body }) => setProducts(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/media", ({ db, principal, params }) => ({ media: listSiteMedia(db, principal(), params[0]!) }));
 // ---- Template Library v1 & Visual Document Engine
@@ -369,6 +389,7 @@ r("POST", "/v1/sites/:id/pos-orders", ({ db, principal, params, body }) => creat
 r("POST", "/v1/sites/:id/customers", ({ db, principal, params, body }) => createCustomer(db, principal(), params[0]!, body), true, true);
 r("GET", "/v1/sites/:id/customers", ({ db, principal, params }) => ({ customers: listCustomers(db, principal(), params[0]!) }));
 r("GET", "/v1/sites/:id/customers/:id", ({ db, principal, params }) => getCustomer(db, principal(), params[0]!, params[1]!));
+r("GET", "/v1/public/stores", ({ db }) => listPublishedStores(db), false);
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}$`), handler: ({ db, params }) => publicCatalog(db, params[0]!), auth: false });
 routes.push({ method: "GET", pattern: new RegExp(`^/v1/public/stores/${SLUG}/imessage$`), handler: (c) => publicImessageInfo(linqDeps(c), c.params[0]!), auth: false });
 routes.push({ method: "POST", pattern: new RegExp(`^/v1/public/stores/${SLUG}/quote$`), handler: ({ db, params, body }) => quoteOnlineOrder(db, params[0]!, body), auth: false });
@@ -536,7 +557,7 @@ const json = (status: number, data: unknown) =>
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const MAX_JSON_BODY_BYTES = 512 * 1024;
-const MAX_MEDIA_MULTIPART_BODY_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
+const MAX_MEDIA_MULTIPART_BODY_BYTES = Math.max(MAX_IMAGE_BYTES, MAX_VIDEO_BYTES) + 64 * 1024;
 export const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
 
 const bodyTooLarge = () => new MarketError(413, "BODY_TOO_LARGE", "body too large");
@@ -692,10 +713,15 @@ export function createApp(db: DB, opts: AppOptions) {
       if (url.pathname === "/mcp") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "market");
       if (url.pathname === "/mcp/commerce") return await handleMcp(db, req, ip, limiter, opts, pay, tooMany, "commerce");
       if (req.method === "GET" && url.pathname.startsWith("/media/")) {
-        const m = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
-        const res = m ? serveSiteMedia(db, m[1]!, m[2]!) : null;
-        if (res) return photoResponse(req, res, url.searchParams.get("w"));
-        return new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        const pm = /^\/media\/(med_[0-9a-z]{26})\.(png|jpg|webp)$/.exec(url.pathname);
+        // Clips share the med_ id namespace (sitegen/sanitize validators require it); the
+        // extension decides which table serves the bytes. The parallel POST /v1/sites/:id/media/assist
+        // route is untouched and never matches this GET block.
+        const vm = /^\/media\/(med_[0-9a-z]{26})\.(mp4|webm)$/.exec(url.pathname);
+        const range = req.headers.get("range");
+        const res = pm ? serveSiteMedia(db, pm[1]!, pm[2]!, range) : vm ? serveProductVideo(db, vm[1]!, vm[2]!, range) : null;
+        if (pm && res && !range) return photoResponse(req, res, url.searchParams.get("w"));
+        return res ?? new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
       if (req.method === "POST" && /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.test(url.pathname)) {
         const m = /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media$/.exec(url.pathname)!;
@@ -719,12 +745,19 @@ export function createApp(db: DB, opts: AppOptions) {
           const form = await new Response(Buffer.from(multipartBody), { headers: { "content-type": contentType } }).formData();
           const f = form.get("file");
           if (!(f instanceof File)) throw invalid("multipart form must include a 'file' field");
+          const rf = form.get("role");
+          if (typeof rf === "string" && rf) role = rf;
+          // Product clips: MP4/WebM only (magic-byte checked), own table, own 7 MB cap. Nothing leaves this server.
+          if (role === "product_video") {
+            if (f.size > MAX_VIDEO_BYTES) throw invalid("video exceeds 7 MB limit");
+            const videoBytes = new Uint8Array(await f.arrayBuffer());
+            if (videoBytes.byteLength > MAX_VIDEO_BYTES) throw invalid("video exceeds 7 MB limit");
+            return json(201, uploadProductVideo(db, p, m[1]!, { bytes: videoBytes, filename: f.name || undefined, declaredMime: f.type || undefined }));
+          }
           if (f.size > MAX_IMAGE_BYTES) throw invalid("image exceeds 5 MB limit");
           bytes = new Uint8Array(await f.arrayBuffer());
           filename = f.name || filename;
           declaredMime = f.type || undefined;
-          const rf = form.get("role");
-          if (typeof rf === "string" && rf) role = rf;
         } else {
           const raw = await readBodyText(req, MAX_REQUEST_BODY_BYTES);
           let parsed: Record<string, unknown>;
@@ -751,6 +784,32 @@ export function createApp(db: DB, opts: AppOptions) {
           }
         }
         return json(201, uploadSiteMedia(db, p, m[1]!, { bytes, filename, declaredMime, role }));
+      }
+      // CoDIA — POST /v1/sites/:id/media/assist: segmentación local del sujeto.
+      // Contrato strict: Content-Type application/octet-stream y el RGB crudo del
+      // canvas 320×320 (307200 bytes exactos, = CATALOG_PHOTO_INPUT_BYTES).
+      // Mismo authenticate/límites por usuario que la subida de medios; la foto
+      // no se guarda ni se loguea. Falla claras 400/413 antes de tocar el modelo.
+      if (req.method === "POST" && /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media\/assist$/.test(url.pathname)) {
+        const m = /^\/v1\/sites\/([a-z]{3}_[0-9a-z]{26})\/media\/assist$/.exec(url.pathname)!;
+        if ((retry = limiter.blocked("authFail", ip))) return tooMany(retry);
+        let p: Principal;
+        try {
+          p = authenticate(db, req.headers.get("authorization"));
+        } catch (e) {
+          limiter.hit("authFail", ip);
+          throw e;
+        }
+        if ((retry = limiter.hit("sensitive", p.userId))) return tooMany(retry);
+        const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+        if (!ct.startsWith("application/octet-stream")) {
+          throw invalid("media/assist requiere Content-Type application/octet-stream con el RGB crudo del canvas 320×320 (307200 bytes exactos).");
+        }
+        const rgb = await readBodyBytes(req, 320 * 320 * 3);
+        if (rgb.byteLength !== 320 * 320 * 3) {
+          throw invalid(`media/assist espera exactamente ${320 * 320 * 3} bytes (RGB 320×320×3), recibidos ${rgb.byteLength}.`);
+        }
+        return json(200, await analyzeSiteMediaAssist(db, p, m[1]!, rgb));
       }
       const isGetOrHead = req.method === "GET" || req.method === "HEAD";
       const maybeHead = (resp: Response) => (req.method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp);

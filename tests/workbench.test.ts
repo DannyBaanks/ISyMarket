@@ -406,6 +406,9 @@ for (const kind of ["codex", "claude-code"] as const) {
   test(`${kind}: official-CLI path over MCP, token via a file that is deleted, minimal env, no publish tool`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "isym-wb-test-"));
     try {
+      // Body in an IIFE: on exit its scope (app/db/RateLimiter) is unreachable, so the finally's
+      // forced GC can finalize the limiter's second sqlite connection (comment in the finally).
+      await (async () => {
       const dbPath = join(dir, "db.sqlite");
       const db = openDb(dbPath);
       const fakeBin = join(dir, "fake-cli");
@@ -446,11 +449,27 @@ for (const kind of ["codex", "claude-code"] as const) {
       expect(d.prompt_has_task).toBe(true);
       if (kind === "codex") expect(d.argv).toEqual(expect.arrayContaining(["--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool"]));
       else expect(d.argv).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]));
-      // The session's token was revoked and its file is gone with the scratch dir.
+      // The token was revoked and its file is gone with the scratch dir.
       expect(db.query("SELECT count(*) AS n FROM api_tokens WHERE label = 'workbench' AND revoked_at IS NULL").get()).toEqual({ n: 0 });
       expect(existsSync(join(dir, ".token"))).toBe(false);
+      db.close();
+      })();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      // createApp's RateLimiter keeps a SECOND sqlite connection to db.sqlite open (src/core/ratelimit.ts
+      // limiterConnection, no close() API). On Windows that handle locks the scratch dir and the cleanup
+      // rmSync fails with EBUSY, masking the test's real failure (e.g. the /bin/sh wrapper below). With the
+      // body's IIFE scope gone, a forced GC finalizes that connection and releases the OS handle; the retry
+      // only guards against the usual short Windows AV/indexer transients. A genuinely stuck dir still fails.
+      Bun.gc(true);
+      for (let i = 0; ; i++) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+          break;
+        } catch (e) {
+          if (i >= 9) throw e; // a genuinely stuck dir must still fail the test
+          await Bun.sleep(250);
+        }
+      }
     }
   }, 60_000);
 }

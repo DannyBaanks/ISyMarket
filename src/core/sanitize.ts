@@ -14,7 +14,7 @@ const ALLOWED_HTML_TAGS = new Set([
   "div", "section", "article", "aside", "header", "footer", "main", "nav",
   "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "em", "b", "i", "u", "s", "small", "mark",
   "br", "hr", "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption", "blockquote", "pre", "code",
-  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "details", "summary", "a", "img", "picture", "source",
+  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "details", "summary", "a", "img", "picture", "source", "video",
 ]);
 
 const FORBIDDEN_HTML_TAGS = new Set([
@@ -25,6 +25,8 @@ const FORBIDDEN_HTML_TAGS = new Set([
 const ALLOWED_HTML_ATTRS = new Set([
   "class", "id", "title", "role", "tabindex", "open", "loading", "decoding",
   "alt", "width", "height", "src", "href", "target", "rel", "colspan", "rowspan", "media", "type",
+  // <video>: native controls only, no autoplay, no event handlers. preload limited to none|metadata.
+  "controls", "playsinline", "preload", "poster",
 ]);
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -76,7 +78,11 @@ export function safeRemoteImageUrl(rawValue: string, field: string): string {
   return u.toString();
 }
 
-function validateHtmlUrlAttr(attrName: string, rawValue: string, field: string): string {
+/** Self-only uploaded video: /media/<id>.mp4|.webm. Remote video URLs are never allowed in rendered HTML. */
+const LOCAL_VIDEO_RE = /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/;
+const VIDEO_PRELOAD_RE = /^(none|metadata)$/;
+
+function validateHtmlUrlAttr(tag: string, attrName: string, rawValue: string, field: string): string {
   const decoded = decodeHtmlEntities(rawValue).replace(/[\u0000-\u0020\u007f]+/g, "").trim();
   if (!decoded) return "";
   if (/^(javascript|vbscript|data|file|blob):/i.test(decoded)) {
@@ -93,7 +99,12 @@ function validateHtmlUrlAttr(attrName: string, rawValue: string, field: string):
     }
     throw invalid(`${field} contains an unsafe href URL`);
   }
-  // src
+  // <video src>: only this site's own /media/ uploads; remote/embedded video sources are refused on purpose.
+  if (attrName === "src" && tag === "video") {
+    if (LOCAL_VIDEO_RE.test(decoded)) return decoded;
+    throw invalid(`${field} contains an unsafe video src URL (only /media/<id>.mp4|.webm is allowed)`);
+  }
+  // src / poster: images
   if (/^\/media\/med_[0-9a-z]{26}\.(png|jpg|webp)$/.test(decoded)) return decoded;
   if (/^https:\/\//i.test(decoded)) {
     return safeRemoteImageUrl(decoded, field);
@@ -221,9 +232,14 @@ export function sanitizeAllowlistHtml(raw: unknown, field = "custom_block.html",
         }
       }
 
-      if (attrName === "href" || attrName === "src") {
-        const safeUrl = validateHtmlUrlAttr(attrName, attrVal ?? "", field);
+      if (attrName === "href" || attrName === "src" || attrName === "poster") {
+        const safeUrl = validateHtmlUrlAttr(tag, attrName, attrVal ?? "", field);
         attrs.push([attrName, safeUrl]);
+      } else if (attrName === "preload") {
+        // Compact storefront: never preload bytes the buyer didn't ask for (never "auto"/"metadata" abuse).
+        attrs.push([attrName, attrVal && VIDEO_PRELOAD_RE.test(attrVal) ? attrVal : "metadata"]);
+      } else if (attrName === "controls" || attrName === "playsinline") {
+        attrs.push([attrName, null]);
       } else if (attrName === "target") {
         const cleanTarget = attrVal === "_blank" || attrVal === "_top" ? attrVal : "_self";
         attrs.push([attrName, cleanTarget]);
@@ -313,7 +329,7 @@ export function buildSiteCsp(html: string, opts: { editorMode?: boolean } = {}):
   return (
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation; " +
     `default-src 'none'; script-src ${scriptSrc}; style-src 'unsafe-inline'; ` +
-    "img-src 'self' https: data:; font-src data:; " +
+    "img-src 'self' https: data:; media-src 'self'; font-src data:; " +
     "connect-src 'none'; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
   );
 }

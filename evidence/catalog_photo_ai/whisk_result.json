@@ -1,0 +1,43 @@
+{
+  "level": "OBSERVED",
+  "what": "Inferencia u2netp local sobre foto de producto pública; evidencia de máscara alfa no degenerada",
+  "model": {
+    "id": "u2netp",
+    "file": "assets/models/u2netp.onnx",
+    "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xuebinqin/U-2-Net",
+    "onnx": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
+  },
+  "runtime": {
+    "bun": "1.4.5",
+    "platform": "win32/x64",
+    "backend": "onnxruntime-node (CPU, local)"
+  },
+  "input": {
+    "source": "https://github.com/xuebinqin/U-2-Net/blob/master/test_data/test_images/whisk.png",
+    "file": "tests/fixtures/catalog_photo/whisk.png",
+    "sha256": "4eb7b7e9f73fe4516c66b9c6ab18fbd39de1596e8c16a89e3d7c7f6f6b2b8576",
+    "original": "400x300",
+    "analyzed": "320x320 (letterbox)"
+  },
+  "result": {
+    "elapsedMs": 857.28,
+    "coverage": 0.4233984375,
+    "bounds": {
+      "x": 0.234375,
+      "y": 0.128125,
+      "w": 0.765625,
+      "h": 0.74375
+    },
+    "subjectPixels": 43356,
+    "backgroundPixels": 56971,
+    "cornerMeans": {
+      "tl": 0,
+      "tr": 0.006944444444444444,
+      "bl": 0,
+      "br": 22.583333333333332
+    }
+  },
+  "localOnly": true
+}

@@ -6,6 +6,58 @@ import { actsForProvider, PROVIDER_KINDS } from "./catalog";
 import { createContractFromAward } from "./contracts";
 import { parseAcceptance } from "./validators";
 
+// ---- Busco (sección nueva): foto, condición y forma de entrega por encargo ----
+
+export const TASK_CONDITIONS = ["NEW", "LIKE_NEW", "USED", "ANY"] as const;
+export const DELIVERY_OPTION_VALUES = ["INCLUDE_TRANSPORT", "PICKUP", "MEET_HALF"] as const;
+/** Busco photo cap: 250 KiB of decoded JPEG binary. */
+export const MAX_TASK_PHOTO_BYTES = 250 * 1024;
+const PHOTO_DATA_URL_PREFIX = "data:image/jpeg;base64,";
+
+/**
+ * Optional Busco photo, carried inside the request as a JPEG data URL. Never a remote URL (the
+ * server fetches nothing) and never HTML: the payload must decode to real JPEG bytes (SOI marker
+ * at 0, EOI marker at the end, trailing NUL padding tolerated) within the 250 KiB cap, so a
+ * renamed HTML/PNG/ZIP is rejected. Absent/empty -> null: callers that predate Busco are unchanged.
+ */
+function parsePhotoDataUrl(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string") throw invalid("photo_data_url must be a JPEG data URL string");
+  if (raw.length > PHOTO_DATA_URL_PREFIX.length + Math.ceil(MAX_TASK_PHOTO_BYTES / 3) * 4) {
+    throw invalid(`photo_data_url exceeds the 250 KiB JPEG limit (${MAX_TASK_PHOTO_BYTES} bytes)`);
+  }
+  if (!raw.startsWith(PHOTO_DATA_URL_PREFIX)) {
+    throw invalid("photo_data_url must be an inline JPEG data URL (data:image/jpeg;base64,...): remote URLs and HTML are not accepted");
+  }
+  const b64 = raw.slice(PHOTO_DATA_URL_PREFIX.length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 !== 0) throw invalid("photo_data_url is not valid base64");
+  const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+  if (bytes.byteLength === 0) throw invalid("photo_data_url is empty");
+  if (bytes.byteLength > MAX_TASK_PHOTO_BYTES) throw invalid(`photo_data_url exceeds the 250 KiB JPEG limit (${MAX_TASK_PHOTO_BYTES} bytes)`);
+  // Real JPEG structure: starts with SOI + JFIF/Exif-style marker, ends with EOI (NUL padding allowed).
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw invalid("photo_data_url is not a real JPEG file");
+  let end = bytes.byteLength;
+  while (end > 4 && bytes[end - 1] === 0x00) end--;
+  if (bytes[end - 2] !== 0xff || bytes[end - 1] !== 0xd9) throw invalid("photo_data_url is not a real JPEG file");
+  return raw;
+}
+
+/** Optional delivery preferences: at most 2 DISTINCT options out of DELIVERY_OPTION_VALUES. */
+function parseDeliveryOptions(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw invalid("delivery_options must be an array of strings");
+  if (raw.length > 2) throw invalid("delivery_options allows at most 2 options");
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (typeof v !== "string" || !DELIVERY_OPTION_VALUES.includes(v as (typeof DELIVERY_OPTION_VALUES)[number])) {
+      throw invalid(`delivery_options values must be one of ${DELIVERY_OPTION_VALUES.join(", ")}`);
+    }
+    if (seen.has(v)) throw invalid("delivery_options must be distinct (no duplicates)");
+    seen.add(v);
+  }
+  return [...seen];
+}
+
 export function publishTask(db: DB, p: Principal, body: Record<string, unknown>) {
   requireScope(p, "task:write");
   if (p.agentProviderId) throw forbidden("an agent token bound to a provider cannot publish tasks as a buyer");
@@ -24,21 +76,33 @@ export function publishTask(db: DB, p: Principal, body: Record<string, unknown>)
     deliverables: strList(body, "deliverables", { maxItems: 16, maxLen: 300 }),
     acceptance: parseAcceptance(body.acceptance),
     constraints: str(body, "constraints", { max: 2000, optional: true }),
+    photo_data_url: parsePhotoDataUrl(body.photo_data_url),
+    condition: body.condition == null ? null : oneOf(body, "condition", TASK_CONDITIONS),
+    delivery_options: parseDeliveryOptions(body.delivery_options),
   };
   if (!t.deliverables.length) throw invalid("deliverables must list at least one item");
   return db.transaction(() => {
     const id = newId("tsk");
     db.query(
-      `INSERT INTO tasks (id, buyer_user_id, title, description, budget_cents, deadline, provider_kind, deliverables, acceptance, constraints, status, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,'OPEN',?)`,
-    ).run(id, p.userId, t.title, t.description, t.budget_cents, t.deadline, t.provider_kind, JSON.stringify(t.deliverables), JSON.stringify(t.acceptance), t.constraints, nowIso());
-    appendEvent(db, { actor: p.userId, type: "task.published", entity: "task", entityId: id, data: { budget_cents: t.budget_cents, provider_kind: t.provider_kind } });
+      `INSERT INTO tasks (id, buyer_user_id, title, description, budget_cents, deadline, provider_kind, deliverables, acceptance, constraints, photo_data_url, condition, delivery_options, status, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?)`,
+    ).run(id, p.userId, t.title, t.description, t.budget_cents, t.deadline, t.provider_kind, JSON.stringify(t.deliverables), JSON.stringify(t.acceptance), t.constraints, t.photo_data_url, t.condition, JSON.stringify(t.delivery_options), nowIso());
+    // Audit metadata only. The photo itself never enters the event chain or any log.
+    appendEvent(db, { actor: p.userId, type: "task.published", entity: "task", entityId: id, data: { budget_cents: t.budget_cents, provider_kind: t.provider_kind, condition: t.condition, delivery_options: t.delivery_options, has_photo: t.photo_data_url !== null } });
     return getTask(db, id);
   }).immediate();
 }
 
 function hydrateTask(r: Record<string, unknown>) {
-  return { ...r, deliverables: JSON.parse(String(r.deliverables)), acceptance: JSON.parse(String(r.acceptance)) };
+  const h: Record<string, unknown> = {
+    ...r,
+    deliverables: JSON.parse(String(r.deliverables)),
+    acceptance: JSON.parse(String(r.acceptance)),
+    delivery_options: JSON.parse(String(r.delivery_options ?? "[]")),
+  };
+  // Listings expose a has_photo flag instead of the image bytes; the detail view exposes both.
+  if ("has_photo" in r) h.has_photo = !!r.has_photo;
+  return h;
 }
 
 export function getTask(db: DB, id: string) {
@@ -49,13 +113,16 @@ export function getTask(db: DB, id: string) {
   return hydrateTask(r);
 }
 
+/** Listing columns: every historical tasks column EXCEPT photo_data_url (listings stay lean), plus a has_photo flag. */
+const TASK_LIST_FIELDS = `t.id, t.buyer_user_id, t.title, t.description, t.budget_cents, t.currency, t.deadline, t.provider_kind, t.deliverables, t.acceptance, t.constraints, t.condition, t.delivery_options, t.status, t.created_at, u.handle AS buyer_handle, (t.photo_data_url IS NOT NULL AND t.photo_data_url != '') AS has_photo`;
+
 export function listTasks(db: DB, q: { status?: string | null; kind?: string | null; q?: string | null }) {
   const where = ["t.status = ?"];
   const args: string[] = [q.status || "OPEN"];
   if (q.kind) (where.push("(t.provider_kind = ? OR t.provider_kind IS NULL)"), args.push(q.kind));
   if (q.q) (where.push("(t.title LIKE ? OR t.description LIKE ?)"), args.push(`%${q.q}%`, `%${q.q}%`));
   return (db
-    .query(`SELECT t.*, u.handle AS buyer_handle FROM tasks t JOIN users u ON u.id = t.buyer_user_id WHERE ${where.join(" AND ")} ORDER BY t.created_at DESC LIMIT 100`)
+    .query(`SELECT ${TASK_LIST_FIELDS} FROM tasks t JOIN users u ON u.id = t.buyer_user_id WHERE ${where.join(" AND ")} ORDER BY t.created_at DESC LIMIT 100`)
     .all(...args) as Record<string, unknown>[]).map(hydrateTask);
 }
 
