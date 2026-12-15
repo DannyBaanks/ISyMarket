@@ -1,0 +1,151 @@
+import UIKit
+import WebKit
+import Speech
+import AVFoundation
+
+@main
+final class ISyMarketApp: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let app = UIWindow(frame: UIScreen.main.bounds)
+        app.rootViewController = Caja()
+        window = app
+        app.makeKeyAndVisible()
+        return true
+    }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        (window?.rootViewController as? Caja)?.cancel()
+    }
+}
+
+final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+    private var web: WKWebView!
+    private var page: URL!
+    private let engine = AVAudioEngine()
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "es-MX"))
+    private var task: SFSpeechRecognitionTask?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var installed = false
+    private var session: String?
+    private var started = false
+    private var deadline: DispatchWorkItem?
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(self, name: "voz")
+        let bridge = """
+        window.CajaIOS = Object.freeze({
+          nfc: () => "preview",
+          listen: id => webkit.messageHandlers.voz.postMessage({id,action:"listen"}),
+          cancel: () => webkit.messageHandlers.voz.postMessage({action:"cancel"})
+        });
+        """
+        config.userContentController.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web = WKWebView(frame: view.bounds, configuration: config)
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.navigationDelegate = self
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.bounces = false
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        view.backgroundColor = UIColor(red: 7/255, green: 62/255, blue: 53/255, alpha: 1)
+        view.addSubview(web)
+        guard let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Caja") else { return }
+        page = url
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.request.url?.standardizedFileURL == page.standardizedFileURL ? .allow : .cancel)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.name == "voz", web.url?.isFileURL == true,
+              let values = message.body as? [String:String] else { return }
+        cancel()
+        guard values["action"] == "listen", let id = values["id"], Int(id) != nil else { return }
+        session = id
+        SFSpeechRecognizer.requestAuthorization { [weak self] permission in
+            DispatchQueue.main.async {
+                guard let self, self.session == id else { return }
+                guard permission == .authorized else { self.finish(id, "", "error"); return }
+                AVAudioSession.sharedInstance().requestRecordPermission { [weak self] ok in
+                    DispatchQueue.main.async {
+                        guard let self, self.session == id else { return }
+                        if ok { self.listen(id) } else { self.finish(id, "", "error") }
+                    }
+                }
+            }
+        }
+    }
+
+    private func listen(_ id: String) {
+        guard let recognizer, recognizer.isAvailable else { finish(id, "", "error"); return }
+        do {
+            let audio = AVAudioSession.sharedInstance()
+            try audio.setCategory(.record, mode: .measurement)
+            try audio.setActive(true)
+            started = true
+            let r = SFSpeechAudioBufferRecognitionRequest()
+            request = r
+            r.shouldReportPartialResults = true
+            r.taskHint = .dictation
+            r.contextualStrings = ["Cóbrale", "cafés", "concha", "cuernito", "rol de canela", "pan de masa madre", "galleta"]
+            if recognizer.supportsOnDeviceRecognition { r.requiresOnDeviceRecognition = true }
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.channelCount > 0, format.sampleRate > 0 else { finish(id, "", "error"); return }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in r.append(buffer) }
+            installed = true
+            task = recognizer.recognitionTask(with: r) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self, self.session == id else { return }
+                    if let result {
+                        let text = result.bestTranscription.formattedString
+                        self.finish(id, text, result.isFinal ? "final" : "partial")
+                    }
+                    if error != nil && self.session == id { self.finish(id, "", "error") }
+                }
+            }
+            engine.prepare()
+            try engine.start()
+            let stop = DispatchWorkItem { [weak self] in self?.finish(id, "", "final") }
+            deadline = stop
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: stop)
+        } catch { finish(id, "", "error") }
+    }
+
+    private func finish(_ id: String, _ text: String, _ stage: String) {
+        guard session == id else { return }
+        web.callAsyncJavaScript("window.dictado?.(id, text, stage)",
+            arguments: ["id":id, "text":text, "stage":stage], in: nil, in: .page, completionHandler: nil)
+        if stage != "partial" { cancel() }
+    }
+
+    func cancel() {
+        session = nil
+        deadline?.cancel()
+        deadline = nil
+        if installed {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            installed = false
+        }
+        request?.endAudio()
+        request = nil
+        task?.cancel()
+        task = nil
+        if started {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            started = false
+        }
+    }
+}

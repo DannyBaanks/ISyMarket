@@ -4,7 +4,7 @@ import {encodeQR} from './qr.js';
 
 const $=s=>document.querySelector(s);
 const app=$('#app'), sheet=$('#sheet');
-const native=window.CajaAndroid;
+const native=window.CajaIOS||window.CajaAndroid;
 const sound=new Audio('./ISyMarket_02_Alcancia.mp3');
 const paths={
   mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3',

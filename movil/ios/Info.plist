@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>mx.isymarket.caja.demo</string>
+<key>CFBundleName</key><string>ISyMarket</string>
+<key>CFBundleDisplayName</key><string>ISyMarket</string>
+<key>CFBundleExecutable</key><string>ISyMarket</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleDevelopmentRegion</key><string>es</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIUserInterfaceStyle</key><string>Light</string>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+<key>NSMicrophoneUsageDescription</key><string>Dicta un pedido a CoDiA para revisar el total antes de simular un cobro.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Convierte lo que dices en texto para preparar un pedido. Apple puede procesar la voz cuando el reconocimiento local no esté disponible.</string>
+<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>
+<key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>
+</dict></dict>
+</dict></plist>
