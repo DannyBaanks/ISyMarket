@@ -12,9 +12,18 @@ export function subscription(data){
 
 export async function deliver(sub,number,vapid,send=fetch){
   const payload=await buildPushPayload({data:{number},options:{
-    ttl:900,urgency:'high',topic:'ism-'+number
+    // The service worker's notification tag already coalesces retries by folio.
+    ttl:900,urgency:'high'
   }},sub,vapid);
-  const res=await send(sub.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(8000)});
+  const res=await send(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
+  if(res.status>=300){
+    let reason='rejected';
+    try{
+      const value=(await res.json()).reason;
+      if(typeof value==='string'&&/^[A-Za-z]{3,45}$/.test(value))reason=value;
+    }catch{}
+    console.warn('ISM_PUSH HTTP '+res.status+' '+reason);
+  }
   return res.status;
 }
 
@@ -65,8 +74,10 @@ export class Avisos{
     const expired=Date.now()-row.created>900000;
     let status=504;
     if(!expired){
-      try{status=await deliver(JSON.parse(row.sub),row.folio,this.vapid)}catch{}
+      try{status=await deliver(JSON.parse(row.sub),row.folio,this.vapid)}
+      catch(e){console.warn('ISM_PUSH exception '+(e instanceof TypeError?'TypeError':e.name||'unknown'))}
     }
+    if(status>=200&&status<300)console.info('ISM_PUSH accepted '+status);
     let delay=200;
     this.store.transactionSync(()=>{
       // No confirmar ni borrar el trabajo de una vinculación posterior.

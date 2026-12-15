@@ -47,10 +47,11 @@ test('Cifrado Web Push y firma VAPID en memoria, sin contactar al servicio',asyn
   expect(await deliver(sub,10002,vapid,async(url,req)=>{
     expect(url).toBe(fake.endpoint);
     expect(req.headers.authorization.startsWith('vapid t=')).toBeTrue();
-    expect(req.headers.topic).toBe('ism-10002');
+    expect(req.headers.topic).toBeUndefined();
     expect(req.headers['content-encoding']).toBe('aes128gcm');
     expect(req.body.byteLength).toBe(4096);
-    expect(req.redirect).toBe('error');
+    // Workerd rejects redirect "error" before contacting the push service.
+    expect(req.redirect).toBe('manual');
     return {status:201};
   })).toBe(201);
 });
