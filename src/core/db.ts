@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   deliverables    TEXT NOT NULL,                      -- JSON array of strings
   acceptance      TEXT NOT NULL,                      -- JSON {mode, criteria[], validators[]}
   constraints     TEXT NOT NULL DEFAULT '',
+  -- Busco (sección nueva): photo_data_url is a validated inline JPEG data URL (≤250 KiB decoded);
+  -- never a remote URL. It is served on the task page only, list endpoints exclude it.
+  photo_data_url  TEXT,
+  condition       TEXT CHECK (condition IS NULL OR condition IN ('NEW','LIKE_NEW','USED','ANY')),
+  delivery_options TEXT NOT NULL DEFAULT '[]',        -- JSON array, at most 2 distinct values
   status          TEXT NOT NULL CHECK (status IN ('OPEN','AWARDED','CANCELLED')),
   created_at      TEXT NOT NULL
 );
@@ -455,6 +460,17 @@ CREATE TABLE IF NOT EXISTS site_products (
   category    TEXT NOT NULL DEFAULT '',
   price_cents INTEGER NOT NULL CHECK (price_cents > 0),
   image_url   TEXT NOT NULL DEFAULT '',
+  -- Galería por producto: JSON array ordenado (máx. 10), portada incluida en [0] = image_url.
+  -- '[]' = fila legacy sin galería; las respuestas previas no ganan campos.
+  image_urls  TEXT NOT NULL DEFAULT '[]',
+  -- Clasificación opcional más fina que category (máx. 40). '' = sin subcategoría.
+  subcategory TEXT NOT NULL DEFAULT '',
+  -- Preferencias informativas de entrega (JSON, subconjunto de ["HOME","MEET"]).
+  -- '[]' = sin preferencia. Nunca afecta el cobro.
+  delivery_options TEXT NOT NULL DEFAULT '[]',
+  -- Optional per-ficha video (NULL = none); the bytes live in site_product_videos
+  -- (same-site referent), added by the product-clips session. Mirrors the ALTER below.
+  video_url   TEXT,
   variants    TEXT NOT NULL DEFAULT '[]',
   shippable   INTEGER NOT NULL DEFAULT 1 CHECK (shippable IN (0,1)),
   -- PRODUCT (default) or SERVICE; condition only applies to products (NULL = new / not stated).
@@ -482,6 +498,20 @@ CREATE TABLE IF NOT EXISTS site_media (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS site_media_site ON site_media(site_id, created_at);
+-- Product clips (MP4/WebM) live in their own table so the photo pipeline (site_media) stays untouched.
+-- Same ownership model as site_media: only the site's provider (or a bound agent) may upload.
+CREATE TABLE IF NOT EXISTS site_product_videos (
+  id          TEXT PRIMARY KEY,
+  site_id     TEXT NOT NULL REFERENCES sites(id),
+  filename    TEXT NOT NULL DEFAULT '',
+  mime        TEXT NOT NULL CHECK (mime IN ('video/mp4','video/webm')),
+  bytes       INTEGER NOT NULL CHECK (bytes > 0),
+  sha256      TEXT NOT NULL,
+  content     BLOB NOT NULL,
+  uploaded_by TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_product_videos_site ON site_product_videos(site_id, created_at);
 -- Paid image generation is independently delegated and durably budgeted. A broad site:write
 -- token is never sufficient to create a lease or persist provider output.
 CREATE TABLE IF NOT EXISTS ai_generation_grants (
@@ -1104,10 +1134,26 @@ function migrate(db: DB) {
     if (!prodCols.includes("shippable")) db.exec("ALTER TABLE site_products ADD COLUMN shippable INTEGER NOT NULL DEFAULT 1");
     if (!prodCols.includes("kind")) db.exec("ALTER TABLE site_products ADD COLUMN kind TEXT NOT NULL DEFAULT 'PRODUCT' CHECK (kind IN ('PRODUCT','SERVICE'))");
     if (!prodCols.includes("condition")) db.exec("ALTER TABLE site_products ADD COLUMN condition TEXT CHECK (condition IS NULL OR condition IN ('NEW','USED'))");
+    // Optional per-ficha video: NULL = no video. The bytes live in site_product_videos (same-site referent).
+    if (!prodCols.includes("video_url")) db.exec("ALTER TABLE site_products ADD COLUMN video_url TEXT");
+    // «Mi negocio» por producto: galería (máx. 10, portada en [0] = image_url), subcategoría (máx. 40)
+    // y preferencias informativas de entrega (["HOME","MEET"]). Aditivo e idempotente; las filas viejas
+    // quedan con '[]'/''/'[]' y las respuestas no cambian hasta que el comerciante las use.
+    if (!prodCols.includes("image_urls")) db.exec("ALTER TABLE site_products ADD COLUMN image_urls TEXT NOT NULL DEFAULT '[]'");
+    if (!prodCols.includes("subcategory")) db.exec("ALTER TABLE site_products ADD COLUMN subcategory TEXT NOT NULL DEFAULT ''");
+    if (!prodCols.includes("delivery_options")) db.exec("ALTER TABLE site_products ADD COLUMN delivery_options TEXT NOT NULL DEFAULT '[]'");
   }
   const mediaCols = (db.query("SELECT name FROM pragma_table_info('site_media')").all() as Array<{ name: string }>).map((c) => c.name);
   if (mediaCols.length && !mediaCols.includes("role")) {
     db.exec("ALTER TABLE site_media ADD COLUMN role TEXT NOT NULL DEFAULT 'product'");
+  }
+  // Busco (sección nueva): additive, idempotent columns on tasks. Legacy rows keep NULL/[] and
+  // behave exactly as before; nothing is rewritten or dropped.
+  const taskCols = (db.query("SELECT name FROM pragma_table_info('tasks')").all() as Array<{ name: string }>).map((c) => c.name);
+  if (taskCols.length) {
+    if (!taskCols.includes("photo_data_url")) db.exec("ALTER TABLE tasks ADD COLUMN photo_data_url TEXT");
+    if (!taskCols.includes("condition")) db.exec("ALTER TABLE tasks ADD COLUMN condition TEXT CHECK (condition IS NULL OR condition IN ('NEW','LIKE_NEW','USED','ANY'))");
+    if (!taskCols.includes("delivery_options")) db.exec("ALTER TABLE tasks ADD COLUMN delivery_options TEXT NOT NULL DEFAULT '[]'");
   }
   if (!has.has("expires_at")) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT");

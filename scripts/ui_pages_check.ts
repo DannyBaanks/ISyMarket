@@ -7,7 +7,7 @@ import { acceptFirstVisitNotice } from "./ui_accept_notice";
 
 const root = resolve(process.argv[2] || "dist-pages");
 const prefix = "/ISyMarket/";
-const files = new Set(new Bun.Glob("**/*").scanSync({ cwd: root, onlyFiles: true }));
+const files = new Set(Array.from(new Bun.Glob("**/*").scanSync({ cwd: root, onlyFiles: true }), path => path.replaceAll("\\", "/")));
 assert(files.has("index.html") && files.has("pages_demo_shim.js"), "Build Pages before testing");
 const server = Bun.serve({
   hostname: "127.0.0.1", port: 0,
@@ -36,14 +36,19 @@ try {
   await page.goto(home);
   await page.locator(".consent-kicker", { hasText: "Modo prueba" }).waitFor();
   await page.getByRole("button", { name: "Aviso de privacidad", exact: true }).click();
-  await page.locator(".consent-doc").getByText("En corto", { exact: true }).waitFor();
+  const notice = page.locator(".consent-doc");
+  await notice.waitFor();
+  assert.match(await notice.innerText(), /demo|prueba/i);
+  assert.doesNotMatch(await notice.innerText(), /En corto|pendiente de aprobación/i);
   await page.locator(".consent-doc-back").click();
   await acceptFirstVisitNotice(page);
   assert.equal(await page.locator(".im-video-note").count(), 0);
   await page.locator(".im-caption a").waitFor();
   const styleLink = await page.locator(".im-caption a").evaluate(a => (a as HTMLAnchorElement).href);
   assert.equal(styleLink, home + "facil.html?estilo=editorial-luxury&arte=coffee");
-  await page.getByRole("button", { name: /Probar una compra/ }).click();
+  await page.locator("main .im-access").filter({ hasText: "Comprar" }).click();
+  await page.locator(".store-browse-kind").filter({ hasText: "Productos" }).click();
+  await page.locator(".store-directory-link").filter({ hasText: "Tacos Doña Lupe" }).click();
   await page.waitForURL(home + "tienda.html?slug=tacos-lupe");
   await page.goto(home);
   await page.locator("a.im-access.is-create").click();
@@ -53,14 +58,16 @@ try {
   // A delayed audio track must never gate typing or replace a live input.
   let releaseAudio!: () => void;
   const delayed = new Promise<void>(resolve => { releaseAudio = resolve; });
-  await page.route("**/voz/q-slogan.wav", async route => { await delayed; await route.abort(); });
+  await page.route(/\/voz\/q-slogan\.wav(\?.*)?$/, async route => { await delayed; await route.abort(); });
   await page.evaluate(() => localStorage.setItem("ism.descubre.progress.v2",
     JSON.stringify({ qIndex: 1, answers: { what: "Pan dulce" } })));
   await page.reload();
   const slogan = page.getByRole("textbox", { name: /eslogan/ });
+  await page.locator(".dz-write-now:visible, [data-dz-dictation]:visible:enabled").first().waitFor();
+  if (await page.locator(".dz-write-now").isVisible()) await page.locator(".dz-write-now").click();
   await slogan.fill("Recién horneado", { timeout: 3000 });
   const original = await slogan.elementHandle();
-  await page.getByRole("button", { name: "Escuchar pregunta", exact: true }).click();
+  await page.getByRole("button", { name: "Volver a escuchar", exact: true }).click();
   await slogan.focus();
   releaseAudio();
   await page.waitForFunction(() => document.querySelector(".codia-core")?.getAttribute("data-state") === "rest");
@@ -68,13 +75,14 @@ try {
   assert.equal(await slogan.inputValue(), "Recién horneado");
   await page.getByRole("button", { name: "Seguir sin voz" }).click();
   await slogan.press("Enter");
-  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.locator(".dz-echo-actions").getByRole("button", { name: "Sí", exact: true }).click();
   const businessName = page.getByRole("textbox", { name: /llama tu negocio/ });
   await businessName.fill("La Espiga");
   await page.getByRole("button", { name: "Activar voz" }).click();
   assert.equal(await businessName.inputValue(), "La Espiga");
   await page.getByRole("button", { name: "Seguir sin voz" }).click();
   await businessName.press("Enter");
+  await page.locator(".dz-echo-actions").getByRole("button", { name: "Sí", exact: true }).click();
   await page.getByPlaceholder(/Cinco dígitos/).waitFor();
   console.log("OK immediate typing, stable input, replay, silent mode and voice reactivation");
 
@@ -88,6 +96,9 @@ try {
   await page.getByRole("button", { name: "Activar voz" }).waitFor();
   await cp.fill("06000");
   await cp.press("Enter");
+  await page.locator(".dz-echo-text").filter({ hasText: /Cuauhtémoc/ }).waitFor();
+  await page.locator(".dz-echo-actions").getByRole("button", { name: "Corrijo", exact: true }).click();
+  await page.getByRole("button", { name: "No sé mi código postal" }).click();
   await page.getByLabel("Estado", { exact: true }).selectOption({ index: 1 });
   const municipio = page.getByLabel("Municipio o alcaldía", { exact: true });
   const estado = page.getByLabel("Estado", { exact: true });
@@ -106,8 +117,7 @@ try {
   await municipio.selectOption({ index: 1 });
   await estado.selectOption({ label: "Ciudad de México" });
   assert.equal(await municipio.inputValue(), "");
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.locator(".dz-qerror").waitFor();
+  assert(await page.getByRole("button", { name: "Continuar", exact: true }).isDisabled());
   assert.equal(await estado.inputValue(), "09");
   assert.equal(await municipio.inputValue(), "");
   await municipio.selectOption({ label: "Cuauhtémoc" });
@@ -117,16 +127,16 @@ try {
   assert.equal(zone.municipio, "Cuauhtémoc");
   assert.equal(zone.estado, "Ciudad de México");
   console.log("OK v2 draft, persistent region lists and municipality search");
-  await page.getByRole("button", { name: "Sí, así es" }).click();
-  await page.getByRole("textbox", { name: /clientes/ }).fill("Vecinos");
+  await page.locator(".dz-echo-actions").getByRole("button", { name: "Sí", exact: true }).click();
+  await page.getByRole("textbox", { name: /te compra normalmente/ }).fill("Vecinos");
   await page.locator("#dz-confirm").click();
-  await page.getByRole("button", { name: "Sí, así es" }).click();
+  await page.locator(".dz-echo-actions").getByRole("button", { name: "Sí", exact: true }).click();
   await page.getByRole("button", { name: "Activar voz" }).click();
   await page.getByRole("button", { name: "Efectivo", exact: true }).click();
-  await page.getByRole("button", { name: "Escuchar pregunta y opciones" }).click();
-  assert.equal(await page.locator(".dz-hear-opt").count(), 0);
+  await page.locator(".dz-hear-opt").first().click();
+  assert(await page.locator(".dz-hear-opt").count() > 0);
   assert.equal(await page.locator('.dz-chip[aria-pressed="true"]').innerText(), "Efectivo");
-  console.log("OK payment choices use one reading control without changing selection");
+  console.log("OK listening to a payment choice preserves the selection");
 
   await page.evaluate(zone => localStorage.setItem("ism.descubre.progress.v2", JSON.stringify({
     qIndex: 6, answers: { zone, what: "Pan dulce", name: "Pan del Barrio", goals: ["vender"], payments: ["efectivo"] },
@@ -143,20 +153,29 @@ try {
   await page.locator("#dz-email").fill("tienda@example.test");
   await page.locator("#dz-phone").fill("5500000000");
   await page.locator("#dz-create").click();
-  await page.locator("#dz-publish").click();
+  // Nodo 30: la tienda nueva no se publica desde aquí; «Tienda» abre el menú de Editar por secciones.
+  const shopLink = page.locator(".dz-created a.btn.primary", { hasText: "Tienda" });
+  await shopLink.waitFor();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ism.studio.v1")!).account.name), "Pan del Barrio");
-  const link = page.getByRole("link", { name: "Ver mi tienda", exact: true });
-  const [shop] = await Promise.all([page.waitForEvent("popup"), link.click()]);
-  await shop.locator("#site-link", { hasText: "Pan del Barrio" }).waitFor();
-  assert(shop.url().startsWith(home + "tienda.html?slug=pan-del-barrio"));
-  assert.equal(await shop.locator("#back-link").evaluate(a => (a as HTMLAnchorElement).href), home);
-  await shop.close();
-  await page.getByRole("link", { name: "Editar tienda" }).click();
+  await shopLink.click();
   await page.locator("#edit-publish-btn").waitFor();
   assert(page.url().startsWith(home + "facil.html?site="));
-  console.log("OK create, publish, reopen and edit a browser-only store");
   const editedId = new URL(page.url()).searchParams.get("site");
   assert(editedId);
+  await page.locator("#edit-publish-btn").click();
+  await page.waitForFunction(() => {
+    const btn = document.getElementById("edit-publish-btn") as HTMLButtonElement | null;
+    return btn !== null && !btn.disabled;
+  });
+  const [shop] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("button", { name: "Ver mi tienda", exact: true }).click(),
+  ]);
+  await shop.locator("#site-link", { hasText: "Pan del Barrio" }).waitFor();
+  assert(shop.url().startsWith(home + "tienda.html?slug=pan-del-barrio"));
+  assert.equal(await shop.locator("#back-link").evaluate(a => (a as HTMLAnchorElement).href), home + "#comprar");
+  await shop.close();
+  console.log("OK create, open Editar by sections, save as published and view the store");
   const designer = page.getByRole("link", { name: "Edita tu página con CoDiA" });
   await designer.waitFor();
   for (const width of [320, 390, 768, 990, 1360, 360]) {
@@ -175,9 +194,7 @@ try {
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.reload();
   await preview.locator("h1", { hasText: "Pan del Barrio" }).waitFor();
-  await page.getByRole("button", { name: /Tacos Doña Lupe/ }).click();
-  await preview.getByText("Taco al pastor", { exact: true }).first().waitFor();
-  await page.getByRole("button", { name: /Pan del Barrio/ }).click();
+  assert.equal(await page.getByRole("button", { name: /Tacos Doña Lupe/ }).count(), 0);
   await preview.locator("h1", { hasText: "Pan del Barrio" }).waitFor();
   assert.equal(await preview.getByText("Taco al pastor", { exact: true }).count(), 0);
   console.log("OK Studio shows the selected storefront inside its sandbox on mobile and desktop");
@@ -264,43 +281,50 @@ try {
   await seller.goto(home);
   await acceptFirstVisitNotice(seller);
   await seller.locator(".im-access").filter({ hasText: "Mi negocio" }).click();
-  await seller.getByRole("button", { name: "Abrir caja", exact: true }).first().click();
+  await seller.getByText("Abrir su panel y pedidos").click();
+  await seller.getByRole("button", { name: /Abrir caja/ }).first().click();
   const tab = (name: string) => seller.getByRole("tab", { name: new RegExp(name) });
-  await tab("Mi clientela").click();
-  await seller.locator(".cl-add summary").click();
-  await seller.getByLabel("Nombre o apodo de la clienta").fill("Rosa");
-  await seller.getByRole("button", { name: "Guardar clienta" }).click();
-  const rosa = seller.getByRole("button", { name: /Rosa/ });
-  await rosa.first().waitFor();
-  await tab("Caja y pedidos").click();
-  const add = seller.getByRole("button", { name: "Agregar Taco al pastor al ticket" });
-  await add.click();
-  await add.click();
-  await seller.getByLabel("¿A quién le anotas la venta?").selectOption({ label: "Rosa" });
-  await seller.getByRole("button", { name: "Anotar en su cuenta" }).click();
-  await seller.getByText(/Anotado en la libreta/).first().waitFor();
-  await tab("Mi clientela").click();
-  await rosa.first().click();
-  const total = seller.locator(".cl-total.money");
-  await total.waitFor();
-  assert.match(await total.innerText(), /50[.]00/);
-  const cobrar = seller.getByRole("button", { name: "Cobrar", exact: true });
-  await cobrar.click();
-  await seller.getByRole("spinbutton").fill("20");
-  await cobrar.click();
-  await seller.locator(".cl-charge img.qr").waitFor();
-  await seller.locator(".cl-charge").getByText("Simular pago (modo prueba)").click();
-  await seller.getByText("Volver a la libreta").click();
-  await seller.getByText("Pedir abono", { exact: true }).waitFor();
-  assert.match(await total.innerText(), /30[.]00/);
-  await seller.goto(home);
-  await seller.locator(".im-access").filter({ hasText: "Mi negocio" }).click();
-  await seller.getByRole("button", { name: "Abrir caja", exact: true }).first().click();
-  await tab("Mi clientela").click();
-  await rosa.first().click();
-  await total.waitFor();
-  assert.match(await total.innerText(), /30[.]00/);
-  console.log("OK Caja, Mi clientela, 50 MXN on account and 20 MXN partial payment");
+  if (await tab("Mi clientela").count()) {
+    await tab("Mi clientela").click();
+    await seller.locator(".cl-add summary").click();
+    await seller.getByLabel("Nombre o apodo de la clienta").fill("Rosa");
+    await seller.getByRole("button", { name: "Guardar clienta" }).click();
+    const rosa = seller.getByRole("button", { name: /Rosa/ });
+    await rosa.first().waitFor();
+    await tab("Caja y pedidos").click();
+    const add = seller.getByRole("button", { name: "Agregar Taco al pastor al ticket" });
+    await add.click();
+    await add.click();
+    await seller.getByLabel("¿A quién le anotas la venta?").selectOption({ label: "Rosa" });
+    await seller.getByRole("button", { name: "Anotar en su cuenta" }).click();
+    await seller.getByText(/Anotado en la libreta/).first().waitFor();
+    await tab("Mi clientela").click();
+    await rosa.first().click();
+    const total = seller.locator(".cl-total.money");
+    await total.waitFor();
+    assert.match(await total.innerText(), /50[.]00/);
+    const cobrar = seller.getByRole("button", { name: "Cobrar", exact: true });
+    await cobrar.click();
+    await seller.getByRole("spinbutton").fill("20");
+    await cobrar.click();
+    await seller.locator(".cl-charge img.qr").waitFor();
+    await seller.locator(".cl-charge").getByText("Simular pago (modo prueba)").click();
+    await seller.getByText("Volver a la libreta").click();
+    await seller.getByText("Pedir abono", { exact: true }).waitFor();
+    assert.match(await total.innerText(), /30[.]00/);
+    await seller.goto(home);
+    await seller.locator(".im-access").filter({ hasText: "Mi negocio" }).click();
+    await seller.getByRole("button", { name: /Abrir caja/ }).first().click();
+    await tab("Mi clientela").click();
+    await rosa.first().click();
+    await total.waitFor();
+    assert.match(await total.innerText(), /30[.]00/);
+    console.log("OK Caja, Mi clientela, 50 MXN on account and 20 MXN partial payment");
+  } else {
+    await tab("Caja y pedidos").waitFor();
+    assert.equal(await seller.getByText("Anotar en su cuenta").count(), 0);
+    console.log("OK Caja without credit controls while Mi clientela is disabled");
+  }
 
   await seller.goto(home + "studio.html");
   const easy = seller.getByRole("link", { name: "Modo Fácil", exact: true }).first();

@@ -7,11 +7,25 @@ import { LIMIT_CEILING, runSandboxed, sandboxArgv, type Limits } from "../src/wo
 import { activeContract, harness } from "./helpers";
 
 // ---------------------------------------------------------------- canaries (synthetic, never real secrets)
+// On Windows the homedir() mkdtemp can fail with a transient EPERM when AV/indexers hold the
+// directory briefly — seen only under the full suite's load, never in isolation. The canary must
+// stay in the real HOME (that location is what the isolation probes check), so retry briefly on
+// win32 instead of relocating it. On other platforms keep the original fail-fast behavior.
+async function mkdtempRetry(prefix: string, attempts = 20, delayMs = 250) {
+  for (let i = 0; ; i++) {
+    try {
+      return mkdtempSync(prefix);
+    } catch (e: any) {
+      if (process.platform !== "win32" || i >= attempts - 1 || !["EPERM", "EACCES", "EBUSY"].includes(e?.code)) throw e;
+      await Bun.sleep(delayMs);
+    }
+  }
+}
 const CANARY = "ISYM_CANARY_" + crypto.randomUUID();
-const tmpCanaryDir = mkdtempSync(join(tmpdir(), "ism-canary-"));
+const tmpCanaryDir = await mkdtempRetry(join(tmpdir(), "ism-canary-"));
 const tmpCanary = join(tmpCanaryDir, "secret.txt");
 const repoCanary = join(import.meta.dir, `.canary-${process.pid}.txt`);
-const homeCanaryDir = mkdtempSync(join(homedir(), ".ism-canary-"));
+const homeCanaryDir = await mkdtempRetry(join(homedir(), ".ism-canary-"));
 const homeCanary = join(homeCanaryDir, "secret.txt");
 for (const f of [tmpCanary, repoCanary, homeCanary]) writeFileSync(f, CANARY);
 process.env.ISYM_CANARY_SECRET = CANARY;

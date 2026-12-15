@@ -14,7 +14,7 @@ Esta propuesta recoge el flujo de creación de tienda para su implementación y 
 6. **Formas de pago actuales**. «¿Cómo te pagan hoy?». Se mantienen efectivo, transferencia, CoDi y terminal. «Ninguna de las anteriores» es una opción exclusiva. Las respuestas son informativas.
 7. **Objetivo**. «¿Qué te gustaría lograr primero?». Se conservan las opciones y al confirmar se abre el resumen. El objetivo guía la propuesta de CoDIA.
 
-Después de confirmar la ubicación, CoDIA dice «Relax, esto no es un examen. Puedes cambiar todo después. Y te ayudo a hacerlo más fácil». El mensaje aparece en pantalla y da paso automáticamente a la pregunta de clientes al terminar la voz. Si no hay audio, deja tiempo para leerlo y avanza por sí solo.
+Tras confirmar la ubicación, CoDIA pasa directamente a la pregunta de clientes; el recorrido no tiene pausa intermedia.
 
 Cada opción visible tiene un control de bocina independiente para escucharla. Activar la bocina conserva la selección. El recorrido completo funciona con teclado y sin micrófono. Mientras CoDIA habla, un núcleo oscuro rodeado de píxeles claros se anima con la señal de voz cuando está disponible. La voz local sirve como respaldo. Una candidata para comparar es Dalia en español de México.
 
@@ -39,7 +39,7 @@ El resumen usa un diseño legible y uniforme de ISyMarket en móvil y escritorio
 
 ## Ver la tienda, publicarla y editar después
 
-Una vez guardada la página, CoDIA dice y muestra «¡Ya quedó tu tienda! Está lista para que la veas. Mucho éxito con tu negocio». Abre la vista de esa tienda, con «Publicar mi tienda» cuando aún es un borrador. La publicación es una acción explícita desde esa vista y funciona antes de configurar fotos, catálogo y cobro. Una vez publicada, su dueño puede entrar a «Editar tienda». Los cambios posteriores se guardan como borrador antes de publicarse.
+Una vez guardada la página, CoDIA dice y muestra «¡Ya Casi! ¡Hay poco por Editar y Muchos clientes esperándote!». Abre la vista de esa tienda con los accesos de «Editar»: «Tienda» (menú completo del editor), «Perfil», «Producto/Servicio» y «Cobros». Ya no existe «Publicar mi tienda» en esa vista: una tienda sin datos no se publica. Publicar es una acción explícita del editor con «Guardar cambios», y los cambios posteriores se guardan como borrador antes de publicarse.
 
 La estructura de la vitrina es uniforme. ISyMarket elige la paleta según categoría y subcategoría, con una paleta neutra si el giro está en revisión.
 

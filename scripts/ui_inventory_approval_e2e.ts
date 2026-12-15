@@ -60,7 +60,9 @@ try {
   await page.reload();
   await page.click('button[data-view="business"]');
   await page.click("text=Abrir editor");
-  await page.click('button[role="tab"][data-tab="agent"]');
+  // Auditoría 390: el taller del agente ya no es una pestaña del editor; las
+  // propuestas de inventario viven en el diálogo que abre «Pídele a CoDIA».
+  await page.getByRole("button", { name: "Pídele a CoDIA" }).click();
   await page.waitForSelector(".inv-approvals .inv-item");
   const panel = page.locator(".inv-approvals");
   await panel.screenshot({ path: join(out, "1_pending.png") });

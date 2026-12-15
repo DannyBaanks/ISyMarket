@@ -10,7 +10,28 @@ import { renderGallery } from "./galeria.js";
 // Primera visita, términos y cookies: compartidos con las entradas directas de la demo (first_visit.js).
 // El Aviso de privacidad es la página real /privacidad (PR #23); nunca el borrador local.
 import { hasConsent, openLegal, readCookies, showConsent } from "./avisos.js";
+import { DEMO_FOOTER_PAGES, DEMO_FOOTER_SERVER } from "./aviso_demo.js";
 import { internalDestination } from "./destino.js";
+// Cronómetro de «Mi negocio»: pedidos en línea pagados con tiempo aceptado (lógica pura, testeable).
+import { cronoPending, cronoTone, cronoClock, cronoProgress } from "./crono_logic.js";
+// Fotos del catálogo (#13, solo fotos): firma de formatos, encuadre y optimización local + /media.
+import {
+  PHOTO_ACCEPT, PRODUCT_PHOTO_SIZE, PHOTO_JPEG_QUALITY, MEDIA_URL_RE,
+  planProductPhoto, bindPhotoGestures, clampPhotoFrame, defaultPhotoFrame, computeBakeDraw,
+  validProductImageUrl, productPhotoPipeline, runProductPhotoPipeline,
+} from "./product_photo.js";
+// CoDIA (solo fotos): asistente local de encuadre y fondo. La única llamada de red
+// (POST /v1/sites/:id/media/assist) la dispara el clic del comerciante, con Bearer;
+// el canvas nunca llama a IA ni se registra nada en productPhotoPipeline.
+import { assistProductPhoto, applyAssistMaskToCanvas, previewDataUrl } from "./product_photo_assist.js";
+// Videos del catálogo: validación pura + compatibilidad de reproducción del navegador.
+import { VIDEO_ACCEPT, planProductVideo, canPlayVideoType, videoPlayable, validProductVideoUrl } from "./product_video.js";
+// Carga masiva (#carga): «Cargar varios» — archivo CSV o pegado, plantilla UTF-8, previsualización
+// honesta, confirmación explícita y verificación real de lo persistido. Módulo dedicado; el bloque
+// se incrusta dentro de catalogTab (ver catalog_import.js para el contrato de deps).
+import { catalogImportBlock } from "./catalog_import.js";
+// CoDIA de ficha (galería): sugerencias de listado 100% locales y deterministas.
+import { suggestCatalogListing } from "./catalog_suggestions.js";
 
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -31,6 +52,10 @@ const META_KEY = "ism.accountMeta";
 const META_TTL_MS = 10 * 60_000;
 const accountMeta = () => { try { return JSON.parse(localStorage.getItem(META_KEY) || "{}") || {}; } catch { return {}; } };
 const saveAccountMeta = (m) => { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {} };
+const fetchAccountSites = (account) => fetch("/v1/sites", {
+  headers: { authorization: "Bearer " + account.token },
+  signal: AbortSignal.timeout(6000),
+});
 
 function adoptStudioAccounts() {
   let acc = null;
@@ -59,29 +84,42 @@ function accountLabels() {
   for (const hd of handles) {
     if (counts[labels[hd]] > 1 && !labels[hd].startsWith("@")) labels[hd] = `${labels[hd]} (@${hd})`;
   }
+  // Origen demo: sólo la marca registrada al crear la cuenta (ismo.accountMeta.demo).
+  // Nunca se infiere por el nombre — una cuenta se ve «demo» sólo si se creó como demo aquí.
+  for (const hd of handles) {
+    if (meta[hd]?.demo) labels[hd] = `${labels[hd]} · demo`;
+  }
   return labels;
 }
 
 /** Refresca el nombre de la tienda principal de cada cuenta con SU sesión (aditivo,
  *  sin cambiar la cuenta activa). 401 marca sesión no válida; fallo de red reintenta después. */
-async function refreshAccountMeta() {
+async function refreshAccountMeta(force = false) {
   const accounts = store.accounts;
   const meta = accountMeta();
-  let changed = false;
-  for (const [handle, acc] of Object.entries(accounts)) {
-    if (!acc?.token) continue;
+  const changes = await Promise.all(Object.entries(accounts).map(async ([handle, acc]) => {
+    if (!acc?.token) return null;
     const m = meta[handle] || {};
-    if (m.checkedAt && Date.now() - new Date(m.checkedAt).getTime() < META_TTL_MS) continue;
+    if (!force && m.checkedAt && Date.now() - new Date(m.checkedAt).getTime() < META_TTL_MS) return null;
     try {
-      const res = await fetch("/v1/sites", { headers: { authorization: "Bearer " + acc.token } });
-      if (res.status === 401) { meta[handle] = { ...m, expired: true, checkedAt: new Date().toISOString() }; changed = true; continue; }
-      const sites = res.ok ? await res.json().catch(() => []) : [];
-      const main = Array.isArray(sites) ? sites[0] : null;
-      meta[handle] = { ...m, siteId: main?.id ?? null, siteName: main?.name ?? null, expired: false, checkedAt: new Date().toISOString() };
-      changed = true;
-    } catch { /* sin red: se reintenta en el siguiente arranque */ }
+      const res = await fetchAccountSites(acc);
+      const checkedAt = new Date().toISOString();
+      if (res.status === 401) return [handle, { expired: true, checkedAt }];
+      if (!res.ok) return null;
+      const sites = await res.json();
+      const main = Array.isArray(sites) ? sites.find(site => site.status === "PUBLISHED") || sites[0] : null;
+      return [handle, { siteId: main?.id ?? null, siteName: main?.name ?? null, expired: false, checkedAt }];
+    } catch { return null; }
+  }));
+  const updates = changes.filter(Boolean);
+  if (!updates.length) return;
+  const latest = accountMeta();
+  const currentAccounts = store.accounts;
+  for (const [handle, values] of updates) {
+    if (accounts[handle]?.token === currentAccounts[handle]?.token) latest[handle] = { ...latest[handle], ...values };
   }
-  if (changed) { saveAccountMeta(meta); renderAccounts(); }
+  saveAccountMeta(latest);
+  renderAccounts();
 }
 
 /** Cuentas de este navegador con tienda conocida (abierta con su sesión; nunca por nombre). */
@@ -90,7 +128,7 @@ function accountsWithStores() {
   return Object.keys(store.accounts)
     .map((handle) => ({ handle, m: meta[handle] || {} }))
     .filter((x) => x.m.siteId && x.m.siteName && !x.m.expired)
-    .map((x) => ({ handle: x.handle, siteId: x.m.siteId, siteName: x.m.siteName }));
+    .map((x) => ({ handle: x.handle, siteId: x.m.siteId, siteName: x.m.siteName, demo: !!x.m.demo }));
 }
 
 const keep = (k) => k != null && k !== false && k !== "";
@@ -202,7 +240,7 @@ const previewToast = (v) => toast(v.reused ? `Sin cambios desde la versión ${ve
 const SOUNDS = { request: new URL("./ISyMarket_01_Vitrina.mp3", import.meta.url).href, sale: new URL("./ISyMarket_02_Alcancia.mp3", import.meta.url).href, notConcluded: new URL("./ISyMarket_05_Retro_original.mp3", import.meta.url).href };
 // Intervalo de repetición configurable (s) — clamped 5..300; por omisión 20 s.
 const REMIND_MS = (() => { const s = Number(localStorage.getItem("ism_remind_s")); return Number.isFinite(s) && s >= 5 && s <= 300 ? s * 1000 : 20000; })();
-const notify = { siteId: null, timer: 0, lastRing: 0, playing: false, unlocked: false, seen: loadSeen(), bell: null, baseTitle: document.title };
+const notify = { siteId: null, timer: 0, lastRing: 0, playing: false, unlocked: false, seen: loadSeen(), bell: null, open: false, baseTitle: document.title };
 function loadSeen() { try { return new Set(JSON.parse(localStorage.getItem("ism_sounds_seen") || "[]")); } catch { return new Set(); } }
 function saveSeen() { try { localStorage.setItem("ism_sounds_seen", JSON.stringify([...notify.seen].slice(-500))); } catch {} }
 // Autoplay: el navegador exige un gesto del usuario antes de dejar sonar audio. El primer toque
@@ -216,9 +254,20 @@ function paintBell(res) {
   const n = res.pending_requests ?? 0;
   document.title = n ? `(${n}) ¡Te están tocando! — ${notify.baseTitle}` : notify.baseTitle;
   if (!notify.bell) return;
+  // La lista de avisos vive cerrada: sólo se abre tocando la campana y sólo si hay avisos.
+  notify.bell.dataset.open = String(notify.open && res.notifications.length > 0);
   fill(notify.bell,
-    n ? h("button", { class: "bell ringing", "aria-label": `${n} solicitudes esperando respuesta`, onclick: run(async () => { for (const x of res.notifications.filter((x) => !x.read_at)) await api("POST", `/v1/sites/${notify.siteId}/notifications/${x.id}/read`).catch(() => {}); toast(n > 1 ? `${n} clientes esperando tu respuesta` : "Un cliente está esperando tu respuesta"); pollNow(); }) }, icon("bell"), h("b", {}, String(n)))
-      : h("span", { class: "bell quiet", role: "img", "aria-label": "Sin solicitudes pendientes" }, icon("bell")),
+    n ? h("button", { class: "bell ringing", "aria-label": `${n} solicitudes esperando respuesta`, "aria-expanded": String(notify.open), onclick: run(async () => {
+        notify.open = !notify.open; // tocar la campana despliega (y cierra) la lista; al abrir marca lo leído como antes
+        if (notify.open) {
+          for (const x of res.notifications.filter((x) => !x.read_at)) await api("POST", `/v1/sites/${notify.siteId}/notifications/${x.id}/read`).catch(() => {});
+          toast(n > 1 ? `${n} clientes esperando tu respuesta` : "Un cliente está esperando tu respuesta");
+        }
+        pollNow(); }) }, icon("bell"), h("b", {}, String(n)))
+      : res.notifications.length
+        ? h("button", { class: "bell quiet", "aria-label": "Ver avisos recientes", "aria-expanded": String(notify.open), onclick: () => { notify.open = !notify.open; pollNow(); } }, icon("bell"))
+        // Sin avisos no se dibuja la campana: una gris sin acción no informa y sólo ocupa sitio.
+        : null,
     h("ul", { class: "bell-list" }, res.notifications.slice(0, 8).map((x) =>
       h("li", { class: "bell-item " + (x.status === "PENDING" && x.kind === "ORDER_REQUEST" ? "hot" : "") },
         h("b", {}, x.title), h("span", { class: "meta" }, when(x.created_at)), x.read_at ? null : h("span", { class: "dot" })))));
@@ -240,24 +289,52 @@ function startSiteNotifier(siteId, bellHost) {
   notify.bell = bellHost ?? null;
   if (!notify.timer) { notify.timer = setInterval(pollNow, 10_000); pollNow(); }
 }
-function stopSiteNotifier() { notify.siteId = null; notify.bell = null; document.title = notify.baseTitle; }
+function stopSiteNotifier() { notify.siteId = null; notify.bell = null; notify.open = false; document.title = notify.baseTitle; }
 
 // ---------- accounts ----------
 function renderAccounts() {
   const sel = $("#account"); fill(sel);
   const accs = store.accounts;
-  if (!Object.keys(accs).length) sel.append(h("option", { value: "" }, "Sin cuenta"));
+  sel.append(h("option", { value: "", selected: !accs[store.current] }, "Sin cuenta"));
   const labels = accountLabels();
   for (const handle of Object.keys(accs)) sel.append(h("option", { value: handle, selected: handle === store.current }, labels[handle]));
 }
 $("#account").addEventListener("change", (e) => { store.current = e.target.value; route(); });
-$("#signup").addEventListener("click", run(async () => {
-  const handle = prompt("Nombre de usuario para la cuenta de demostración:");
-  if (!handle) return;
-  const r = await api("POST", "/v1/users", { handle });
-  store.accounts = { ...store.accounts, [r.user.handle]: { token: r.token, id: r.user.id } };
-  store.current = r.user.handle; renderAccounts(); toast("Cuenta @" + r.user.handle + " creada"); route();
-}));
+/** Alta de cuenta de demostración con diálogo propio (plan §4): móvil y accesible, foco en el
+ *  campo al abrir, «Cancelar» y Esc cierran devolviendo el foco al botón que lo abrió. Crea con
+ *  el mismo POST de siempre y marca su origen («demo») al crear — nunca se infiere por nombre.
+ *  El selector de cuentas se queda separado: aquí sólo se crea, allá sólo se elige. */
+function demoSignupDialog(opener) {
+  $(".demo-signup")?.remove();
+  const input = h("input", { type: "text", name: "handle", required: true, maxlength: "32", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "mi_tienda", "aria-describedby": "demo-signup-hint" });
+  const cancel = h("button", { type: "button", class: "ghost" }, "Cancelar");
+  const d = h("dialog", { class: "confirm demo-signup", "aria-labelledby": "demo-signup-t" },
+    h("h3", { id: "demo-signup-t" }, "Crear cuenta de demostración"),
+    h("p", { id: "demo-signup-hint" }, "Elige el nombre de tu cuenta de prueba, por ejemplo mi_tienda."),
+    h("form", { class: "stack", onsubmit: run(async () => {
+      const handle = input.value.trim();
+      if (!handle) return;
+      const r = await api("POST", "/v1/users", { handle });
+      store.accounts = { ...store.accounts, [r.user.handle]: { token: r.token, id: r.user.id } };
+      const meta = accountMeta();
+      meta[r.user.handle] = { ...(meta[r.user.handle] || {}), demo: true };
+      saveAccountMeta(meta);
+      store.current = r.user.handle;
+      renderAccounts();
+      close();
+      toast("Cuenta @" + r.user.handle + " creada");
+      route();
+    }) },
+      h("label", {}, "Nombre de la cuenta", input),
+      h("div", { class: "actions" }, cancel, h("button", { type: "submit", class: "primary" }, "Crear cuenta"))));
+  const close = () => { d.close(); d.remove(); if (opener instanceof HTMLElement) opener.focus(); };
+  cancel.addEventListener("click", close);
+  d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+  document.body.append(d);
+  d.showModal();
+  input.focus();
+}
+$("#signup").addEventListener("click", (e) => demoSignupDialog(e.currentTarget));
 
 // ---------- routing ----------
 // Encabezado compacto: en móvil sólo logo y «Menú»; las rutas y la cuenta viven en el panel.
@@ -275,6 +352,8 @@ function wireMenu() {
   toggle.addEventListener("click", () => setMenu(header.dataset.menu !== "open"));
   $("#privacy-prefs")?.addEventListener("click", () => { setMenu(false); openLegal("cookies"); });
   document.querySelectorAll("#app-menu a").forEach((a) => a.addEventListener("click", () => setMenu(false)));
+  // §10: barra inferior móvil — mismas secciones del menú, en un toque (sólo se ve ≤760px).
+  document.querySelectorAll("#tabbar button[data-view]").forEach((b) => b.addEventListener("click", () => route(b.dataset.view)));
   document.querySelectorAll('#app-menu a[href="#descargar"]').forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     setMenu(false);
@@ -292,11 +371,15 @@ function wireMenu() {
 wireMenu();
 
 let current = "market";
+let businessBack = "market";
 let leaveGuard = null;       // set by editors with unsaved changes
 const cleanup = [];          // timers, 3D scene: disposed on every route change
 document.querySelectorAll("nav.main button").forEach((b) => b.addEventListener("click", () => route(b.dataset.view)));
+// Una respuesta lenta de una pantalla anterior no debe reemplazar la vista actual.
+let routeVersion = 0;
 async function route(name = current, arg, opts) {
   if (leaveGuard && !(await leaveGuard())) return;
+  const version = ++routeVersion;
   leaveGuard = null;
   setMenu(false);
   for (const f of cleanup.splice(0)) { try { f(); } catch {} }
@@ -306,22 +389,229 @@ async function route(name = current, arg, opts) {
   } else if (location.hash === "#pey" || location.hash === "#codi" || location.hash === "#pey-codi") {
     history.replaceState(null, "", location.pathname + location.search);
   }
+  if (name === "stores" && location.hash !== "#comprar") history.pushState(null, "", "#comprar");
+  else if (name !== "stores" && location.hash.startsWith("#comprar")) history.replaceState(null, "", location.pathname + location.search);
+  // Entrar a «Comprar» desde otra vista restaura la última lista filtrada de esta
+  // pestaña; los pasos dados dentro (chips, Atrás) usan el estado en memoria.
+  if (name === "stores" && current !== "stores") loadBrowse();
+  if (name === "business" && current !== "business" && current !== "site") businessBack = current === "stores" ? "stores" : "market";
   current = name;
-  const top = { task: "market", contract: "contracts", site: "business" }[name] || name;
+  const top = { task: "market", stores: "market", contract: "contracts", site: "business" }[name] || name;
   document.querySelectorAll("nav.main button").forEach((b) => { const on = b.dataset.view === top; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   revealActiveNav();
   try {
-    await ({ market, publish, contracts, provider, task, contract, business, site, brand })[name](arg, opts);
-    const titles = { market: "Inicio", publish: "Publicar encargo", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio", brand: arg === "codi" ? "CoDi" : arg === "pey-codi" ? "Pey + CoDi" : "Pey" };
+    await ({ market, stores: browseStores, publish, contracts, provider, task, contract, business, site, brand })[name](arg, opts);
+    if (version !== routeVersion) return;
+    if (name === "business") view.firstElementChild?.prepend(sectionNavigation(businessBack));
+    const titles = { market: "Inicio", stores: "Comprar", publish: "Busco", contracts: "Mis contratos", provider: "Ser proveedor", task: "Encargo", contract: "Contrato", business: "Mi negocio", site: "Sitio", brand: arg === "codi" ? "CoDi" : arg === "pey-codi" ? "Pey + CoDi" : "Pey" };
     document.title = (titles[name] || "ISyMarket") + " — ISyMarket";
     if (!opts?.initial) view.focus({ preventScroll: true });
   } catch (err) {
+    if (version !== routeVersion) return;
     fill(view, h("div", { class: "empty enter" }, icon("alert", "lg"), h("b", {}, "No pudimos cargar esta pantalla"), h("span", {}, err.message), h("button", { onclick: () => route(name, arg, opts ? { ...opts, initial: false } : undefined) }, "Reintentar")));
   }
 }
 const askLeave = () => confirmDialog({ title: "Tienes cambios sin guardar", body: "Si sales ahora, se pierden.", confirm: "Salir sin guardar", danger: true });
 window.addEventListener("beforeunload", (e) => { if (leaveGuard) e.preventDefault(); });
 const page = (...kids) => fill(view, h("div", { class: "enter" }, ...kids));
+function sectionNavigation(backTo = "market") {
+  // Cuando «Atrás» ya regresa al menú, no se duplica con otro enlace al mismo lugar.
+  const toMenu = backTo === "market";
+  return h("nav", { class: "section-navigation", "aria-label": "Navegación de sección" },
+    h("button", { type: "button", class: "ghost", onclick: () => route(backTo), "aria-label": toMenu ? "Volver al menú" : "Atrás" }, "← " + (toMenu ? "Menú" : "Atrás")),
+    toMenu ? null : h("a", { class: "ghost", href: new URL("./", import.meta.url).pathname }, "Volver al menú"));
+}
+
+/** Enlace directo al editor SIMPLE de esta tienda (misma ruta que descubre):
+ *  perfil y fotos, sin guía. «seccion=fotos» = portada y logo. Con «desde=negocio»
+ *  el editor vuelve con Atrás a quien lo llamó (facil usa history.back()),
+ *  en lugar del flujo fijo de descubre. */
+function profileEditUrl(siteId, section = "fotos", desde = "negocio") {
+  const url = new URL("./facil", import.meta.url);
+  url.search = new URLSearchParams({ site: siteId, guia: "0", editar: "1", desde });
+  if (section) url.searchParams.set("seccion", section);
+  return url.pathname + url.search;
+}
+
+async function loadStoreDirectory() {
+  try {
+    const stores = await api("GET", "/v1/public/stores");
+    // Un servidor anterior a esta faceta manda el registro sin `types`: clasificar
+    // recuperando el catálogo público del propio slug. `types` presente se respeta
+    // tal cual — [] es real (publicó sin catálogo) y esa tienda no se ofrece en
+    // ningún tipo. Si la recuperación falla, la tienda queda en ambos tipos como
+    // antes: un fallo de red no esconda tiendas.
+    const recovered = await Promise.all((Array.isArray(stores) ? stores : []).map(async (s) => {
+      if (!s || typeof s !== "object" || Array.isArray(s.types)) return s;
+      try {
+        const catalog = await api("GET", `/v1/public/stores/${encodeURIComponent(s.slug)}`);
+        return { ...s, ...publishedFacets(catalog.products) };
+      } catch { return { ...s, types: ["PRODUCT", "SERVICE"], categories: { PRODUCT: [], SERVICE: [] } }; }
+    }));
+    return { stores: recovered, fromSavedAccounts: false };
+  } catch (error) {
+    if (error.status !== 404) throw error;
+  }
+  // Compatibility with a local server started before the public directory endpoint was added.
+  adoptStudioAccounts();
+  const accounts = Object.values(store.accounts).filter(account => account?.token);
+  const lists = await Promise.all(accounts.map(async account => {
+    try {
+      const response = await fetchAccountSites(account);
+      return response.ok ? await response.json() : [];
+    } catch { return []; }
+  }));
+  const slugs = new Set(lists.flat().filter(site => site.status === "PUBLISHED").map(site => site.slug));
+  if (CONFIG.demo_store) slugs.add(CONFIG.demo_store);
+  const stores = await Promise.all(Array.from(slugs, async slug => {
+    const path = `/tienda/${encodeURIComponent(slug)}`;
+    try {
+      const catalog = await api("GET", `/v1/public/stores/${encodeURIComponent(slug)}`);
+      return { name: catalog.name, tagline: catalog.tagline, logo_url: catalog.logo_url ?? null, cover_url: catalog.cover_url ?? null, order_url: path, ...publishedFacets(catalog.products) };
+    } catch { return null; }
+  }));
+  return { stores: stores.filter(Boolean), fromSavedAccounts: true };
+}
+
+// ---------- Comprar: primero «¿qué buscas?», luego categorías reales de lo publicado ----------
+// Dos pasos: 1) Productos o Servicios; 2) las categorías que de verdad existen en las
+// tiendas PUBLISHED de ese tipo (nunca categorías inventadas ni por defecto). El paso
+// elegido es estado interno de la pestaña; «Atrás» lo recorre hacia arriba.
+let browseKind = null;      // "PRODUCT" | "SERVICE"; null = paso 1 (aún sin elegir)
+let browseCategory = null;  // categoría del snapshot publicado; null = «Todo»
+let browseQuery = "";       // filtro por nombre de tienda (paso 2); "" = sin filtro
+const BROWSE_KINDS = {
+  PRODUCT: { slug: "productos", label: "Productos", note: "Cosas que puedes pedir hoy en las tiendas." },
+  SERVICE: { slug: "servicios", label: "Servicios", note: "Oficios y trabajos que las tiendas ofrecen." },
+};
+/** Facetas de una tienda (tipos y categorías por tipo) a partir de su catálogo publicado.
+ *  Igual que ProductRow del snapshot: kind "SERVICE" explícito; lo demás es PRODUCT. */
+function publishedFacets(products) {
+  const types = [];
+  const categories = { PRODUCT: [], SERVICE: [] };
+  for (const p of Array.isArray(products) ? products : []) {
+    if (!p || typeof p !== "object") continue;
+    const kind = p.kind === "SERVICE" ? "SERVICE" : "PRODUCT";
+    if (!types.includes(kind)) types.push(kind);
+    const name = typeof p.category === "string" ? p.category.trim() : "";
+    if (name && !categories[kind].includes(name)) categories[kind].push(name);
+  }
+  return { types, categories };
+}
+/** Categorías publicadas de una tienda para un tipo; sin datos no filtra ni inventa. */
+const storeKindCategories = (s, kind) => (((s && s.categories && s.categories[kind]) || [])).filter((c) => typeof c === "string" && c.trim());
+/** Tipos publicados de una tienda, tal cual los manda el directorio. `types: []` es
+ *  real: publicó sin catálogo y no aparece en NINGUNA lista. Sólo al campo ausente
+ *  (ya rellenado por loadStoreDirectory al recuperar el catálogo) se le da el trato
+ *  previo de no excluir a nadie. */
+const storeKinds = (s) => Array.isArray(s && s.types) ? s.types : ["PRODUCT", "SERVICE"];
+/** Filtro por nombre de tienda (cliente, sin servidor): minúsculas y sin diacríticos
+ *  en consulta y nombre — «tacos» encuentra «Tácos», «cafeteria» encuentra «Cafetería».
+ *  Sólo mira el nombre; descripciones y categorías no entran al filtro. */
+const normalizeStoreName = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const matchesBrowseQuery = (s, q) => normalizeStoreName(s && s.name).includes(q);
+// El recorrido vive como estado interno POR PESTAÑA (sessionStorage), nunca en la URL:
+// «Comprar» es siempre #comprar (la visita directa empieza en «Comprar», paso 1:
+// producto o servicio) y la última lista filtrada de esta pestaña — con su filtro por
+// nombre — se restaura al volver de una tienda.
+const BROWSE_KEY = "ism.browse";
+function saveBrowse() {
+  try { sessionStorage.setItem(BROWSE_KEY, JSON.stringify({ kind: browseKind, category: browseCategory, q: browseQuery })); } catch {}
+}
+function loadBrowse() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(BROWSE_KEY) || "null") || {};
+    browseKind = saved.kind === "SERVICE" || saved.kind === "PRODUCT" ? saved.kind : null;
+    browseCategory = typeof saved.category === "string" && saved.category.trim() ? saved.category : null;
+    browseQuery = typeof saved.q === "string" ? saved.q : "";
+  } catch { browseKind = null; browseCategory = null; browseQuery = ""; }
+}
+/** Navegación interna de «Comprar»: «Atrás» sube un paso del recorrido (categoría →
+ * lista del tipo → elegir tipo) y desde «elegir tipo» abre el inicio; «Menú» abre
+ * siempre el inicio. */
+function browseNavigation() {
+  return h("nav", { class: "section-navigation", "aria-label": "Navegación de sección" },
+    h("button", { type: "button", class: "ghost", onclick: () => { if (browseCategory) { browseCategory = null; route("stores"); } else if (browseKind) { browseKind = null; route("stores"); } else route("market"); }, "aria-label": "Atrás" }, "← Atrás"),
+    h("button", { type: "button", class: "ghost", onclick: () => route("market"), "aria-label": "Volver al menú" }, "Menú"));
+}
+
+async function browseStores() {
+  const version = routeVersion;
+  const { stores, fromSavedAccounts } = await loadStoreDirectory();
+  if (version !== routeVersion) return;
+  // Paso 1: elegir el tipo (Producto/Servicio). Sin tipo elegido todavía no se lista nada.
+  if (!browseKind || !BROWSE_KINDS[browseKind]) {
+    browseKind = null; browseCategory = null; browseQuery = "";
+    saveBrowse(); // llegar al paso 1 también actualiza lo que recuerda la pestaña
+    return page(browseNavigation(),
+      h("div", { class: "page-head" }, h("h1", {}, "Comprar"),
+        h("p", {}, fromSavedAccounts ? "Tiendas disponibles en esta sesión." : "Elige qué buscas: producto o servicio.")),
+      h("div", { class: "store-browse-kinds" }, Object.entries(BROWSE_KINDS).map(([value, meta]) =>
+        h("button", { type: "button", class: "store-browse-kind", onclick: () => { browseKind = value; browseCategory = null; route("stores"); } },
+          h("span", { class: "store-directory-icon", "aria-hidden": "true" }, icon(value === "PRODUCT" ? "box" : "pen")),
+          h("span", { class: "store-browse-kind-copy" }, h("strong", {}, meta.label), h("span", {}, meta.note)),
+          icon("arrow", "sm")))));
+  }
+  const meta = BROWSE_KINDS[browseKind];
+  const kindStores = stores.filter((s) => storeKinds(s).includes(browseKind));
+  // Paso 2: categorías reales de lo publicado para el tipo elegido (unión entre tiendas).
+  const categories = [...new Set(kindStores.flatMap((s) => storeKindCategories(s, browseKind)))]
+    .sort((a, b) => a.localeCompare(b, "es-MX", { sensitivity: "base" }));
+  if (browseCategory && !categories.includes(browseCategory)) browseCategory = null; // desapareció al republicar: «Todo»
+  saveBrowse(); // la lista en pantalla es lo que esta pestaña recordará; el hash es siempre #comprar
+  const shown = browseCategory ? kindStores.filter((s) => storeKindCategories(s, browseKind).includes(browseCategory)) : kindStores;
+  const cardList = (list) => h("ul", { class: "store-directory" }, list.flatMap(({ name, tagline, order_url, logo_url }) => {
+    const href = internalDestination(order_url);
+    if (!href) return [];
+    // Avatar público (logo) cuando la tienda lo publicó; si no, el marcador de siempre.
+    const logo = previewableImage(logo_url || "")
+      ? h("img", { class: "store-directory-photo", src: logo_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+      : h("span", { class: "store-directory-icon", "aria-hidden": "true" }, icon("store"));
+    return [h("li", {},
+      h("a", { class: "store-directory-link", href },
+        logo,
+        h("div", {}, h("h2", {}, name), tagline ? h("p", {}, tagline) : null),
+        icon("arrow", "sm")))];
+  }));
+  const emptyList = () => browseQuery
+    // El filtro no dejó nada: una línea sobria, sin bloques extra.
+    ? h("div", { class: "empty" }, h("b", {}, "Ninguna tienda coincide con eso"))
+    : h("div", { class: "empty" },
+      kindStores.length ? h("b", {}, "Nada en esta categoría todavía") : h("b", {}, `Aún no hay ${meta.label.toLowerCase()} publicados`),
+      h("span", {}, kindStores.length ? "Prueba con otra categoría o cambia de tipo arriba."
+        : fromSavedAccounts ? "En esta sesión ninguna tienda ha publicado de este tipo." : "Cuando una tienda publique de este tipo, aparecerá aquí."));
+  // Filtro por nombre en vivo (paso 2): sobre el directorio ya cargado, sin tocar el
+  // servidor. Compone con el tipo y la categoría — filtra DENTRO de `shown`, jamás lo
+  // reemplaza — y sólo re-pinta la lista: el campo conserva el foco mientras se escribe.
+  const filterInput = h("input", { type: "search", class: "store-filter-input", placeholder: "Ej.: tacos", "aria-label": "Filtrar tiendas por nombre", value: browseQuery, enterkeyhint: "search", autocomplete: "off" });
+  const clearBtn = h("button", { type: "button", class: "ghost store-filter-clear", "aria-label": "Limpiar el filtro", hidden: !browseQuery,
+    onclick: () => { filterInput.value = ""; browseQuery = ""; saveBrowse(); clearBtn.hidden = true; renderBrowseList(); filterInput.focus(); } }, icon("x"));
+  const listHost = h("div", { class: "store-browse-list" });
+  const renderBrowseList = () => {
+    const q = normalizeStoreName(browseQuery);
+    const list = q ? shown.filter((s) => matchesBrowseQuery(s, q)) : shown;
+    fill(listHost, list.length ? cardList(list) : emptyList());
+  };
+  filterInput.addEventListener("input", () => {
+    browseQuery = filterInput.value; // consulta = estado de la pestaña, como el tipo y la categoría
+    clearBtn.hidden = !browseQuery;
+    saveBrowse();
+    renderBrowseList(); // en vivo, en cada tecla; vacío = sin filtro
+  });
+  renderBrowseList();
+  page(browseNavigation(),
+    h("div", { class: "page-head" }, h("h1", {}, "Comprar"),
+      h("p", {}, browseCategory ? `${meta.label} en la categoría «${browseCategory}».` : "Elige una tienda para ver qué ofrece.")),
+    // Cambiar de tipo sin pasar por el paso 1: dos toques y listo.
+    h("div", { class: "store-browse-toggle", role: "group", "aria-label": "Tipo de compra" },
+      Object.entries(BROWSE_KINDS).map(([value, m]) =>
+        h("button", { type: "button", class: "store-browse-toggle-btn" + (browseKind === value ? " on" : ""), "aria-pressed": browseKind === value ? "true" : "false", onclick: () => { if (browseKind !== value) { browseKind = value; browseCategory = null; route("stores"); } } }, m.label))),
+    categories.length ? h("div", { class: "store-browse-chips", role: "group", "aria-label": "Categorías" },
+      [null, ...categories].map((c) =>
+        h("button", { type: "button", class: "store-browse-chip" + (browseCategory === c ? " on" : ""), "aria-pressed": browseCategory === c ? "true" : "false", onclick: () => { browseCategory = c; route("stores"); } }, c ?? "Todo"))) : null,
+    h("div", { class: "store-browse-filter" }, filterInput, clearBtn),
+    listHost);
+}
 // A view that needs an account still shows its own heading and a way out of the dead end.
 const needAccount = (title, lead) => page(
   h("div", { class: "page-head" }, h("h1", {}, title), lead ? h("p", {}, lead) : null),
@@ -362,7 +652,7 @@ function openVideo(dest) {
   const finish = () => {
     if (done) return;
     done = true;
-    if (!CONFIG.video_embed) video.pause();
+    if (!CONFIG.video_embed) { try { video.pause(); } catch {} }
     document.removeEventListener("keydown", onKey);
     markVideoSeen();
     modal.remove();
@@ -731,6 +1021,14 @@ if (appHeader) {
 // The nav strip scrolls on small screens; keep the current section visible without moving the page.
 const navMain = document.querySelector("nav.main");
 function revealActiveNav() {
+  // §10: la barra inferior móvil marca la misma sección que el menú (tarea→Inicio,
+  // tiendas→Comprar…). Contratos y demás pantallas secundarias no activan pestaña.
+  const tab = { task: "market", stores: "stores", publish: "publish", business: "business", site: "business" }[current] ?? (current === "market" ? "market" : null);
+  document.querySelectorAll("#tabbar button[data-view]").forEach((b) => {
+    const active = b.dataset.view === tab;
+    b.classList.toggle("on", active);
+    if (active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   const on = navMain?.querySelector("button.on");
   if (!navMain || !on) return;
   const left = on.offsetLeft, right = left + on.offsetWidth;
@@ -739,6 +1037,18 @@ function revealActiveNav() {
   else if (right > viewRight - 36) navMain.scrollLeft = Math.min(right - navMain.clientWidth + 36, navMain.scrollWidth - navMain.clientWidth);
 }
 revealActiveNav();
+
+// §10: con el teclado abierto, la barra inferior móvil se aparta para no tapar el campo
+// en uso; vuelve al cerrarlo. Foco en campo (válido también en pruebas) y, en teléfono
+// real, viewport visual encogido por el teclado.
+const syncTabbarKb = () => {
+  const typing = !!document.activeElement?.closest('input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea, [contenteditable="true"]');
+  const kb = !!window.visualViewport && window.visualViewport.height < innerHeight * 0.8;
+  document.documentElement.classList.toggle("tabbar-kb", typing || kb);
+};
+document.addEventListener("focusin", syncTabbarKb);
+document.addEventListener("focusout", () => setTimeout(syncTabbarKb, 220));
+window.visualViewport?.addEventListener("resize", syncTabbarKb);
 
 // Carátula: cada palabra que la gente no conoce se explica tocándola.
 // <details> = pica y se despliega; el texto siempre va por textContent (h()).
@@ -754,12 +1064,6 @@ function market() {
   document.body.classList.add("home-cover");
   cleanup.push(() => document.body.classList.remove("home-cover"));
   const demoStore = CONFIG.demo_store;
-  const goMarket = () => {
-    if (demoStore) { location.assign(`/tienda/${encodeURIComponent(demoStore)}`); return; }
-    const target = document.getElementById("mercado-vivo");
-    if (!target) return;
-    target.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" });
-  };
   const brandChip = (key, summary, help) => h("details", { class: "im-brand-chip im-brand-" + key },
     h("summary", {}, summary),
     h("div", { class: "im-brand-help" },
@@ -776,20 +1080,20 @@ function market() {
           "CoDi permite pagar desde la app de un banco compatible, por ejemplo al escanear un QR."),
         brandChip("pey-codi", h("img", { src: "/pey_codi_dark.svg", alt: "Pey + CoDi", class: "im-brand-logo combo", decoding: "async" }),
           "Pey genera el cobro CoDi; tu banco lo autoriza y Pey avisa cuando quedó pagado.")),
-      h("h1", { id: "cover-title", class: "im-cover-title" }, "Tu tienda, a la vuelta de un clic."),
+      h("h1", { id: "cover-title", class: "im-cover-title" }, "Compra cerca. Crea tu tienda."),
       h("p", { class: "im-intro" }, "Vende en tu colonia, cobra con CoDi y lleva la cuenta de cada abono."),
       h("div", { class: "im-cover-actions" },
-        h("button", { type: "button", class: "im-access", onclick: goMarket },
+        h("button", { type: "button", class: "im-access", onclick: () => route("stores") },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("box")),
           h("span", { class: "im-access-copy" },
-            h("strong", {}, demoStore ? "Probar una compra" : "Comprar"),
-            h("span", {}, demoStore ? "Catálogo de prueba" : "Encuentra productos y servicios de comercios cercanos")),
+            h("strong", {}, "Comprar"),
+            h("span", {}, "Explora los comercios publicados")),
           icon("arrow", "sm")),
         h("button", { type: "button", class: "im-access", onclick: () => route("business") },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("store")),
           h("span", { class: "im-access-copy" },
             h("strong", {}, "Mi negocio"),
-            h("span", {}, "Tu tienda y tus pedidos")),
+            h("span", {}, "Tu Tienda")),
           icon("arrow", "sm")),
         h("a", { class: "im-access is-create", href: "/descubre" },
           h("span", { class: "im-access-icon", "aria-hidden": "true" }, icon("bot")),
@@ -802,14 +1106,11 @@ function market() {
         h("details", { class: "im-cover-chip" },
           h("summary", {}, "¿Qué es CoDIA?", h("span", { class: "chip-plus", "aria-hidden": "true" }, "¿?")),
           h("p", {}, "CoDIA es el asistente que arma tu tienda a partir de lo que vendes: le cuentas y la construye contigo.")),
-        CONFIG.video_url && h("button", { type: "button", class: "im-video-slot", onclick: () => {
-          if (videoNeedsConsent() && !readCookies().media) {
-            toast("Activa «Opcionales: video» en Preferencias de privacidad");
-            openLegal("cookies");
-            return;
-          }
-          openVideo(null);
-        } }, icon("eye"), h("span", {}, "Ver cómo funciona"))),
+        // Punto 1 del plan: sin video_url no se pinta la nota ni su hueco en móvil;
+        // cuando exista el video, la ranura y el botón ya hechos se muestran igual.
+        CONFIG.video_url
+          ? h("button", { type: "button", class: "im-video-slot", onclick: () => { if (videoNeedsConsent() && !readCookies().media) { toast("Activa «Opcionales: video» en Preferencias de privacidad"); openLegal("cookies"); return; } openVideo(null); } }, icon("eye"), h("span", {}, "Ver cómo funciona"))
+          : null),
     ),
   );
 
@@ -832,30 +1133,24 @@ function market() {
     return [
       h("div", { class: "im-market-head" },
         h("div", {},
-          h("h2", {}, "Encargos abiertos y servicios disponibles"),
-          h("p", { class: "im-scope-note" }, "Catálogo de la demo: encargos y servicios reales de esta base de prueba."),
+          h("h2", {}, "Lo que busca la comunidad"),
         ),
-        h("div", { class: "row" },
-          h("button", { class: "primary", onclick: () => route("publish") }, icon("plus"), "Publicar encargo"),
-          h("button", { onclick: () => route("provider") }, "Ser proveedor"),
-        ),
-      ),
-      h("div", { class: "kinds im-kinds" },
-        h("div", {}, h("b", {}, "Personas"), "Diseño, redacción, fotografía y oficios con nombre propio."),
-        h("div", {}, h("b", {}, "Cómputo"), "Procesos ejecutados en máquinas aisladas con límites verificables."),
-        h("div", {}, h("b", {}, "Agentes"), "Agentes de IA respaldados siempre por una persona responsable."),
       ),
       h("h3", { class: "im-sub-h" }, "Encargos abiertos"),
       tasks.length ? h("div", { class: "grid" }, tasks.map((t) => h("div", { class: "card click tcard", role: "link", tabindex: "0", onclick: () => route("task", t.id), onkeydown: goKey(() => route("task", t.id)) },
-        h("div", { class: "row" }, kind(t.provider_kind), state(t.acceptance.mode)), h("h3", {}, t.title),
+        h("div", { class: "row" },
+          t.condition ? null : kind(t.provider_kind),        // Busco moderno: sin «Cualquiera»
+          t.condition ? null : state(t.acceptance.mode),     // …ni «Revisión humana»: sólo condición y foto
+          t.condition ? h("span", { class: "chip", title: "Condición que acepta quien busca" }, BUSCO_CONDITION_SHORT[t.condition] || t.condition) : null,
+          t.has_photo ? h("span", { class: "chip", title: "Con foto de referencia" }, "Con foto") : null), h("h3", {}, t.title),
         h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "short" }), " · @", t.buyer_handle)))))
-        : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas de personas, cómputo o agentes."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar encargo")),
-      h("h3", { class: "im-sub-h" }, "Servicios"),
+        : h("div", { class: "empty" }, h("b", {}, "Aún no hay encargos abiertos"), h("span", {}, "Publica el primero para recibir ofertas."), h("button", { class: "primary", onclick: () => route("publish") }, "Publicar lo que busco")),
+      services.length ? h("h3", { class: "im-sub-h" }, "Servicios") : null,
       services.length ? h("div", { class: "grid" }, services.map((s) => h("div", { class: "card tcard" },
         h("div", { class: "row" }, kind(s.provider_kind), h("span", { class: "meta" }, s.provider_name)), h("h3", {}, s.title),
         h("p", {}, s.description),
         h("div", { class: "foot" }, h("span", { class: "price" }, fmtMoney(s.price_cents)), h("span", { class: "meta" }, `${s.delivery_days} días · ${STATE[s.validation_mode] || s.validation_mode}`)))))
-        : h("div", { class: "empty" }, h("b", {}, "Aún no hay servicios publicados"), h("span", {}, "Crea tu perfil en «Ser proveedor» para ofrecer tus servicios aquí.")),
+        : null,
     ];
   }
 
@@ -866,7 +1161,9 @@ function market() {
       downloadsSection(),
       h("footer", { class: "im-footer" },
         h("div", {}, h("strong", {}, "ISyMarket"), " · Plataforma abierta de comercio y mercado con cobro CoDi vía Pey."),
-        h("div", { class: "im-footer-note" }, "ISyMarket es un proyecto independiente; no tiene afiliación oficial con Pey ni con Banxico y no custodia fondos."),
+        h("div", { class: "im-footer-note" }, CONFIG.browser_demo ? DEMO_FOOTER_PAGES
+          : ["fixture", "off"].includes(CONFIG.payments_mode) ? DEMO_FOOTER_SERVER
+          : "ISyMarket es un proyecto independiente. No tiene afiliación oficial con Pey ni con Banxico y no custodia fondos."),
         h("div", { class: "im-footer-links" },
           h("button", { type: "button", onclick: () => openLegal("terms") }, "Términos"),
           h("a", { class: "im-footer-link", href: "/privacidad" }, "Aviso de privacidad"),
@@ -876,44 +1173,324 @@ function market() {
   );
   cleanup.push(() => { activeFieldCleanup?.(); activeFieldCleanup = null; document.getElementById("im-bg-field")?.remove(); });
 }
+/* ============ Busco: publicar lo que buscas ====================================
+   Sustituye al antiguo «Publicar encargo». Foto de referencia opcional (cámara o
+   galería, reducida aquí mismo), condición única y hasta dos formas de entrega.
+   CoDIA dicta texto si el usuario lo pide, pero NUNCA envía: el clic es humano. */
+const BUSCO_CONDITIONS = [
+  ["NEW", "Nuevo (excelente)"],
+  ["LIKE_NEW", "Seminuevo (bueno)"],
+  ["USED", "Usado (medio)"],
+  ["ANY", "No me importa (puede ser para reparar)"],
+];
+const BUSCO_CONDITION_SHORT = { NEW: "Nuevo", LIKE_NEW: "Seminuevo", USED: "Usado", ANY: "No me importa" };
+const BUSCO_DELIVERY = [
+  ["INCLUDE_TRANSPORT", "Inclúyeme el transporte", "El proveedor lo lleva hasta tu dirección"],
+  ["PICKUP", "Yo voy por él", "Tú lo recoges donde esté"],
+  ["MEET_HALF", "Punto medio", "Se encuentran a mitad de camino"],
+];
+const BUSCO_DELIVERY_SHORT = { INCLUDE_TRANSPORT: "Transporte incluido", PICKUP: "Yo voy por él", MEET_HALF: "Punto medio" };
+const BUSCO_PHOTO_PX = 960;      // lado mayor del JPEG que viaja (canvas local, sin red)
+const BUSCO_PHOTO_KIB = 250;     // límite real del servidor (MAX_TASK_PHOTO_BYTES)
+
+/* Estilos propios de la sección, cargados bajo demanda (index.html no se toca más allá del nav). */
+let buscoCssOn = false;
+function buscoCss() {
+  if (buscoCssOn) return;
+  buscoCssOn = true;
+  document.head.append(h("link", { rel: "stylesheet", href: "/busco.css" }));
+}
+
+/** Bytes reales codificados en un data URL (base64: 3 de cada 4 caracteres). */
+const buscoPhotoBytes = (dataUrl) => Math.floor(((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4);
+
+/** Reduce la foto a JPEG ≤960 px y ≤250 KiB en el propio navegador; sin red ni IA. */
+function buscoPhotoShrink(source) {
+  const sw = source.naturalWidth || source.width || BUSCO_PHOTO_PX;
+  const sh = source.naturalHeight || source.height || BUSCO_PHOTO_PX;
+  const fit = Math.min(1, BUSCO_PHOTO_PX / Math.max(sw, sh));
+  let w = Math.max(1, Math.round(sw * fit));
+  let hgt = Math.max(1, Math.round(sh * fit));
+  for (let step = 0; step < 4; step++) {
+    const canvas = h("canvas", { width: w, height: hgt });
+    canvas.getContext("2d").drawImage(source, 0, 0, w, hgt);
+    let q = 0.85;
+    let data = canvas.toDataURL("image/jpeg", q);
+    while (buscoPhotoBytes(data) > BUSCO_PHOTO_KIB * 1024 && q > 0.35) {
+      q -= 0.1;
+      data = canvas.toDataURL("image/jpeg", q);
+    }
+    if (buscoPhotoBytes(data) <= BUSCO_PHOTO_KIB * 1024) return data;
+    w = Math.max(1, Math.round(w * 0.8));
+    hgt = Math.max(1, Math.round(hgt * 0.8));
+  }
+  return "";
+}
+
+/** Abre la foto elegida (cámara o galería) y devuelve su JPEG de referencia o "".
+ *  FileReader -> data: + canvas (como facil.js): la CSP del sitio excluye blob: de img-src,
+ *  así que el PNG/JPG se decodifica vía data: URL, que sí está permitida. */
+function buscoPhotoFromFile(file) {
+  return new Promise((resolve) => {
+    const fail = (msg) => { toast(msg, "error"); resolve(""); };
+    if (!file) return resolve("");
+    if (!/^image\//.test(file.type || "")) return fail("Ese archivo no es una foto; prueba con una imagen.");
+    if (file.size > 20 * 1024 * 1024) return fail("La foto pesa más de 20 MB; elige una más ligera.");
+    const reader = new FileReader();
+    reader.onerror = () => fail("No pudimos abrir esa foto; prueba con JPG o PNG.");
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => { resolve(buscoPhotoShrink(img) || fail("No pudimos procesar esa foto; prueba con JPG o PNG.")); };
+      img.onerror = () => fail("No pudimos abrir esa foto; prueba con JPG o PNG.");
+      img.src = String(reader.result); // data:image/...; img-src data: lo permite
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* CoDIA dicta texto, no decisiones: un micrófono por campo que se enciende y apaga a mano. */
+const buscoMics = new Set();
+function buscoMic(field) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = h("button", { type: "button", class: "mic-btn", title: "Dictar este campo", "aria-label": "Dictar este campo" }, icon("mic"));
+  if (!SR) { btn.disabled = true; btn.title = "Tu navegador no tiene dictado; escribe con el teclado."; return btn; }
+  let rec = null;
+  const stop = () => { const r = rec; rec = null; btn.classList.remove("listening"); try { r?.abort(); } catch {} };
+  buscoMics.add(stop);
+  btn.addEventListener("click", () => {
+    if (rec) return stop();
+    rec = new SR();
+    rec.lang = "es-MX";
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const said = e.results[e.results.length - 1][0].transcript.trim();
+      if (!said) return;
+      const end = field.value.replace(/\s+$/, "");
+      field.value = (end ? end + " " : "") + said + (field.tagName === "INPUT" ? "" : " ");
+    };
+    rec.onerror = () => { stop(); toast("No se pudo escuchar el micrófono.", "error"); };
+    rec.onend = () => { if (rec) { try { rec.start(); } catch { stop(); } } }; // el silencio no corta el dictado
+    try { rec.start(); btn.classList.add("listening"); } catch { stop(); }
+  });
+  return btn;
+}
+
+/** Un campo de texto con su micrófono opcional de CoDIA al lado. */
+const buscoField = (field) => h("div", { class: "input-with-mic" }, field, buscoMic(field));
+
+/** Chips de opción única (radios) o múltiple con tope (checkboxes; entrega: máx. 2). */
+function buscoChips({ name, options, type, max = 0 }) {
+  const wrap = h("div", { class: "busco-chips", role: "group" });
+  for (const [value, label, hint] of options) {
+    const input = h("input", { type, name, value, ...(type === "radio" ? { required: true } : {}) });
+    input.addEventListener("change", () => {
+      if (max && input.checked && wrap.querySelectorAll("input:checked").length > max) {
+        input.checked = false;
+        toast(`Elige hasta ${max} formas de entrega.`, "error");
+      }
+    });
+    wrap.append(h("label", { class: "busco-chip" }, input, h("span", { class: "busco-chip-pill", title: hint || label }, label)));
+  }
+  return wrap;
+}
+
+/** Fila de datos Busco en la vista del encargo (condición y entrega; defensiva si faltan). */
+function buscoFacts(t) {
+  const bits = [];
+  if (t.condition) bits.push(h("span", { class: "chip", title: "Condición que acepta quien busca" }, "Acepta: " + (BUSCO_CONDITION_SHORT[t.condition] || t.condition)));
+  const opts = Array.isArray(t.delivery_options) ? t.delivery_options : [];
+  if (opts.length) bits.push(h("span", { class: "chip", title: "Formas de entrega acordables" }, LONG_DELIVERY_LABEL(opts)));
+  return bits.length ? h("div", { class: "busco-facts" }, bits) : null;
+}
+const LONG_DELIVERY_LABEL = (opts) => "Entrega: " + opts.map((o) => BUSCO_DELIVERY_SHORT[o] || o).join(" o ");
+
+/* ---- Borrador «Busco», por identidad y sólo en este navegador ------------------
+   Se autosalva al escribir/cambiar la foto y al cambiar de pantalla o recargar
+   (cleanup de la ruta + pagehide); se restablece al volver con la MISMA identidad.
+   NUNCA se abre el borrador de otra identidad: la dueña se fija al abrir la
+   pantalla y no se transfieren borradores entre cuentas ni del modo anónimo a
+   ninguna. Cuentas: su id estable del servidor (nunca el @handle, que puede
+   reaparecer; los prefijos distinguen id de handle). Sin cuenta: pestaña anónima,
+   en sessionStorage (muere con la pestaña, no viaja a otras) y con prefijo propio
+   que ningún id/handle puede colisionar. Guarda sólo texto del formulario y la
+   foto ya reducida (data URL JPEG): nunca llaves de API ni datos de pago. Se limpia
+   al publicar con éxito o al descartar a mano; se conserva si el envío falla y al
+   abrir la pantalla (entrar nunca borra). Almacenamiento bloqueado o lleno: la
+   app sigue igual, no se guarda nada y se avisa una vez por sesión. */
+const buscoDraftStore = (owner) => (owner.session ? sessionStorage : localStorage);
+let buscoDraftWarned = false;
+function buscoDraftRead(owner) {
+  try { const d = JSON.parse(buscoDraftStore(owner).getItem(owner.key) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
+}
+function buscoDraftWrite(owner, draft) {
+  try { buscoDraftStore(owner).setItem(owner.key, JSON.stringify(draft)); } catch {
+    if (!buscoDraftWarned) { buscoDraftWarned = true; toast("No pudimos guardar tu borrador: el almacenamiento está bloqueado.", "error"); }
+  }
+}
+function buscoDraftDrop(owner) { try { buscoDraftStore(owner).removeItem(owner.key); } catch {} }
+
 function publish() {
+  buscoCss();
+  cleanup.push(() => { for (const stop of buscoMics) stop(); buscoMics.clear(); });
+  // Identidad dueña del borrador: se fija aquí y no cambia aunque cambie la cuenta
+  // en el trayecto; nunca se abre el borrador de otra identidad. Cuentas: su id
+  // estable del servidor (prefijo id:); si la entrada local no trae id, su handle
+  // (prefijo handle:, espacio aparte). Sin cuenta: pestaña anónima en sessionStorage
+  // con prefijo propio (isms.) que ningún id/handle puede colisionar.
+  const me = store.accounts[store.current];
+  const draftOwner = me?.id
+    ? { key: "ism.busco.draft.id:" + me.id, session: false }
+    : me
+      ? { key: "ism.busco.draft.handle:" + store.current, session: false }
+      : { key: "isms.busco.draft.tab", session: true };
+  let settled = false;
+  // Foto de referencia opcional: cámara o galería; se reduce aquí y se ve antes de enviar.
+  let photoData = "";
+  const photoInput = h("input", { type: "file", accept: "image/*", id: "busco-photo-file", class: "busco-vh", "aria-label": "Agregar foto de referencia" });
+  photoInput.addEventListener("change", run(async () => {
+    const file = photoInput.files?.[0] ?? null;
+    photoInput.value = ""; // permitir reelegir el mismo archivo
+    const data = await buscoPhotoFromFile(file);
+    if (!data) return;
+    photoData = data;
+    paintPhoto();
+    draftFlush();
+    toast(`Foto lista: JPG de ${Math.max(1, Math.round(buscoPhotoBytes(data) / 1024))} KiB`);
+  }));
+  const photoPreview = h("div", { class: "busco-photo" });
+  const paintPhoto = () => fill(photoPreview, !photoData
+    ? h("label", { class: "busco-photo-add", for: "busco-photo-file", title: "Tomar foto o elegir de la galería" },
+        icon("plus"), h("span", {}, h("b", {}, "Agregar foto"), h("span", { class: "meta" }, "Opcional · cámara o galería")))
+    : h("div", { class: "busco-photo-frame" },
+        h("img", { src: photoData, alt: "Foto de referencia elegida" }),
+        h("div", { class: "busco-photo-bar" },
+          h("span", { class: "meta" }, `JPG · ${Math.max(1, Math.round(buscoPhotoBytes(photoData) / 1024))} KiB`),
+          h("label", { class: "busco-photo-btn", for: "busco-photo-file" }, "Cambiar"),
+          h("button", { type: "button", class: "busco-photo-btn", onclick: () => { photoData = ""; paintPhoto(); draftFlush(); } }, "Quitar"))));
+  paintPhoto();
+
   const f = h("form", { class: "stack", onsubmit: run(async (e) => {
     const d = formData(e.target);
-    const mode = d.mode;
-    const acceptance = { mode, criteria: d.criteria.split("\n").map((s) => s.trim()).filter(Boolean),
-      validators: mode === "HUMAN" ? [] : d.contains ? [{ type: "contains", value: d.contains }] : [{ type: "min_bytes", value: 1 }] };
-    const t = await api("POST", "/v1/tasks", { title: d.title, description: d.description, budget_cents: Math.round(Number(d.budget) * 100),
-      deadline: d.deadline, provider_kind: d.kind || null, deliverables: d.deliverables.split("\n").map((s) => s.trim()).filter(Boolean),
-      acceptance, constraints: d.constraints });
-    toast("Encargo publicado"); route("task", t.id);
+    const delivery = [...f.querySelectorAll('input[name="delivery"]:checked')].map((i) => i.value);
+    if (!delivery.length) throw new Error("Elige al menos una forma de entrega (hasta dos).");
+    const t = await api("POST", "/v1/tasks", {
+      title: d.title.trim(), description: d.description,
+      budget_cents: Math.round(Number(d.budget) * 100), deadline: d.deadline,
+      provider_kind: null,                    // Busco: cualquiera puede ofrecérmelo
+      deliverables: [d.title.trim()],        // el encargo ES lo que busco (requisito del backend: ≥1)
+      acceptance: { mode: "HUMAN", criteria: d.criteria.split("\n").map((s) => s.trim()).filter(Boolean), validators: [] },
+      constraints: d.constraints,
+      condition: d.condition,
+      delivery_options: delivery,
+      photo_data_url: photoData || undefined,
+    });
+    settled = true;                 // publicado con éxito: el borrador se retira y ya no se salva
+    buscoDraftDrop(draftOwner);
+    toast("Se publicó tu búsqueda"); route("task", t.id);
   }) },
-    h("label", {}, "Título", h("input", { name: "title", required: true, maxlength: 120, placeholder: "Ej.: Logo para mi cafetería" })),
-    h("label", {}, "Descripción", h("textarea", { name: "description", required: true })),
+    h("label", {}, "Busco", buscoField(h("input", { name: "title", required: true, maxlength: 120, placeholder: "Ej.: Bicicleta rodada 26 para la ciudad" }))),
+    h("label", {}, "Descripción", buscoField(h("textarea", { name: "description", required: true, placeholder: "Ej.: urbana, marca y modelo, para trayectos cortos" }))),
     h("div", { class: "fields" },
       h("label", {}, "Presupuesto", h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), h("input", { name: "budget", type: "number", min: "0.01", step: "0.01", required: true, inputmode: "decimal" }))),
       h("label", {}, "Fecha límite", h("input", { name: "deadline", type: "date", required: true }))),
-    h("label", {}, "¿Quién puede hacerlo?", h("select", { name: "kind" }, h("option", { value: "" }, "Cualquiera"), ["HUMAN", "COMPUTE", "AGENT"].map((k) => h("option", { value: k }, KIND[k])))),
-    h("label", {}, h("span", {}, "Entregables ", h("span", { class: "hint" }, "(uno por línea)")), h("textarea", { name: "deliverables", required: true })),
-    h("label", {}, "Cómo se acepta", h("select", { name: "mode" }, ["HUMAN", "HYBRID", "DETERMINISTIC"].map((k) => h("option", { value: k }, STATE[k])))),
-    h("label", {}, h("span", {}, "Criterios de aceptación ", h("span", { class: "hint" }, "(uno por línea)")), h("textarea", { name: "criteria" })),
-    h("label", {}, h("span", {}, "El entregable debe contener ", h("span", { class: "hint" }, "(aceptación híbrida o automática)")), h("input", { name: "contains" })),
-    h("label", {}, "Restricciones", h("input", { name: "constraints" })),
-    h("div", {}, token() ? h("button", { class: "primary" }, "Publicar") : h("button", { class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta y publicar")));
-  page(h("div", { class: "page-head" }, h("h1", {}, "Publicar encargo"), h("p", {}, "Describe qué necesitas y cómo vas a aceptarlo. Las ofertas llegan aquí; tú eliges.")), f);
+    h("div", { class: "busco-group" }, h("span", { class: "busco-group-label" }, "Condición que aceptas"), buscoChips({ name: "condition", type: "radio", options: BUSCO_CONDITIONS })),
+    h("div", { class: "busco-group" }, h("span", { class: "busco-group-label" }, h("span", {}, "Entrega ", h("span", { class: "hint" }, "(elige hasta dos)"))), buscoChips({ name: "delivery", type: "checkbox", max: 2, options: BUSCO_DELIVERY })),
+    h("label", {}, "Criterios de aceptación", buscoField(h("textarea", { name: "criteria", required: true, placeholder: "Ej.: frenos y luces funcionando; un criterio por línea" }))),
+    h("label", {}, "Restricciones", buscoField(h("input", { name: "constraints", placeholder: "Ej.: sólo CDMX, pago contra entrega" }))),
+    h("div", {}, token() ? h("button", { class: "primary" }, "Publicar lo que busco") : h("button", { class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta y publicar")));
+
+  // Autosalvado del borrador: al escribir (retardo corto para no escribir en cada
+  // tecla), al cambiar o quitar la foto, y al salir de la pantalla o recargar
+  // (cleanup de la ruta + pagehide). El vaciado lee el formulario vivo, así que
+  // también cubre lo dictado con el micrófono de CoDIA.
+  const draftFlush = () => {
+    if (settled) return;
+    const value = (n) => (f.elements[n] || {}).value || "";
+    const cond = f.querySelector('input[name="condition"]:checked');
+    const draft = {
+      v: 1,
+      title: value("title").trim(),
+      description: value("description").trim(),
+      budget: value("budget").trim(),
+      deadline: value("deadline"),
+      condition: cond ? cond.value : "",
+      delivery: [...f.querySelectorAll('input[name="delivery"]:checked')].map((i) => i.value),
+      criteria: value("criteria").trim(),
+      constraints: value("constraints").trim(),
+      photo: photoData.startsWith("data:image/jpeg;base64,") && buscoPhotoBytes(photoData) <= BUSCO_PHOTO_KIB * 1024 ? photoData : "",
+    };
+    const empty = ["title", "description", "budget", "deadline", "condition", "criteria", "constraints", "photo"].every((k) => !draft[k]) && !draft.delivery.length;
+    if (empty) buscoDraftDrop(draftOwner); else buscoDraftWrite(draftOwner, draft);
+  };
+  let draftTimer = 0;
+  const draftSoon = () => { clearTimeout(draftTimer); draftTimer = setTimeout(draftFlush, 400); };
+  f.addEventListener("input", draftSoon);
+  f.addEventListener("change", draftSoon);   // radios/checks del navegador: change sí o sí
+  window.addEventListener("pagehide", draftFlush);
+  cleanup.push(() => { window.removeEventListener("pagehide", draftFlush); clearTimeout(draftTimer); draftFlush(); });
+
+  // Restablecer al volver: SÓLO el borrador de esta identidad (dueña fijada arriba);
+  // entrar a la pantalla jamás borra nada y nunca se mira otra identidad.
+  const draft = buscoDraftRead(draftOwner);
+  if (draft) {
+    const txt = (v) => (typeof v === "string" ? v : "");
+    for (const n of ["title", "description", "budget", "deadline", "criteria", "constraints"]) if (txt(draft[n])) f.elements[n].value = txt(draft[n]);
+    const check = (n, vals) => { for (const i of f.querySelectorAll('input[name="' + n + '"]')) i.checked = vals.includes(i.value); };
+    if (txt(draft.condition)) check("condition", [draft.condition]);
+    if (Array.isArray(draft.delivery)) check("delivery", draft.delivery.map(String));
+    const savedPhoto = txt(draft.photo);
+    if (savedPhoto.startsWith("data:image/jpeg;base64,") && buscoPhotoBytes(savedPhoto) <= BUSCO_PHOTO_KIB * 1024) { photoData = savedPhoto; paintPhoto(); }
+  }
+  const draftNote = draft ? h("div", { class: "row busco-draft" },
+    h("span", { class: "meta" }, "Borrador restablecido"),
+    h("button", { type: "button", class: "ghost", onclick: () => { settled = true; buscoDraftDrop(draftOwner); route("publish"); } }, "Descartar")) : null;
+
+  // CoDIA, compacto y al final: una línea que no empuja el formulario.
+  const codia = h("details", { class: "busco-codia" },
+    h("summary", {}, icon("bot"), "Consejos de CoDIA"),
+    h("ul", {},
+      h("li", {}, "Sé concreto: marca, modelo, talla o medida."),
+      h("li", {}, "Dicta con el micrófono; nada se envía hasta que tú publiques.")));
+  page(
+    h("div", { class: "busco-toprow" },
+      h("button", { type: "button", class: "ghost", onclick: () => route("market") }, "← Atrás")),
+    h("div", { class: "page-head" }, h("h1", {}, "Busco")),
+    h("div", { class: "field busco-photo-field" }, photoInput, photoPreview),
+    f,
+    draftNote,
+    codia);
 }
 
 async function task(id) {
+  const version = routeVersion;
+  buscoCss();
   const t = await api("GET", "/v1/tasks/" + id);
+  if (version !== routeVersion) return;
   const me = token() ? await api("GET", "/v1/me") : null;
+  if (version !== routeVersion) return;
   const isBuyer = me && me.user.id === t.buyer_user_id;
   const bids = me ? await api("GET", `/v1/tasks/${id}/bids`) : [];
+  if (version !== routeVersion) return;
   const box = h("div", {});
+  // Encargos «Busco» (condición/entrega/foto) se pintan sin jerga técnica; los
+  // antiguos, con proveedor y aceptación explícita, se muestran como siempre.
+  const isBusco = t.condition != null || !!t.photo_data_url || (Array.isArray(t.delivery_options) && t.delivery_options.length > 0);
   box.append(h("button", { class: "back", onclick: () => route("market") }, icon("back"), "Mercado"),
-    h("div", { class: "page-head" }, h("div", { class: "row" }, kind(t.provider_kind), state(t.status)), h("h1", {}, t.title),
+    h("div", { class: "page-head" }, h("div", { class: "row" }, isBusco ? null : kind(t.provider_kind), state(t.status)), h("h1", {}, t.title),
       h("div", { class: "row" }, h("span", { class: "money", style: "font-size:1.375rem" }, fmtMoney(t.budget_cents)), h("span", { class: "meta" }, "publicado por @" + t.buyer_handle))),
-    h("p", { class: "untrusted" }, t.description),
-    h("div", { class: "meta" }, "Entregables: ", t.deliverables.join(" · ")),
-    h("div", { class: "meta" }, "Aceptación ", STATE[t.acceptance.mode] || t.acceptance.mode, ": ", [...t.acceptance.criteria, ...t.acceptance.validators.map((v) => v.type + "=" + JSON.stringify(v.value))].join(" · ")),
+    h("p", { class: "untrusted" }, t.description));
+  if (t.photo_data_url) box.append(h("img", { class: "busco-task-photo", src: t.photo_data_url, alt: "Foto de referencia del encargo", decoding: "async" }));
+  const facts = buscoFacts(t);
+  if (facts) box.append(facts);
+  box.append(
+    h("div", { class: "stack", style: "gap:6px" },
+      h("div", { class: "meta" }, "Vence ", new Date(t.deadline).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })),
+      t.constraints ? h("div", { class: "meta" }, "Restricciones: ", t.constraints) : null,
+      isBusco ? h("div", { class: "meta" }, "Criterios de aceptación: ", t.acceptance.criteria.join(" · ")) : null,
+      !isBusco ? h("div", { class: "meta" }, "Entregables: ", t.deliverables.join(" · ")) : null,
+      !isBusco ? h("div", { class: "meta" }, "Aceptación ", STATE[t.acceptance.mode] || t.acceptance.mode, ": ", [...t.acceptance.criteria, ...t.acceptance.validators.map((v) => v.type + "=" + JSON.stringify(v.value))].join(" · ")) : null),
     h("h2", {}, "Ofertas"));
   if (!bids.length) box.append(h("div", { class: "empty" }, isBuyer ? "Sin ofertas todavía." : "No ves ofertas ajenas."));
   for (const b of bids) box.append(h("div", { class: "card row" }, kind(b.provider_kind), h("b", {}, b.provider_name), money(b.amount_cents), h("span", { class: "meta" }, b.eta_days + " días · " + b.message), state(b.status),
@@ -930,13 +1507,15 @@ async function task(id) {
         h("label", {}, "Días", h("input", { name: "eta", type: "number", min: "1", required: true }))),
       h("label", {}, "Mensaje", h("input", { name: "message" })),
       h("div", {}, h("button", { class: "primary" }, "Enviar oferta"))));
-  } else if (me && !isBuyer && !me.providers.length) box.append(h("p", { class: "notice" }, "Para ofertar, crea un perfil en «Ser proveedor»."));
+  } else if (me && !isBuyer && !me.providers.length) box.append(h("p", { class: "notice" }, "Para ofertar, ", h("button", { class: "ghost", onclick: () => route("provider") }, "crea tu perfil de proveedor"), "."));
   page(box);
 }
 
 async function contracts() {
+  const version = routeVersion;
   if (!token()) return needAccount("Mis contratos", "Aquí aparecen los contratos que firmas como comprador o proveedor.");
   const list = await api("GET", "/v1/contracts");
+  if (version !== routeVersion) return;
   page(h("div", { class: "page-head" }, h("h1", {}, "Mis contratos")),
     list.length ? h("div", { class: "grid" }, list.map((c) => h("div", { class: "card click", role: "link", tabindex: "0", onclick: () => route("contract", c.id), onkeydown: goKey(() => route("contract", c.id)) },
       h("div", { class: "row" }, state(c.status), state(c.work_status)), h("div", { class: "meta" }, c.task_title || c.title || c.scope?.title || "Contrato de trabajo"), h("div", { class: "hash", style: "margin-top:8px" }, c.id), h("div", { class: "meta" }, "versión activa ", c.active_version ?? "ninguna", " · última ", c.latest_version))))
@@ -944,7 +1523,9 @@ async function contracts() {
 }
 
 async function contract(id) {
+  const version = routeVersion;
   const c = await api("GET", "/v1/contracts/" + id);
+  if (version !== routeVersion) return;
   const latest = c.versions[c.versions.length - 1];
   const t = latest.terms;
   const signed = (v, role) => c.signatures.some((s) => s.version === v && s.role === role);
@@ -979,13 +1560,16 @@ async function contract(id) {
     box.append(card);
   }
   if (c.work_status === "ACCEPTED") box.append(await paymentPanel(c));
+  if (version !== routeVersion) return;
   box.append(h("h2", {}, "Historial auditable"), h("ol", { class: "timeline" }, c.events.map((e) => h("li", {}, `${new Date(e.at).toLocaleString("es-MX")} · ${e.type} · ${e.actor}`))));
   page(box);
 }
 
 async function provider() {
+  const version = routeVersion;
   if (!token()) return needAccount("Ser proveedor", "Un perfil es tu negocio o tu servicio; un agente o recurso de cómputo siempre queda a tu nombre.");
   const me = await api("GET", "/v1/me");
+  if (version !== routeVersion) return;
   page(
     h("div", { class: "page-head" }, h("h1", {}, "Ser proveedor"), h("p", {}, "Un perfil es tu negocio o tu servicio. Un agente o recurso de cómputo siempre queda a tu nombre: tú eres la persona responsable.")),
     h("h2", {}, "Mis perfiles de proveedor"),
@@ -1015,38 +1599,130 @@ const THEMES = { conversion: "Conversión", "clean-commerce": "Comercio limpio",
 const slugify = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
 // ---------- Mi negocio: panel, retomar una tienda del navegador o crear con CoDIA ----------
-/** Estado vacío centrado (caso de las capturas): el mismo mensaje de la portada y el
- *  mismo recorrido de CoDIA. Sin el paso «Ir a Ser proveedor» — el alta del perfil lo
- *  resuelve el recorrido de creación; cambiar de cuenta y el alta de demostración
- *  quedan como acciones separadas. */
+/** Estado vacío: primero «Entrar a mi negocio» (selector sólo si hay tiendas con sesión
+ *  válida en este navegador; si no, sólo conectar con llave) y crear con CoDIA después,
+ *  sin duplicar acciones. El enlace «← Menú» lo antepone route() al entrar a business. */
 function businessEmpty(opts = {}) {
   return page(h("div", { class: "business-empty" },
     icon("store", "lg"),
-    h("h1", {}, "Crea tu tienda en línea"),
+    h("h1", {}, "Mi negocio"),
     h("p", { class: "business-empty-lead" }, opts.otroEntorno
       ? "Esta cuenta no tiene tienda en este entorno de ISyMarket: si la abriste en otro servidor, sigue ahí. Aquí puedes empezar una nueva."
-      : "Cuéntale a CoDIA qué vendes y revisa tu tienda antes de publicarla."),
-    h("a", { class: "primary business-empty-cta", href: "/descubre" }, "Crear mi tienda con CoDIA"),
-    h("p", { class: "business-empty-sep" }, "o, por separado:"),
-    h("button", { type: "button", class: "ghost", onclick: () => $("#signup").click() }, "Crear cuenta de demostración"),
+      : "Entra con una cuenta de este navegador o conecta tu cuenta con su llave de acceso."),
+    businessAccess(),
+    h("div", { class: "business-empty-new" },
+      h("p", { class: "business-empty-lead" }, "¿Aún no tienes tienda?"),
+      h("a", { class: "primary business-empty-cta", href: "/descubre" }, "Crear mi tienda con CoDIA"),
+      h("button", { type: "button", class: "ghost", onclick: (e) => demoSignupDialog(e.currentTarget) }, "Crear cuenta de demostración")),
     opts.avanzado ? h("details", { class: "business-empty-advanced" }, h("summary", {}, "Prefiero armarla paso a paso"), opts.avanzado) : null));
 }
 
-/** Elección entre tiendas ya existentes en este navegador (por nombre, abiertas con la
- *  sesión de SU cuenta; nunca se accede a una tienda por el nombre). */
+/** «Entrar a mi negocio» (plan §0): el selector ofrece sólo tiendas de cuentas guardadas
+ *  en este navegador con sesión válida (siteId+siteName+!expired). Si no hay ninguna, no
+ *  se pinta selector ni botón: queda la vía segura de conectar con la llave de acceso —
+ *  la misma cuenta, sin duplicados. Nunca se accede por nombre ni se borra/cambia otra
+ *  cuenta guardada: cambiar de cuenta pasa sólo por la elección explícita del usuario. */
+function verifyStoreSession(handle) {
+  const acc = store.accounts[handle];
+  if (!acc?.token) return Promise.resolve("missing");
+  return fetch("/v1/sites", { headers: { authorization: "Bearer " + acc.token }, signal: AbortSignal.timeout(8000) })
+    .then((res) => (res.status === 401 ? "expired" : res.ok ? "ok" : "net"))
+    .catch(() => "net");
+}
+/** Marca una sesión vencida (una sola escritura por comprobación) para sacarla de las
+ *  tiendas elegibles; la cuenta guardada no se toca. */
+function markExpiredOnce(handle) {
+  const meta = accountMeta();
+  meta[handle] = { ...(meta[handle] || {}), expired: true, checkedAt: new Date().toISOString() };
+  saveAccountMeta(meta);
+}
+/** Conexión con llave de acceso — vía segura si la sesión caducó o la tienda se abrió en
+ *  otro navegador. Fábrica: cada vista arma la suya; ninguna se comparte. */
+function businessConnectDetails() {
+  const key = h("input", { type: "password", name: "access-key", autocomplete: "current-password", required: true });
+  const form = h("form", { class: "stack", onsubmit: run(async e => {
+    const savedToken = key.value.trim();
+    if (!savedToken) return;
+    const response = await fetch("/v1/me", { headers: { authorization: "Bearer " + savedToken } });
+    if (!response.ok) throw new Error("Revisa la llave de acceso de tu cuenta.");
+    const { user, token_kind } = await response.json();
+    if (!user?.handle || (token_kind && token_kind !== "human")) throw new Error("Usa la llave de tu cuenta de negocio.");
+    store.accounts = { ...store.accounts, [user.handle]: { token: savedToken, id: user.id } };
+    store.current = user.handle;
+    key.value = "";
+    renderAccounts();
+    await route("business");
+  }) }, h("label", {}, "Llave de acceso", key), h("button", { type: "submit" }, "Conectar cuenta"));
+  return h("details", {}, h("summary", {}, "Conectar una cuenta existente"), form);
+}
+function businessAccess() {
+  const labels = accountLabels();
+  const stores = accountsWithStores();
+  const connect = businessConnectDetails();
+  if (!stores.length) {
+    return h("section", { class: "business-access", "aria-label": "Entrar a mi negocio" },
+      h("h2", {}, "Entrar a mi negocio"),
+      h("p", { class: "meta" }, "Ninguna tienda con sesión válida en este navegador. Si la abriste aquí o en otro navegador, conecta su cuenta con la llave de acceso."),
+      connect);
+  }
+  const picker = h("select", { "aria-label": "Tienda de este navegador" },
+    h("option", { value: "" }, "Elige tu tienda"),
+    stores.map((o) => h("option", { value: o.handle }, (o.siteName || labels[o.handle] || "@" + o.handle) + (o.demo && !(labels[o.handle] || "").includes("demo") ? " · demo" : ""))));
+  const start = h("button", { type: "button", disabled: true, onclick: run(async () => {
+    const handle = picker.value;
+    const verdict = await verifyStoreSession(handle);
+    if (verdict === "expired") {
+      markExpiredOnce(handle);
+      toast("La sesión de esa cuenta venció: conéctala de nuevo con su llave de acceso.", "error");
+      route("business");
+      return;
+    }
+    if (verdict !== "ok") { toast("No se pudo verificar esa sesión. Revisa tu conexión e inténtalo de nuevo.", "error"); return; }
+    store.current = handle;
+    renderAccounts();
+    route("business");
+  }) }, "Entrar");
+  picker.addEventListener("change", () => { start.disabled = !picker.value; });
+  return h("section", { class: "business-access", "aria-label": "Entrar a mi negocio" },
+    h("h2", {}, "Entrar a mi negocio"),
+    h("p", { class: "meta" }, "Tiendas guardadas en este navegador con sesión válida."),
+    h("div", { class: "row" }, picker, start),
+    connect);
+}
+
+/** Tiendas de este navegador con sesión válida: un toque abre su panel. La sesión se
+ *  revalida con SU cuenta antes de elegir — vencida se marca (una sola escritura) y queda
+ *  la vía de reconectar con llave; fallo de red no cambia nada. Nunca se accede por
+ *  nombre: el nombre en pantalla sólo etiqueta la cuenta verificada. */
 function businessRetake(others) {
+  const connect = businessConnectDetails();
+  const list = h("ul", { class: "business-retake-list" }, others.map((o) => h("li", {},
+    h("button" , { type: "button", class: "business-retake-item", onclick: run(async () => {
+      const verdict = await verifyStoreSession(o.handle);
+      if (verdict === "expired") {
+        markExpiredOnce(o.handle);
+        toast("La sesión de @" + o.handle + " venció: conéctala de nuevo con su llave de acceso.", "error");
+        route("business");
+        return;
+      }
+      if (verdict !== "ok") { toast("No se pudo verificar la sesión de @" + o.handle + ". Revisa tu conexión e inténtalo de nuevo.", "error"); return; }
+      store.current = o.handle;
+      renderAccounts();
+      toast("Cuenta @" + o.handle + " seleccionada");
+      route("business");
+    }) },
+      h("span", { class: "business-retake-main" }, h("b", {}, o.siteName), h("span", {}, "Abrir su panel y pedidos"), icon("arrow", "sm")),
+      h("span", { class: "meta" }, "@" + o.handle + (o.demo ? " · demo" : ""))))));
   return page(h("div", { class: "page-head" }, h("h1", {}, "Mi negocio"),
-      h("p", {}, "La cuenta activa todavía no tiene tienda.")),
+      h("p", {}, store.current ? "La cuenta activa todavía no tiene tienda." : "Elige una tienda para abrir su panel.")),
     h("div", { class: "business-retake" },
       h("h2", {}, "Retomar mi negocio"),
-      h("p", { class: "business-retake-lead" }, "En este navegador hay tiendas de otras cuentas de demostración:"),
-      h("ul", { class: "business-retake-list" }, others.map((o) => h("li", {},
-        h("button", { type: "button", class: "business-retake-item", onclick: () => { store.current = o.handle; renderAccounts(); toast("Cuenta @" + o.handle + " seleccionada"); route("business"); } },
-          h("span", { class: "business-retake-main" }, h("b", {}, o.siteName), h("span", {}, "Abrir su panel y pedidos"), icon("arrow", "sm")),
-          h("span", { class: "meta" }, "@" + o.handle))))),
+      h("p", { class: "business-retake-lead" }, "Tiendas de este navegador con sesión válida:"),
+      list,
+      connect,
       h("div", { class: "business-retake-alt" },
         h("a", { class: "primary business-empty-cta", href: "/descubre" }, "Crear mi tienda con CoDIA"),
-        h("button", { type: "button", class: "ghost", onclick: () => $("#signup").click() }, "Crear cuenta de demostración"))));
+        h("button", { type: "button", class: "ghost", onclick: (e) => demoSignupDialog(e.currentTarget) }, "Crear cuenta de demostración"))));
 }
 
 /** La llave de la cuenta no es válida aquí: caducada o de otro entorno. Nunca se
@@ -1060,12 +1736,15 @@ function businessSessionInvalid() {
       h("p", { class: "business-empty-lead" }, meta.siteName
         ? `La llave de esta cuenta no es válida en este servidor: puede estar caducada o venir de otro entorno de ISyMarket (la tienda que le conocemos: ${meta.siteName}). Entra de nuevo o cambia de cuenta.`
         : "La llave de esta cuenta no es válida en este servidor: puede estar caducada o venir de otro entorno de ISyMarket. Entra de nuevo o cambia de cuenta."),
-      h("button", { type: "button", class: "primary", onclick: () => $("#signup").click() }, "Crear cuenta de demostración")));
+      businessAccess()));
 }
 
 async function business() {
+  const version = routeVersion;
+  adoptStudioAccounts();
   if (!token()) {
-    await refreshAccountMeta();
+    await refreshAccountMeta(true);
+    if (version !== routeVersion) return;
     const others = accountsWithStores();
     if (others.length) return businessRetake(others);
     return businessEmpty();
@@ -1073,15 +1752,24 @@ async function business() {
   let me, list;
   try {
     [me, list] = await Promise.all([api("GET", "/v1/me"), api("GET", "/v1/sites")]);
+    if (version !== routeVersion) return;
   } catch (err) {
-    if (err?.status === 401) return businessSessionInvalid();
+    if (version !== routeVersion) return;
+    if (err?.status === 401) {
+      await refreshAccountMeta(true);
+      if (version !== routeVersion) return;
+      const others = accountsWithStores().filter(x => x.handle !== store.current);
+      return others.length ? businessRetake(others) : businessSessionInvalid();
+    }
     throw err;
   }
   if (list.length) {
     const sites = await Promise.all(list.map((x) => api("GET", `/v1/sites/${x.id}`).catch(() => ({ ...x, spec: { name: x.slug }, products: [] }))));
+    if (version !== routeVersion) return;
     return dashboard(sites, me);
   }
-  await refreshAccountMeta();
+  await refreshAccountMeta(true);
+  if (version !== routeVersion) return;
   const others = accountsWithStores().filter((x) => x.handle !== store.current);
   if (others.length) return businessRetake(others);
   const meta = accountMeta()[store.current] || {};
@@ -1130,7 +1818,8 @@ function buildNumbers(summary) {
   const idle = !m.ordered_cents && !m.collected_confirmed_cents && !m.collected_simulated_cents;
   const side = idle ? [] : [
     live ? null : [m.collected_confirmed_cents, "Cobrado real confirmado"],
-    [m.receivable_cents, "Por cobrar"],
+    // Con el fiado aparte, «Por cobrar» no se ofrece: no se borra el dato ni el cálculo.
+    CLIENTELA_ACTIVA ? [m.receivable_cents, "Por cobrar"] : null,
     [m.ordered_cents, "Vendido en total"],
     [Math.max(0, m.refunds_cents + m.discounts_cents), "Devoluciones y descuentos"],
   ].filter(Boolean);
@@ -1140,14 +1829,53 @@ function buildNumbers(summary) {
       dashFigure(lead),
       h("p", { class: "dash-caption" }, live
         ? "Pago confirmado por Pey. ISyMarket no retiene ese dinero."
-        : "Cobros sintéticos del fixture de pey: no es dinero real. Lo que confirma Pey se cuenta aparte, aquí abajo.")),
+        : idle ? "Dinero simulado, no real." : "Dinero simulado, no real. Lo que confirma Pey se cuenta aparte, aquí abajo.")),
     side.length
       ? h("div", { class: "dash-figures" }, side.map(([cents, label]) => h("div", {}, h("b", { class: "money" }, fmtMoney(cents)), h("span", {}, label))))
       : h("p", { class: "dash-idle" }, "Todavía no hay ventas en este periodo. Cuando entre el primer pedido, sus cifras aparecen aquí."),
-    summary.gross_profit_cents == null
+    // Sin ventas no hay utilidad que avisar: el recordatorio de costos sólo
+    // aparece cuando ya hay movimiento en el periodo.
+    idle ? null : summary.gross_profit_cents == null
       ? h("p", { class: "notice dash-notice" }, icon("alert", "sm"), h("span", {}, "No calculamos tu utilidad todavía: faltan los costos de tus productos. Regístralos en «Libro y derechos» y el número aparece aquí."))
       : h("p", { class: "dash-profit" }, "Utilidad con costos completos: ", h("b", { class: "money" }, fmtMoney(summary.gross_profit_cents))),
   );
+}
+
+/** Fila compacta del cronómetro: la misma pieza en el panel de «Mi negocio» y en la
+ *  Caja (punto 11). Devuelve la fila y su pintor por segundo; la lógica vive en
+ *  crono_logic.js — el plazo SIEMPRE sale del servidor (paid_at + prep_minutes
+ *  aceptados), así recargar ni cambiar de vista lo reinicia. */
+function cronoBar(o) {
+  const minutes = Number(o.prep_minutes) || 0;
+  const deadline = Date.parse(o.paid_at) + minutes * 60_000;
+  // Fila compacta y calma: a la izquierda el nombre del pedido con su referencia
+  // corta y debajo «N min acordados»; a la derecha sólo el reloj — Inter con números
+  // tabulares, nada de monoespaciada — y una etiqueta discreta: «Restantes» o
+  // «Atraso». El punto pequeño junto a la etiqueta late sólo en el atraso.
+  const clock = h("span", { class: "crono-clock", role: "timer", "aria-label": "Tiempo del plazo acordado" }, "…");
+  const capText = h("span", {}, "Restantes");
+  const trackFill = h("div", { class: "crono-fill" });
+  const bar = h("div", { class: "crono-bar", role: "listitem", title: `Pedido ${o.id}` },
+    h("div", { class: "crono-info" },
+      h("div", { class: "crono-name" },
+        h("span", { class: "crono-concept" }, o.concept || "Pedido en línea"),
+        h("span", { class: "crono-ref" }, "#" + String(o.id).slice(-6).toUpperCase())),
+      h("div", { class: "crono-agreed" }, h("b", {}, `${minutes} min`), " acordados")),
+    h("div", { class: "crono-timer" },
+      clock,
+      h("span", { class: "crono-caption" }, h("span", { class: "crono-dot", "aria-hidden": "true" }), capText)),
+    h("div", { class: "crono-track", "aria-hidden": "true" }, trackFill));
+  const paint = (now = Date.now()) => {
+    const remaining = deadline - now;
+    const cw = cronoClock(remaining);
+    clock.textContent = cw.time;
+    capText.textContent = cw.late ? "Atraso" : "Restantes";
+    clock.setAttribute("aria-label", `${cw.late ? "Atraso" : "Restantes"} ${cw.time} del plazo acordado`);
+    bar.className = `crono-bar crono-${cronoTone(remaining)}`;
+    trackFill.style.width = `${Math.round(cronoProgress(remaining, minutes) * 100)}%`;
+  };
+  paint();
+  return { bar, paint };
 }
 
 function dashOrders(siteId, orders) {
@@ -1158,10 +1886,14 @@ function dashOrders(siteId, orders) {
       h("button", { class: "ghost", onclick: () => route("site", siteId, { tab: "till" }) }, "Abrir caja", icon("arrow", "sm"))),
     rows.length
       ? h("ul", { class: "dash-orders" }, rows.map((o) => h("li", {},
+          // Punto 5: cada fila abre su ticket directo en la Caja, sin buscarlo allá.
+          h("button", { type: "button", class: "dash-order-row", "data-order": o.id,
+            "aria-label": `Ver en la caja el pedido ${o.concept || "venta"} por ${fmtMoney(o.total_cents)}`,
+            onclick: () => route("site", siteId, { tab: "till", order: o.id }) },
           h("span", { class: "dash-order-concept" }, o.concept || "Venta"),
           h("span", { class: "dash-order-meta meta" }, (o.channel === "POS" ? "Mostrador" : "En línea"), " · ", when(o.created_at)),
           h("span", { class: "dash-order-money money" }, fmtMoney(o.total_cents)),
-          state(o.status))))
+          h("span", { class: "dash-order-state" }, state(o.status), icon("chev", "sm"))))))
       : h("div", { class: "empty" }, h("b", {}, "Todavía no hay pedidos"), h("span", {}, "Aparecen aquí en cuanto alguien compre en tu tienda o cobres en mostrador.")),
   );
 }
@@ -1180,6 +1912,9 @@ function dashSide(siteId, site, customers = []) {
       h("p", {}, next.body),
       h("button", { class: "primary", onclick: next.go }, next.action)),
     (() => {
+      // «Mi clientela» respeta CLIENTELA_ACTIVA: sin la libreta no hay saldos ni avisos
+      // de fiado en Mi negocio. Los clientes y sus saldos siguen intactos en el servidor.
+      if (!CLIENTELA_ACTIVA) return null;
       const owing = customers.filter((c) => c.outstanding_cents > 0);
       const total = owing.reduce((t, c) => t + c.outstanding_cents, 0);
       return h("section", { class: "dash-card" },
@@ -1200,13 +1935,85 @@ function dashSide(siteId, site, customers = []) {
   );
 }
 
+// La lista pertenece a este panel. Una sesión puede tener varias tiendas y
+// dos cuentas pueden usar el mismo nombre comercial.
+function dashboardSwitcher(sites, activeId) {
+  const version = routeVersion;
+  const currentHandle = store.current;
+  const accounts = store.accounts;
+  const select = h("select", { class: "dash-switch", "aria-label": "Cambiar tienda", hidden: true },
+    h("option", { value: "", disabled: true, selected: true }, "Cambiar tienda"));
+  const choices = new Map();
+  function addStores(handle, rows) {
+    for (const row of rows) {
+      if (!row.id || row.id === activeId || choices.has(row.id)) continue;
+      const name = row.spec?.name || row.name || row.slug;
+      const slug = row.slug ? " · /" + row.slug : "";
+      choices.set(row.id, handle);
+      select.append(h("option", { value: row.id }, name + " · @" + handle + slug));
+    }
+    select.hidden = !choices.size;
+  }
+  addStores(currentHandle, sites);
+  for (const [handle, account] of Object.entries(accounts)) {
+    if (handle === currentHandle || !account.token) continue;
+    fetchAccountSites(account).then(async (res) => {
+      if (!res.ok) return;
+      const rows = await res.json();
+      if (version === routeVersion && store.accounts[handle]?.token === account.token && Array.isArray(rows)) {
+        addStores(handle, rows);
+      }
+    }).catch(() => { /* Sin conexión no se ofrecen tiendas sin verificar. */ });
+  }
+  select.addEventListener("change", async () => {
+    const id = select.value;
+    const handle = choices.get(id);
+    select.value = "";
+    if (!handle || select.disabled) return;
+    select.disabled = true;
+    try {
+      const res = await fetchAccountSites(accounts[handle]);
+      const rows = res.ok ? await res.json() : [];
+      if (version !== routeVersion || store.current !== currentHandle) return;
+      if (store.accounts[handle]?.token !== accounts[handle].token || !Array.isArray(rows) || !rows.some(s => s.id === id)) {
+        toast("No se pudo abrir esa tienda. Revisa la sesión y vuelve a intentarlo.", "error");
+        return route("business");
+      }
+      localStorage.setItem(dashSiteKey, id);
+      store.current = handle;
+      renderAccounts();
+      return route("business");
+    } catch {
+      if (version === routeVersion) toast("No se pudo verificar la tienda. Revisa tu conexión.", "error");
+    } finally {
+      select.disabled = false;
+    }
+  });
+  return select;
+}
+
 function dashboard(sites) {
   const wanted = localStorage.getItem(dashSiteKey);
   const site = sites.find((s) => s.id === wanted) || sites[0];
   localStorage.setItem(dashSiteKey, site.id);
   const numbersHost = h("div", { class: "dash-lead" });
-  const pending = { orders: api("GET", `/v1/sites/${site.id}/orders`).catch(() => []), customers: api("GET", `/v1/sites/${site.id}/customers`).then((r) => r.customers || []).catch(() => []) };
+  const pending = { orders: api("GET", `/v1/sites/${site.id}/orders`).catch(() => []), customers: CLIENTELA_ACTIVA ? api("GET", `/v1/sites/${site.id}/customers`).then((r) => r.customers || []).catch(() => []) : Promise.resolve([]) };
   dashNumbers(site.id, numbersHost);
+  // ---------- cronómetro: pedidos en línea pagados, tiempo aceptado, aún sin recoger ----------
+  // El plazo sale del servidor (paid_at + prep_minutes aceptados): recargar no lo pierde.
+  // El reloj pica cada segundo; cada 15 s se refrescan los estados reales (Listo/Entregado
+  // sacan la barra). Al salir de «Mi negocio» el cleanup de la ruta apaga ambos temporizadores.
+  const cronoHost = h("div", { class: "dash-crono", role: "list", "aria-label": "Cronómetro de pedidos en línea con pago confirmado" });
+  let cronoPainters = [];
+  const paintCrono = (orders) => {
+    const built = (orders || []).filter(cronoPending).map(cronoBar);
+    cronoPainters = built.map((b) => b.paint);
+    fill(cronoHost, ...built.map((b) => b.bar));
+  };
+  const cronoTick = setInterval(() => { for (const paint of cronoPainters) paint(); }, 1000);
+  const cronoPoll = setInterval(() => { api("GET", `/v1/sites/${site.id}/orders`).then(paintCrono).catch(() => {}); }, 15_000);
+  cleanup.push(() => { clearInterval(cronoTick); clearInterval(cronoPoll); cronoPainters = []; });
+  pending.orders.then(paintCrono);
   const rangeBar = h("div", { class: "dash-range", role: "group", "aria-label": "Periodo de los números" },
     DASH_RANGES.map(([key, label]) => h("button", {
       type: "button", "aria-pressed": String(dashRange === key), "data-range": key,
@@ -1216,14 +2023,12 @@ function dashboard(sites) {
         dashNumbers(site.id, numbersHost);
       },
     }, label)));
-  const switcher = sites.length > 1
-    ? h("label", { class: "dash-switch" }, "Negocio",
-        h("select", { onchange: (e) => { localStorage.setItem(dashSiteKey, e.target.value); route("business"); } },
-          sites.map((s) => h("option", { value: s.id, selected: s.id === site.id }, s.spec.name))))
-    : null;
+  const switcher = dashboardSwitcher(sites, site.id);
+  // Cabecera sobria: el título de la página dice dónde estás («Mi negocio»); la tienda
+  // concreta es la línea de abajo, no un titular gigante.
   const head = h("div", { class: "page-head dash-head" },
-    h("div", {}, h("h1", {}, site.spec.name),
-      h("p", {}, state(site.status), " ", h("span", { class: "dash-slug meta" }, "/" + site.slug))),
+    h("div", {}, h("h1", {}, "Mi negocio"),
+      h("p", {}, h("b", { class: "dash-store" }, site.spec.name), " ", state(site.status), " ", h("span", { class: "dash-slug meta" }, "/" + site.slug))),
     h("div", { class: "dash-actions" },
       switcher,
       h("div", { class: "notify-bell", "aria-live": "polite" }),
@@ -1231,10 +2036,30 @@ function dashboard(sites) {
   const bellHost = head.querySelector(".notify-bell");
   startSiteNotifier(site.id, bellHost);
   cleanup.push(stopSiteNotifier);
-  page(head, h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
-    numbersHost,
-    h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })));
+  // Operaciones primero (390px): antes que cualquier cifra, accesos directos a
+  // Caja, Perfil y Catálogo. El cronómetro sigue justo debajo del encabezado.
+  // Perfil vive SOLO aquí (el encabezado conserva «Abrir editor»): sin duplicar.
+  // El enlace Perfil lleva .btn para verse y tocarse exactamente como los botones:
+  // los tres son botones visibles (Caja destaca en primario, los otros dos con borde).
+  const ops = h("div", { class: "dash-ops", role: "group", "aria-label": "Acciones de tu tienda" },
+    h("button", { class: "primary", onclick: () => route("site", site.id, { tab: "till" }) }, "Caja"),
+    h("a", { class: "btn", href: profileEditUrl(site.id, "fotos") }, "Perfil"),
+    h("button", { onclick: () => route("site", site.id, { tab: "catalog" }) }, "Catálogo"));
+  // Informe de ventas agrupado y PLEGADO al inicio: <details> nativo (teclado y
+  // lector de pantalla) envuelve el periodo y las cifras; la separación
+  // simulado/real sigue rotulada dentro, en buildNumbers, sólo que fuera de la
+  // primera pantalla.
+  const ventas = h("details", { class: "dash-fold" },
+    h("summary", {}, "Resumen de ventas"),
+    h("div", { class: "dash-fold-body" },
+      h("div", { class: "dash-range-row" }, h("span", { class: "eyebrow" }, "Periodo"), rangeBar),
+      numbersHost));
+  page(head, cronoHost, ops,
+    h("div", { class: "dash-body" }, h("div", { class: "dash-col" }), h("div", { class: "dash-col" })),
+    ventas);
   Promise.all([pending.orders, pending.customers]).then(([orders, customers]) => {
+    // Una respuesta tardía de la tienda anterior nunca debe llenar el panel nuevo.
+    if (!head.isConnected) return;
     const [left, right] = document.querySelectorAll(".dash-body .dash-col");
     if (!left || !right) return;
     left.append(dashOrders(site.id, orders));
@@ -1288,23 +2113,33 @@ function createSite(me) {
 }
 
 // ---------- site ----------
+/** El fiado («Mi clientela») queda apartado de momento: la función y los datos se
+ *  conservan intactos, pero no se ofrece la entrada desde el editor. Para reactivarla
+ *  basta con ponerla en true. El módulo de Caja consulta esta misma constante; no
+ *  define la suya. */
+const CLIENTELA_ACTIVA = false;
 let siteTab = "catalog";
 async function site(id, opts = {}) {
+  const version = routeVersion;
   const [s, versionResponse, orderResponse] = await Promise.all([api("GET", `/v1/sites/${id}`), api("GET", `/v1/sites/${id}/versions`), api("GET", `/v1/sites/${id}/orders`)]);
   const versions = Array.isArray(versionResponse) ? versionResponse : Array.isArray(versionResponse?.versions) ? versionResponse.versions : [];
   const orders = Array.isArray(orderResponse) ? orderResponse : Array.isArray(orderResponse?.orders) ? orderResponse.orders : [];
+  if (version !== routeVersion) return;
   if (opts.tab) siteTab = opts.tab;
+  // Puntos 19–20: el editor sólo tiene estas secciones. Las rutas viejas
+  // (versions, agent, y clientela mientras CLIENTELA_ACTIVA sea false) caen en Catálogo.
+  if (!new Set(["catalog", "texts", "till", "ledger", ...(CLIENTELA_ACTIVA ? ["clientela"] : [])]).has(siteTab)) siteTab = "catalog";
   const newest = versions[0]; // listVersions orders by n DESC
   const newestN = Number(versionNumber(newest));
   const pending = newest && !newest.live && !newest.deploys && Number.isFinite(newestN) && newestN > (s.published_version ?? 0) ? newest : null;
-  const ctx = { id, s, versions, orders, pending, highlight: opts.highlight };
+  const ctx = { id, s, versions, orders, pending, highlight: opts.highlight, focusOrder: opts.order || null };
   const accent = s.spec.accent || getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#0e5e55";
 
   const generate = run(async () => {
     const v = await api("POST", `/v1/sites/${id}/versions`);
     openPreview(v.preview_url);
     previewToast(v);
-    route("site", id, { tab: "versions", highlight: versionNumber(v) });
+    route("site", id);
   });
   const stage = pending ? 1 : s.published_version ? 2 : 0;
   const flow = h("div", { class: "flow", role: "group", "aria-label": "Estado del sitio" },
@@ -1315,23 +2150,17 @@ async function site(id, opts = {}) {
   const bellWrap = h("div", { class: "notify-bell", "aria-live": "polite" });
   startSiteNotifier(id, bellWrap);
   cleanup.push(stopSiteNotifier);
-  const hero = h("section", { class: "site-hero" },
-    h("div", { class: "id" },
-      h("button", { class: "back", onclick: () => route("business") }, icon("back"), "Mi negocio"),
-      h("div", { class: "row" }, state(s.status), h("span", { class: "meta" }, "/" + s.slug), bellWrap),
-      h("h1", {}, s.spec.name),
-      s.spec.tagline ? h("p", { class: "tagline" }, s.spec.tagline) : h("p", { class: "tagline meta" }, "Sin frase todavía: agrégala en «Textos y estilo»."),
-      flow,
-      h("div", { class: "actions" },
-        h("button", { class: "primary", onclick: generate }, icon("eye"), "Generar vista previa"),
-        pending && h("button", { onclick: () => publishVersion(ctx, pending) }, icon("publish"), `Publicar versión ${versionNumber(pending)}`)),
-      h("div", { class: "links" },
-        s.published_version && linkUrl(s.url) ? h("a", { href: linkUrl(s.url), target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : h("span", { class: "meta" }, "Tu sitio y tu página de pedidos aparecen al publicar."),
-        s.published_version && linkUrl(s.order_url) && h("a", { href: linkUrl(s.order_url), target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"))),
-    vit.el);
-
   const panel = h("div", { role: "tabpanel", id: "site-panel", tabindex: "-1" });
-  const TABS = [["catalog", "Catálogo", s.products.length], ["texts", "Textos y estilo"], ["versions", "Versiones", versions.length], ["agent", "Taller del agente"], ["till", "Caja y pedidos", orders.length || null], ["clientela", "Mi clientela"], ["ledger", "Libro y derechos"]];
+  // Punto 19: Versiones y Taller del agente se van de las pestañas. El historial de
+  // copias pasa a un diálogo compacto y CoDIA se abre bajo demanda; «Mi clientela»
+  // se aparta mientras CLIENTELA_ACTIVA sea false.
+  const TABS = [
+    ["catalog", "Catálogo", s.products.length],
+    ["texts", "Textos y estilo"],
+    ["till", "Caja y pedidos", orders.length || null],
+    ...(CLIENTELA_ACTIVA ? [["clientela", "Mi clientela"]] : []),
+    ["ledger", "Libro y derechos"],
+  ];
   const tablist = h("div", { class: "tabs", role: "tablist", "aria-label": "Secciones del sitio" });
   const showTab = async (key, focus = false) => {
     if (key !== siteTab && leaveGuard && !(await leaveGuard())) return;
@@ -1340,7 +2169,7 @@ async function site(id, opts = {}) {
     for (const b of tablist.children) { const on = b.dataset.tab === key; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
     panel.setAttribute("aria-labelledby", "tab-" + key);
     vit.focus(-1);
-    const fn = { catalog: catalogTab, texts: textsTab, versions: versionsTab, agent: workshopTab, till: tillTab, clientela: clientelaTab, ledger: ledgerTab }[key];
+    const fn = { catalog: catalogTab, texts: textsTab, till: tillTab, clientela: clientelaTab, ledger: ledgerTab }[key];
     fill(panel, h("div", { class: "enter" }, await fn(ctx, vit)));
   };
   for (const [key, label, count] of TABS) tablist.append(h("button", { role: "tab", id: "tab-" + key, "data-tab": key, "aria-controls": "site-panel", onclick: () => showTab(key) }, label, count != null && h("span", { class: "count" }, count)));
@@ -1349,6 +2178,75 @@ async function site(id, opts = {}) {
     if (e.key === "ArrowRight") showTab(keys[(i + 1) % keys.length], true);
     else if (e.key === "ArrowLeft") showTab(keys[(i - 1 + keys.length) % keys.length], true);
   });
+
+  // Historial (punto 19): tus copias guardadas, en un diálogo compacto. Ver,
+  // publicar o recuperar una copia pasa siempre por tu decisión.
+  const openHistorial = () => {
+    const dlg = h("dialog", { class: "site-dialog historial", "aria-labelledby": "hist-t" },
+      h("h3", { id: "hist-t" }, "Historial"),
+      h("p", { class: "meta" }, "Cada copia guarda tu tienda tal como estaba. La que dice «En línea» es la que ven tus clientes."),
+      h("div", { class: "dlg-scroll" }, historialBody(ctx)),
+      h("div", { class: "actions" }, h("button", { class: "ghost", onclick: () => dlg.close() }, icon("x", "sm"), "Cerrar")));
+    document.body.append(dlg);
+    cleanup.push(() => { if (dlg.open) dlg.close(); dlg.remove(); });
+    dlg.addEventListener("close", () => dlg.remove(), { once: true });
+    dlg.showModal();
+  };
+
+  // CoDIA (punto 20): ayuda en contexto desde cualquier pestaña. Al cerrar vuelves
+  // al mismo punto; nada se publica ni se ejecuta solo.
+  const openCodia = run(async () => {
+    const frame = h("div", { class: "dlg-scroll" });
+    const dlg = h("dialog", { class: "site-dialog codia", "aria-labelledby": "codia-t" },
+      frame,
+      h("div", { class: "actions" }, h("button", { class: "ghost", onclick: () => dlg.close() }, icon("x", "sm"), "Cerrar")));
+    document.body.append(dlg);
+    cleanup.push(() => { if (dlg.open) dlg.close(); dlg.remove(); });
+    // Al cerrarse, el diálogo se retira del DOM: no se acumulan copias entre aperturas.
+    dlg.addEventListener("close", () => dlg.remove(), { once: true });
+    dlg.showModal();
+    try {
+      const { el, dispose } = await codiaPanel(ctx, {
+        close: () => dlg.close(),
+        goTab: (key) => { dlg.close(); showTab(key); },
+        goAddProduct: () => { dlg.close(); showTab("catalog").then(() => { panel.querySelector(".section-head .primary")?.click(); }).catch(() => {}); },
+        openProfile: () => { const u = linkUrl(profileEditUrl(id, "fotos")); if (u) window.open(u, "_blank", "noopener"); else toast("No se pudo abrir el editor de perfil", "error"); },
+        openCopies: () => { dlg.close(); openHistorial(); },
+      });
+      if (dispose) dlg.addEventListener("close", dispose, { once: true });
+      fill(frame, el);
+    } catch (err) { fill(frame, h("div", { class: "empty" }, icon("alert", "lg"), h("b", {}, "CoDIA no pudo abrirse"), h("span", {}, err.message))); }
+  });
+  const codiaBtn = h("button", { class: "ghost codia-open", onclick: openCodia, "aria-haspopup": "dialog" }, icon("bot", "sm"), "Pídele a CoDIA");
+
+  // Auditoría 390: CoDIA va junto al encabezado (siempre visible, fuera de las
+  // pestañas); enlaces secundarios, Estado de la versión, Vitrina e Historial se
+  // agrupan en «Más opciones» para que Perfil y el catálogo respiren en la primera
+  // pantalla. Perfil y CoDIA nunca se esconden.
+  const hero = h("section", { class: "site-hero" },
+    h("div", { class: "id" },
+      h("div", { class: "hero-top" },
+        h("button", { class: "back", onclick: () => route("business") }, icon("back"), "Mi negocio"),
+        codiaBtn),
+      h("div", { class: "row" }, state(s.status), h("span", { class: "meta" }, "/" + s.slug), bellWrap),
+      h("h1", {}, "Editar tienda"),
+      h("p", { class: "tagline" }, s.spec.name),
+      s.spec.contact?.address && h("p", { class: "site-loc" }, h("span", { class: "meta" }, s.spec.contact.address)),
+      h("div", { class: "actions" },
+        h("a", { class: "btn primary btn-link", href: profileEditUrl(id, "fotos") }, icon("image", "sm"), "Perfil"),
+        // Se puede revisar una edición posterior aunque ya exista una copia pendiente.
+        h("button", { class: "needs-attention", onclick: generate }, icon("eye", "sm"), "Generar vista previa"),
+        pending && h("button", { class: "needs-attention", onclick: () => publishVersion(ctx, pending) }, icon("publish", "sm"), `Publicar versión ${versionNumber(pending)}`)),
+      h("details", { class: "site-fold more-options" },
+        h("summary", {}, "Más opciones"),
+        h("div", { class: "fold-body" },
+          h("div", { class: "links" },
+            s.published_version && linkUrl(s.url) ? h("a", { href: linkUrl(s.url), target: "_blank", rel: "noopener" }, icon("ext", "sm"), "Ver sitio en línea") : null,
+            s.published_version && linkUrl(s.order_url) && h("a", { href: linkUrl(s.order_url), target: "_blank", rel: "noopener" }, icon("store", "sm"), "Página de pedidos"),
+            h("button", { class: "link", onclick: openHistorial }, icon("layers", "sm"), "Historial")),
+          h("div", { class: "fold-sub" }, h("p", { class: "eyebrow" }, "Estado de la versión"), flow),
+          h("div", { class: "fold-sub" }, h("p", { class: "eyebrow" }, "Vitrina · así se ve tu catálogo"), vit.el)))));
+
   fill(view, h("div", { class: "enter" }, hero), tablist, panel);
   await showTab(siteTab);
 }
@@ -1360,7 +2258,8 @@ function vitrina(products, accent, autoDispose = true) {
   const flat = h("div", { class: "flat", "aria-hidden": "true" }, flatTags(products));
   const canvas = h("canvas", { "aria-hidden": "true" });
   const hint = h("span", {});
-  const cap = h("figcaption", { class: "cap" }, h("span", {}, "Vitrina · así se ve tu catálogo"), hint);
+  // El rótulo «Vitrina · …» vive en el summary del fold; aquí sólo queda la ayuda del gesto.
+  const cap = h("figcaption", { class: "cap" }, hint);
   const el = h("figure", { class: "vitrina", style: `--vacc:${accent}`, "data-mode": "flat", "aria-label": `Vitrina con ${products.length} productos del catálogo` }, flat, canvas, cap);
   let observer;
   let scene = null, pendingFocus = -1, latest = products, dead = false;
@@ -1399,20 +2298,189 @@ function vitrina(products, accent, autoDispose = true) {
   };
 }
 
-// ---- catalog editor
+// ---- fotos del catálogo (#13): subida con vista previa, encuadre y optimización local
+// Un solo editor por producto (la ficha «más detalles» de cada fila). El canvas nunca
+// llama a IA: sólo recorta/Escala determinista conel encuadre elegido (zoom y X/Y).
+const catalogMediaSrc = path => globalThis.isymarketDemoMediaUrl?.(path) ?? path;
+const previewableImage = (u) => /^https:\/\//.test(u) || MEDIA_URL_RE.test(u);
+
+/** Sube la foto por la API existente de medios, con role product (la única que consume la ficha). */
+async function uploadProductPhoto(siteId, blob, filename) {
+  const fd = new FormData();
+  fd.append("file", blob, filename || "foto.jpg");
+  fd.append("role", "product");
+  const headers = {};
+  if (token()) headers.authorization = "Bearer " + token();
+  const r = await fetch(`/v1/sites/${siteId}/media`, { method: "POST", headers, body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j?.url) throw new Error(j?.error?.message || "La foto no se pudo subir");
+  return j.url;
+}
+
+/** fetch con el Bearer de la sesión (igual que api()): CoDIA lo usa para /media/assist. */
+function assistFetch(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (token()) headers.authorization = "Bearer " + token();
+  return fetch(path, { ...opts, headers });
+}
+
+/** Sube el clip por la misma API de medios, con role product_video (auth igual que la foto). */
+async function uploadProductVideo(siteId, blob, filename) {
+  const fd = new FormData();
+  fd.append("file", blob, filename || "clip.mp4");
+  fd.append("role", "product_video");
+  const headers = {};
+  if (token()) headers.authorization = "Bearer " + token();
+  const r = await fetch(`/v1/sites/${siteId}/media`, { method: "POST", headers, body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j?.url) throw new Error(j?.error?.message || "El video no se pudo subir");
+  return j.url;
+}
+
+/** Carga una imagen misma-origin (/media/… o blob:) lista para dibujar en canvas. */
+function loadImageForCanvas(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("No pudimos abrir la foto para ajustarla aquí"));
+    img.src = src;
+  });
+}
+
+/**
+ * Genera la foto final de la ficha: cuadrado PRODUCT_PHOTO_SIZE, encuadre horneado
+ * (zoom/posición aplicados a los píxeles) y optimización local (peso menor al original).
+ * Aquí corre el punto de extensión (Quitar fondo / Encuadre de CoDIA, pasada posterior).
+ * - Sin alfa: JPG con fondo blanco, como siempre.
+ * - Con alfa (Quitar fondo de CoDIA): la transparencia se conserva y se exporta WebP
+ *   («.webp»; el servidor lo acepta); sin codificador WebP en el navegador, PNG, que
+ *   también conserva el alfa. Devuelve { blob, ext } para nombrar bien el archivo.
+ */
+async function bakeProductPhotoBlob(source, frame, meta = {}) {
+  const sw = source.naturalWidth || source.width || 1;
+  const sh = source.naturalHeight || source.height || 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = PRODUCT_PHOTO_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!meta.alpha) {
+    ctx.fillStyle = "#ffffff"; // JPG opaco: se rellena con fondo blanco.
+    ctx.fillRect(0, 0, PRODUCT_PHOTO_SIZE, PRODUCT_PHOTO_SIZE);
+  }
+  const { scale, dx, dy } = computeBakeDraw(sw, sh, frame);
+  ctx.drawImage(source, dx, dy, sw * scale, sh * scale);
+  runProductPhotoPipeline({ canvas, ctx, frame: clampPhotoFrame(frame), meta });
+  if (meta.alpha) {
+    let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", PHOTO_JPEG_QUALITY));
+    if (blob && blob.type === "image/webp") return { blob, ext: "webp" };
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (blob) return { blob, ext: "png" };
+    throw new Error("No pudimos preparar la foto sin fondo");
+  }
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_JPEG_QUALITY));
+  if (!blob) throw new Error("No pudimos preparar la foto");
+  return { blob, ext: "jpg" };
+}
+
+/**
+ * Ficha «Video del producto» (UI): Subir, vista previa y Quitar. Sin campo libre de URL
+ * porque el servidor sólo acepta clips subidos a este sitio (/media/med_*.mp4|webm).
+ * Los errores se muestran junto al campo; si este navegador no puede reproducir el clip
+ * se conserva el video anterior. Nunca hay autoplay: sólo controls + preload=metadata.
+ */
+function productVideoBlock(r, { siteId, onChange }) {
+  const errEl = h("div", { class: "video-error", role: "alert", hidden: true });
+  const showError = (msg) => { fill(errEl, msg); errEl.hidden = !msg; };
+  showError(r.errors?.video_url || null);
+  const preview = h("div", { class: "video-preview" });
+  const paintPreview = () => {
+    if (!r.video_url) { fill(preview); return; }
+    fill(preview, h("video", { class: "video-player", src: catalogMediaSrc(r.video_url), controls: true, playsinline: true, preload: "metadata",
+      poster: previewableImage(r.image_url) ? catalogMediaSrc(r.image_url) : null,
+      onerror: () => showError("Tu navegador no puede reproducir este video (contenedor o códec no compatible).") }));
+  };
+  const removeBtn = h("button", { class: "ghost danger", hidden: !r.video_url, onclick: () => {
+    r.video_url = null; showError(null); paintPreview(); removeBtn.hidden = true; onChange();
+  } }, icon("trash"), "Quitar video");
+  const uploadBtn = h("button", { class: "ghost", onclick: () => videoInput.click() }, icon("video"), "Subir video");
+  const videoInput = h("input", { type: "file", accept: VIDEO_ACCEPT, class: "photo-file", "aria-hidden": "true", tabindex: "-1", onchange: run(async (e) => {
+    const input = e.currentTarget;
+    const f = input.files?.[0];
+    input.value = "";
+    if (!f) return;
+    showError(null);
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const plan = planProductVideo({ bytes, size: f.size, name: f.name, type: f.type });
+    if (!plan.ok) { showError(plan.error); return; }
+    if (!canPlayVideoType(plan.mime)) { showError(`Tu navegador no puede reproducir ${plan.sniffed === "webm" ? "WebM" : "MP4"}: grábalo en el otro formato.`); return; }
+    uploadBtn.setAttribute("aria-busy", "true"); // spinner del sistema de botones (aria-busy)
+    removeBtn.disabled = true;
+    try {
+      const url = await uploadProductVideo(siteId, f, f.name);
+      if (!(await videoPlayable(catalogMediaSrc(url)))) { showError("Tu navegador no puede reproducir este video (códec no compatible): se conserva el video anterior."); return; }
+      r.video_url = url;
+      paintPreview();
+      removeBtn.hidden = false;
+      onChange(); // video_url cambió: entra en la barra de guardar y el leaveGuard
+      toast("Video listo. Guarda el catálogo para publicarlo en tu sitio.");
+    } catch (err) {
+      showError(err.message || "El video no se pudo subir");
+    } finally {
+      uploadBtn.removeAttribute("aria-busy");
+      removeBtn.disabled = false;
+    }
+  }) });
+  paintPreview();
+  return h("div", { class: "video-ed" },
+    h("span", { class: "video-title" }, "Video del producto"),
+    preview,
+    h("div", { class: "row" }, uploadBtn, removeBtn),
+    errEl,
+    h("details", { class: "video-guide" }, h("summary", {}, "Guía para videos"),
+      h("ul", {},
+        h("li", {}, "Peso: máximo 7 MB por video, en MP4 (H.264) o WebM."),
+        h("li", {}, "Qué grabar: 10 a 20 segundos del producto en uso o girándolo, con buena luz."),
+        h("li", {}, "Horizontal o cuadrado. Tus clientes lo reproducen con el botón de play: nunca se reproduce solo."))),
+    videoInput);
+}
+
+/** Cancelar conserva la imagen anterior: sólo se descarta el borrador de la ficha.
+ * Prepara el borrador (Antes/Después), aplica y cancela viven en catalogTab: comparten render/syncBar. */
 function catalogTab(ctx, vit) {
   const { id, s } = ctx;
-  const clone = (p) => ({ sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", price: (p.price_cents / 100).toFixed(2), image_url: p.image_url || "" });
-  const fresh = () => s.products.map((p) => ({ ...clone(p), orig: clone(p), state: "same", skuTouched: true }));
+  // Techo de fotos por artículo (contrato del servidor: MAX_PRODUCT_PHOTOS en
+  // commerce/sites.ts). La portada SIEMPRE es image_urls[0]; image_url es su espejo.
+  const MAX_PHOTOS = 10;
+  // Galería ordenada de la ficha (portada primero). Las fichas viejas con una sola
+  // image_url se ven como galería de 1; al guardar, image_url = image_urls[0].
+  const galleryOf = (p) => {
+    const urls = Array.isArray(p.image_urls) ? p.image_urls.filter((u) => typeof u === "string" && u.trim()) : [];
+    return [...new Set((urls.length ? urls : p.image_url ? [p.image_url] : []).map((u) => u.trim()))].filter(Boolean).slice(0, MAX_PHOTOS);
+  };
+  const clone = (p) => {
+    const image_urls = galleryOf(p);
+    return { sku: p.sku, name: p.name, description: p.description || "", category: p.category || "", subcategory: p.subcategory || "", price: (p.price_cents / 100).toFixed(2), image_url: image_urls[0] || "", image_urls, delivery_options: Array.isArray(p.delivery_options) ? [...new Set(p.delivery_options.filter((x) => x === "HOME" || x === "MEET"))] : [], video_url: p.video_url || null };
+  };
+  // El guardado reemplaza el catálogo entero. Mantener las propiedades que
+  // administra la ficha de cada producto, incluso al cambiar de nombre o SKU.
+  const fresh = () => s.products.map((p) => ({
+    ...clone(p), orig: clone(p), state: "same", skuTouched: true,
+    attributes: { kind: p.kind, stock_qty: p.stock_qty, condition: p.condition,
+      variants: p.variants, shippable: p.shippable },
+  }));
   let rows = fresh();
-  const list = h("div", { class: "catalog" });
+  // Una sola ficha abierta a la vez: el lápiz de cada fila abre la edición de ESE
+  // producto; hasta entonces la lista es compacta, sin formularios visibles.
+  let editing = null;
+  const headCount = h("span", { class: "ce-count meta" });
+  const list = h("div", { class: "catalog ce-list" });
   const count = h("span", {});
   const savebar = h("div", { class: "savebar", hidden: true, role: "region", "aria-label": "Cambios sin guardar" }, count,
-    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { rows = fresh(); render(); } }, "Descartar"),
+    h("div", { class: "row" }, h("button", { class: "ghost", onclick: () => { rows = fresh(); editing = null; render(); } }, "Descartar"),
       h("button", { class: "primary", onclick: run(save) }, icon("check"), "Guardar catálogo")));
   const live = () => rows.filter((r) => r.state !== "removed");
   const toCents = (v) => Math.round(Number(String(v).replace(/[^0-9.]/g, "")) * 100);
-  const changed = (r) => r.state === "added" || r.state === "removed" || ["sku", "name", "description", "category", "price", "image_url"].some((k) => String(r[k]) !== String(r.orig[k]));
+  const syncCover = (r) => { r.image_url = r.image_urls[0] || ""; };
+  const changed = (r) => r.state === "added" || r.state === "removed" || ["sku", "name", "description", "category", "subcategory", "price", "image_url", "image_urls", "delivery_options", "video_url"].some((k) => String(r[k]) !== String(r.orig[k]));
   const syncBar = () => {
     const n = rows.filter(changed).length;
     savebar.hidden = n === 0;
@@ -1431,14 +2499,32 @@ function catalogTab(ctx, vit) {
       seen.add(r.sku.trim().toUpperCase());
       const c = toCents(r.price);
       if (!(c >= 100 && c <= 10_000_000)) r.errors.price = "Entre $1 y $100,000";
-      if (r.image_url && !/^https?:\/\//.test(r.image_url)) r.errors.image_url = "Debe empezar con https://";
+      if (!validProductImageUrl(r.image_url)) r.errors.image_url = "Copia un enlace https:// o sube la foto desde la ficha";
+      if (r.subcategory.trim().length > 40) r.errors.subcategory = "Máx. 40 caracteres";
+      if (r.image_urls.length > MAX_PHOTOS) r.errors.image_urls = "Máximo 10 fotos por artículo";
+      const badPhoto = r.image_urls.find((u) => !validProductImageUrl(u));
+      if (badPhoto) r.errors.image_urls = "Cada foto debe ser un enlace https:// o una subida de la ficha";
+      if ((r.image_urls[0] || "") !== r.image_url) r.errors.image_urls = "La portada debe ser la primera foto de la galería";
+      if (!validProductVideoUrl(r.video_url)) r.errors.video_url = "El video debe ser uno subido a este sitio (MP4/WebM)";
       bad += Object.keys(r.errors).length;
     }
     return bad;
   };
   async function save() {
-    if (validate()) { render(); toast("Revisa los campos marcados", "error"); list.querySelector(".is-invalid")?.focus(); return; }
-    const products = live().map((r) => ({ sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), price_cents: toCents(r.price), image_url: r.image_url.trim() }));
+    if (validate()) {
+      // La lista compacta esconde los campos: abre la ficha del primer producto
+      // con errores y lleva el foco al campo marcado.
+      const bad = rows.find((r) => r.state !== "removed" && Object.keys(r.errors).length);
+      if (bad) { editing = bad; render(); }
+      toast("Revisa los campos marcados", "error");
+      list.querySelector(".ce-edit .is-invalid")?.focus();
+      return;
+    }
+    // video_url va siempre explícito: null quita el clip y una URL lo conserva,
+    // de modo que guardar sólo texto jamás pierde un video ya puesto.
+    // image_url es el espejo de image_urls[0] (portada primero), por eso el payload
+    // siempre manda la galería y su portada juntas: el servidor exige que coincidan.
+    const products = live().map((r) => ({ ...r.attributes, sku: r.sku.trim(), name: r.name.trim(), description: r.description.trim(), category: r.category.trim(), subcategory: r.subcategory.trim(), price_cents: toCents(r.price), image_url: r.image_urls[0] || "", image_urls: [...r.image_urls], delivery_options: [...r.delivery_options], video_url: r.video_url || null }));
     await api("POST", `/v1/sites/${id}/products`, { products });
     leaveGuard = null;
     toast("Catálogo guardado. Genera una vista previa para verlo en tu sitio.");
@@ -1446,17 +2532,47 @@ function catalogTab(ctx, vit) {
   }
   const categories = [...new Set(s.products.map((p) => p.category).filter(Boolean))];
   const dl = h("datalist", { id: "cats" }, categories.map((c) => h("option", { value: c })));
+  const rowInDom = (r) => list.children[rows.indexOf(r)] ?? null;
+  const openEditor = (r, opts = {}) => {
+    if (!r || r.state === "removed") return null;
+    if (editing !== r) { editing = r; render(); }
+    const el = rowInDom(r);
+    // stay: sólo abrir la ficha (el foco y el scroll los pone quien llama, p. ej.
+    // «Foto con IA», que abre el estudio de foto sin un doble desplazamiento).
+    if (!el || opts.stay) return el;
+    // Sin bloque: la propia fila ES la ficha (lleva .ce-edit, que fija su
+    // scroll-margin-top); .photo-ed/.video-ed traen el suyo: scroll directo.
+    (opts.block ? el.querySelector(opts.block) : el).scrollIntoView({ block: "start" });
+    el.querySelector(opts.focus || "input.name")?.focus({ preventScroll: true });
+    return el;
+  };
+  const closeEditor = (r) => {
+    const i = rows.indexOf(r);
+    editing = null;
+    render();
+    list.children[i]?.querySelector(".ce-pen")?.focus(); // recuperación del foco: el lápiz de la misma fila
+  };
   function rowEl(r) {
     const err = (k) => r.errors?.[k];
     const errorId = (k) => `product-${Math.max(0, rows.indexOf(r))}-${k}-error`;
     const label = r.name || "producto nuevo";
     let skuEl = null;
     const thumb = h("div", { class: "thumb", "aria-hidden": "true" });
-    const paintThumb = () => fill(thumb, /^https:\/\//.test(r.image_url) ? h("img", { src: r.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
+    const paintThumb = () => fill(thumb, previewableImage(r.image_url) ? h("img", { src: catalogMediaSrc(r.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : (r.name.trim()[0] || "·").toUpperCase());
     const inp = (k, attrs) => {
       const el = h("input", { ...attrs, value: r[k], class: (attrs.class || "") + (err(k) ? " is-invalid" : ""), "aria-invalid": err(k) ? "true" : null, "aria-describedby": err(k) ? errorId(k) : null });
       el.addEventListener("input", () => {
         r[k] = el.value;
+        if (k === "image_url") {
+          // El enlace edita la PORTADA (ranura 0) y el espejo siempre coincide:
+          // la validación exige image_urls[0] === image_url (igual que el servidor).
+          const urls = [...(r.image_urls ?? [])];
+          const v = el.value.trim();
+          if (v) { if (urls.length) urls[0] = v; else urls.unshift(v); }
+          else if (urls.length) urls.shift(); // sin portada: la galería pierde su primera foto
+          r.image_urls = urls;
+          r.image_url = urls[0] || "";
+        }
         if (k === "name" && !r.skuTouched && skuEl) { r.sku = slugify(el.value).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
         if (k === "sku") r.skuTouched = true;
         if (k === "image_url" || k === "name") paintThumb();
@@ -1468,67 +2584,692 @@ function catalogTab(ctx, vit) {
     };
     paintThumb();
     skuEl = inp("sku", { class: "sku", "aria-label": `Clave de ${label}`, placeholder: "CLAVE", maxlength: 32, spellcheck: "false", disabled: r.state === "removed" });
-    const more = h("div", { class: "more", hidden: !err("image_url") },
-      h("label", {}, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
-      h("label", {}, h("span", {}, "Imagen ", h("span", { class: "hint" }, "(enlace https)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }), err("image_url") && h("span", { id: errorId("image_url"), class: "field-error" }, err("image_url"))));
+    // Galería de fotos (#galería): hasta 10 fotos por artículo, portada incluida.
+    // El room trabaja sobre una COPIA (gal): Aplicar procesa secuencialmente y
+    // actualiza r.image_urls de una sola vez; Cancelar descarta la copia completa
+    // y el catálogo queda tal cual estaba. El borrador de cada foto (slot.stage)
+    // nunca toca su URL guardada hasta ese clic. Vista previa y archivo final
+    // comparten el mismo recorte, incluso al girar el teléfono.
+    const shot = h("div", { class: "photo-shot", tabindex: "0", role: "group",
+      "aria-label": "Encuadre de la foto. Mueve con las flechas o arrastra. Usa más o menos para el zoom." });
+    const zoomEl = h("input", { type: "range", min: "1", max: "2.5", step: "0.01", "aria-label": "Zoom" });
+    const zoomVal = h("output", { class: "photo-val" }, "1×");
+    const frameLabel = h("span", { class: "pr-before", hidden: true }, "Original");
+    // Copia de trabajo del room: slots { url, stage } con url = foto ya en el
+    // servidor y stage = borrador local (recién subida, reemplazada o en retoque).
+    let gal = null;
+    let current = 0; // foto activa dentro del room; el índice 0 es la portada
+    let replaceMode = false; // «Reemplazar» apunta el siguiente archivo a la foto actual
+    const curStage = () => gal?.[current]?.stage ?? null;
+    const paintShot = () => {
+      const slot = gal?.[current];
+      const st = slot?.stage ?? null;
+      frameLabel.hidden = st?.view !== "before";
+      if (!slot) {
+        fill(shot, h("button", { class: "pr-empty", onclick: () => fileInput.click() }, icon("image"), "Elegir una foto"));
+        return;
+      }
+      if (!st) {
+        // Foto guardada sin borrador: sólo se mira; el lienzo se prepara al entrar a sus herramientas.
+        const u = slot.url || "";
+        fill(shot, previewableImage(u)
+          ? h("img", { class: "fit", src: catalogMediaSrc(u), alt: "", referrerpolicy: "no-referrer" })
+          : h("button", { class: "pr-empty", onclick: () => fileInput.click() }, icon("image"), "Elegir una foto"));
+        return;
+      }
+      const before = st.view === "before";
+      const g = computeBakeDraw(st.sw, st.sh, before ? defaultPhotoFrame() : st.frame);
+      const src = before ? st.srcOrig || st.src : st.src;
+      let img = shot.firstElementChild;
+      if (img?.getAttribute("src") !== src || img.classList.contains("fit")) {
+        img = h("img", { src, alt: "", draggable: "false" });
+        fill(shot, img);
+      }
+      const pct = n => (100 * n / g.target) + "%";
+      img.style.width = pct(st.sw * g.scale);
+      img.style.height = pct(st.sh * g.scale);
+      img.style.left = pct(g.dx);
+      img.style.top = pct(g.dy);
+      // El slider viaja con la foto activa: cada borrador trae su propio encuadre.
+      zoomEl.value = String(st.frame.zoom);
+      zoomVal.textContent = Number(st.frame.zoom.toFixed(2)) + "×";
+    };
+    // El borrador vive en el slot de la foto activa, no en la fila del catálogo.
+    const setSlotStage = (slot, src, sw, sh, alpha = false) => {
+      slot.stage = { src, sw, sh, frame: defaultPhotoFrame(), hasAlpha: alpha, originalAlpha: alpha };
+      fill(codiaNote);
+      applyFrame(defaultPhotoFrame());
+      syncEdit();
+    };
+    zoomEl.addEventListener("input", () => {
+      const st = curStage();
+      if (st) applyFrame({ ...st.frame, zoom: Number(zoomEl.value) });
+    });
+    bindPhotoGestures(shot, () => !busy && curStage(), frame => applyFrame(frame));
+    const applyFrame = (frame) => {
+      const st = curStage();
+      if (!st) return;
+      st.view = "after";
+      st.frame = clampPhotoFrame(frame);
+      zoomEl.value = String(st.frame.zoom);
+      zoomVal.textContent = Number(st.frame.zoom.toFixed(2)) + "×";
+      syncCompareBtn();
+      paintShot();
+    };
+    let busy = false, generation = 0;
+    // Evitar guardar un resultado atrasado si se cerró o cambió la foto.
+    const photoTask = work => async event => {
+      if (busy) return;
+      const token = ++generation;
+      busy = true;
+      const lock = [uploadBtn, suggestBtn, removeBgBtn, enhanceBtn, studioBtn, applyBtn, restoreBtn, zoomEl, compareBtn, coverBtn, delPhotoBtn, replaceBtn, moveL, moveR];
+      for (const el of lock) el.disabled = true;
+      fill(photoError);
+      try { await work(event, () => token === generation); }
+      catch (error) {
+        if (token === generation) {
+          fill(photoError, error.message || "No pudimos abrir la foto.");
+          photoError.scrollIntoView({ block: "nearest" });
+        }
+      } finally {
+        if (token === generation) {
+          busy = false;
+          for (const el of lock) el.disabled = false;
+          syncEdit();
+        }
+      }
+    };
+    const codiaStatus = h("span", { class: "photo-codia-status", role: "status" });
+    const codiaNote = h("p", { class: "meta" });
+    let analyzing = false;
+    const analyzePhoto = async () => {
+      const st = curStage();
+      if (!st) throw new Error("Sube una foto para que CoDIA pueda analizarla.");
+      if (st.assist) return st.assist; // caché del stage actual
+      if (analyzing) throw new Error("Ya estamos analizando esta foto: espera un momento.");
+      analyzing = true;
+      try {
+        const img = await loadImageForCanvas(st.srcOrig || st.src); // el original: detecta el sujeto mejor
+        const res = await assistProductPhoto(img, { siteId: id, authFetch: assistFetch });
+        if (curStage() === st) st.assist = res; // se guarda en el borrador de esa foto si sigue activa
+        return res;
+      } finally { analyzing = false; }
+    };
+    const suggestBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
+      if (!st) return;
+      try {
+        fill(codiaStatus, "Analizando foto…");
+        const res = await analyzePhoto();
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        if (res.detected) applyFrame(res.frame); // sólo mueve sliders/vista previa: no guarda nada
+        fill(codiaNote, res.note || (res.detected ? "Encuadre sugerido aplicado: ajústalo a tu gusto." : "No detectamos un sujeto claro en la foto: te sugerimos el encuadre centrado."));
+      } finally { fill(codiaStatus); } // un error lo tuesta run(): el stage queda intacto
+    }) }, icon("pen"), "Sugerir encuadre");
+    const removeBgBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
+      if (!st) return;
+      // Guardas honestas antes de gastar análisis: recorte ya hecho o fondo horneado.
+      if (st.studio) { fill(codiaNote, "Esta foto ya tiene el fondo blanco horneado: para dejarla transparente, sube la foto de nuevo."); return; }
+      if (st.bgRemoved && st.hasAlpha) { fill(codiaNote, "El fondo ya está quitado en esta foto."); return; }
+      try {
+        fill(codiaStatus, "Analizando foto…");
+        const res = await analyzePhoto();
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        if (!res.mask) {
+          // Mensaje honesto: sin máscara no hay recorte; la foto queda como estaba.
+          fill(codiaNote, res.detected
+            ? "Esta foto no trajo una máscara válida para quitar el fondo; queda como está."
+            : "No detectamos un sujeto claro en la foto: no podemos quitar el fondo.");
+          return;
+        }
+        // Base a resolución completa: si «Mejorar foto» ya horneó un lienzo, se recorta
+        // ése (st.src es sólo la vista previa de 480 px, recortarla perdería calidad).
+        const img = st.canvas || await loadImageForCanvas(st.src);
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        const masked = applyAssistMaskToCanvas(img, res.mask); // copia con alfa: el original no se toca
+        if (!st.srcOrig) st.srcOrig = st.src;             // «antes» para el toggle Antes/Después: sólo el original verdadero
+        st.canvas = masked;                               // lienzo a resolución completa: Aplicar hornea desde aquí
+        st.hasAlpha = true;                               // banderas del stage: el alfa está presente
+        st.bgRemoved = true;                              // …y el recorte ya está hecho (aún sin hornear)
+        st.src = previewDataUrl(masked, { max: 480 });    // data:ligera para la vista previa (CSP)
+        st.view = "after";
+        syncCompareBtn();
+        paintShot();
+        fill(codiaNote, "Fondo quitado: compara con «Ver antes» y ajusta el encuadre antes de aplicar.");
+      } finally { fill(codiaStatus); }
+    }) }, icon("layers"), "Quitar fondo");
+    // Encuadre centrado en el sujeto cuando el análisis de CoDIA está disponible.
+    // Devuelve una frase honesta para la nota; si el servidor no responde, "" (se
+    // dice claro: la mejora local se aplica igual, sin reencuadre).
+    const tryFraming = async (st) => {
+      try {
+        const res = await analyzePhoto();
+        if (curStage() !== st) return "";
+        if (!res.detected) return " No detectamos un sujeto claro: no se reencuadró.";
+        applyFrame(res.frame);
+        return " " + (res.note || "Encuadre centrado en el sujeto.");
+      } catch { return " No pudimos pedir el encuadre al servidor: se aplicó la mejora local, sin reencuadre."; }
+    };
+    // «Mejorar foto»: nitidez moderada real + corrección conservadora de luz y
+    // contraste, calculadas EN TU NAVEGADOR sobre los píxeles de la propia foto
+    // (sin IA, sin red; product_photo_enhance.js). No inventa contenido: amplifica
+    // bordes que ya existen y re-mapea la luz existente. Cancelar la descarta.
+    const enhanceBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
+      if (!st) return;
+      if (st.enhanced) { fill(codiaNote, "Esta foto ya está mejorada: cada pasada acumularía nitidez. Cancela y vuelve a subirla para empezar de cero."); return; }
+      const { enhanceProductPhotoCanvas } = await import("./product_photo_enhance.js");
+      try {
+        fill(codiaStatus, "Mejorando foto…");
+        const img = st.canvas || await loadImageForCanvas(st.src); // resolución completa, no la previa
+        const out = enhanceProductPhotoCanvas(img);
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        if (!st.srcOrig) st.srcOrig = st.src; // «Ver antes» enseña el original verdadero
+        st.canvas = out.canvas;               // lienzo mejorado a resolución de trabajo
+        st.enhanced = true;
+        st.sw = out.canvas.width;             // la geometría del encuadre sigue al lienzo real
+        st.sh = out.canvas.height;
+        st.src = previewDataUrl(out.canvas, { max: 480 });
+        st.view = "after";
+        syncCompareBtn();
+        fill(codiaStatus, "Ajustando encuadre…"); // el reencuadre puede pedir el análisis al servidor
+        const frameNote = await tryFraming(st); // centrado en el sujeto, si el análisis está a mano
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        paintShot();
+        // Nota honesta: se dice exactamente qué se hizo y qué no. Nada de «IA generó…».
+        fill(codiaNote, `Foto mejorada: ${out.levels ? "luz y contraste corregidos" : "tu foto ya tenía buen rango de luz"}, ${out.sharpened ? "nitidez realzada de forma moderada" : "nitidez intacta"}. Todo se calcula aquí con tu propia foto; no se inventa nada que no estuviera en ella.${frameNote}`);
+      } finally { fill(codiaStatus); }
+    }) }, icon("spark"), "Mejorar foto");
+    // «Fondo blanco»: estudio con sombra suave realista proyectada desde la máscara
+    // del sujeto (product_photo_enhance.js). Si aún no hay recorte, pide el análisis
+    // y recorta primero; sin máscara no se finge sombra: nota honesta y foto intacta.
+    const studioBtn = h("button", { class: "ghost", onclick: photoTask(async () => {
+      const st = curStage();
+      if (!st) return;
+      if (st.studio) { fill(codiaNote, "Esta foto ya tiene el fondo blanco de estudio."); return; }
+      const { composeStudioBackdrop } = await import("./product_photo_enhance.js");
+      try {
+        let subject = null;
+        if (st.canvas && st.hasAlpha) {
+          fill(codiaStatus, "Preparando fondo…"); // ya hay recorte a resolución completa
+          subject = st.canvas;
+        } else {
+          fill(codiaStatus, "Analizando foto…"); // sin recorte: la máscara es requisito para la sombra
+          const res = await analyzePhoto();
+          if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+          if (!res.mask) {
+            fill(codiaNote, res.detected
+              ? "Esta foto no trajo una máscara válida: no podemos proyectar una sombra honesta; queda como está."
+              : "No detectamos un sujeto claro en la foto: no podemos ponerle fondo de estudio.");
+            return;
+          }
+          const img = st.canvas || await loadImageForCanvas(st.src); // mejora ya hecha: lienzo completo
+          subject = applyAssistMaskToCanvas(img, res.mask);
+          if (!st.bgRemoved) st.bgRemoved = true;
+        }
+        fill(codiaStatus, "Preparando fondo…");
+        const out = composeStudioBackdrop(subject);
+        if (curStage() !== st) return; // cambió de foto o se cerró el room: no se aplica
+        if (!st.srcOrig) st.srcOrig = st.src; // «Ver antes»: la foto sin fondo de estudio
+        st.canvas = out.canvas;               // fondo blanco horneado en el lienzo: opaco
+        st.studio = true;
+        st.hasAlpha = false;                  // al aplicar se hornea JPG blanco, sin transparencia
+        st.sw = out.canvas.width;
+        st.sh = out.canvas.height;
+        st.src = previewDataUrl(out.canvas, { max: 480 });
+        st.view = "after";
+        syncCompareBtn();
+        paintShot();
+        fill(codiaNote, out.shadow
+          ? "Fondo blanco de estudio con sombra suave proyectada desde el sujeto: se hornea al aplicar (JPG). Compara con «Ver antes»."
+          : "No había transparencia que proyectar: la foto se colocó sobre blanco, sin sombra.");
+      } finally { fill(codiaStatus); }
+    }) }, icon("sun"), "Fondo blanco");
+    const compareBtn = h("button", { class: "ghost", hidden: true, onclick: () => {
+      const st = curStage();
+      if (!st) return;
+      st.view = st.view === "before" ? "after" : "before";
+      syncCompareBtn();
+      paintShot();
+    } }, icon("eye"));
+    const syncCompareBtn = () => {
+      const st = curStage();
+      compareBtn.hidden = !st || (!st.srcOrig && st.frame.zoom === 1 && st.frame.x === 50 && st.frame.y === 50); // visible con un «antes» guardado: quitar fondo, mejorar o fondo blanco
+      fill(compareBtn, icon("eye"), st?.view === "before" ? "Ver después" : "Ver antes");
+    };
+    // Subida: una por una o por lote (multiple). Tope del servidor: 10 fotos por
+    // artículo; la 11.ª se rechaza sin perder nada de lo ya cargado. «Reemplazar»
+    // apunta el archivo a la foto actual; «Subir/Agregar» añade al final de la galería.
+    const readInto = async (f, mode, active) => {
+      // Carga visible desde el primer momento: la ficha lo dice y el estado también.
+      fill(codiaStatus, "Cargando foto…");
+      fill(shot, h("span", { class: "ph-loading" }, "Cargando…"));
+      const land = ({ url = "", src, sw, sh, alpha = false }) => {
+        let slot;
+        if (mode.replace && gal[current]) {
+          slot = gal[current]; // el hueco de la foto actual: su URL vieja se va con Aplicar
+          slot.url = url;      // HEIC ya subió aquí: su nueva URL queda registrada
+          setSlotStage(slot, src || url, sw, sh, alpha);
+        } else {
+          slot = { url, stage: null }; // foto nueva al final: Aplicar la subirá si hace falta
+          gal.push(slot);
+          setSlotStage(slot, src || url, sw, sh, alpha);
+          current = gal.length - 1;   // la recién llegada queda activa para retocarla
+        }
+        syncEdit();
+        paintShot();
+        paintThumbs();
+      };
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const plan = planProductPhoto({ bytes, size: f.size, name: f.name, type: f.type });
+        if (!active()) return;
+        if (!plan.ok) { throw new Error(plan.error); }
+        if (plan.sniffed === "heic") {
+          // HEIC no se decodifica en el navegador: se sube y el servidor la convierte a JPG
+          // (helper existente en /media). La vista previa usa esa URL propia.
+          const url = await uploadProductPhoto(id, f, f.name);
+          const img = await loadImageForCanvas(url);
+          if (!active()) return;
+          land({ url, sw: img.naturalWidth || img.width, sh: img.naturalHeight || img.height });
+          return;
+        }
+        // El resto se queda local: data URL (data: sí lo permite el CSP; blob: no) hasta Aplicar.
+        const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error("No pudimos leer la foto")); fr.readAsDataURL(f); });
+        const img = await loadImageForCanvas(dataUrl); // avif/bmp/gif decodifican aquí o fallan claros
+        if (!active()) return;
+        land({ url: "", src: dataUrl, sw: img.naturalWidth || img.width, sh: img.naturalHeight || img.height });
+        // Si algo falla, la ficha vuelve a mostrar la foto anterior; run() tuesta el error.
+      } catch (err) { if (active()) { paintShot(); paintThumbs(); } throw err; } finally { if (active()) fill(codiaStatus); }
+    };
+    const fileInput = h("input", { type: "file", accept: PHOTO_ACCEPT, class: "photo-file", multiple: true, "aria-hidden": "true", tabindex: "-1", onchange: photoTask(async (e, active) => {
+      const input = e.currentTarget;
+      const files = [...(input.files ?? [])];
+      input.value = "";
+      if (!files.length) return;
+      if (replaceMode && gal.length) {
+        // Reemplazo: un solo archivo entra al hueco de la foto actual; el resto del lote se ignora.
+        replaceMode = false;
+        await readInto(files[0], { replace: true }, active);
+        fill(codiaNote, "Foto reemplazada. Aplica el cambio o cancela para volver a la anterior.");
+        return;
+      }
+      replaceMode = false;
+      const space = MAX_PHOTOS - gal.length;
+      if (space <= 0) {
+        // Tope alcanzado: el lote se rechaza completo, sin perder lo ya cargado.
+        fill(codiaNote, `Ya tienes las ${MAX_PHOTOS} fotos permitidas por artículo: quita una si quieres agregar otra.`);
+        return;
+      }
+      const take = files.slice(0, space);
+      for (const f of take) await readInto(f, { replace: false }, active);
+      fill(codiaNote, files.length > space
+        ? `Sólo agregué ${space} de ${files.length}: el máximo es ${MAX_PHOTOS} fotos por artículo.`
+        : (take.length === 1 ? "Foto agregada. Puedes retocarla antes de aplicar." : `${take.length} fotos agregadas. Puedes retocarlas y elegir la portada.`));
+    }) });
+    // ¿Esta foto necesita hornearse y subirse? Las guardadas sin retoques se
+    // conservan tal cual: sólo sube lo nuevo (sin URL propia) o lo que se
+    // encuadró, mejoró o recortó en este room.
+    const slotNeedsUpload = (slot) => !!slot.stage && (!slot.url || slot.stage.canvas != null
+      || slot.stage.frame.zoom !== 1 || slot.stage.frame.x !== 50 || slot.stage.frame.y !== 50);
+    const applyBtn = h("button", { class: "primary", onclick: photoTask(async (_, active) => {
+      if (!gal) return;
+      // Aplicar procesa SECUENCIALMENTE (sube sólo lo nuevo o retocado, el resto se
+      // conserva tal cual) y al final actualiza la colección de UNA sola vez: un
+      // fallo a media subida deja la galería del artículo intacta y el room abierto.
+      const urls = [];
+      for (const [i, slot] of gal.entries()) {
+        if (!slotNeedsUpload(slot)) { urls.push(slot.url); continue; }
+        fill(codiaStatus, `Procesando foto ${i + 1} de ${gal.length}…`);
+        const st = slot.stage;
+        // Con «Quitar fondo» aplicado se hornea el lienzo con alfa (WebP/PNG, sin fondo
+        // blanco); con «Fondo blanco» el lienzo ya es opaco (JPG, como una foto normal);
+        // si no, la foto original → JPG blanco. Ni el encuadre sugerido, ni la máscara,
+        // ni la mejora tocan la galería del artículo hasta este clic.
+        const img = st.canvas || await loadImageForCanvas(st.src);
+        const { blob, ext } = await bakeProductPhotoBlob(img, st.frame, { sku: r.sku, name: r.name, alpha: !!st.hasAlpha });
+        if (!active()) return;
+        urls.push(await uploadProductPhoto(id, blob, `producto-${(r.sku || "foto").trim().toLowerCase()}${gal.length > 1 ? "-" + (i + 1) : ""}.${ext}`));
+        if (!active()) return;
+      }
+      fill(codiaStatus);
+      const n = urls.length;
+      r.image_urls = urls; // commit atómico: la colección cambia entera o no cambia
+      syncCover(r);
+      const linkField = more.querySelector('input[type="url"]');
+      if (linkField) linkField.value = r.image_url;
+      closeRoom();
+      paintThumb();
+      syncBar(); // la galería cambió: entra en la barra de guardar y el leaveGuard
+      toast(n > 1 ? "Fotos aplicadas. Guarda el catálogo para conservarlas." : "Foto aplicada. Guarda el catálogo para conservarla.");
+    }) }, icon("check"), "Aplicar");
+    const cancelBtn = h("button", { class: "ghost", onclick: () => closeRoom() }, "Cancelar");
+    const uploadBtn = h("button", { class: "pr-upload", onclick: () => fileInput.click() }, icon("image"), "Subir foto");
+    const restoreBtn = h("button", { class: "pr-reset", onclick: () => {
+      const st = curStage();
+      const slot = gal?.[current];
+      if (st && slot) setSlotStage(slot, st.srcOrig || st.src, st.sw, st.sh, st.originalAlpha);
+    } }, icon("undo"), "Restablecer");
+    // ---- Galería del room: miniaturas navegables, contador, portada y orden ----
+    const thumbs = h("div", { class: "pr-thumbs", role: "list", "aria-label": "Fotos del artículo" });
+    const photoCount = h("span", { class: "pr-count" });
+    const paintThumbs = () => {
+      fill(thumbs, (gal ?? []).map((slot, i) => {
+        const b = h("button", { class: "pr-thumb" + (i === current ? " on" : ""), type: "button", "aria-label": `Foto ${i + 1} de ${(gal ?? []).length}${i === 0 ? " (portada)" : ""}`, "aria-current": i === current ? "true" : null, onclick: () => selectSlot(i) });
+        const src = slot.stage?.src ?? (slot.url ? catalogMediaSrc(slot.url) : "");
+        if (src) b.append(h("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }));
+        b.append(h("span", { class: "pr-num" }, String(i + 1)));
+        if (i === 0) b.append(h("span", { class: "pr-cover-badge" }, "Portada"));
+        return b;
+      }));
+      photoCount.textContent = gal && gal.length ? `Foto ${current + 1} de ${gal.length} · ${gal.length}/${MAX_PHOTOS}` : "";
+    };
+    const selectSlot = (i) => {
+      if (busy || !gal?.[i] || i === current) return;
+      current = i;
+      fill(photoError); fill(codiaStatus);
+      fill(codiaNote);
+      paintShot(); paintThumbs(); syncEdit();
+      loadSavedIntoStage(gal[i]);
+    };
+    // Sólo las fotos propias pueden volver al lienzo sin depender de permisos
+    // externos. Los enlaces https no se tocan: se avisa honestamente.
+    const loadSavedIntoStage = (slot) => {
+      if (!slot || slot.stage || !room?.open || !slot.url) return;
+      if (MEDIA_URL_RE.test(slot.url)) {
+        photoTask(async (_, active) => {
+          const src = catalogMediaSrc(slot.url);
+          const img = await loadImageForCanvas(src);
+          if (active() && room.open && !slot.stage) setSlotStage(slot, src, img.naturalWidth || img.width, img.naturalHeight || img.height, /\.(webp|png)$/i.test(slot.url));
+        })();
+      } else if (slot.url) {
+        fill(codiaNote, "Esta imagen viene de un enlace. Sube una copia para editarla.");
+      }
+    };
+    fileInput.addEventListener("cancel", () => { replaceMode = false; });
+    const coverBtn = h("button", { class: "ghost", onclick: () => {
+      if (!gal || !current) return;
+      const [slot] = gal.splice(current, 1);
+      gal.unshift(slot);
+      current = 0;
+      fill(codiaNote, "Portada elegida: «Aplicar» la pone primera en la ficha.");
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("image"), "Portada");
+    const moveL = h("button", { class: "ghost", "aria-label": `Mover la foto actual de ${label} atrás`, onclick: () => {
+      if (!gal || current <= 0) return;
+      [gal[current - 1], gal[current]] = [gal[current], gal[current - 1]];
+      current--;
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("back"));
+    const moveR = h("button", { class: "ghost", "aria-label": `Mover la foto actual de ${label} adelante`, onclick: () => {
+      if (!gal || current >= gal.length - 1) return;
+      [gal[current], gal[current + 1]] = [gal[current + 1], gal[current]];
+      current++;
+      paintShot(); paintThumbs(); syncEdit();
+    } }, icon("arrow"));
+    const delPhotoBtn = h("button", { class: "ghost", "aria-label": `Quitar la foto actual de ${label}`, onclick: () => {
+      if (!gal || !gal.length) return;
+      gal.splice(current, 1);
+      if (current >= gal.length) current = Math.max(0, gal.length - 1);
+      fill(codiaNote, "Foto quitada. Puedes cancelar para recuperarla.");
+      paintShot(); paintThumbs(); syncEdit();
+      loadSavedIntoStage(gal[current]);
+    } }, icon("trash"), "Quitar");
+    const replaceBtn = h("button", { class: "ghost", "aria-label": `Reemplazar la foto actual de ${label}`, onclick: () => { replaceMode = true; fileInput.click(); } }, icon("image"), "Reemplazar");
+    // Barra de galería: contador + acciones de la foto activa + miniaturas navegables.
+    const galBar = h("div", { class: "pr-gallery" },
+      h("div", { class: "pr-gal-head" },
+        photoCount,
+        h("div", { class: "pr-gal-ops" }, moveL, coverBtn, moveR, replaceBtn, delPhotoBtn)),
+      thumbs);
+    const controls = h("div", { class: "pr-tools" },
+      h("div", { class: "pr-zoom" }, "Zoom", zoomEl, zoomVal),
+      h("div", { class: "pr-label" }, icon("spark"), "CoDIA"),
+      h("div", { class: "pr-choices" }, suggestBtn, removeBgBtn, enhanceBtn, studioBtn));
+    const photoError = h("p", { role: "alert", class: "pr-error" });
+    const hint = h("p", { class: "pr-help" }, "Arrastra para mover. Junta o separa dos dedos para ajustar.");
+    const status = h("div", { class: "pr-status" }, codiaStatus, photoError);
+    const title = h("h2", {}, "Editar foto");
+    const guide = h("details", { class: "photo-guide" }, h("summary", {}, "Guía para fotos"),
+              h("ul", {},
+                h("li", {}, "Peso: máximo 5 MB por foto."),
+                h("li", {}, "Luz: uniforme y sin flash directo; evita sombras duras."),
+                h("li", {}, "Fondo: liso y con contraste para que el producto sobresalga."),
+                h("li", {}, "Resolución: usa la foto más grande que tengas; la ficha la cuadra a 1200 × 1200."),
+                h("li", {}, "Formatos: JPG, PNG, WebP, HEIC/HEIF, AVIF, BMP y GIF; se detecta el real."),
+                h("li", {}, "El asistente CoDIA sugiere el encuadre, quita el fondo (se guarda en WebP con transparencia), mejora la luz y la nitidez en tu navegador y puede poner un fondo blanco de estudio con sombra suave.")));
+    const room = h("dialog", { class: "photo-room", "aria-label": "Editar foto de " + label },
+      h("header", {}, h("div", {}, title, h("span", { class: "pr-sub" }, label)), uploadBtn),
+      h("div", { class: "pr-body" },
+        galBar,
+        h("div", { class: "pr-visual" }, h("div", { class: "pr-frame" }, shot, frameLabel), hint),
+        h("div", { class: "pr-panel" }, controls, status, codiaNote, guide)),
+      h("footer", {}, cancelBtn, restoreBtn, applyBtn), fileInput);
+    const syncEdit = () => {
+      const st = curStage();
+      const ready = !!gal?.length;
+      for (const el of [controls, restoreBtn, hint, galBar]) el.hidden = !ready;
+      applyBtn.hidden = !ready && !r.image_urls.length;
+      // Herramientas de retoque: activas sólo con el borrador de la foto activa en mano.
+      if (!busy) {
+        for (const el of [suggestBtn, removeBgBtn, enhanceBtn, studioBtn, zoomEl, restoreBtn]) el.disabled = !st;
+        coverBtn.disabled = current <= 0;      // la foto 0 ya ES la portada
+        moveL.disabled = current <= 0;
+        moveR.disabled = !gal || current >= gal.length - 1;
+        delPhotoBtn.disabled = !ready;
+        replaceBtn.disabled = !ready;
+      }
+      room.classList.toggle("pr-ready", ready);
+      fill(uploadBtn, icon("image"), ready ? "Agregar fotos" : "Subir foto");
+      title.textContent = ready ? "Editar fotos" : "Foto del producto";
+      syncCompareBtn();
+    };
+    let trigger;
+    const closeRoom = () => {
+      generation++;
+      busy = false;
+      for (const el of room.querySelectorAll(":disabled")) el.disabled = false;
+      // La copia de trabajo se descarta entera: la galería del artículo no cambió.
+      gal = null; current = 0; replaceMode = false;
+      room.close();
+      room.remove();
+      trigger?.focus({ preventScroll: true });
+    };
+    room.querySelector(".pr-frame").append(compareBtn);
+    room.addEventListener("cancel", e => { e.preventDefault(); closeRoom(); });
+    const openRoom = (button) => {
+      if (room.open) return;
+      trigger = button;
+      const row = button.closest(".prow");
+      row.append(room);
+      room.querySelector(".pr-sub").textContent = r.name.trim() || label;
+      room.setAttribute("aria-label", "Fotos de " + (r.name.trim() || label));
+      fill(photoError); fill(codiaNote); fill(codiaStatus);
+      guide.open = false;
+      // Copia de trabajo: nada de esto toca r.image_urls hasta el «Aplicar» final.
+      // Soporta la ficha antigua de una sola foto: la portada ya viene en ranura 0.
+      gal = (r.image_urls ?? []).map((u) => ({ url: u, stage: null }));
+      current = 0;
+      replaceMode = false;
+      syncEdit();
+      paintShot();
+      paintThumbs();
+      room.showModal();
+      room.querySelector(".pr-body").scrollTop = 0;
+      loadSavedIntoStage(gal[0]);
+    };
+    paintShot();
+    syncEdit();
     const removed = r.state === "removed";
-    return h("div", { class: `prow ${r.state === "added" ? "added" : ""} ${removed ? "removed" : ""}`, onfocusin: () => vit.focus(live().indexOf(r)) },
-      thumb,
-      h("div", { class: "main" },
-        inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80, disabled: removed }),
-        h("div", { class: "sub" }, skuEl, err("sku") && h("span", { id: errorId("sku"), class: "field-error" }, err("sku"))),
-        err("name") && h("span", { id: errorId("name"), class: "field-error" }, err("name"))),
-      h("div", { class: "cat" }, inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40, disabled: removed })),
-      h("div", { class: "price" }, h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00", disabled: removed })), err("price") && h("span", { id: errorId("price"), class: "field-error" }, err("price"))),
-      h("div", { class: "ops" },
-        !removed && h("button", { class: "ghost icon-only", "aria-label": `Más detalles de ${label}`, "aria-expanded": String(!more.hidden), onclick: (e) => { more.hidden = !more.hidden; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, icon("more")),
-        !removed && h("button", { class: "ghost icon-only danger", "aria-label": `Quitar ${label}`, onclick: () => {
-          if (r.state === "added") rows.splice(rows.indexOf(r), 1); else r.state = "removed";
-          render();
-        } }, icon("trash"))),
-      removed
-        ? h("div", { class: "removed-note" }, "Se quitará de la tienda al guardar. Los pedidos anteriores la conservan.", h("button", { class: "ghost", onclick: () => { r.state = "same"; render(); } }, icon("undo"), "Deshacer"))
-        : more);
+    // La ficha de video de ESTE producto: el botón «Video» de la fila abre la
+    // edición de esta ficha y enfoca directo («Subir video»), sin pasos intermedios.
+    const videoBlock = productVideoBlock(r, { siteId: id, onChange: syncBar });
+    // ---- Campos de listado de la ficha: entrega, subcategoría y CoDIA ----
+    // Entrega (#entrega): cómo llega ESTE artículo al cliente. Cada casilla es
+    // independiente; el servidor sólo admite HOME y MEET (commerce/sites.ts).
+    const delChecks = [];
+    const delCheck = (opt, txt) => {
+      const cb = h("input", { type: "checkbox" });
+      cb.checked = r.delivery_options.includes(opt);
+      cb.addEventListener("change", () => {
+        r.delivery_options = cb.checked ? [...r.delivery_options, opt] : r.delivery_options.filter((x) => x !== opt);
+        syncBar();
+        paintSuggList(); // lo marcado también alimenta la sugerencia de entrega
+      });
+      delChecks.push([opt, cb]);
+      return h("label", { class: "ce-check" }, cb, txt);
+    };
+    const deliveryBlock = h("div", { class: "ce-delivery", role: "group", "aria-label": `Cómo se entrega ${label}` },
+      h("span", { class: "ce-delivery-t" }, "Entrega"),
+      delCheck("HOME", "A domicilio"),
+      delCheck("MEET", "Punto medio"));
+    // CoDIA de ficha: sugerencias de listado locales y deterministas
+    // (catalog_suggestions.js) — sin IA generativa, sin red, sin inventar.
+    // Cada sugerencia entra sola con «Usar»: nada se pisa sin clic explícito.
+    const nameEl = inp("name", { class: "name", "aria-label": "Nombre del producto", placeholder: "Nombre del producto", maxlength: 80 });
+    const catEl = inp("category", { "aria-label": `Categoría de ${label}`, placeholder: "Categoría", list: "cats", maxlength: 40 });
+    const subEl = inp("subcategory", { "aria-label": `Subcategoría de ${label}`, placeholder: "Subcategoría (opcional)", maxlength: 40 });
+    const suggList = h("div", { class: "ce-sugg-list" });
+    const sameDelivery = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    const paintSuggList = () => {
+      const sg = suggestCatalogListing({
+        name: r.name, description: r.description, category: r.category, subcategory: r.subcategory,
+        kind: r.attributes?.kind, storeName: s.name, tagline: s.tagline,
+        photoCount: (r.image_urls ?? []).length, shippable: r.attributes?.shippable,
+      });
+      const useBtn = (apply) => h("button", { class: "ghost ce-sugg-use", onclick: () => { apply(); syncBar(); paintSuggList(); } }, icon("check"), "Usar");
+      const items = [];
+      if (sg.title && sg.title !== r.name.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Título: "), h("span", {}, sg.title)),
+        useBtn(() => {
+          r.name = sg.title.slice(0, 80); nameEl.value = r.name;
+          if (!r.skuTouched && skuEl) { r.sku = slugify(r.name).toUpperCase().slice(0, 32); skuEl.value = r.sku; }
+          paintThumb();
+        })));
+      if (sg.category && sg.category !== r.category.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Categoría: "), h("span", {}, sg.category)),
+        useBtn(() => { r.category = sg.category; catEl.value = sg.category; })));
+      if (sg.subcategory && sg.subcategory !== r.subcategory.trim() && sg.subcategory !== r.category.trim()) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Subcategoría: "), h("span", {}, sg.subcategory)),
+        useBtn(() => { r.subcategory = sg.subcategory; subEl.value = sg.subcategory; })));
+      if (sg.delivery.length && !sameDelivery(sg.delivery, r.delivery_options)) items.push(h("div", { class: "ce-sugg" },
+        h("div", { class: "ce-sugg-t" }, h("b", {}, "Entrega: "), h("span", {}, sg.delivery.map((d) => (d === "HOME" ? "a domicilio" : "punto medio")).join(" y "))),
+        useBtn(() => { r.delivery_options = [...sg.delivery]; for (const [opt, cb] of delChecks) cb.checked = r.delivery_options.includes(opt); })));
+      if (!sg.category && !r.category.trim()) items.push(h("p", { class: "ce-sugg-tip" }, "No clasificamos este artículo con certeza: elige su categoría a mano."));
+      if (sg.tip) items.push(h("p", { class: "ce-sugg-tip" }, sg.tip));
+      fill(suggList, items.length ? items : h("p", { class: "ce-sugg-tip" }, r.name.trim()
+        ? "Todo lo que detectamos ya está en tu ficha: no hay sugerencias nuevas."
+        : "Escribe al menos el nombre: de ahí salen las sugerencias."));
+    };
+    const codiaFicha = h("details", { class: "ce-codia" },
+      h("summary", {}, icon("spark"), "Sugerencias para venderlo mejor"),
+      h("p", { class: "ce-sugg-meta" }, "Sugerencias locales según lo que ya escribiste (sin IA generativa): úsalas, edítalas o ignóralas."),
+      h("button", { class: "ghost ce-sugg-run", onclick: paintSuggList }, icon("pen"), "Sugerir"),
+      suggList);
+    // Ficha abierta: foto y video se montan siempre visibles dentro del editor
+    // (el interior de .photo-ed/.video-ed es terreno de su CSS propio: aquí no se
+    // toca ni el contenido ni la lógica de encuadre/subida).
+    const more = h("div", { class: "more ce-more" },
+      h("div", { class: "photo-ed" },
+        h("button", { class: "pr-entry", onclick: e => openRoom(e.currentTarget) }, icon("image"), "Editar foto"),
+        h("details", { class: "photo-adv" }, h("summary", {}, "Opciones avanzadas: enlace de la portada"),
+          h("label", {}, h("span", {}, "Portada ", h("span", { class: "hint" }, "(enlace https: la primera foto de la galería)")), inp("image_url", { type: "url", placeholder: "https://…", inputmode: "url" }),
+            err("image_url") && h("span", { id: errorId("image_url"), class: "field-error" }, err("image_url"))))),
+      videoBlock);
+    // PUNTO DE INTEGRACIÓN con el diálogo/gestos de foto (Codex): el atajo de la
+    // fila es .photo-ia y su handler es esta función, openPhotoEd. Contrato: abre
+    // la ficha de ESTE producto ({ stay } —sin robar foco—, .photo-ed queda dentro
+    // de su .prow) y dispara la entrada de foto preexistente (.photo-ed .pr-entry
+    // → openRoom). El diálogo y su interior no se conocen ni se tocan aquí: quién
+    // lo reescriba puede recablear este handler, que es el único camino desde la
+    // fila compacta. «Video» va igual: videoBtn + openVideoEd.
+    const openPhotoEd = () => { (openEditor(r, { stay: true }) || rowInDom(r))?.querySelector(".photo-ed .pr-entry")?.click(); };
+    const openVideoEd = () => openEditor(r, { block: ".video-ed", focus: ".video-ed .row button" });
+    const photoIaBtn = h("button", { class: "ghost photo-ia", "aria-label": `Foto con IA de ${label}`, onclick: openPhotoEd }, icon("spark"), "Foto con IA");
+    const videoBtn = h("button", { class: "ghost video-ia", "aria-label": `Video de ${label}`, onclick: openVideoEd }, icon("video"), "Video");
+    const removeIt = () => {
+      if (r.state === "added") rows.splice(rows.indexOf(r), 1); else r.state = "removed";
+      if (editing === r) editing = null; // la ficha cerró: vuelve a la lista compacta
+      render();
+    };
+    const removeBtn = h("button", { class: "ghost icon-only danger ce-del", "aria-label": `Quitar ${label}`, onclick: removeIt }, icon("trash"));
+    const penBtn = h("button", { class: "ghost icon-only ce-pen", "aria-label": `Editar ${label}`, onclick: () => openEditor(r) }, icon("pen"));
+    const bad = Object.keys(r.errors || {}).length;
+    const stateCls = `${r.state === "added" ? " added" : ""}${removed ? " removed" : ""}`;
+    // Ficha abierta (una sola a la vez): encabezado con volver + nombre, y todos los
+    // campos de ESTE producto. Volver devuelve el foco al lápiz de esta fila.
+    if (!removed && editing === r) return h("div", { class: `prow ce-row ce-edit ce-open${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("header", { class: "ce-head" },
+        h("button", { class: "back ce-back", "aria-label": "Volver a la lista del catálogo", onclick: () => closeEditor(r) }, icon("back"), "Volver"),
+        h("div", { class: "ce-title" }, r.name.trim() || label),
+        removeBtn),
+      h("div", { class: "ce-body" },
+        thumb,
+        h("div", { class: "ce-grid" },
+          h("div", { class: "ce-f" }, nameEl,
+            err("name") && h("span", { id: errorId("name"), class: "field-error" }, err("name"))),
+          h("div", { class: "ce-f" }, h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), inp("price", { "aria-label": `Precio de ${label} en pesos`, inputmode: "decimal", placeholder: "0.00" })),
+            err("price") && h("span", { id: errorId("price"), class: "field-error" }, err("price"))),
+          h("div", { class: "ce-f" }, skuEl,
+            err("sku") && h("span", { id: errorId("sku"), class: "field-error" }, err("sku"))),
+          h("div", { class: "ce-f" }, catEl),
+          h("div", { class: "ce-f" }, subEl,
+            err("subcategory") && h("span", { id: errorId("subcategory"), class: "field-error" }, err("subcategory")))),
+        h("label", { class: "ce-desc" }, "Descripción", h("textarea", { rows: 2, maxlength: 600, oninput: (e) => { r.description = e.target.value; syncBar(); } }, r.description)),
+        deliveryBlock,
+        codiaFicha,
+        more));
+    // Producto quitado: fila compacta desvanecida con su aviso y el Deshacer a mano.
+    if (removed) return h("div", { class: `prow ce-row${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("div", { class: "ce-sum" },
+        thumb,
+        h("div", { class: "ce-id" },
+          h("strong", { class: "ce-name" }, r.name.trim() || "Sin nombre"),
+          h("div", { class: "removed-note" }, "Se quitará de la tienda al guardar. Los pedidos anteriores la conservan.",
+            h("button", { class: "ghost", onclick: () => { r.state = "same"; render(); list.children[rows.indexOf(r)]?.querySelector(".ce-pen")?.focus(); } }, icon("undo"), "Deshacer")))));
+    // Lista compacta: miniatura, nombre, precio (MXN aparte) y el lápiz que abre la
+    // ficha (único control con nombre accesible). Tocar la fila fuera de sus botones
+    // también abre, como refuerzo táctil: nada que escribir aquí.
+    return h("div", { class: `prow ce-row${stateCls}`, onfocusin: () => vit.focus(live().indexOf(r)) },
+      h("div", { class: "ce-sum", onclick: (e) => { if (!e.target.closest("button")) openEditor(r); } },
+        thumb,
+        h("div", { class: "ce-id" },
+          h("div", { class: "ce-line" },
+            h("strong", { class: "ce-name" }, r.name.trim() || "Sin nombre"),
+            h("span", { class: "ce-price" }, "$" + (r.price || "0.00"), h("span", { class: "ce-mxn" }, "MXN")),
+            bad ? h("span", { class: "ce-flag" }, "Revisar") : null),
+          h("div", { class: "media-cta" }, photoIaBtn, videoBtn)),
+        h("div", { class: "ce-ops" }, penBtn, removeBtn)));
   }
   function render() {
     fill(list, rows.length ? rows.map(rowEl) : h("div", { class: "empty" }, icon("box", "lg"), h("b", {}, "Tu catálogo está vacío"), h("span", {}, "Agrega lo que vendes: aparece en tu sitio y en tu página de pedidos.")));
+    const at = live().length;
+    headCount.textContent = at === 1 ? "1 producto" : `${at} productos`; // cuenta lo que se venderá, sin los quitados
     syncBar();
   }
-  const add = () => { rows.push({ sku: "", name: "", description: "", category: "", price: "", image_url: "", orig: {}, state: "added", skuTouched: false }); render(); list.querySelector(".prow:last-child input.name")?.focus(); };
-  const bulk = h("textarea", { rows: 5, "aria-label": "Productos en bloque", placeholder: "CONCHA | Concha | 14.00 | Pan dulce | https://…" });
+  // «Agregar» abre directo el editor de la ficha nueva: sin tocar el lápiz.
+  const add = () => { const r = { sku: "", name: "", description: "", category: "", subcategory: "", price: "", image_url: "", image_urls: [], delivery_options: [], attributes: {}, video_url: null, orig: {}, state: "added", skuTouched: false }; rows.push(r); editing = r; render(); list.children[rows.length - 1]?.querySelector(".ce-edit input.name")?.focus(); };
   render();
   return h("section", {},
-    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Catálogo"), h("p", {}, "Lo que vendes. Los cambios se ven en la vitrina al momento; en tu sitio, cuando generes y publiques una versión.")),
+    h("div", { class: "section-head ce-top" },
+      h("div", { class: "ce-heading" }, h("h2", {}, "Catálogo"), headCount),
       h("button", { class: "primary", onclick: add }, icon("plus"), "Agregar producto")),
-    rows.length ? h("div", { class: "catalog-head", "aria-hidden": "true" }, h("span", {}), h("span", {}, "Producto"), h("span", {}, "Categoría"), h("span", {}, "Precio"), h("span", {})) : null,
     dl, list, savebar,
-    h("details", { class: "bulk", style: "margin-top:24px" }, h("summary", {}, "Importar CSV con validación (GTIN, precios, stock y excepciones)"),
-      (() => {
-        const csvBox = h("textarea", { rows: 5, "aria-label": "CSV de catálogo", placeholder: "sku,name,price,cost,gtin,stock_qty,category\nPEPSI600,Pepsi Original 600 ml,18.00,12.00,7501031311309,24,Bebidas" });
-        const previewOut = h("div", { style: "display:grid;gap:8px" });
-        return h("div", { style: "display:grid;gap:8px;margin-top:8px" },
-          h("p", { class: "meta", style: "margin:0" }, "Previsualiza antes de guardar: valida GTIN (conserva ceros), precios MXN y reporta excepciones sin inventar datos."),
-          csvBox,
-          h("div", { class: "row" },
-            h("button", { onclick: run(async () => {
-              const r = await api("POST", `/v1/sites/${id}/catalog/import/preview`, { csv: csvBox.value });
-              fill(previewOut,
-                h("div", { class: "notice" }, `Previsualización: ${r.valid_count} válidas · ${r.exception_count} excepciones de ${r.total_rows} filas.`),
-                r.exceptions.length ? h("ul", { class: "meta" }, r.exceptions.map((ex) => h("li", {}, `Fila ${ex.row} (${ex.sku || "sin SKU"}): ${ex.error}`))) : null,
-                r.valid_count > 0 ? h("div", {}, h("button", { class: "primary", onclick: run(async () => {
-                  const c = await api("POST", `/v1/sites/${id}/catalog/import/commit`, { csv: csvBox.value, idempotency_key: "ui-" + crypto.randomUUID(), allow_partial: true });
-                  toast(`Importación lista: ${c.created} creados, ${c.updated} actualizados`);
-                  route("site", id, { tab: "catalog" });
-                }) }, icon("check"), `Confirmar e importar ${r.valid_count} filas válidas`)) : null);
-            }) }, "Previsualizar CSV")),
-          previewOut);
-      })()),
-    h("details", { class: "bulk", style: "margin-top:12px" }, h("summary", {}, "Opciones avanzadas: importar varios con plecas (|)"),
-      h("div", { style: "display:grid;gap:8px;margin-top:8px" }, h("p", { class: "meta", style: "margin:0" }, "Una línea por producto: CLAVE | nombre | precio | categoría | imagen https. Se agregan a la lista; nada se guarda hasta que pulses «Guardar catálogo»."), bulk,
-        h("div", {}, h("button", { onclick: () => {
-          const added = bulk.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [sku, name, price, category, image_url] = l.split("|").map((x) => (x || "").trim()); return { sku: sku || slugify(name).toUpperCase(), name: name || "", price: price || "", category: category || "", image_url: image_url || "", description: "", orig: {}, state: "added", skuTouched: true }; });
-          rows.push(...added); bulk.value = ""; render(); toast(`${added.length} agregados a la lista: revisa y guarda`);
-        } }, "Agregar a la lista")))));
+    // Carga masiva (#carga): ÚNICO camino de importación. Sustituyó a los <details> viejos
+    // («Importar CSV» y «importar varios con plecas»); las listas viejas con plecas se
+    // aceptan aquí tal cual y se convierten a CSV (ver catalog_import.js). Misma API
+    // (/catalog/import/preview + /commit), sin flujo nuevo: sólo archivo/pegado, plantilla,
+    // previsualización con nuevos/actualizados y errores por fila, confirmación explícita,
+    // invalidación si cambia el contenido y verificación de lo que realmente persistió.
+    catalogImportBlock({
+      siteId: id,
+      existingSkus: () => new Set(live().map((r) => r.sku.trim().toUpperCase())),
+      dirtyCount: () => rows.filter(changed).length,
+      reload: () => route("site", id, { tab: "catalog" }),
+      api, h, fill, icon, toast, run, confirmDialog, fmtMoney,
+    }),
+  );
 }
 
 // ---- texts & style
@@ -1590,17 +3331,27 @@ async function publishVersion(ctx, v) {
   try {
     await api("POST", `/v1/sites/${ctx.id}/publish`, { version_id: v.id });
     toast(`v${n} publicada`);
-    route("site", ctx.id, { tab: "versions" });
+    route("site", ctx.id);
   } catch (err) { toast(err.message, "error"); }
 }
-function versionsTab(ctx) {
-  const { id, versions, s } = ctx;
-  const hosting = CONFIG.hosting ? `${CONFIG.hosting.name}${CONFIG.hosting.mock ? " (simulado)" : ""}` : "local";
-  if (!versions.length) return h("section", {}, h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"))),
-    h("div", { class: "empty" }, icon("layers", "lg"), h("b", {}, "Aún no hay versiones"), h("span", {}, "Una versión es una foto fija de tu borrador. La revisas en privado y decides si se publica."),
-      h("button", { class: "primary", onclick: run(async () => { const v = await api("POST", `/v1/sites/${id}/versions`); openPreview(v.preview_url); previewToast(v); route("site", id, { tab: "versions", highlight: versionNumber(v) }); }) }, icon("eye"), "Generar vista previa")));
-  return h("section", {},
-    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Versiones"), h("p", {}, `Cada versión es inmutable. Publicar cambia lo que ven tus clientes; nada se publica solo. Destino: ${hosting}.`))),
+/** Historial (punto 19): el cuerpo del diálogo «Historial». Español sencillo: copias,
+ *  cuál ven tus clientes, ver, publicar o recuperar — siempre con decisión del usuario.
+ *  Sin «inmutable», destino de hosting, milisegundos ni huellas internas. */
+function historialBody(ctx) {
+  const { id, versions } = ctx;
+  const guardar = run(async () => {
+    const v = await api("POST", `/v1/sites/${id}/versions`);
+    openPreview(v.preview_url);
+    previewToast(v);
+    route("site", id);
+  });
+  const nueva = h("button", { class: "primary", onclick: guardar }, icon("eye", "sm"), "Guardar copia nueva");
+  if (!versions.length) return h("div", { class: "empty" }, icon("layers", "lg"),
+    h("b", {}, "Aún no hay copias"),
+    h("span", {}, "Cuando generes una vista previa se guarda una copia que puedes revisar y publicar cuando quieras."),
+    nueva);
+  return h("div", {},
+    h("div", { class: "actions", style: "justify-content:flex-start" }, nueva),
     h("ol", { class: "vlist" }, versions.map((v) => {
       const isPending = ctx.pending?.id === v.id;
       const tag = v.live ? h("span", { class: "chip live" }, "En línea")
@@ -1610,17 +3361,16 @@ function versionsTab(ctx) {
       return h("li", { class: `vitem ${v.live ? "live" : ""} ${ctx.highlight === n ? "fresh" : ""}` },
         h("span", { class: "dot", "aria-hidden": "true" }),
         h("div", { style: "display:grid;gap:4px;min-width:0" },
-          h("div", { class: "title" }, h("b", {}, `Versión ${n}`), tag),
-          h("div", { class: "meta" }, "Generada ", when(v.created_at), ` · construida en ${v.build_ms} ms`),
-          h("details", {}, h("summary", {}, "Detalles técnicos"), h("div", { class: "hash" }, "build sha256 ", v.build_sha256))),
+          h("div", { class: "title" }, h("b", {}, `Copia ${n}`), tag),
+          h("div", { class: "meta" }, "Guardada ", when(v.created_at))),
         h("div", { class: "ops" },
           h("button", { class: "ghost", onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${v.id}/preview`); openPreview(pl.preview_url); }) }, icon("ext"), "Ver"),
-          !v.live && !v.deploys && h("button", { class: isPending ? "primary" : "ghost", onclick: () => publishVersion(ctx, v) }, icon("publish"), "Publicar esta versión"),
+          !v.live && !v.deploys && h("button", { class: isPending ? "primary" : "ghost", onclick: () => publishVersion(ctx, v) }, icon("publish"), "Publicar"),
           !v.live && v.deploys > 0 && h("button", { class: "ghost", onclick: async () => {
-            const ok = await confirmDialog({ title: `¿Volver a la versión ${n}?`, body: `Tu sitio en línea dejará de mostrar la versión ${s.published_version} y mostrará la ${n}, tal como estuvo publicada.`, confirm: `Volver a la versión ${n}` });
+            const ok = await confirmDialog({ title: `¿Recuperar la copia ${n}?`, body: `Tu tienda en línea dejará de mostrar la copia ${ctx.s.published_version} y volverá a la ${n}, tal como estuvo publicada.`, confirm: `Recuperar la copia ${n}` });
             if (!ok) return;
-            try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a v${n}`); route("site", id, { tab: "versions" }); } catch (err) { toast(err.message, "error"); }
-          } }, icon("rollback"), "Volver a esta versión")));
+            try { await api("POST", `/v1/sites/${id}/rollback`, { version_id: v.id }); toast(`De vuelta a la copia ${n}`); route("site", id); } catch (err) { toast(err.message, "error"); }
+          } }, icon("rollback"), "Recuperar")));
     })));
 }
 
@@ -1633,7 +3383,10 @@ function inventoryApprovals(id) {
   const box = h("section", { class: "inv-approvals", "aria-labelledby": "inv-ap-t" });
   async function load() {
     let list = [];
-    try { list = (await api("GET", `/v1/sites/${id}/inventory/proposals?limit=20`)).proposals; } catch (err) { fill(box, h("p", { class: "meta" }, "No se pudieron leer las propuestas de inventario: " + err.message)); return; }
+    try { list = (await api("GET", `/v1/sites/${id}/inventory/proposals?limit=20`)).proposals; } catch (err) { box.hidden = true; return; }
+    // Sin propuestas no se muestra nada: la sección calla cuando está vacía.
+    if (!list.length) { box.hidden = true; return; }
+    box.hidden = false;
     const pending = list.filter((p) => p.status === "PENDING");
     const decided = list.filter((p) => p.status !== "PENDING").slice(0, 5);
     fill(box,
@@ -1685,9 +3438,9 @@ function inventoryApprovals(id) {
   return box;
 }
 
-// ---- agent workshop ("Taller del agente")
-// A headless agent edits the DRAFT through four tools and builds previews; publishing stays a button
-// the merchant presses in Versiones. Agent text and tool data are shown as text.
+// ---- CoDIA (punto 20): ayuda en contexto, bajo demanda, desde cualquier pestaña.
+// A headless agent edits the DRAFT through four tools and builds previews; publishing stays
+// a button the merchant presses (Copias guardadas). Agent text and tool data are text.
 const BACKEND_LABEL = { fixture: "Agente de prueba (sin IA)", nim: "NVIDIA NIM", agy: "AGY (tus cuentas agy-dash, solo operador)", codex: "Codex (tu ChatGPT, solo operador)", "claude-code": "Claude Code (tu cuenta, solo operador)" };
 const BACKEND_BOX = {
   fixture: "Corre en el servidor, sin red y sin IA: siempre hace lo mismo.",
@@ -1700,18 +3453,83 @@ const SESSION = { RUNNING: ["Trabajando", "warn"], DONE: ["Terminó", "ok"], FAI
 const FIELD = { name: "nombre", tagline: "frase", about: "sobre nosotros", faq: "preguntas frecuentes", contact: "contacto", theme: "estilo", accent: "color" };
 const parseMaybe = (v) => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
 const PROGRESSIVE = { Leyó: "Leyendo", Editó: "Editando", Actualizó: "Actualizando", Generó: "Generando" };
+/** Ejemplos breves según la pestaña desde donde se abrió CoDIA. */
+const CODIA_EJEMPLO = {
+  catalog: "Ej.: «agrega un producto llamado Café de olla en $45 y prepara la vista previa».",
+  texts: "Ej.: «escribe una frase más cálida y agrega una pregunta frecuente sobre horarios».",
+  till: "Ej.: «actualiza los precios del catálogo y prepara la vista previa».",
+  clientela: "Ej.: «revisa mi tienda y mejora los textos del catálogo».",
+  ledger: "Ej.: «revisa mi tienda y mejora los textos».",
+};
 
-async function workshopTab(ctx) {
+async function codiaPanel(ctx, hooks) {
   const { id } = ctx;
   let backends = [];
   try { backends = (await api("GET", "/v1/agent/backends")).backends; } catch {}
   const sessions = await api("GET", `/v1/sites/${id}/agent-sessions`).catch(() => []);
-  const head = h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Taller del agente"), h("p", {}, "Dile qué cambiar. El agente edita tu borrador y genera una vista previa; publicar sigue siendo tu decisión.")));
-  if (!backends.length) return h("section", { class: "workbench" }, head, h("div", { class: "empty" }, icon("bot", "lg"), h("b", {}, "No hay agentes configurados en este servidor"), h("span", {}, "El operador puede activar el agente de prueba o NVIDIA NIM.")), inventoryApprovals(id));
+  const head = h("div", { class: "section-head" }, h("div", {}, h("h2", { id: "codia-t" }, "CoDIA"), h("p", {}, backends.length
+    ? "Pídele cambios con tus palabras: CoDIA edita tu borrador y prepara una vista previa. Publicar sigue siendo tu decisión."
+    : "¿Qué hacemos? Puedo abrir la caja, ayudarte a agregar un producto o llevarte a tu perfil.")));
+  // Sin agente configurado no se promete edición: sólo se escucha un pedido
+  // sencillo (texto o dictado), se guía a un toque y no se guarda nada sin
+  // confirmación. Sin selector de motor ni textos de operadores.
+  if (!backends.length) {
+    const log = h("div", { class: "chat codia-chat", role: "log", "aria-live": "polite", "aria-label": "Respuestas de CoDIA" });
+    const say = (msg) => { log.append(h("div", { class: "msg-agent" }, msg)); log.scrollTop = log.scrollHeight; };
+    const input = h("input", { type: "text", maxlength: "140", "aria-label": "Pídele algo sencillo a CoDIA", placeholder: "Ej.: agregar un producto", enterkeyhint: "go" });
+    const pedir = run(async () => {
+      const t = input.value.trim().toLowerCase();
+      if (!t) { say("Escribe o dicta tu pedido. Puedo llevarte a: agregar un producto, editar tu perfil, abrir la caja, cambiar tus textos o ver tus copias."); input.focus(); return; }
+      input.value = "";
+      const PEDIDOS = [
+        [/(agreg|a[ñn]ad|alta|nuev|subir).{0,15}(producto|art[ií]culo)|^Producto$/, () => { say("Vamos a tu Catálogo; te dejo la fila nueva lista para escribir."); hooks.goAddProduct(); }],
+        [/(perfil|foto|logo|portada|avatar|imagen)/, () => { say("Abro tu Perfil en otra pestaña: ahí cambias fotos, nombre y datos."); hooks.openProfile(); }],
+        [/(caja|cobrar|cobro|codi|vender|venta|ticket)/, () => { say("Abro tu Caja: cobrar, anotar una venta o pedir el pago por CoDi."); hooks.goTab("till"); }],
+        [/(texto|frase|historia|estilo|color|pregunta)/, () => { say("Abro tus Textos y estilo: frase, historia, preguntas y colores."); hooks.goTab("texts"); }],
+        [/(copia|versi[oó]n|historial|publica|vista previa|previsualiza)/, () => { say("Abro tu Historial de copias: ver, publicar o recuperar una siempre pasa por ti."); hooks.openCopies(); }],
+      ];
+      const hit = PEDIDOS.find(([re]) => re.test(t));
+      if (hit) hit[1]();
+      else say("Eso todavía no lo entiendo. Dime algo sencillo como «agregar un producto», «editar perfil» o «abrir caja», o usa los botones de abajo.");
+    });
+    // preventDefault: sin él, cerrar el diálogo durante el keydown devuelve el
+    // foco al botón «Pídele a CoDIA» y la acción por defecto del Enter lo
+    // vuelve a activar, abriendo un segundo diálogo encima.
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pedir(); } });
+    const send = h("button", { class: "primary", onclick: pedir }, icon("arrow"), "Ir");
+    // Dictado, sólo si el navegador lo permite: llena el mismo pedido con tu voz.
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    const mic = SR ? h("button", { class: "ghost", "aria-label": "Dictar el pedido", onclick: () => {
+      if (rec) { rec.stop(); return; }
+      try {
+        rec = new SR();
+        rec.lang = "es-MX"; rec.interimResults = false; rec.maxAlternatives = 1;
+        rec.onresult = (e) => { const txt = e.results[0][0].transcript; if (txt) { input.value = txt; pedir(); } };
+        rec.onend = () => { rec = null; mic.classList.remove("listening"); };
+        rec.onerror = rec.onend;
+        mic.classList.add("listening");
+        rec.start();
+      } catch (err) { rec = null; mic.classList.remove("listening"); toast("No pude usar el micrófono: " + err.message, "error"); }
+    } }, icon("mic")) : null;
+    const accesos = [
+      [icon("box", "sm"), "Agregar un producto", () => { say("Vamos a tu Catálogo; te dejo la fila nueva lista."); hooks.goAddProduct(); }],
+      [icon("image", "sm"), "Perfil y fotos", () => { say("Abro tu Perfil en otra pestaña."); hooks.openProfile(); }],
+      [icon("qr", "sm"), "Caja", () => { say("Abro tu Caja."); hooks.goTab("till"); }],
+      [icon("layers", "sm"), "Copias", () => { say("Abro tu Historial de copias."); hooks.openCopies(); }],
+    ];
+    return { el: h("section", { class: "workbench codia-local" }, head,
+      h("div", { class: "codia-local-box" },
+        log,
+        h("div", { class: "composer" }, input, h("div", { class: "bar" }, mic, send)),
+        h("div", { class: "actions codia-quick" }, accesos.map(([ic, label, fn]) => h("button", { class: "ghost", onclick: fn }, ic, label)))),
+      inventoryApprovals(id)), dispose: () => {} };
+  }
 
   const chat = h("div", { class: "chat", role: "log", "aria-live": "polite", "aria-label": "Conversación con el agente" });
   const sel = h("select", { "aria-label": "Motor del agente" }, backends.map((b) => h("option", { value: b.id }, `${BACKEND_LABEL[b.id] || b.id} · ${b.model}`)));
-  const task = h("textarea", { rows: "3", maxlength: "2000", "aria-label": "Instrucción para el agente", placeholder: "Ej.: Cambia la frase a algo más cálido, agrega una pregunta frecuente sobre horarios y genera la vista previa." });
+  const placeholderText = CODIA_EJEMPLO[siteTab] || CODIA_EJEMPLO.catalog;
+  const task = h("textarea", { rows: "3", maxlength: "2000", "aria-label": "Instrucción para CoDIA", placeholder: placeholderText });
   const send = h("button", { class: "primary", onclick: run(async () => {
     if (task.value.trim().length < 5) { toast("Escribe una instrucción un poco más larga", "error"); task.focus(); return; }
     const s = await api("POST", `/v1/sites/${id}/agent-sessions`, { backend: sel.value, task: task.value });
@@ -1736,7 +3554,7 @@ async function workshopTab(ctx) {
   let after = 0, following = null, acts = null, pendingActs = [];
   const versionButtons = (r) => h("div", { class: "result-actions" },
     h("button", { onclick: run(async () => { const pl = await api("POST", `/v1/sites/${id}/versions/${r.version_id}/preview`); openPreview(pl.preview_url); }) }, icon("ext", "sm"), `Ver versión ${r.version}`),
-    h("button", { class: "ghost", onclick: () => route("site", id, { tab: "versions", highlight: r.version }) }, "Ir a Versiones"));
+    h("button", { class: "ghost", onclick: hooks.openCopies }, "Ir a Historial"));
   const describe = (name, args, res) => {
     const err = res && typeof res === "object" && res.error;
     if (err) return { ok: false, title: name === "site_publish" ? "Intentó publicar: rechazado" : `Intentó «${name}»: rechazado`, detail: name === "site_publish" ? "El agente no puede publicar. Eso sólo lo haces tú." : String(err.message || err.code || err) };
@@ -1782,7 +3600,7 @@ async function workshopTab(ctx) {
     fill(statusLine, h("span", { class: "chip " + tone }, label), running && h("span", { class: "typing", role: "img", "aria-label": "trabajando" }, h("i"), h("i"), h("i")),
       h("span", {}, `${BACKEND_LABEL[s.backend] || s.backend} · ${s.tool_calls} ${s.tool_calls === 1 ? "acción" : "acciones"}`),
       running && h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/v1/agent-sessions/${sid}/cancel`); await follow(sid); }) }, icon("stop", "sm"), "Detener"),
-      s.status === "DONE" && h("button", { class: "ghost", onclick: () => route("site", id, { tab: "versions" }) }, "Ver versiones"));
+      s.status === "DONE" && h("button", { class: "ghost", onclick: hooks.openCopies }, "Ir a Historial"));
     send.disabled = running;
     chat.scrollTop = chat.scrollHeight;
     if (running) timer = setTimeout(() => { if (chat.isConnected && following === sid) follow(sid).catch(() => {}); }, 1000);
@@ -1793,11 +3611,11 @@ async function workshopTab(ctx) {
   }
   renderHist();
   if (sessions[0]) await follow(sessions[0].id);
-  else chat.append(h("div", { class: "empty" }, icon("bot", "lg"), h("b", {}, "Pídele algo a tu agente"), h("span", {}, "Por ejemplo: «Agrega una pregunta frecuente sobre envíos y genera la vista previa».")));
-  return h("section", { class: "workbench" }, head, inventoryApprovals(id),
+  else chat.append(h("div", { class: "empty" }, icon("bot", "lg"), h("b", {}, "Pídele algo a CoDIA"), h("span", {}, placeholderText)));
+  return { el: h("section", { class: "workbench" }, head, inventoryApprovals(id),
     h("div", { class: "workshop" },
       h("div", {}, chat, statusLine, h("div", { class: "composer" }, task, h("div", { class: "bar" }, sel, send))),
-      side));
+      side)), dispose: () => clearTimeout(timer) };
 }
 
 // ---- counter (caja) & orders
@@ -1808,7 +3626,9 @@ function tillTab(ctx) {
   const amount = h("input", { type: "number", step: "0.01", min: "1", placeholder: "0.00", inputmode: "decimal", "aria-label": "Monto libre en pesos" });
   const concept = h("input", { placeholder: "Concepto (opcional)", "aria-label": "Concepto", maxlength: 30 });
   const phone = h("input", { placeholder: "Celular a 10 dígitos", inputmode: "numeric", maxlength: 10, "aria-label": "Celular del cliente" });
-  // Libreta: la venta puede ir a una clienta (historial y, si no se cobra, fiado con fecha)
+  // Libreta: la venta puede ir a una clienta (historial y, si no se cobra, fiado con fecha).
+  // Con CLIENTELA_ACTIVA apagada no se muestra selector ni «Anotar en su cuenta» y el
+  // pedido va sin clienta: la libreta y sus saldos no se tocan, sólo dejan de ofrecerse.
   const clientSel = h("select", { "aria-label": "¿A quién le anotas la venta?" });
   const dueDate = h("input", { type: "date", "aria-label": "Fecha prometida para pagar (opcional)" });
   const fiadoRow = h("div", { class: "till-fiado", hidden: "" },
@@ -1828,11 +3648,11 @@ function tillTab(ctx) {
     h("div", { class: "spread" }, state(o.status), money(o.balance_cents)),
     h("p", { class: "meta" }, "Ya está en su libreta. Nada se cobró."),
     h("div", { class: "row" },
-      h("button", { onclick: () => route("site", id, { tab: "clientela" }) }, "Ver su libreta"),
+      CLIENTELA_ACTIVA ? h("button", { onclick: () => route("site", id, { tab: "clientela" }) }, "Ver su libreta") : null,
       h("button", { class: "ghost", onclick: () => chargeNow(o) }, icon("qr", "sm"), "Cobrar ahora"))));
   const clearTicket = () => { ticket.clear(); amount.value = ""; paint(); };
   clientSel.append(h("option", { value: "" }, "Sin clienta — venta de mostrador"));
-  api("GET", `/v1/sites/${id}/customers`).then((r) => r.customers || []).then((cs) => {
+  if (CLIENTELA_ACTIVA) api("GET", `/v1/sites/${id}/customers`).then((r) => r.customers || []).then((cs) => {
     for (const c of cs) clientSel.append(h("option", { value: c.id }, c.display_name));
     clientSel.append(h("option", { value: "__new" }, "+ Nueva clienta…"));
   }).catch(() => {});
@@ -1857,7 +3677,7 @@ function tillTab(ctx) {
     if (method === "PN" && !/^\d{10}$/.test(phone.value.replace(/\D/g, ""))) { toast("Escribe un celular de 10 dígitos", "error"); return; }
     chargeButtons.forEach((button) => { button.disabled = true; });
     try {
-      const fiado = clientSel.value ? { customer_id: clientSel.value, ...(dueDate.value ? { due_at: dueDate.value } : {}) } : {};
+      const fiado = CLIENTELA_ACTIVA && clientSel.value ? { customer_id: clientSel.value, ...(dueDate.value ? { due_at: dueDate.value } : {}) } : {};
       const body = ticket.size ? { items: [...ticket].map(([sku, qty]) => ({ sku, qty })), concept: concept.value, ...fiado } : { amount_cents: Math.round(Number(amount.value) * 100), concept: concept.value, ...fiado };
       if (!ticket.size && !(body.amount_cents >= 100)) { toast("Agrega productos o escribe un monto de al menos $1", "error"); return; }
       const o = await api("POST", `/v1/sites/${id}/pos-orders`, body);
@@ -1876,20 +3696,27 @@ function tillTab(ctx) {
   const showSale = (o) => {
     const p = o.payment || {};
     const qr = normalizeQrImage(p.qr_image);
+    const open = o.status === "OPEN";
     fill(sale, h("div", { class: "ticket", style: "margin-top:16px" },
+      // Paso 3, sólo en su momento: mientras el pedido esté abierto se espera a Pey;
+      // al confirmarse, el estado y la línea del check lo dicen sin repetir título.
+      open ? h("span", { class: "eyebrow" }, p.live ? "3 · Espera la confirmación de Pey" : "3 · Simula el pago sin mover dinero") : null,
       h("div", { class: "spread" }, state(o.status), money(o.total_cents)),
-      qr && o.status === "OPEN" ? h("img", { class: "qr", src: qr, alt: "QR CoDi" }) : null,
-      p.method === "PN" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Se envió la solicitud CoDi al celular del cliente.") : null,
-      p.method === "LINK" && o.status === "OPEN" ? h("p", { class: "meta", style: "margin:0" }, "Link de pago con tarjeta: ", p.link_url) : null,
-      o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), p.live ? "Pago confirmado por pey" : "Pago simulado · modo prueba") : h("div", { class: "row" },
-        h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, "Consultar a pey"),
+      qr && open ? h("img", { class: "qr", src: qr, alt: "QR CoDi" }) : null,
+      qr && open && p.live ? h("p", { class: "meta", style: "margin:0" }, "Tu cliente escanea el código y autoriza en la app de su banco. Nada está pagado hasta que Pey lo confirme.") : null,
+      p.method === "PN" && open && p.live ? h("p", { class: "meta", style: "margin:0" }, "Se envió la solicitud CoDi al celular del cliente. Sigue pendiente hasta que Pey lo confirme.") : null,
+      p.method === "LINK" && open ? h("p", { class: "meta", style: "margin:0" }, "Link de pago con tarjeta: ", p.link_url) : null,
+      o.status === "PAID" ? h("p", { class: "row", style: "margin:0;font-weight:600" }, icon("check"), p.live ? "Pago confirmado por Pey" : "Pago simulado · modo prueba") : h("div", { class: "row" },
+        h("button", { onclick: run(async () => showSale(await api("POST", `/v1/orders/${o.id}/refresh`))) }, p.live ? "Consultar a Pey" : "Actualizar estado"),
         !CONFIG.payments_real && h("button", { class: "ghost", onclick: run(async () => showSale((await api("POST", `/v1/dev/fixture/orders/${o.id}/pay`, {})).order)) }, "Simular pago (modo prueba)"))));
   };
   paint();
   const ORDER = { OPEN: "Pendiente", PAID: "Pagado", CANCELLED: "Cancelado" };
   const NEG = { PROPOSED: "Esperando respuesta", ACCEPTED: "Tiempo aceptado", REJECTED: "Rechazado", EXPIRED: "Propuesta vencida" };
   const FUL = { PREPARING: "En preparación", READY: "Listo para recoger", DELIVERED: "Entregado" };
-  const act = (fn) => run(async (e) => { await fn(e); route("site", id, { tab: "till" }); });
+  // Punto 5: al actuar sobre el pedido enfocado (preparar/listo/entregado) el ticket
+  // se queda a la vista tras la recarga de la ruta; mismas llamadas, sin operaciones nuevas.
+  const act = (fn) => run(async (e) => { await fn(e); route("site", id, { tab: "till", ...(ctx.focusOrder ? { order: ctx.focusOrder } : {}) }); });
   const PREP_QUICK = [10, 20, 30, 40, 50, 60];
   const proposeTime = (orderId) => act(async (e) => {
     const quick = Number(e.currentTarget.dataset.minutes ?? "");
@@ -2002,20 +3829,52 @@ function tillTab(ctx) {
       h("div", { class: "quick" }, chips),
       box);
   };
+  // ---------- Punto 5: el ticket del pedido elegido en «Últimos pedidos» ----------
+  // Al tocar una fila de «Últimos pedidos» (Mi negocio) ese pedido queda a la vista aquí
+  // en la Caja. El panel sólo lee y ofrece las operaciones que ya existían (orderCell):
+  // un pedido ya pagado nunca ofrece cobrarse otra vez.
+  const focused = (ctx.focusOrder && orders.find((o) => o.id === ctx.focusOrder)) || null;
+  const focusPanel = focused ? h("div", { class: "ticket till-focus", "aria-label": "Ticket del pedido " + focused.id },
+    h("span", { class: "eyebrow" }, "Pedido #" + String(focused.id).slice(-6).toUpperCase()),
+    h("div", { class: "spread" }, h("span", { class: "chip " + (TONE[focused.status] || "") }, ORDER[focused.status] || focused.status), money(focused.total_cents)),
+    h("p", { class: "meta" }, focused.concept || (focused.channel === "POS" ? "Venta de mostrador" : "Pedido en línea"), " · ", when(focused.created_at)),
+    h("div", { class: "row" }, orderCell(focused))) : null;
+  // ---------- Punto 11: el cronómetro, la misma fila del panel, aquí sobre el ticket ----------
+  // El plazo sigue viniendo del servidor (paid_at + prep_minutes aceptados): recargar ni
+  // cambiar de pestaña lo reinicia. Al salir de la Caja la fila sale del DOM y el reloj se
+  // apaga solo; el cleanup de la ruta lo apaga de inmediato.
+  const cronoHost = h("div", { class: "till-crono", role: "list", "aria-label": "Cronómetro de pedidos en línea con pago confirmado" });
+  const cronoPainters = [];
+  const paintTillCrono = (list) => {
+    const built = (list || []).filter(cronoPending).map(cronoBar);
+    cronoPainters.splice(0, cronoPainters.length, ...built.map((b) => b.paint));
+    fill(cronoHost, ...built.map((b) => b.bar));
+  };
+  paintTillCrono(orders);
+  const cronoTick = setInterval(() => { if (!cronoHost.isConnected) { clearInterval(cronoTick); clearInterval(cronoPoll); return; } for (const paint of cronoPainters) paint(); }, 1000);
+  const cronoPoll = setInterval(() => { if (!cronoHost.isConnected) { clearInterval(cronoTick); clearInterval(cronoPoll); return; } api("GET", `/v1/sites/${id}/orders`).then(paintTillCrono).catch(() => {}); }, 15_000);
+  cleanup.push(() => { clearInterval(cronoTick); clearInterval(cronoPoll); cronoPainters.length = 0; });
   const ordersView = orders.length
     ? h("div", { class: "table-wrap", role: "region", "aria-label": "Pedidos de la tienda", tabindex: "0" }, h("table", { class: "orders" },
         h("thead", {}, h("tr", {}, h("th", {}, "Cuándo"), h("th", {}, "Canal"), h("th", {}, "Concepto"), h("th", {}, "Estado"), h("th", {}, "Tiempo / preparación"), h("th", { style: "text-align:right" }, "Total"))),
         h("tbody", {}, orders.map((o) => h("tr", {}, h("td", {}, when(o.created_at)), h("td", {}, o.channel === "POS" ? "Mostrador" : "En línea"), h("td", {}, o.concept), h("td", {}, h("span", { class: "chip " + (TONE[o.status] || "") }, ORDER[o.status] || o.status)), h("td", {}, orderCell(o)), h("td", { class: "num" }, money(o.total_cents)))))))
     : h("div", { class: "empty" }, h("b", {}, "Sin pedidos todavía"), h("span", {}, "Aquí aparecen los cobros de mostrador y los pedidos de tu página."));
   return h("section", {},
-    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Caja"), h("p", {}, "Cobra en el mostrador con CoDi. ISyMarket no retiene el dinero; un cobro sólo cuenta como pagado cuando pey lo confirma."))),
-    off ? h("p", { class: "notice" }, icon("lock"), "Los cobros están apagados en este servidor: puedes preparar el ticket, pero no cobrar.") : !CONFIG.payments_real ? h("p", { class: "fixture" }, "Modo prueba: los cobros son simulados y no se mueve dinero.") : null,
+    h("div", { class: "section-head" }, h("div", {}, h("h2", {}, "Caja"),
+      h("p", {}, "Tres pasos cortos: elige o escribe el monto, muestra el QR a tu cliente y espera la confirmación de Pey."))),
+    off ? h("p", { class: "notice" }, icon("lock"), "Aquí los cobros están apagados: puedes armar el ticket, pero no cobrar.") : !CONFIG.payments_real ? h("p", { class: "fixture" }, "Modo prueba: los cobros son simulados y no se mueve dinero.") : null,
+    focusPanel,
     h("div", { class: "till" },
       h("div", { style: "display:grid;gap:16px;align-content:start" },
+        h("span", { class: "eyebrow" }, "1 · Elige o escribe el monto"),
         s.products.length ? h("div", { class: "quick" }, s.products.map((p) => h("button", { "aria-label": `Agregar ${p.name} al ticket`, onclick: () => { ticket.set(p.sku, (ticket.get(p.sku) || 0) + 1); paint(); } }, h("b", {}, p.name), money(p.price_cents)))) : h("p", { class: "meta" }, "Agrega productos en «Catálogo» para cobrarlos con un toque."),
         h("div", { class: "fields" }, h("label", {}, "Monto libre", h("div", { class: "input-affix" }, h("span", { class: "affix-mxn" }, "MXN"), amount)), h("label", {}, "Concepto", concept))),
-      h("div", {}, h("div", { class: "ticket" }, h("div", { class: "eyebrow" }, "Ticket"), lines, total,
-      h("label", { class: "till-cl" }, "¿A quién le anotas la venta?", clientSel), fiadoRow,
+      h("div", {},
+        h("span", { class: "eyebrow" }, CONFIG.payments_mode === "fixture" ? "2 · Genera un QR de prueba" : "2 · Muestra el QR a tu cliente"),
+        cronoHost,
+        h("div", { class: "ticket" }, lines, total,
+        CLIENTELA_ACTIVA ? h("label", { class: "till-cl" }, "¿A quién le anotas la venta?", clientSel) : null,
+        CLIENTELA_ACTIVA ? fiadoRow : null,
       h("div", { class: "pay-methods" },
           (() => { const qrButton = h("button", { class: "primary", disabled: off, onclick: charge("QR") }, icon("qr"), "Cobrar con QR CoDi"); const pn = h("button", { disabled: off, onclick: charge("PN"), style: "white-space:nowrap" }, icon("phone"), "Enviar al celular"); const link = h("button", { class: "ghost", disabled: off, onclick: charge("LINK") }, icon("card"), "Link de pago con tarjeta"); chargeButtons.push(qrButton, pn, link); return [qrButton, h("div", { class: "row", style: "flex-wrap:nowrap" }, phone, pn), link]; })()), sale))),
     h("h2", {}, "Pedidos"),
@@ -2218,7 +4077,9 @@ async function ledgerTab(ctx) {
       kpi("Vendido (pedidos)", fmtMoney(m.ordered_cents), "Importe de órdenes registradas"),
       kpi("Cobrado confirmado", fmtMoney(m.collected_confirmed_cents), "Liquidado por pey real", "ok"),
       kpi("Cobrado simulado", fmtMoney(m.collected_simulated_cents), "Pagos de prueba", "warn"),
-      kpi("Por cobrar", fmtMoney(m.receivable_cents), "Pedidos abiertos pendientes"),
+      // Con el fiado aparte, «Por cobrar» no se ofrece en el libro: el dato y su cálculo
+      // siguen en el servidor y vuelven al reactivar CLIENTELA_ACTIVA.
+      CLIENTELA_ACTIVA ? kpi("Por cobrar", fmtMoney(m.receivable_cents), "Pedidos abiertos pendientes") : null,
       kpi("Costo de ventas conocido", fmtMoney(m.known_cogs_cents), `Cobertura de costos: ${summary.cost_coverage}`),
       kpi("Utilidad bruta", m.gross_profit_cents === null ? "No estimada" : fmtMoney(m.gross_profit_cents), m.gross_profit_cents === null ? "Faltan costos en uno o más productos" : "Sólo con cobertura completa de costos")),
     h("h2", {}, "Asientos recientes"),
@@ -2301,6 +4162,12 @@ async function boot() {
   renderAccounts();
   const hashBrand = { "#pey": "pey", "#codi": "codi", "#pey-codi": "pey-codi" }[location.hash] || null;
   if (hashBrand) current = "brand";
+  else if (/^#comprar(\/|$)/.test(location.hash)) {
+    // Visita directa: siempre la entrada de «Comprar» (#comprar, elegir tipo), aunque
+    // el enlace traiga una dirección a medias heredada. El recorrido vive por pestaña.
+    if (location.hash !== "#comprar") history.replaceState(null, "", location.pathname + location.search + "#comprar");
+    current = "stores"; loadBrowse();
+  }
   await route(current, hashBrand, { initial: true });
   if (!hasConsent()) showConsent(resumeAfterConsent, CONFIG.payments_mode);
   else if (canAutoVideo()) openVideo(pendingDestination());
@@ -2309,6 +4176,10 @@ async function boot() {
 window.addEventListener("hashchange", () => {
   const k = { "#pey": "pey", "#codi": "codi", "#pey-codi": "pey-codi" }[location.hash] || null;
   if (k) route("brand", k);
-  else if (current === "brand") route("market");
+  else if (/^#comprar(\/|$)/.test(location.hash)) {
+    if (location.hash !== "#comprar") history.replaceState(null, "", location.pathname + location.search + "#comprar");
+    route("stores");
+  }
+  else if (current === "brand" || current === "stores") route("market");
 });
 boot();

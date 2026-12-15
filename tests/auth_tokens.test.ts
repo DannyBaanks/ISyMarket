@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
 import { activeContract, harness } from "./helpers";
@@ -194,7 +196,8 @@ describe("rate limits (S09)", () => {
 
 describe("migration from a phase-2 database", () => {
   test("adds kind/expires_at, marks provider-bound rows as agents, keeps rows", () => {
-    const path = `${process.env.TMPDIR ?? "/tmp"}/ism_mig_${Date.now()}.sqlite`;
+    // portable temp path: on Windows TMPDIR is usually unset and "/tmp" is not a writable location
+    const path = join(tmpdir(), `ism_mig_${Date.now()}.sqlite`);
     const old = new Database(path, { create: true });
     old.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE api_tokens (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, provider_id TEXT, scopes TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, revoked_at TEXT);

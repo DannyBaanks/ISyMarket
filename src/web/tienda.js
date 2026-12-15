@@ -4,6 +4,7 @@
 
 const $ = (s) => document.querySelector(s);
 const main = $("#shop");
+const directoryHref = new URL("./#comprar", import.meta.url).href;
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -50,12 +51,84 @@ async function api(method, path, body, orderId) {
 }
 const safe = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (err) { if (!err?.silent) toast(err?.message || "No se pudo completar la acción.", true); } };
 const setBusy = (button, busy) => { button.disabled = busy; button.setAttribute("aria-busy", busy ? "true" : "false"); };
-const validSiteUrl = (value) => { try { const u = new URL(value, location.href); return ["http:", "https:"].includes(u.protocol) ? u.toString() : ""; } catch { return ""; } };
-const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? value : "";
+const validSiteUrl = (value) => { if (!value) return ""; try { const u = new URL(value, location.href); return ["http:", "https:"].includes(u.protocol) ? u.toString() : ""; } catch { return ""; } };
+const catalogMediaSrc = path => globalThis.isymarketDemoMediaUrl?.(path) ?? path;
+const validRemoteImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/)/.test(value) ? catalogMediaSrc(value) : "";
+/** Video del producto: sólo /media/ propio con el patrón exacto <id>.mp4|.webm; una URL externa jamás pasa. */
+const validLocalVideo = (value) => typeof value === "string" && /^\/media\/med_[A-Za-z0-9_-]{8,40}\.(mp4|webm)$/.test(value) ? catalogMediaSrc(value) : "";
 const validQrImage = (value) => typeof value === "string" && /^(\/media\/|https?:\/\/|data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(value) ? value : "";
+
+/* ---------- Galería de fotos del producto: accesible, amplia, sin afectar carrito ni video ----------
+   p.image_urls: array ordenado de hasta 10 fotos cuya PRIMERA es p.image_url (compatibilidad
+   con el modelo previo: sin image_urls se conserva la foto única y su fallback «.ph»).
+   Cada URL pasa validRemoteImage sin excepciones: la galería nunca debilita la validación. */
+const productPhotos = (p) => {
+  const first = validRemoteImage(p.image_url);
+  const extras = Array.isArray(p.image_urls) ? p.image_urls : [];
+  const srcs = first ? [first, ...extras] : [...extras];
+  const seen = new Set();
+  const out = [];
+  for (const url of srcs) {
+    const src = validRemoteImage(url);
+    if (src && !seen.has(src)) { seen.add(src); out.push(src); }
+    if (out.length === 10) break;
+  }
+  return out;
+};
+function openPhotoGallery(photos, name, opener) {
+  const n = Array.isArray(photos) ? photos.length : 0;
+  if (!n) return;
+  let i = 0;
+  const big = h("img", { class: "gallery-img", alt: name, referrerpolicy: "no-referrer" });
+  const count = h("span", { class: "gallery-count", "aria-live": "polite" });
+  const prev = h("button", { type: "button", class: "gallery-prev", "aria-label": "Foto anterior", onclick: () => show(i - 1) }, "‹");
+  const next = h("button", { type: "button", class: "gallery-next", "aria-label": "Foto siguiente", onclick: () => show(i + 1) }, "›");
+  const close = h("button", { type: "button", class: "gallery-close", "aria-label": "Cerrar galería de fotos", onclick: () => dlg.close() }, "✕");
+  const thumbs = n > 1 ? h("div", { class: "gallery-thumbs" }, ...photos.map((src, j) =>
+    h("button", { type: "button", class: "gallery-thumb", "aria-label": `Ver foto ${j + 1} de ${n}`, onclick: () => show(j) },
+      h("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })))) : null;
+  const thumbBtns = thumbs ? [...thumbs.children] : [];
+  const stage = h("div", { class: "gallery-stage" }, big, n > 1 ? prev : null, n > 1 ? next : null);
+  const dlg = h("dialog", { class: "gallery", "aria-label": `Fotos de ${name}` },
+    h("div", { class: "gallery-head" }, count, close), stage, thumbs);
+  const show = (idx) => {
+    i = Math.max(0, Math.min(n - 1, idx));
+    big.src = photos[i];
+    big.alt = `${name}, foto ${i + 1} de ${n}`;
+    count.textContent = `${i + 1} de ${n}`;
+    if (n > 1) { prev.disabled = i === 0; next.disabled = i === n - 1; }
+    thumbBtns.forEach((b, j) => b.setAttribute("aria-current", j === i ? "true" : "false"));
+  };
+  // Flechas ← → navegan; Escape cierra (cancel nativo del dialog modal).
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); show(i - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); show(i + 1); }
+  });
+  // Swipe horizontal sobre la foto (≈40 px); el desplazamiento vertical sigue siendo del usuario.
+  let swipeX = null;
+  stage.addEventListener("pointerdown", (e) => { swipeX = e.clientX; });
+  stage.addEventListener("pointerup", (e) => {
+    if (swipeX == null) return;
+    const dx = e.clientX - swipeX; swipeX = null;
+    if (dx <= -40) show(i + 1); else if (dx >= 40) show(i - 1);
+  });
+  // Cierre claro: botón ✕, Esc y clic en el backdrop; el foco vuelve a la imagen que abrió.
+  dlg.addEventListener("close", () => { dlg.remove(); opener?.focus?.(); });
+  show(0);
+  document.body.appendChild(dlg);
+  dlg.showModal(); // modal nativo: foco atrapado y fondo inerte; sin tocar carrito ni video.
+  close.focus();
+}
 
 let config = { payments_mode: "off" };
 const PROMISE = "Pagas desde tu banco y Pey confirma el pago. ISyMarket no recibe ni guarda tu dinero.";
+/** Cobro simulado (modo fixture, demo estática de Pages): ninguna promesa de pago bancario
+ *  real; el texto deja claro que ningún banco cobra ni mueve dinero. */
+const PROMISE_SIM = "Modo prueba: el cobro se simula aquí. Ningún banco cobra ni mueve dinero real.";
+const promiseText = (order) => {
+  const live = order?.payment ? order.payment.live === true : config.payments_mode !== "fixture";
+  return live ? PROMISE : PROMISE_SIM;
+};
 
 /* ---------- borrador del carrito (por negocio) ------------------------------------------
    Volver de /pedido a /tienda para corregir debe encontrar la selección intacta: productos,
@@ -76,6 +149,30 @@ function clearCartDraft(slug) {
   try { sessionStorage.removeItem(lastOrderKey(slug)); } catch {}
 }
 
+/* ---------- corrección del pedido pendiente de esta pestaña --------------------------------
+   La demo estática de Pages corre sin servidor: el pedido vive en este navegador. Al volver
+   del resumen para corregir el carrito, «Pedir y pagar» actualiza ESE mismo pedido en lugar
+   de crear otro. sólo aplica al pedido de esta misma sesión (pestaña) cuyo token vive en
+   este navegador, que sigue abierto y SIN ningún cobro iniciado. Pedidos pagados,
+   cancelados, ajenos (otra tienda u otro navegador) o con un cobro ya generado nunca se
+   editan: en esos casos se conserva el flujo de siempre y se crea un pedido nuevo. */
+const isPagesDemo = typeof window.isymarketDemoStoreUrl === "function";
+const openOrderInThisSession = async (slug) => {
+  let id = "";
+  try { id = sessionStorage.getItem(lastOrderKey(slug)) || ""; } catch { return null; }
+  if (!id || !tokenFor(id)) return null;
+  let o = null;
+  try { o = await api("GET", `/v1/orders/${encodeURIComponent(id)}`, null, id); } catch { return null; }
+  if (!o || o.store?.slug !== slug || o.status !== "OPEN") return null;
+  return o;
+};
+const orderEditableInThisSession = async (slug) => {
+  if (!isPagesDemo) return null;
+  const o = await openOrderInThisSession(slug);
+  if (!o || o.payment || (o.payments || []).length || (o.paid_cents || 0) > 0) return null;
+  return o.id;
+};
+
 /* ---------- shared chrome ---------------------------------------------------------------- */
 
 function setBack(href, label, iconName) {
@@ -93,27 +190,6 @@ function setBack(href, label, iconName) {
   if (l) l.textContent = label;
 }
 
-/* «Atrás» sigue el recorrido del comprador: si llegó navegando dentro del sitio regresa al
-   paso anterior con el historial; si abrió un enlace directo (sin referidor interno) usa el
-   destino interno útil que quedó en href. «Volver al menú» (#menu-link) es un enlace normal
-   a la portada: siempre visible, sin historial. */
-const cameFromInside = (() => {
-  try { return Boolean(document.referrer) && new URL(document.referrer).origin === location.origin; }
-  catch { return false; }
-})();
-/** En /pedido el paso anterior es siempre la tienda (se llega a ella desde ella), así que el
- *  historial es el camino corto. En /tienda el destino se fija por href: la vitrina por
- *  defecto, o el pedido en curso de esta pestaña mientras está abierto (bucle de corrección). */
-function wireBack(interceptHistory) {
-  const a = $("#back-link");
-  if (!a || a.dataset.wired) return;
-  a.dataset.wired = "1";
-  a.addEventListener("click", (e) => {
-    if (!interceptHistory || !cameFromInside || history.length <= 1) return; // enlace directo: usa el href
-    e.preventDefault();
-    history.back();
-  });
-}
 
 function setTitle(el, text) {
   const a = $("#site-link");
@@ -229,16 +305,23 @@ async function store(slug) {
   const siteUrl = validSiteUrl(cat.site_url);
   document.title = cat.name + " · Pedido";
   setTitle(siteUrl || null, cat.name);
-  // Paso anterior del recorrido: la vitrina pública de este negocio. Si esta pestaña tiene un
-  // pedido en curso (creado con «Pedir y pagar»), «Atrás» lleva a corregir ese pedido.
-  try {
-    const lastOrder = sessionStorage.getItem(lastOrderKey(slug));
-    if (lastOrder) setBack("/pedido/" + encodeURIComponent(lastOrder), "Volver al pedido", "back");
-    else setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back");
-  } catch { setBack(`/s/${encodeURIComponent(slug)}/`, "Atrás", "back"); }
+  setBack(directoryHref, "Atrás", "back");
   const sub = $("#shop-sub");
   if (sub) sub.textContent = cat.tagline || "Haz tu pedido y paga con CoDi";
-  if (cat.storefront) addStoreCover(cat).catch(() => {});
+  // Portada y avatar de la versión publicada (nunca del borrador): la portada como
+  // banda ancha y el logo encima; sin fotos no se dibuja nada inventado.
+  const brand = $("#shop-brand");
+  if (brand) {
+    const logo = validRemoteImage(cat.logo_url);
+    const cover = validRemoteImage(cat.cover_url);
+    const kids = [];
+    if (cover) kids.push(h("img", { class: "shop-cover", src: cover, alt: "", referrerpolicy: "no-referrer" }));
+    if (logo) kids.push(h("img", { class: "shop-avatar" + (cover ? " over" : " solo"), src: logo, alt: "", referrerpolicy: "no-referrer" }));
+    brand.replaceChildren(...kids);
+    brand.classList.toggle("overhang", Boolean(cover) && Boolean(logo));
+    brand.hidden = kids.length === 0;
+  }
+  if (cat.storefront && !cat.cover_url) addStoreCover(cat).catch(() => {});
 
   const want = new URLSearchParams(location.search).get("sku");
   const cart = new Map();
@@ -247,7 +330,8 @@ async function store(slug) {
 
   // Restaurar el borrador de este negocio: sólo lo que sigue en el catálogo, cantidades
   // válidas y variantes vigentes; los precios siempre son los actuales, nunca los guardados.
-  const draft = loadCartDraft(slug);
+  const preview = isPagesDemo && cat.catalog_preview;
+  const draft = preview ? null : loadCartDraft(slug);
   if (draft && Array.isArray(draft.items)) {
     for (const it of draft.items) {
       const p = bySku.get(String(it?.sku || ""));
@@ -275,19 +359,19 @@ async function store(slug) {
   const total = h("strong", {}, mxn(0));
   const go = h("button", { class: "primary", disabled: true, type: "button" }, "Pedir y pagar");
 
-  // ---------- Hackatón §10 «¿Para el chesco?» — UI exacta del brief ----------
-  // ◉ «¡Sí, para el chesco! 😊» (sin importe al elegirlo) + «¿Cuánto?» con placeholder
-  // translúcido y MXN a la derecha · ○ «Sin gratificación 😢». Numérico ≥ 0, hasta 2
+  // ---------- Hackatón §10 «¿Para el chesco?» — gratificación voluntaria ----------
+  // ◉ «¡Sí, para el chesco!» (sin importe al elegirlo) + «¿Cuánto?» con placeholder
+  // translúcido y MXN a la derecha · ○ «Sin gratificación». Numérico ≥ 0, hasta 2
   // decimales, sin mínimos, sin sugerencias, sin precarga; vacío = 0; total en vivo.
   const tipField = h("input", { id: "tip-amount", class: "tip-amount", type: "text", inputmode: "decimal", placeholder: "¿Cuánto?", "aria-label": "Cantidad para el chesco en pesos", maxlength: "9", disabled: true });
   const tipYes = h("input", { type: "radio", name: "chesco", id: "chesco-yes" });
   const tipNo = h("input", { type: "radio", name: "chesco", id: "chesco-no", checked: true });
   const tipHowWrap = h("div", { class: "tip-how", hidden: true }, h("label", { for: "tip-amount" }, "¿Cuánto?"), h("div", { class: "tip-affix" }, tipField, h("span", { class: "tip-mxn", "aria-hidden": "true" }, "MXN")));
   const chesco = h("fieldset", { class: "chesco" },
-    h("legend", {}, "¿Para el chesco?"),
-    h("label", { class: "tip-opt" }, tipYes, h("span", {}, "¡Sí, para el chesco! 😊")),
+    h("legend", {}, "¿Para el chesco? (opcional)"),
+    h("label", { class: "tip-opt" }, tipYes, h("span", {}, "¡Sí, para el chesco!")),
     tipHowWrap,
-    h("label", { class: "tip-opt" }, tipNo, h("span", {}, "Sin gratificación 😢")));
+    h("label", { class: "tip-opt" }, tipNo, h("span", {}, "Sin gratificación")));
   const tipCentsNow = () => {
     if (!tipYes.checked) return 0;
     const raw = tipField.value.trim().replace(",", ".");
@@ -345,9 +429,35 @@ async function store(slug) {
     const out = h("output", {}, String(cart.get(currentKey())?.qty || 0));
     const sync = () => { const qty = cart.get(currentKey())?.qty || 0; out.textContent = String(qty); minus.disabled = qty <= 0; plus.disabled = qty >= 99; };
     const set = (d) => { const k = currentKey(), cur = cart.get(k)?.qty || 0, n = Math.max(0, Math.min(99, cur + d)); if (n) cart.set(k, { sku: p.sku, product: p, qty: n, ...(selected ? { variant: { ...selected } } : {}) }); else cart.delete(k); sync(); refresh(); saveDraftNow(); };
-    const img = validRemoteImage(p.image_url) ? h("img", { src: validRemoteImage(p.image_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
+    // Foto(s) del producto: al tocar la imagen se abre la galería (dialog). El recuento
+    // discreto sólo aparece cuando hay más de una foto; sin imágenes válidas, el
+    // placeholder «.ph» se conserva tal cual. Precio y controles del carrito: intactos.
+    const photos = productPhotos(p);
+    const img = photos.length
+      ? h("button", { type: "button", class: "prod-photo", "aria-haspopup": "dialog", "aria-label": `Ver ${photos.length > 1 ? photos.length + " fotos" : "la foto"} de ${p.name}`, onclick: (e) => openPhotoGallery(photos, p.name, e.currentTarget) },
+          h("img", { src: photos[0], alt: "", loading: "lazy", referrerpolicy: "no-referrer" }),
+          photos.length > 1 ? h("span", { class: "prod-photo-count", "aria-hidden": "true" }, String(photos.length)) : null)
+      : h("div", { class: "ph", "aria-hidden": "true" }, p.name.slice(0, 1));
     const meta = [h("b", {}, p.name), p.description || p.category ? h("small", {}, p.description || p.category) : null, h("span", {}, mxn(p.price_cents))];
     if (p.shippable === false) meta.push(h("span", { class: "badge-pickup" }, "Solo en tienda"));
+    // Subcategoría informativa (máx. 40) y formas de entrega acordables (HOME | MEET),
+    // ambas defensivas si el catálogo viene de datos viejos: nunca afectan carrito ni cobro.
+    const subcat = typeof p.subcategory === "string" ? p.subcategory.trim().slice(0, 40) : "";
+    if (subcat) meta.push(h("span", { class: "badge-meta" }, subcat));
+    const delivery = Array.isArray(p.delivery_options) ? [...new Set(p.delivery_options.filter((d) => d === "HOME" || d === "MEET"))] : [];
+    if (delivery.length) meta.push(h("span", { class: "badge-meta" }, "Entrega: " + delivery.map((d) => (d === "HOME" ? "a domicilio" : "en persona")).join(" o ")));
+    // Video público del producto: desplegable compacto «Ver video», controles nativos, sin autoplay.
+    const videoUrl = validLocalVideo(p.video_url);
+    if (videoUrl) {
+      const videoAttrs = { src: videoUrl, controls: true, playsinline: true, preload: "metadata", "aria-label": "Video de " + p.name, title: "Video de " + p.name };
+      const posterUrl = validRemoteImage(p.image_url);
+      if (posterUrl) videoAttrs.poster = posterUrl;
+      meta.push(h("details", { class: "prod-video" },
+        h("summary", {}, "Ver video"),
+        h("video", videoAttrs),
+        p.description ? h("small", { class: "prod-video-desc" }, p.description) : null));
+    }
+    if (preview) return h("div", { class: "prod" }, img, h("div", { class: "meta" }, ...meta));
     if (p.variants?.length) meta.push(h("div", { class: "variants" }, ...p.variants.map((g) => {
       const sel = h("select", { "aria-label": `${p.name}, ${g.label}`, onchange: (e) => { selected[g.label] = e.target.value; sync(); refresh(); saveDraftNow(); } }, ...g.options.map((opt) => h("option", { value: opt }, opt)));
       if (selected[g.label] && g.options.includes(selected[g.label])) sel.value = selected[g.label];
@@ -373,9 +483,19 @@ async function store(slug) {
     } else if (shipping?.delivery_enabled) payload.delivery = { mode: "PICKUP" };
     setBusy(go, true);
     try {
-      const r = await api("POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
-      saveToken(r.order.id, r.order_token);
-      try { sessionStorage.setItem(lastOrderKey(slug), r.order.id); } catch {}
+      // Corrección desde un resumen pendiente: si el pedido abierto de esta sesión es
+      // editable (propio, de esta tienda y sin cobro iniciado), «Pedir y pagar» actualiza
+      // ese mismo pedido con la selección nueva y el importe recalculado por la demo:
+      // nunca queda un duplicado. En cualquier otro caso se crea un pedido nuevo, como
+      // siempre; el borrador del carrito se conserva en ambos caminos.
+      const fixable = await orderEditableInThisSession(slug);
+      let r;
+      if (fixable) r = await api("PUT", `/v1/orders/${encodeURIComponent(fixable)}`, payload, fixable);
+      else {
+        r = await api("POST", `/v1/public/stores/${encodeURIComponent(slug)}/orders`, payload);
+        saveToken(r.order.id, r.order_token);
+        try { sessionStorage.setItem(lastOrderKey(slug), r.order.id); } catch {}
+      }
       location.assign("/pedido/" + encodeURIComponent(r.order.id));
     } finally { setBusy(go, false); }
   }));
@@ -391,6 +511,12 @@ async function store(slug) {
       actions: siteUrl ? [h("a", { class: "btn", href: siteUrl }, "Ver la tienda publicada")] : [],
     }));
   }
+  if (preview) {
+    document.title = cat.name + " · Vista previa";
+    main.replaceChildren(h("p", { class: "notice notice-info" }, "Vista previa · Versión " + preview + ". Vuelve al editor para publicarla."), ...sections);
+    finish();
+    return;
+  }
   if (shipping?.delivery_enabled) sections.push(h("div", { class: "delivery-box" }, h("strong", {}, "Entrega"), h("div", { class: "delivery-modes" }, pickupBtn, deliveryBtn), deliveryWarn, addrWrap));
   // §9: badge «De vecinito» cuando el comerciante activó su disponibilidad de proximidad.
   if (cat.vecinito?.enabled) sections.push(h("div", { class: "vecinito-box" },
@@ -398,7 +524,13 @@ async function store(slug) {
     h("span", { class: "badge-vecinito" }, "De vecinito"),
     h("p", { class: "delivery-note" }, `Cobertura: ${vecinitoRadiusKm(cat)} · Capacidad: ${cat.vecinito.capacity} pedidos al mismo tiempo · Tiempo prometido: ${cat.vecinito.prep_minutes} minutos${cat.vecinito.hours ? ` · Horario: ${cat.vecinito.hours}` : ""}`),
     h("p", { class: "delivery-note" }, "Sin cargo obligatorio por pedirle a tu vecino. Si quieres, le dejas un chesco abajo; es voluntario y no cambia tu lugar en la fila.")));
-  if (products.length) sections.push(h("div", { class: "cart" }, h("div", { class: "cart-summary" }, h("span", { class: "cart-label" }, "Total"), total), chesco, go, subLine));
+  // Pulido móvil (§10): la tarjeta de gratificación va en el flujo, ANTES de la barra
+  // fija. El resumen pegajoso queda compacto (total + pedir) y a 320×640 no tape el
+  // catálogo; el chesco sigue siendo voluntario y por defecto en cero.
+  if (products.length) {
+    sections.push(chesco);
+    sections.push(h("div", { class: "cart" }, h("div", { class: "cart-summary" }, h("span", { class: "cart-label" }, "Total"), total), go, subLine));
+  }
   // Restaurar chesco y dirección del borrador (tras crear los controles, antes del primer refresh).
   if (draft?.tip?.enabled) {
     tipYes.checked = true;
@@ -417,6 +549,14 @@ async function store(slug) {
       contact.append(h("a", { class: "primary", href: `sms:${info.number}&body=${encodeURIComponent(info.text)}` }, "Pedir por iMessage"),
         h("p", {}, `Envía «${info.text}» al ${info.number} desde Mensajes.`));
     }).catch(() => {}); // El canal es opcional, el carrito funciona sin él.
+  }
+  // Si ya existe un QR, regresar al catálogo no debe dejar al comprador sin acceso al folio.
+  const pending = await openOrderInThisSession(slug);
+  if (pending?.payment) {
+    const id = encodeURIComponent(pending.id);
+    const href = isPagesDemo ? "./tienda.html?order=" + id : "/pedido/" + id;
+    sections.unshift(h("a", { class: "notice notice-info", href },
+      "Volver al pedido " + folio(pending.id) + " · " + mxn(pending.total_cents)));
   }
   main.replaceChildren(...sections);
   refresh();
@@ -507,7 +647,8 @@ async function renderReceiptPng(order, receiptData) {
   const settlement = order.payment?.settlement || {};
   const paidAt = settlement.verified_at || order.updated_at || new Date().toISOString();
   const dateStr = new Date(paidAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
-  const methodLabel = settlement.payment_method === "CARD" ? "Tarjeta (pey)" : order.payment?.method === "LINK" ? "CoDi por enlace (pey)" : "CoDi directo (pey)";
+  // Recibo simulado (demo / fixture: live !== true): sin mención de Pey; producción igual.
+  const methodLabel = simulated ? (settlement.payment_method === "CARD" ? "Tarjeta · prueba" : "CoDi · prueba") : settlement.payment_method === "CARD" ? "Tarjeta (pey)" : order.payment?.method === "LINK" ? "CoDi por enlace (pey)" : "CoDi directo (pey)";
   const txId = settlement.transaction_id || receiptData?.receipt?.pey?.transaction_id || "—";
   const hash = String(receiptData?.receipt_sha256 || receiptData?.sha256 || "").slice(0, 16);
   const rows = (order.items || []).map((it) => {
@@ -559,7 +700,7 @@ async function renderReceiptPng(order, receiptData) {
   ctx.fillStyle = "#64748b";
   ctx.font = "500 11px Inter, system-ui, sans-serif";
   ctx.fillText("MÉTODO", pad, y);
-  ctx.fillText("TRANSACCIÓN PEY", pad + 170, y);
+  ctx.fillText(simulated ? "TRANSACCIÓN DE PRUEBA" : "TRANSACCIÓN PEY", pad + 170, y);
   y += 18;
   ctx.fillStyle = "#0f172a";
   ctx.font = "600 13px Inter, system-ui, sans-serif";
@@ -634,9 +775,9 @@ function receiptShareText(order, receiptData) {
     order.payment?.live ? "" : "Modo prueba · sin movimiento de dinero",
     receiptData?.verified_by === "browser_simulation" ? "Recibo de prueba · simulación de Pages" : "",
     `Folio: ${folio(order.id)}`,
-    `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : "CoDi / Pey"})`,
+    `Total: ${mxn(order.total_cents)} (${s.payment_method === "CARD" ? "Tarjeta" : order.payment?.live ? "CoDi / Pey" : "CoDi · pago simulado"})`,
     order.tip_cents > 0 ? `Chesco 😊: ${mxn(order.tip_cents)}` : "",
-    s.transaction_id ? `Transacción pey: ${s.transaction_id}` : "",
+    s.transaction_id ? `${order.payment?.live ? "Transacción pey" : "Transacción de prueba"}: ${s.transaction_id}` : "",
     hash ? `SHA-256: ${hash}…` : "",
     items ? `\nDetalle:\n${items}` : "",
   ].filter(Boolean).join("\n");
@@ -710,7 +851,7 @@ async function orderPage(id, latest) {
     parts.push(h("div", { class: "pay-facts" },
       h("p", { class: "pay-store" }, "Le estás pagando a ", h("strong", {}, o.store.name)),
       h("p", { class: "pay-amount" }, mxn(o.total_cents)),
-      h("p", { class: "pay-where" }, PROMISE)));
+      h("p", { class: "pay-where" }, promiseText(o))));
   }
 
   if (o.status === "PAID") {
@@ -775,7 +916,7 @@ async function orderPage(id, latest) {
           setTimeout(() => URL.revokeObjectURL(url), 0);
         } finally { setBusy(button, false); }
       }),
-    }, config.browser_demo ? "Recibo de prueba (JSON)" : "Recibo verificable (JSON)");
+    }, (config.browser_demo || config.payments_mode === "fixture") ? "Recibo de prueba (JSON)" : "Recibo verificable (JSON)");
     parts.push(h("div", { class: "receipt-actions" }, dlPng, shareWa, dlJson));
   } else if (o.status === "OPEN") {
     const p = o.payment, open = p && ["REQUESTED", "AWAITING_BANK", "UNKNOWN", "CREATING"].includes(p.status);
@@ -827,8 +968,11 @@ async function orderPage(id, latest) {
           }));
           return button;
         };
-        const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
-        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar por enlace"), h("span", { class: "choice-desc" }, "Revisa en Pey las formas de pago y el total con posibles comisiones"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
+        // Demo estática: ningún banco interviene y no se abre ningún sitio de pago real.
+        // Los textos de producción se conservan íntegros fuera de la demo.
+        const demoPay = config.browser_demo === true || config.payments_mode === "fixture";
+        const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: se simula aquí, sin banco." : "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
+        const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, config.browser_demo === true ? "Pagar con tarjeta" : "Pagar por enlace"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: no se abre el sitio de Pey. Se simula aquí." : "Revisa en Pey las formas de pago y el total con posibles comisiones"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
         parts.push(h("div", { class: "pay-choices" }, qr, link));
       }
     } else if (open) {
@@ -854,11 +998,11 @@ async function orderPage(id, latest) {
         parts.push(h("div", { class: "notice notice-warn" }, icon("alert"), h("div", {}, h("b", {}, "¿Se pasó el tiempo?"), " Este código ya venció y ningún banco puede cobrarlo. Generamos otro para el mismo pedido.")));
         parts.push(h("button", { type: "button", class: "primary", onclick: safe(async (e) => { const button = e.currentTarget; setBusy(button, true); try { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id); await orderPage(id); } finally { setBusy(button, false); } }) }, "Generar un código nuevo"));
       }
-      if (p.method === "PN") parts.push(h("p", {}, "Te mandamos una solicitud de cobro CoDi a tu celular. Ábrela en la app de tu banco y apruébala."), h("p", { class: "qr-where" }, PROMISE));
+      if (p.method === "PN") parts.push(h("p", {}, "Te mandamos una solicitud de cobro CoDi a tu celular. Ábrela en la app de tu banco y apruébala."), h("p", { class: "qr-where" }, promiseText(o)));
       if (p.method === "LINK") {
         if (/^https:\/\//.test(p.link_url || "")) parts.push(h("p", {}, h("a", { class: "btn primary", href: p.link_url, rel: "noopener" }, "Abrir enlace de Pey")));
         else parts.push(h("p", { class: "qr-state" }, "Link de pago en modo prueba: ", p.link_url || "sin link"));
-        parts.push(h("p", { class: "qr-where" }, PROMISE));
+        parts.push(h("p", { class: "qr-where" }, promiseText(o)));
       }
       if (!p.live) {
         parts.push(h("div", { class: "notice notice-warn" }, icon("alert"), h("div", {}, h("b", {}, "Modo prueba."), " Este pago es simulado: ningún banco cobra de verdad.")));
@@ -894,11 +1038,16 @@ let isOrderPage = false;
     // sustituye por /tienda/<slug> en cuanto el pedido carga.
     setBack("/", "Atrás", "back");
   } else {
-    setBack(`/s/${encodeURIComponent(m[2])}/`, "Atrás", "back");
+    setBack(directoryHref, "Atrás", "back");
   }
-  wireBack(isOrderPage);
   try { config = await api("GET", "/v1/config"); } catch {}
   applyMode();
+  // En las dos demostraciones el pie de la tienda tampoco promete Pey ni
+  // banca real. Fuera de la demo (integración real) el texto de tienda.html queda íntegro.
+  if (config.browser_demo === true || config.payments_mode === "fixture") {
+    const foot = document.querySelector(".shop-foot p");
+    if (foot) foot.textContent = "Demo de ISyMarket: los cobros se simulan aquí. Ningún banco cobra ni mueve dinero.";
+  }
   try {
     if (isOrderPage) await orderPage(m[2]); else await store(m[2]);
   } catch (err) {

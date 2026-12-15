@@ -10,6 +10,7 @@ import { builderHealthy, builderSocket } from "../commerce/build";
 import { hostingFromEnv } from "../commerce/hosting";
 import { draftModelFromEnv } from "../commerce/assistant";
 import { createConverseAdapter } from "../commerce/conversation";
+import { ttsConfigFromEnv, prewarmTts } from "./codia_tts";
 import { abortReapedSessions, reapOrphanSessions, workbenchFromEnv } from "../agents/workbench";
 import { expireDueProposals } from "../commerce/inventory_approval";
 import { FixturePeyClient } from "../payments/fixture_pey";
@@ -55,6 +56,9 @@ const builder = sock
     : "document-ir-native";
 const hosting = hostingFromEnv();
 const siteModel = draftModelFromEnv();
+// Fase 1 de #27: voz Dalia para el eco dinámico (off por defecto; ver src/api/codia_tts.ts).
+const tts = ttsConfigFromEnv();
+prewarmTts(tts); // worker Dalia listo desde el arranque: el primer eco no espera a Python
 const workbench = workbenchFromEnv(process.env, dbPath);
 const orphanSessions = reapOrphanSessions(db);
 if (orphanSessions) console.error(`closed ${orphanSessions} agent session(s) left running by a previous process`);
@@ -117,5 +121,5 @@ if (linq) {
       .finally(() => (busy = false));
   }, 20_000).unref();
 }
-const server = Bun.serve({ port, hostname, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, fetch: createApp(db, { devSignup, payments, hosting, siteModel, converseAdapter, frameAncestors, workbench, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null, demoStoreSlug: process.env.ISYMARKET_DEMO_STORE_SLUG ?? null, videoUrl: process.env.ISYMARKET_VIDEO_URL ?? null, videoEmbed: process.env.ISYMARKET_VIDEO_EMBED === "1", corsOrigins, trustProxy, auditAnchor: { signer: auditSigner, log: anchorLog }, linq }) });
-console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder} hosting=${hosting.name} trust_proxy=${trustProxy} audit_key=${auditSigner.keyId} anchors=${anchorLog ? anchorLog.path : "off"} cors=${corsOrigins.length ? corsOrigins.join(",") : "off"} assistant=${siteModel ? siteModel.name : "off"} ai_editor=${converseAdapter ? converseAdapter.model : "local-parser"} linq=${linq ? `${linq.mode}(key ${linq.vault.keyId})` : "off"} agents=${workbench.backends.map((b) => b.id + (b.operatorOnly ? "(operator)" : "")).join(",") || "off"}`);
+const server = Bun.serve({ port, hostname, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, fetch: createApp(db, { devSignup, payments, hosting, siteModel, converseAdapter, tts, frameAncestors, workbench, webDir: join(import.meta.dir, "../web"), publicUrl: process.env.ISYMARKET_PUBLIC_URL ?? null, demoStoreSlug: process.env.ISYMARKET_DEMO_STORE_SLUG ?? null, videoUrl: process.env.ISYMARKET_VIDEO_URL ?? null, videoEmbed: process.env.ISYMARKET_VIDEO_EMBED === "1", corsOrigins, trustProxy, auditAnchor: { signer: auditSigner, log: anchorLog }, linq }) });
+console.log(`isymarket listening on http://${server.hostname}:${server.port} db=${dbPath} dev_signup=${devSignup} payments=${mode} owner=${payments.accountOwnerHandle ?? "-"} sandbox=${sandbox} builder=${builder} hosting=${hosting.name} trust_proxy=${trustProxy} audit_key=${auditSigner.keyId} anchors=${anchorLog ? anchorLog.path : "off"} cors=${corsOrigins.length ? corsOrigins.join(",") : "off"} tts=${tts?.mode ?? "off"} assistant=${siteModel ? siteModel.name : "off"} ai_editor=${converseAdapter ? converseAdapter.model : "local-parser"} linq=${linq ? `${linq.mode}(key ${linq.vault.keyId})` : "off"} agents=${workbench.backends.map((b) => b.id + (b.operatorOnly ? "(operator)" : "")).join(",") || "off"}`);

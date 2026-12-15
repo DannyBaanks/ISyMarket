@@ -171,25 +171,14 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
   .dz-wave { gap: 3px; }
 }
 
-/* La lectura es opcional. Su control no desplaza los campos al terminar. */
-.dz-qwrap > .dz-core-row { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 16px; }
-.dz-qwrap .codia-core { max-width: 104px; max-height: 104px; }
-.dz-voice-controls { display: flex; align-items: center; gap: 0 14px; flex-wrap: wrap; }
-.dz-voice-hint { width: 100%; color: var(--muted); font-size: .93rem; }
-.dz-hear, .dz-silence {
-  background: transparent; color: var(--accent); border: 0; padding: 4px 0;
-  min-height: 44px; font: 600 .94rem var(--sans); cursor: pointer; text-align: left;
-}
-.dz-hear:not([hidden]) { display: inline-flex; align-items: center; gap: 7px; }
-.dz-silence { text-decoration: underline; text-underline-offset: 3px; }
-.dz-hear:hover, .dz-silence:hover { color: var(--accent-hover); }
-.dz-hear:focus-visible, .dz-silence:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media(max-width: 560px) {
-  .dz-qwrap > .dz-core-row { gap: 6px; grid-template-columns: 54px minmax(0, 1fr); }
-  .dz-qwrap .codia-core { max-width: 54px; max-height: 54px; }
-  .dz-voice-controls { gap: 0 10px; }
-  .dz-hear, .dz-silence, .dz-voice-hint { font-size: .85rem; }
-  .dz-qwrap { gap: 12px; }
+.dz-question-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.dz-hear {
+  display: inline-grid; place-items: center;
+  width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: 12px;
+  background: var(--surface); color: var(--ink);
+  font-family: var(--sans); font-size: .95rem; font-weight: 600;
+  cursor: pointer;
 }
 
 .dz-sug-list { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 0; }
@@ -197,7 +186,7 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
   display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px;
   border: 1.5px solid var(--border-strong); border-radius: 12px;
   background: var(--surface); color: var(--ink);
-  padding: 9px 12px; font-size: .92rem; font-weight: 600; cursor: pointer; text-align: left;
+  padding: 9px 12px; min-height: 44px; font-size: .92rem; font-weight: 600; cursor: pointer; text-align: left;
 }
 .dz-sug .dz-sug-sub { font-size: .76rem; color: var(--muted); font-weight: 500; }
 .dz-sug:hover { border-color: var(--accent); background: var(--accent-soft); }
@@ -206,6 +195,25 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 
 /* ---------- Turno de respuesta ---------- */
 .dz-answer { display: grid; gap: 12px; animation: dz-rise .35s ease both; }
+
+/* Nodo 9: mientras CoDIA pregunta, la respuesta se anticipa deshabilitada y
+   visible; «Escribir sin esperar» corta la espera del audio. */
+.dz-write-now {
+  justify-self: start;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: .95rem;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  min-height: 44px; /* toque cómodo en móvil */
+}
+.dz-write-now:hover { color: var(--accent-hover); }
+.dz-write-now:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+[data-phase="asking"] .dz-answer :disabled { opacity: .5; }
 .dz-transcribe-note {
   margin: 0;
   color: var(--muted);
@@ -216,7 +224,7 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 .dz-zones { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); }
 .dz-zone-field { display: grid; gap: 8px; min-width: 0; }
 .dz-zone-field .dz-input { padding: 10px 12px; min-width: 0; font-size: 1rem; }
-.dz-zone-field select.dz-input { padding: 4px; height: 188px; }
+.dz-zone-field select.dz-input { padding: 4px; height: calc(12px + 44px * var(--rows, 4)); }
 .dz-zone-field option { padding: 10px; min-height: 44px; white-space: normal; overflow-wrap: anywhere; border-radius: 9px; }
 .dz-zone-field option:checked { background: var(--accent); color: white; }
 .dz-zone-field select:disabled { background: var(--surface-subtle); }
@@ -262,21 +270,6 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 
 .dz-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
 .dz-skip { font-size: .84rem; color: var(--muted); }
-
-/* ---------- Pausa amable: habla y avanza sola, sin acciones ---------- */
-.dz-breath { display: grid; gap: 26px; margin-top: 6vh; max-width: 560px; animation: dz-rise .5s ease both; }
-.dz-breath-line {
-  font-family: var(--serif);
-  font-size: clamp(1.45rem, 5vw, 2rem);
-  margin: 0;
-  opacity: 0;
-  animation: dz-rise .7s ease forwards;
-}
-.dz-breath .dz-core-row + .dz-breath-line:nth-child(2) { animation-delay: .2s; }
-.dz-breath .dz-core-row + .dz-breath-line:nth-child(2) + .dz-breath-line:nth-child(3) { animation-delay: .2s; }
-.dz-breath-line:nth-of-type(1) { animation-delay: .25s; }
-.dz-breath-line:nth-of-type(2) { animation-delay: .95s; }
-.dz-breath-line:nth-of-type(3) { animation-delay: 1.75s; }
 
 /* ---------- Armado ---------- */
 .dz-building { display: grid; gap: 18px; margin-top: 8vh; justify-items: start; }
@@ -365,6 +358,14 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 .dz-created-url a { color: var(--accent); font-weight: 600; }
 .dz-created-preview { display: grid; gap: 8px; justify-items: start; margin-top: 4px; }
 .dz-created-preview .mini { color: var(--muted); font-size: .84rem; margin: 0; }
+/* Vista previa adaptativa: Celular / Computadora */
+.dz-vp-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(20, 26, 23, .07); }
+.dz-vp-seg button {
+  border: 0; background: transparent; cursor: pointer;
+  border-radius: 999px; padding: 8px 16px; min-height: 40px;
+  font: inherit; font-size: .88rem; font-weight: 600; color: var(--muted);
+}
+.dz-vp-seg button.on { background: #fff; color: #1c231d; box-shadow: 0 2px 8px rgba(20, 26, 23, .14); }
 
 .dz-preview { display: grid; gap: 8px; justify-items: center; }
 .dz-phone {
@@ -376,6 +377,9 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
   background: #fff;
 }
 .dz-phone iframe { width: 100%; height: 620px; border: 0; display: block; }
+/* En «Computadora» la vista previa se ensancha como navegador de escritorio. */
+.dz-phone.dz-phone-desktop { width: min(100%, 1080px); border-width: 8px; border-radius: 18px; }
+.dz-phone.dz-phone-desktop iframe { height: 560px; }
 .dz-preview .mini { color: var(--muted); font-size: .84rem; margin: 0; }
 
 /* ---------- Toast y pie ---------- */
@@ -409,3 +413,102 @@ h1, h2 { font-family: var(--serif); line-height: 1.12; margin: 0 0 .5rem; font-w
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 }
+.codia-page {
+  --bg: #071521;
+  --surface: #0d2232;
+  --surface-subtle: #142c3b;
+  --border: #284656;
+  --border-strong: #437180;
+  --ink: #f0f9fa;
+  --muted: #acc7cf;
+  --accent: #71f0c9;
+  --accent-hover: #9affdd;
+  --accent-soft: #133941;
+  --terra: #ff9a91;
+  --ok: #8cf0c2;
+  --danger: #ffb2a7;
+  background: radial-gradient(ellipse at 20% 0%, #11343c 0%, transparent 52%), var(--bg);
+  color-scheme: dark;
+  min-height: 100vh;
+}
+.codia-page [hidden] { display: none !important; }
+.codia-page .top-bar { background: #071521ed; }
+.codia-page .btn.primary { color: #05251e; }
+.codia-page .dz-chip.on { color: #05251e; }
+.codia-page .dz-app[data-screen="q"] { max-width: 1120px; padding-bottom: clamp(28px, 6vw, 72px); }
+.codia-page .dz-qwrap {
+  grid-template-columns: minmax(260px, .85fr) minmax(0, 1.15fr);
+  gap: clamp(18px, 3vw, 38px);
+  align-items: start;
+  animation: none;
+}
+.codia-page .dz-qwrap[data-phase="asking"] { animation: dz-rise .35s ease both; }
+.dz-voice-stage, .dz-conversation {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+}
+.dz-voice-stage {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  min-height: 385px;
+  padding: 24px 20px 20px;
+  background:
+    radial-gradient(ellipse at 50% 50%, #17686555, transparent 67%),
+    repeating-linear-gradient(0deg, transparent 0 25px, #8bfde011 26px 27px),
+    repeating-linear-gradient(90deg, transparent 0 25px, #8bfde011 26px 27px),
+    linear-gradient(155deg, #102b3e, #061522 74%);
+  box-shadow: 0 28px 56px #01081045;
+}
+.dz-stage-name { color: #a7f5e4; font-size: 1.12rem; font-weight: 700; letter-spacing: .12em; }
+.dz-voice-stage .dz-core-row { width: 100%; padding: 0; align-self: center; }
+.dz-voice-stage .codia-core { width: min(100%, 300px) !important; height: auto !important; opacity: 1; filter: drop-shadow(0 0 28px #49ecc575); }
+.dz-voice-stage .codia-core[data-state="speaking"], .dz-voice-stage .codia-core[data-state="listening"] { filter: drop-shadow(0 0 33px #54ecc895); }
+.dz-voice-status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid #446775; border-radius: 999px; background: #061923; color: #d3e7eb; font-size: .82rem; font-weight: 650; }
+.dz-voice-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #799ca7; }
+.dz-voice-status[data-live="true"]::before { background: #6ef6b9; box-shadow: 0 0 9px #6ef6b9; }
+.dz-conversation { display: grid; gap: 14px; padding: clamp(20px, 4vw, 44px); background: linear-gradient(160deg, #102638, #0b1d2b); box-shadow: 0 22px 50px #0006; }
+.codia-page .dz-conversation .dz-qtitle { margin: 0; color: var(--ink); font-family: var(--sans); font-size: clamp(1.85rem, 3.5vw, 3.25rem); line-height: 1.11; letter-spacing: -.045em; }
+.dz-conversation .dz-qhelp { color: #c9dee5; margin: 0; }
+.dz-altzone-box label { display: grid; gap: 4px; color: var(--muted); font-size: .9rem; }
+.codia-page .dz-transcribe-note { color: #b6cdd4; }
+.codia-page .dz-input::placeholder { color: #b6cdd4; }
+.dz-transcript { display: block; min-height: 55px; padding: 13px 15px; border: 1px solid var(--border); border-radius: 12px; color: var(--ink); background: #071725; overflow-wrap: anywhere; }
+.dz-mic-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dz-mic-controls .btn { min-height: 46px; }
+.codia-page .dz-stop { background: #422b38; border-color: #865762; color: #ffd4c8; }
+.codia-page .dz-stop::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: #ff9a91; }
+.codia-page :focus-visible { outline: 2px solid #9dffe4; outline-offset: 3px; }
+@media (max-width: 720px) {
+  .codia-page .dz-app[data-screen="q"] { padding-top: 12px; padding-bottom: 14px; }
+  .codia-page .dz-qwrap { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .dz-voice-stage { min-height: 0; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); grid-template-rows: auto auto; align-items: center; padding: 6px 12px; gap: 3px 8px; border-radius: 18px; }
+  .dz-voice-stage .dz-core-row { grid-area: 1 / 1 / 3 / 2; }
+  .dz-voice-stage .dz-stage-name { align-self: end; }
+  .dz-voice-stage .dz-voice-status { text-align: center; line-height: 1.22; align-self: start; }
+  .dz-voice-stage .codia-core { width: min(100%, 112px) !important; }
+  .dz-conversation { gap: 10px; border-radius: 18px; padding: 14px; }
+  .codia-page .dz-conversation .dz-qtitle { font-size: clamp(1.43rem, 5.8vw, 1.85rem); }
+  .dz-conversation .dz-answer { gap: 9px; }
+}
+
+/* 320–420: compacidad sin recortar; todos los controles se quedan ≥44px. */
+@media (max-width: 420px) {
+  .dz-conversation { padding: 12px; gap: 9px; }
+  .dz-question-header { gap: 8px; }
+  .dz-conversation .dz-qhelp { font-size: .95rem; }
+  .dz-conversation .dz-answer { gap: 8px; }
+  .dz-mic-controls { gap: 6px; }
+  .dz-mic-controls .btn { min-height: 44px; padding: 10px 16px; }
+  .dz-chips, .dz-sug-list { gap: 8px; }
+  .dz-chip { padding: 10px 14px; }
+  .dz-sug { padding: 10px 12px; }
+
+.dz-toggle-voice { background: transparent; color: var(--muted); border: 0; font: inherit; font-size: .9rem; min-height: 44px; cursor: pointer; text-decoration: underline; }
+.dz-conversation [hidden] { display: none; }
+
+.codia-page .dz-zone-field option:checked { color: var(--bg, #071521); background: #71ecd0; }
+.codia-page .dz-voice-stage:has(+ .dz-conversation .dz-zones) { display: none; }
+.codia-page .dz-qwrap:has(.dz-zones) { grid-template-columns: minmax(0, 640px); justify-content: center; }
+.dz-toggle-voice { margin-left: auto; }

@@ -7,6 +7,7 @@
 // (requestAnimationFrame rate), LCP/CLS and bytes transferred. Screenshots for the visual pass.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { acceptFirstVisitNotice } from "./ui_accept_notice";
 import { chromium, type Page } from "playwright-core";
 import { openDb } from "../src/core/db";
 import { createApp } from "../src/api/server";
@@ -54,15 +55,18 @@ const asBuyer = { token: buyer.token, id: buyer.user.id, handle: "cafeteria_luna
 const surfaces: Surface[] = [
   { id: "home_anon", path: "/" },
   { id: "home_market", path: "/", as: asBuyer },
-  { id: "publish", path: "/", as: asBuyer, click: 'nav button[data-view="publish"]' },
+  { id: "publish", path: "/", as: asBuyer, click: 'nav.main button[data-view="publish"]' },
   { id: "contracts", path: "/", as: asBuyer, click: 'nav button[data-view="contracts"]' },
-  { id: "provider", path: "/", as: asLupe, click: 'nav button[data-view="provider"]' },
-  { id: "business", path: "/", as: asLupe, click: 'nav button[data-view="business"]' },
+  { id: "stores", path: "/", as: asBuyer, click: "main .im-access" },
+  { id: "business", path: "/", as: asLupe, click: 'nav.main button[data-view="business"]' },
   { id: "facil", path: "/facil", as: asLupe },
   { id: "studio", path: "/studio", as: asLupe },
   { id: "tienda", path: `/tienda/${slug}` },
   { id: "site_published", path: `/s/${slug}/` },
 ];
+const selected = process.env.AUDIT_SURFACES?.split(",");
+const targets = selected ? surfaces.filter(s => selected.includes(s.id)) : surfaces;
+if (!targets.length) throw new Error("No se encontró la sección para auditar.");
 const viewports = [
   { id: "m375", width: 375, height: 812, mobile: true },
   { id: "t768", width: 768, height: 1024, mobile: true },
@@ -143,7 +147,7 @@ async function axe(page: Page) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const results: any[] = [];
 try {
-  for (const s of surfaces) for (const vp of viewports) for (const scheme of schemes) {
+  for (const s of targets) for (const vp of viewports) for (const scheme of schemes) {
     // dark only at mobile + desktop to bound runtime; tablet light only
     if (vp.id === "t768" && scheme === "dark") continue;
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile, colorScheme: scheme, locale: "es-MX", deviceScaleFactor: vp.mobile ? 2 : 1 });
@@ -158,7 +162,13 @@ try {
     let navError = "";
     try {
       await page.goto(base + s.path, { waitUntil: "networkidle", timeout: 20000 });
-      if (s.click) { await page.click(s.click, { timeout: 5000 }); await page.waitForLoadState("networkidle"); }
+      if (await page.locator(".consent-accept").isVisible()) await acceptFirstVisitNotice(page);
+      if (s.click) {
+        const target = page.locator(s.click).first();
+        if (!await target.isVisible() && await page.locator("#menu-toggle").isVisible()) await page.click("#menu-toggle");
+        await target.click({ timeout: 5000 });
+        await page.waitForLoadState("networkidle");
+      }
       await page.waitForTimeout(1200);
     } catch (e) { navError = String(e).slice(0, 200); }
     const loadMs = Date.now() - t0;
@@ -183,7 +193,7 @@ try {
     console.log(`${key} raf=${rafPerSec} err=${errors.length} axe=${(ax as any)?.violations?.length ?? "-"} overflow=${(p as any).overflowX}`);
   }
   // reduced motion: does any animation loop keep running?
-  for (const s of surfaces.filter((x) => ["home_anon", "studio", "facil"].includes(x.id))) {
+  for (const s of targets.filter((x) => ["home_anon", "studio", "facil"].includes(x.id))) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     if (s.as) { const auth = s.as; await ctx.addInitScript(([t, id, h]: [string, string, string]) => { try { localStorage.setItem("ism.accounts", JSON.stringify({ [h]: { token: t, id } })); localStorage.setItem("ism.current", h); } catch { /* sandboxed preview frame: storage blocked by design */ } }, [auth.token, auth.id, auth.handle] as [string, string, string]); }
     await ctx.addInitScript(INIT);

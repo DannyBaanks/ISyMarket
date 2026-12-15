@@ -109,7 +109,9 @@ export function getGlobalProduct(db: DB, id: string) {
   return { ...row, aliases: JSON.parse(row.aliases || "[]") as string[] };
 }
 
-/** Sync available merchant_offers into site_products (draft) while preserving existing variants and shippable flags. */
+/** Sync available merchant_offers into site_products (draft) while preserving existing variants,
+ *  shippable flags and photos: a CSV import never carries images, so an empty/NULL offer
+ *  image_url must not erase the photo the merchant set in the editor. */
 function syncSiteProductsFromOffers(db: DB, siteId: string, now: string) {
   const offers = db
     .query("SELECT sku, name, description, category, price_cents, image_url, available FROM merchant_offers WHERE site_id = ? ORDER BY created_at, sku")
@@ -119,7 +121,9 @@ function syncSiteProductsFromOffers(db: DB, siteId: string, now: string) {
       `INSERT INTO site_products (id, site_id, sku, name, description, category, price_cents, image_url, variants, shippable, active, position, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,'[]',1,?,?,?,?)
        ON CONFLICT (site_id, sku) DO UPDATE SET name = excluded.name, description = excluded.description, category = excluded.category,
-         price_cents = excluded.price_cents, image_url = excluded.image_url, active = excluded.active, position = excluded.position, updated_at = excluded.updated_at`,
+         price_cents = excluded.price_cents,
+         image_url = CASE WHEN excluded.image_url IS NULL OR excluded.image_url = '' THEN site_products.image_url ELSE excluded.image_url END,
+         active = excluded.active, position = excluded.position, updated_at = excluded.updated_at`,
     ).run(newId("prd"), siteId, o.sku, o.name, o.description, o.category, o.price_cents, o.image_url, o.available, pos, now, now);
   }
 }

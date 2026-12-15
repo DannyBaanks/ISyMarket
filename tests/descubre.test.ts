@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BREATH_AFTER,
-  BREATH_LINES,
-  CLOSING,
   CREATE_CTA,
   DESIRED_QUESTION,
   MIN_CHARS_REPLY,
@@ -76,8 +73,6 @@ const tacosA: WizardAnswers = {
 const allWizardCopy = () =>
   [
     JSON.stringify(WIZARD_QUESTIONS),
-    BREATH_LINES.join(" "),
-    CLOSING,
     PROPOSAL_TITLE,
     PROPOSAL_NOTE,
     CREATE_CTA,
@@ -92,14 +87,13 @@ const allWizardCopy = () =>
     ...nameProposals({ what: "vendo tacos al pastor" }),
   ].join("  ");
 
-describe("recorrido de CoDIA (7 preguntas + pausa)", () => {
-  test("siete preguntas en el orden acordado y la pausa después de la zona", () => {
+describe("recorrido de CoDIA (7 preguntas)", () => {
+  test("siete preguntas en el orden acordado", () => {
     expect(WIZARD_QUESTIONS).toHaveLength(7);
     expect(WIZARD_QUESTIONS.map((q) => q.id)).toEqual(["what", "slogan", "name", "zone", "customers", "payments", "goals"]);
-    expect(BREATH_AFTER).toBe(4); // pausa tras confirmar la zona (pregunta 4)
     expect(WIZARD_QUESTIONS[0]!.title).toBe("¡Cuéntame! ¿Qué producto o servicio ofreces?");
     expect(WIZARD_QUESTIONS[3]!.title).toBe("¿Cuál es el código postal de tu negocio?");
-    expect(WIZARD_QUESTIONS[4]!.title).toBe("¿Quiénes son tus clientes?");
+    expect(WIZARD_QUESTIONS[4]!.title).toBe("¿Quién te compra normalmente?");
     expect(WIZARD_QUESTIONS[5]!.title).toBe("¿Cómo te pagan hoy?");
     expect(WIZARD_QUESTIONS[6]!.title).toBe("¿Qué te gustaría lograr primero?");
   });
@@ -107,14 +101,6 @@ describe("recorrido de CoDIA (7 preguntas + pausa)", () => {
   test("la pregunta retirada (vender o transportar) ya no existe", () => {
     expect(WIZARD_QUESTIONS.some((q) => q.id === "focus")).toBe(false);
     expect(WIZARD_QUESTIONS.some((q) => String(q.title).includes("transportar"))).toBe(false);
-  });
-
-  test("la pausa amable tiene exactamente las tres líneas aprobadas", () => {
-    expect(BREATH_LINES).toEqual([
-      "Relax, esto no es un examen",
-      "Puedes cambiar todo después",
-      "Y te ayudo a hacerlo más fácil",
-    ]);
   });
 
   test("cero jerga de trámite en el copy", () => {
@@ -125,17 +111,21 @@ describe("recorrido de CoDIA (7 preguntas + pausa)", () => {
   });
 
   test("CoDIA lee cada pregunta igual que la muestra (voz = pantalla)", () => {
+    // El guion hablado y la pantalla dicen la misma pregunta: se comparan las
+    // palabras (minúsculas, sin puntuación) porque la voz articula con comas
+    // donde la pantalla usa ¡! o mayúsculas (p. ej. la bienvenida de q-what).
+    const words = (t: string) => String(t).toLowerCase().replace(/[¡!¿?.,;:]/g, " ").replace(/\s+/g, " ").trim();
     for (const q of WIZARD_QUESTIONS) {
-      const speech = questionSpeech(q);
-      expect(speech.startsWith(q.title)).toBe(true);
+      expect(words(questionSpeech(q)).startsWith(words(q.title))).toBe(true);
     }
     // La de pagos nombra las cinco opciones, incluida la nueva.
     const pay = questionSpeech(WIZARD_QUESTIONS.find((q) => q.id === "payments")!);
-    expect(pay).toContain("Efectivo");
-    expect(pay).toContain("Transferencia");
-    expect(pay).toContain("CoDi");
-    expect(pay).toContain("Terminal");
-    expect(pay).toContain("Ninguna de las anteriores");
+    const flat = pay.toLowerCase();
+    expect(flat).toContain("efectivo");
+    expect(flat).toContain("transferencia");
+    expect(flat).toContain("codi");
+    expect(flat).toContain("terminal");
+    expect(flat).toContain("ninguna de las anteriores");
   });
 
   test(" migración: un qIndex antiguo de 6 (pregunta retirada) retoma la última válida", () => {
@@ -162,9 +152,9 @@ describe("recorrido de CoDIA (7 preguntas + pausa)", () => {
 });
 
 describe("turnos reales: ecos de CoDIA", () => {
-  test("la primera se confirma con el eco y avanza sola", () => {
+  test("el eco de la primera pregunta conserva lo que dijo el comerciante", () => {
     expect(whatEcho("Productos y servicios para las artes gráficas")).toBe(
-      "Entendí que ofreces Productos y servicios para las artes gráficas. Vamos con la siguiente pregunta",
+      "Entendí que ofreces Productos y servicios para las artes gráficas.",
     );
   });
 

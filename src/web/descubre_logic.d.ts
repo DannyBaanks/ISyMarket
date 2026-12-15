@@ -5,6 +5,10 @@ export interface WizardOption {
   label: string;
 }
 
+export const CUSTOMER_OPTIONS: Array<WizardOption & { match: RegExp }>;
+export function parseCustomers(text: string): string[];
+export function spokenConfirmation(text: string): "yes" | "no" | null;
+
 export interface WizardQuestion {
   id: string;
   title: string;
@@ -106,10 +110,6 @@ export interface Proposal {
 
 export declare const WIZARD_ENTRY: WizardEntry;
 export declare const WIZARD_QUESTIONS: WizardQuestion[];
-export declare const BREATH_AFTER: number;
-export declare const BREATH_LINES: string[];
-export declare const BREATH_FALLBACK_MS: number;
-export declare const CLOSING: string;
 export declare const PROPOSAL_TITLE: string;
 export declare const PROPOSAL_NOTE: string;
 export declare const CREATE_CTA: string;
@@ -117,8 +117,10 @@ export declare const CREATE_ACCOUNT_CTA: string;
 export declare const RETRY_CTA: string;
 export declare const CREATE_ERROR: string;
 export declare const CREATED_TEXT: string;
-export declare const PUBLISH_CTA: string;
 export declare const EDIT_CTA: string;
+export declare const EDIT_PROFILE_CTA: string;
+export declare const EDIT_PRODUCTS_CTA: string;
+export declare const EDIT_CHARGES_CTA: string;
 export declare const CONTACT_HELP: string;
 export declare const CONTACT_ERROR: string;
 export declare const TRANSCRIBE_NOTE: string;

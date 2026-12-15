@@ -5,7 +5,7 @@ import { PAYMENTS_OFF } from "../src/payments/payments";
 import { harness } from "./helpers";
 
 const webDir = `${import.meta.dir}/../src/web`;
-const chrome = process.env.CHROME || "/usr/bin/google-chrome";
+const chrome = process.env.CHROME || (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "/usr/bin/google-chrome");
 
 test("first visit shows the server's payment mode on direct and home entry", async () => {
   const browser = await chromium.launch({ executablePath: chrome });
@@ -137,4 +137,35 @@ test("Pages checkout uses the explicitly published catalog for the requested sto
   expect((await post(catalog + "/orders", { items: [{ sku: "OTRO", qty: 1 }] })).status).toBe(400);
   await post(base + "/publish", {});
   expect((await (await page.fetch(catalog)).json()).products[0].price_cents).toBe(3500);
+});
+
+test("ningún aviso conserva el marcador de texto pendiente de aprobación (auditoría 00:10)", async () => {
+  // Dany pidió retirar todo el marcador de «pendiente de aprobación» de los avisos.
+  // Los textos legítimos (p. ej. «Pendiente de validación Banxico») no son el marcador,
+  // así que se buscan sólo las frases exactas de la familia retirada.
+  const markers = [
+    "pendiente de aprobación",
+    "texto definitivo",
+    "espacio queda preparado",
+    "no sustituye al documento aprobado",
+  ];
+  const offenders: string[] = [];
+  for (const name of new Bun.Glob("*.{js,html}").scanSync(webDir)) {
+    const text = (await Bun.file(`${webDir}/${name}`).text()).toLowerCase();
+    for (const marker of markers) if (text.includes(marker)) offenders.push(`${name}: «${marker}»`);
+  }
+  expect(offenders).toEqual([]);
+  // Y lo que llega al navegador también está limpio: el módulo de avisos y la
+  // página de privacidad se sirven tal cual desde webDir.
+  const h = harness(undefined, { webDir });
+  try {
+    for (const path of ["/avisos.js", "/privacidad"]) {
+      const res = await h.app(new Request("http://localhost" + path));
+      expect(res.status).toBe(200);
+      const served = (await res.text()).toLowerCase();
+      expect(markers.filter(marker => served.includes(marker))).toEqual([]);
+    }
+  } finally {
+    h.db.close();
+  }
 });

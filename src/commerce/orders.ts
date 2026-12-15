@@ -450,7 +450,8 @@ export function listSiteOrders(db: DB, p: Principal, siteId: string) {
     .query(
       `SELECT o.id, o.channel, o.total_cents, o.concept, o.status, o.stock_approval_required, o.approval_required, o.customer_id, o.due_at, o.created_at,
               n.status AS negotiation_status, n.prep_minutes, f.status AS fulfillment_status,
-              EXISTS (SELECT 1 FROM linq_order_links l WHERE l.order_id = o.id) AS via_imessage
+              EXISTS (SELECT 1 FROM linq_order_links l WHERE l.order_id = o.id) AS via_imessage,
+              CASE WHEN o.status = 'PAID' THEN o.updated_at END AS paid_at
        FROM orders o
        LEFT JOIN order_negotiations n ON n.order_id = o.id
        LEFT JOIN order_fulfillment f ON f.order_id = o.id
