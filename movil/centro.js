@@ -18,7 +18,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   const entry=(label,name,value,max)=>`<label>${label}<input name="${name}" maxlength="${max}" value="${esc(value)}" required></label>`;
   const prompt=()=>`<div class="prompt">${action('chat','<img src="./codia.svg" alt=""><span><b>Pregúntale a CoDiA</b><small>«Dos cafés y una concha»</small></span>','assistant') }
     ${action('hablar',icon('mic'),'speak','Hablar con CoDiA')}</div>`;
-  const names={inicio:'Inicio',tienda:'Mi tienda',pedidos:'Pedidos',caja:'Caja'};
+  const names={inicio:'Inicio',tienda:'Mi tienda',pedidos:'Pedidos',caja:'Caja',cuenta:'Cuenta'};
   const dock=()=>`<nav class="dock" aria-label="Secciones">${Object.entries(names).map(([k,n])=>action(k,icon(k)+'<span>'+n+(k==='pedidos'&&pending().length?' ('+pending().length+')':'')+'</span>',page===k?'here':'')).join('')}</nav>`;
   const mark=()=>`<div class="brand"><img src="./icon-192.png" alt="">ISyMarket</div><span class="tag">Práctica</span>`;
   const orderLine=o=>action('order'+o.number,`<span class="num">#${o.number}</span><div><b>${stages[o.step]}</b><small>${o.rows.map(r=>r.qty+' × '+esc(r.name)).join(', ')}</small></div><b>${price(o.total)}</b>${icon('right')}`,'line');
@@ -50,6 +50,63 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       ${title('Productos','nuevo',icon('plus')+' Agregar')}
       ${state.items.map((p,i)=>action('editar'+i,photo(p)+'<div><b>'+esc(p.name)+'</b><small>'+(p.available?'Disponible':'Agotado')+'</small></div><b>'+price(p.price)+'</b>'+icon('right'),'line')).join('')}</section>`;
   }
+  // This device's profile never goes in snapshot(), the storefront or a signed seller session.
+  const notify=window.CajaIOS?.avisos;
+  let alerts={enabled:false,failed:false},alertMessage='',configuring=false;
+  const profileKey='ism.perfil.local.v1';
+  let profile={name:'',email:''};
+  try{
+    const saved=JSON.parse(localStorage.getItem(profileKey));
+    if(typeof saved?.name==='string'&&typeof saved.email==='string')profile=saved;
+  }catch{}
+  window.abrirPedidos=()=>{if(!sheet.open)route('pedidos')};
+  window.avisosEstado=(info,message,done)=>{
+    const changed=typeof info.enabled==='boolean'&&(alerts.enabled!==info.enabled||alerts.failed!==info.failed);
+    if(typeof info.enabled==='boolean')alerts=info;
+    if(done){configuring=false;alertMessage=message}
+    else if(changed)alertMessage='';
+    if((changed||done)&&page==='cuenta')render(page,true);
+  };
+  function account(){
+    const label=profile.name||'Mi perfil';
+    const initials=profile.name.split(' ').slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
+    const status=alerts.failed?'Revisa la conexión de Avisos':alerts.enabled?'Activados para la tienda':'Recibe el folio con el iPhone bloqueado';
+    const line=(key,pic,text,sub)=>action(key,'<span class="accountIcon">'+icon(pic)+'</span><div><b>'+text+'</b><small>'+esc(sub)+'</small></div>'+icon('right'),'line');
+    return '<div class="top accountHead"><nav>'+mark()+'</nav><h1>Cuenta</h1></div>'+
+      '<section class="inside profile">'+action('datosPerfil','<span class="avatar">'+(initials?esc(initials):icon('cuenta'))+'</span><div><b>'+esc(label)+'</b><small>'+esc(profile.email||'Agregar nombre y correo')+'</small></div>'+icon('edit'),'line profileCard')+
+      '<p class="localOnly">Perfil local · Sin vincular a la web</p>'+
+      title('Mi negocio')+
+      line('tienda','tienda',esc(state.name),online.published()?'Tienda publicada':'Administrar tienda')+
+      (notify?line('avisos','bell','Avisos de pedidos',configuring?'Conectando…':status)+
+      '<p role="status" class="note">'+esc(alertMessage)+'</p>':'')+
+      line('ventas','history','Mis ventas','Historial de práctica de este dispositivo')+
+      title('Privacidad')+'<p class="privateNote">Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.</p></section>';
+  }
+  function editProfile(){
+    modal('Mi perfil','<form id="details">'+entry('Nombre','owner',profile.name,50)+
+      '<label>Correo electrónico (opcional)<input type="email" name="email" maxlength="160" autocomplete="email" value="'+esc(profile.email)+'"></label>'+
+      '<p class="note">Guardar aquí no crea una cuenta en la web.</p><p role="alert"></p><button class="primary">Guardar perfil</button>'+
+      (profile.name?btn('olvidarPerfil','Quitar datos del perfil'):'')+'</form>');
+    const form=sheet.querySelector('form');
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const name=cleanLabel(form.elements.owner.value),email=form.elements.email.value.trim();
+      const error=form.querySelector('[role=alert]');
+      if(!name){error.textContent='Escribe tu nombre.';return}
+      try{localStorage.setItem(profileKey,JSON.stringify({name,email}))}
+      catch{error.textContent='No se pudo guardar en este dispositivo.';return}
+      profile={name,email};hide();render('cuenta');
+    };
+  }
+  function configure(){
+    if(configuring||!notify)return;
+    modal('Avisos de pedidos','<div class="instructions">'+
+      '<p>Recibe el folio de cada pedido del enlace permanente, incluso con ISyMarket cerrada.</p>'+
+      '<ol><li>Te copiaremos un código temporal y abriremos la página de Avisos.</li><li>En Safari toca <b>Compartir → Agregar a inicio</b>.</li><li>Abre <b>Avisos</b>, pega el código y permite las notificaciones.</li></ol>'+
+      '<p class="note">El código dura 10 minutos. No lo compartas. Solo puedes vincular un teléfono a la vez.</p>'+
+      primary('activarAvisos',alerts.enabled?'Vincular de nuevo':'Copiar código y abrir Avisos')+
+      (alerts.enabled?btn('quitarAvisos','Desactivar avisos'):'')+'</div>');
+  }
   function orders(){
     const closed=state.orders.filter(o=>o.step>=3);
     return `<div class="top"><nav>${mark()}</nav><h1>Pedidos</h1><p>Para recoger en el mostrador</p></div>
@@ -67,7 +124,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='vista'){
       body.innerHTML='<div class="top peek">'+action('tienda',icon('back')+'Volver')+'Vista del cliente</div><div id="menu"></div>';
       storefront(body.querySelector('#menu'),snapshot(state),data=>insert(data));
-    }else body.innerHTML=({inicio:dashboard,tienda:store,pedidos:orders})[k]();
+    }else body.innerHTML=({inicio:dashboard,tienda:store,pedidos:orders,cuenta:account})[k]();
     body.scrollTop=y||0;
   }
   function persist(change){
@@ -188,6 +245,17 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   }
   function route(k,cmd){
     online.handle(k);
+    if(k==='datosPerfil')editProfile();
+    if(k==='olvidarPerfil')modal('Quitar perfil local','<p>Se quitarán tu nombre y correo de este dispositivo. Tu tienda y pedidos se conservan.</p>'+primary('confirmarPerfil','Quitar nombre y correo')+btn('close','Cancelar'));
+    if(k==='confirmarPerfil'){
+      try{localStorage.removeItem(profileKey)}
+      catch{modal('Mi perfil','No se pudo actualizar el perfil.');return}
+      profile={name:'',email:''};hide();render('cuenta');
+    }
+    if(k==='avisos')configure();
+    if(notify&&!configuring&&['activarAvisos','quitarAvisos'].includes(k)){
+      hide();configuring=true;alertMessage='';render('cuenta');notify(k);
+    }
     if(k==='nuevo'){edit(state.items.length);return}
     if(/^editar\d+$/.test(k)){edit(+k.slice(6));return}
     if(cmd&&k===cmd.go&&/^stock\d+$/.test(k)){edit(cmd.i,cmd.available);return}

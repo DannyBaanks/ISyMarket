@@ -42,6 +42,21 @@
 .tile .photo{width:100%;height:auto;aspect-ratio:1.27;border-radius:16px;margin-bottom:9px}
 .tile b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px}
 .tile small{margin-top:2px}
+.accountHead{padding-bottom:52px;background:linear-gradient(135deg,var(--deep),#07594d)}
+.profile{margin-top:-32px}
+.profileCard{background:white;border:0;padding:16px;border-radius:21px;gap:14px;box-shadow:0 4px 18px #17362e12;font-size:18px}
+.avatar,.accountIcon{display:grid;place-items:center;flex:none;border-radius:50%;width:44px;height:44px;background:#e3eee6;color:var(--green)}
+.avatar{width:54px;height:54px;color:#704413;background:#ffebbc;font:620 22px Fraunces,serif}
+.localOnly,.privateNote{color:var(--secondary);font-size:13px;line-height:1.55}
+.localOnly{margin:12px 0 0;text-align:center}
+.profile .line{overflow-wrap:anywhere}
+.profile .note:empty{display:none}
+.instructions{display:grid;gap:12px;line-height:1.45}
+.instructions ol{margin:0;padding-left:23px}
+.instructions li{padding:4px 0 5px 3px}
+.centro .dock{gap:0}
+.dock button span{white-space:nowrap}
+@media(max-width:370px){.centro .dock button{font-size:10px}}
 .dock{flex:none;justify-content:space-around;padding:6px 6px max(7px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#fff}
 .dock button{flex-direction:column;flex:1;gap:3px;min-height:54px;font-size:12px;font-weight:550;color:var(--secondary)}
 .dock .here{color:var(--green);font-weight:730}

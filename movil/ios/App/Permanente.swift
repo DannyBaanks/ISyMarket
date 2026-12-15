@@ -22,6 +22,7 @@ import WebKit
     func handle(_ action: String, _ catalog: String) {
         switch action {
         case "@share": share()
+        case "activarAvisos", "quitarAvisos": Task { await self.configureAlerts(action) }
         case "consultar":
             started = true
             Task { await self.run(action) }
@@ -51,6 +52,32 @@ import WebKit
     func pause() {
         poller?.invalidate()
         poller = nil
+    }
+
+    private func alertStatus(_ info: [String:Any], _ message: String = "", finished: Bool = false) {
+        let state = info["alerts"] as? [String:Any] ?? [:]
+        web?.callAsyncJavaScript("window.avisosEstado?.(state,message,finished)",
+            arguments:["state":state,"message":message,"finished":finished],
+            in:nil,in:.page,completionHandler:nil)
+    }
+
+    private func configureAlerts(_ action: String) async {
+        do {
+            let info = try await send(["action":action])
+            if action == "activarAvisos" {
+                guard let code = info["code"] as? String, code.count == 24 else { throw Failure(status:503) }
+                UIPasteboard.general.setItems([["public.utf8-plain-text":code]],
+                    options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(600)])
+                alertStatus(info,"Código copiado por 10 minutos. Pégalo al abrir Avisos.",finished:true)
+                if UIApplication.shared.applicationState == .active {
+                    await UIApplication.shared.open(URL(string:"https://hornodemiga.netlify.app/avisos/")!)
+                }
+            } else {
+                alertStatus(info,"Avisos desactivados.",finished:true)
+            }
+        } catch {
+            alertStatus([:],"No pudimos configurar los avisos. Revisa la conexión y vuelve a intentar.",finished:true)
+        }
     }
 
     private func share() {
@@ -90,6 +117,7 @@ import WebKit
     }
 
     private func apply(_ info: [String:Any], published: Bool = false) {
+        alertStatus(info)
         if let value = info["host"] as? String { host = value }
         if let value = info["open"] as? Bool { open = value }
         report("", published: published)
@@ -118,6 +146,7 @@ import WebKit
             report("Hay pedidos sin comprobar. Revisa internet y toca Actualizar en Pedidos.")
             return
         }
+        alertStatus(info)
         if !busy, let value = info["open"] as? Bool, value != open { open = value; report("") }
         guard let orders = info["orders"] as? [[String:Any]] else { return }
         var saved = cursor

@@ -15,7 +15,14 @@ for(const f of ['cliente.html','vitrina.js','centro.css','movil.css','horno.jpg'
 }
 const vercel=JSON.parse(await readFile(join(import.meta.dir,'vercel.json'),'utf8'));
 if(provider==='netlify'){
-  await writeFile(join(dir,'_redirects'),netlifyRedirects(vercel));
+  await mkdir(join(dir,'avisos'));
+  for(const f of ['index.html','alta.js','sw.js','manifest.webmanifest','avisos.css','icon-192.png','icon-512.png']){
+    const src=join(root,f.endsWith('.png')?'../src/web':'permanente/avisos',f);
+    await copyFile(src,join(dir,'avisos',f));
+  }
+  const worker=new URL(vercel.rewrites[0].destination).origin;
+  const alerts=['clave','alta'].map(name=>({source:'/avisos/'+name,destination:worker+'/avisos/'+name}));
+  await writeFile(join(dir,'_redirects'),netlifyRedirects({rewrites:[...vercel.rewrites,...alerts]}));
   await writeFile(join(dir,'_headers'),netlifyHeaders(vercel));
 }else{
   await copyFile(join(import.meta.dir,'vercel.json'),join(dir,'vercel.json'));

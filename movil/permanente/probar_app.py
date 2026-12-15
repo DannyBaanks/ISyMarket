@@ -14,6 +14,7 @@ window.__calls=[];
 const answer=(a)=>setTimeout(()=>window.tiendaPermanente({host:'hornodemiga.netlify.app',open:a==='publicar',error:'',published:a==='publicar'}),30);
 window.CajaIOS=Object.freeze({nfc:()=>'preview',
   vivo:(slug,menu)=>__calls.push(['vivo',slug]),
+  avisos:a=>__calls.push(['avisos',a]),
   tienda:menu=>__calls.push(['tienda']),
   permanente:(a,menu)=>{__calls.push(['permanente',a,menu?JSON.parse(menu).items.length:0]);if(a!=='@share')answer(a)},
   listen:()=>{},cancel:()=>{}});
@@ -88,6 +89,32 @@ with sync_playwright() as pw:
     page.locator('.dock [data-act=tienda]').click()
     page.locator('[data-act=internet]').click()
     expect(sheet).to_contain_text('Tienes cambios sin publicar')
+    page.keyboard.press('Escape')
+    page.locator('.dock [data-act=cuenta]').click()
+    expect(page.locator('.profile')).to_contain_text('Sin vincular a la web')
+    page.locator('[data-act=datosPerfil]').click()
+    page.locator('[name=owner]').fill('Demo local')
+    page.locator('[name=email]').fill('demo@example.org')
+    page.locator('#details .primary').click()
+    page.reload()
+    page.locator('.dock [data-act=cuenta]').click()
+    expect(page.locator('.profileCard')).to_contain_text('demo@example.org')
+    assert 'demo@example.org' not in page.evaluate("localStorage.getItem('ism.negocio.v1')")
+    page.locator('[data-act=avisos]').click()
+    page.locator('[data-act=activarAvisos]').click()
+    assert ['avisos','activarAvisos'] in page.evaluate('__calls')
+    page.evaluate("window.avisosEstado({enabled:true,failed:false},'',true)")
+    expect(page.locator('.profile')).to_contain_text('Activados para la tienda')
+    page.locator('[data-act=avisos]').click()
+    page.locator('[data-act=quitarAvisos]').click()
+    assert ['avisos','quitarAvisos'] in page.evaluate('__calls')
+    page.evaluate("window.avisosEstado({enabled:false,failed:false},'',true)")
+    page.locator('[data-act=datosPerfil]').click()
+    page.locator('[data-act=olvidarPerfil]').click()
+    page.locator('[data-act=confirmarPerfil]').click()
+    assert page.evaluate("localStorage.getItem('ism.perfil.local.v1')")==None
+    assert page.evaluate('window.cursorPedidos()')==1
+    print('OK · Cuenta local independiente, avisos, desvincular y conservar los pedidos')
     assert not errors,errors
     print('OK · Netlify primero, publicar, pedido adoptado, cambios sin publicar, compartir y pausa')
     browser.close()

@@ -15,6 +15,12 @@ final class ISyMarketApp: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey:Any] = [:]) -> Bool {
+        guard url.absoluteString == "isymarket-caja://pedidos" else { return false }
+        (window?.rootViewController as? Caja)?.showOrders()
+        return true
+    }
+
     func applicationDidEnterBackground(_ application: UIApplication) {
         (window?.rootViewController as? Caja)?.cancel()
         (window?.rootViewController as? Caja)?.tienda.stop()
@@ -33,6 +39,15 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
     let permanente = Permanente()
     private var web: WKWebView!
     private var page: URL!
+    private var ordersPending = false
+    func showOrders() {
+        guard let web, !web.isLoading else { ordersPending = true; return }
+        ordersPending = false
+        web.evaluateJavaScript("window.abrirPedidos?.()")
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if ordersPending { showOrders() }
+    }
     private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "es-MX"))
     private var task: SFSpeechRecognitionTask?
@@ -57,6 +72,7 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         window.CajaIOS = Object.freeze({
           nfc: () => "preview",
           vivo: (slug,menu) => webkit.messageHandlers.vivo.postMessage({slug,menu}),
+          avisos: action => webkit.messageHandlers.permanente.postMessage({action,menu:""}),
           permanente: (action,menu) => webkit.messageHandlers.permanente.postMessage({action,menu}),
           tienda: menu => webkit.messageHandlers.tienda.postMessage(menu),
           listen: id => webkit.messageHandlers.voz.postMessage({id,action:"listen"}),

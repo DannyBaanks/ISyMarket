@@ -1,3 +1,4 @@
+import {Avisos} from './avisos.js';
 import {DurableObject} from 'cloudflare:workers';
 import {initial,snapshot,receive} from '../negocio.js';
 
@@ -8,7 +9,7 @@ const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const bytes=s=>new TextEncoder().encode(s);
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async b=>hex(await crypto.subtle.digest('SHA-256',b));
-const verbs=['consultar','publicar','pausar','recibir'];
+const verbs=['consultar','publicar','pausar','recibir','activarAvisos','quitarAvisos'];
 
 async function verify(req,data,fingerprint){
   try{
@@ -40,14 +41,18 @@ export default {
     const {pathname}=new URL(req.url);
     const shop=env.SHOP.get(env.SHOP.idFromName('horno-de-miga'));
     if(pathname==='/menu.json'&&req.method==='GET')return shop.fetch('https://internal/menu.json');
-    if(req.method!=='POST'||!['/pedido','/control'].includes(pathname))return fail(404);
+    if(pathname==='/avisos/clave'&&req.method==='GET'){
+      return env.WEB_PUSH?json({key:JSON.parse(env.WEB_PUSH).publicKey}):fail(503);
+    }
+    const enrolling=pathname==='/avisos/alta';
+    if(req.method!=='POST'||!['/pedido','/control','/avisos/alta'].includes(pathname))return fail(404);
     const internal=pathname==='/control';
     if(!internal){
-      const hosts=[env.PUBLIC_HOST,env.DEMO_HOST,env.CUSTOM_HOST].filter(Boolean);
+      const hosts=enrolling?[env.PUBLIC_HOST]:[env.PUBLIC_HOST,env.DEMO_HOST,env.CUSTOM_HOST].filter(Boolean);
       if(!hosts.some(h=>req.headers.get('origin')==='https://'+h)||req.headers.get('x-mostrador')!=='1')return fail(403);
     }
     const length=Number(req.headers.get('content-length'));
-    if(!length||length>(internal?2500000:1024)||req.headers.get('content-type')!=='application/json')return fail(400);
+    if(!length||length>(internal?2500000:enrolling?3072:1024)||req.headers.get('content-type')!=='application/json')return fail(400);
     const body=await req.arrayBuffer();
     if(internal&&!await verify(req,body,env.PHONE_ID))return fail(403);
     return shop.fetch('https://internal'+pathname,{method:'POST',body,
@@ -59,6 +64,7 @@ export class TiendaPublicada extends DurableObject{
   constructor(ctx,env){
     super(ctx,env);
     this.sql=ctx.storage.sql;
+    this.alerts=new Avisos(ctx,env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS shop (id INTEGER PRIMARY KEY,rev INTEGER,menu TEXT,open INTEGER)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE, payload TEXT, created INTEGER, saved INTEGER DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS recent (nonce TEXT PRIMARY KEY,expiry INTEGER)');
@@ -67,7 +73,7 @@ export class TiendaPublicada extends DurableObject{
   }
   info(){
     const {open,rev}=this.sql.exec('SELECT open,rev FROM shop').one();
-    return {open:!!open,rev,host:this.env.PUBLIC_HOST,custom:this.env.CUSTOM_HOST||''};
+    return {open:!!open,rev,host:this.env.PUBLIC_HOST,custom:this.env.CUSTOM_HOST||'',alerts:this.alerts.state()};
   }
   menu(){
     const row=this.sql.exec('SELECT * FROM shop').one();
@@ -81,8 +87,18 @@ export class TiendaPublicada extends DurableObject{
     let data;
     try{data=await req.json()}catch{return fail(400)}
     if(!data||typeof data!=='object')return fail(400);
-    return this.ctx.storage.transactionSync(()=>new URL(req.url).pathname==='/pedido'
-      ?this.order(data):this.manage(data,req.headers.get('x-nonce')));
+    const path=new URL(req.url).pathname;
+    const result=this.ctx.storage.transactionSync(()=>{
+      if(path==='/avisos/alta')return this.alerts.enroll(data)?json({ok:true}):fail(403);
+      if(path==='/pedido')return this.order(data);
+      return this.manage(data,req.headers.get('x-nonce'));
+    });
+    // El envío se realiza fuera de la transacción. Un fallo del transporte nunca revierte el pedido.
+    if(result.ok)await this.alerts.schedule().catch(()=>{});
+    return result;
+  }
+  async alarm(){
+    await this.alerts.alarm();
   }
   order(data){
     const menu=this.menu();
@@ -100,12 +116,18 @@ export class TiendaPublicada extends DurableObject{
     const number=10000+this.sql.exec('INSERT INTO inbox(id,payload,created) VALUES(?,?,?) RETURNING seq',
       row.id,JSON.stringify(row),row.at).one().seq;
     this.sql.exec('DELETE FROM inbox WHERE saved=1 AND seq<=?',number-10200);
+    this.alerts.enqueue(number);
     return json({number});
   }
   manage({action,menu,rev,cursor},nonce){
     if(!verbs.includes(action)||!nonce)return fail(400);
     this.sql.exec('DELETE FROM recent WHERE expiry<?',Date.now());
     if(!this.sql.exec('INSERT OR IGNORE INTO recent VALUES(?,?)',nonce,Date.now()+185000).rowsWritten)return fail(409);
+    if(action==='activarAvisos'){
+      const code=this.alerts.issue();
+      return code?json({...this.info(),code}):fail(503);
+    }
+    if(action==='quitarAvisos')this.alerts.revoke();
     if(action==='publicar'||action==='pausar'){
       if(rev!==this.info().rev)return fail(409);
       if(action==='publicar'){

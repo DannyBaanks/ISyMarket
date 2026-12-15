@@ -28,7 +28,8 @@ def order(rev,qty,origin='https://hornodemiga.netlify.app',oid=None):
     return oid,requests.post(base+'/pedido',json={'id':oid,'rev':rev,'qty':qty},headers=head,timeout=10)
 
 process=subprocess.Popen(sys.argv[1:]+['dev','--local','--ip','127.0.0.1','--port','18976','--persist-to',store,
-    '--config','movil/permanente/wrangler.toml','--var','PHONE_ID:'+fingerprint],
+    '--config','movil/permanente/wrangler.toml','--var','PHONE_ID:'+fingerprint,
+    '--var','WEB_PUSH:'+json.dumps({'publicKey':'fixture'})],
     env={**os.environ,'WRANGLER_SEND_METRICS':'false','CI':'1'},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 try:
     for _ in range(80):
@@ -54,8 +55,22 @@ try:
     assert control({'action':'consultar'},stamp=str(int(time.time())-600)).status_code==403
     nonce=str(uuid.uuid4()).upper()
     info=control({'action':'consultar'},nonce=nonce).json()
-    assert info=={'open':True,'rev':1,'host':'hornodemiga.netlify.app','custom':''},info
+    assert info=={'open':True,'rev':1,'host':'hornodemiga.netlify.app','custom':'','alerts':{'enabled':False,'failed':False}},info
     assert control({'action':'consultar'},nonce=nonce).status_code==409
+    # Local fixture: deliberately no VAPID private key, so no push can leave the process.
+    assert control({'action':'activarAvisos'},signer=Ed25519PrivateKey.generate()).status_code==403
+    code=control({'action':'activarAvisos'}).json()['code']
+    sub={'endpoint':'https://web.push.apple.com/fixture','keys':{'auth':'a'*22,'p256dh':'B'+'0'*86}}
+    def enroll(value,host='hornodemiga.netlify.app'):
+        return requests.post(base+'/avisos/alta',json={'code':value,'subscription':sub},
+            headers={'Origin':'https://'+host,'X-Mostrador':'1'},timeout=5)
+    assert enroll(code,'hornodemiga.vercel.app').status_code==403
+    assert enroll('x').status_code==403
+    assert enroll(code).status_code==200
+    assert enroll(code).status_code==403
+    assert control({'action':'consultar'}).json()['alerts']['enabled']
+    assert not control({'action':'quitarAvisos'}).json()['alerts']['enabled']
+    print('OK · alta de avisos firmada, origen, código de un uso y revocación')
     mine={'name':'Horno de Miga','line':'Pan de cada mañana.','rev':7,
           'items':[{'name':'Café de olla','price':3500,'photo':'cafe'},{'name':'Concha','price':1500,'photo':'concha'}]}
     assert control({'action':'publicar','menu':mine,'rev':0}).status_code==409

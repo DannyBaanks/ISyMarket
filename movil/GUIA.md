@@ -1,4 +1,4 @@
-# ISyMarket Móvil · Mi negocio · iPhone 0.4 y Android 0.2
+# ISyMarket Móvil · Mi negocio · iPhone 0.5 y Android 0.2
 
 Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde el mismo celular.
 
@@ -10,6 +10,18 @@ Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde
 2. En **Ver menú**, agrega dos cafés y una concha. Con los precios iniciales verás $75.00. Pulsa **Enviar pedido**. Aparece un folio.
 3. En **Pedidos**, abre el folio y toca **Empezar a preparar**, **Marcar como listo** y **Entregar pedido**. También puedes cancelar antes de entregarlo. La opción **Cobrar** usa los importes que tenía el pedido al enviarse.
 4. En **Inicio**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
+
+## Cuenta y avisos de pedidos
+
+Abre **Cuenta → Mi perfil** para elegir un nombre y, si quieres, un correo. Es un perfil local de práctica. Puedes quitar esos datos sin borrar los pedidos. La cuenta compartida con la web sigue pendiente.
+
+1. En el iPhone vinculado entra en **Cuenta → Avisos de pedidos → Copiar código y abrir Avisos**. La app copia un código de un solo uso que dura 10 minutos y abre [Avisos](https://hornodemiga.netlify.app/avisos/). Si se abre en otro navegador, usa Safari.
+2. En Safari toca **Compartir → Agregar a inicio**. Abre el nuevo icono **Avisos** desde la pantalla de inicio. La siguiente vez puedes ir directo al icono.
+3. Mantén presionado el campo del código, pega y pulsa **Activar avisos → Permitir**. Nunca envíes el código por chat. La primera notificación confirma la configuración.
+4. Cierra ISyMarket y haz un pedido desde el enlace permanente. El aviso muestra el folio de práctica. Tócalo y elige **Abrir pedidos en ISyMarket**. Si no ves el pedido, toca **Actualizar**.
+5. Para dejar de recibir avisos, pulsa **Cuenta → Avisos de pedidos → Desactivar avisos**. Si vas a cambiar de teléfono, desvincula primero el anterior.
+
+Los avisos requieren internet y una app web en la pantalla de inicio con [iOS 16.4 o posterior](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/). Revisa **Configuración → Notificaciones → Avisos** y los modos de concentración si no aparece la alerta. Solo se avisa de pedidos nuevos del enlace permanente. El pedido queda guardado aunque el aviso se retrase o se pierda. No se envían avisos por los pedidos locales, en vivo o por Wi-Fi.
 
 ## Publicar con enlace permanente (Netlify)
 

@@ -18,6 +18,16 @@ Abre **Mi tienda → Ver mi tienda en internet**. El primer QR y **Compartir enl
 | Worker `isymarket-permanente` | Guarda el menú publicado y los pedidos mientras el iPhone no está. Revisa el origen de las solicitudes del navegador. El comprador no está autenticado. |
 | `Permanente.swift` | Firma cada cambio con la llave del llavero del iPhone (la misma de `EnVivo.swift`) y trae los pedidos cada 15 s con la app abierta. |
 
+## Avisos del comercio
+
+Para activar y desactivar avisos, sigue [Cuenta y avisos](../GUIA.md#cuenta-y-avisos-de-pedidos). El perfil de la app solo vive en el dispositivo. Vincular avisos no da acceso al menú privado del vendedor ni permite administrar pedidos.
+
+El teléfono firma la solicitud de un código de un solo uso. El código dura diez minutos y nunca viaja en la URL. Solo la página de Avisos lo intercambia por una suscripción Web Push. El servidor almacena un destino por tienda. Los códigos y destinos son privados y deben quedar fuera de registros y capturas. Al revocar se invalidan el destino, los códigos y los avisos pendientes.
+
+Cada alta envía un mensaje de comprobación. Para los pedidos, la misma transacción que guarda el pedido encola su folio una sola vez. Una alarma del objeto durable cifra y envía cada aviso. Se reintentan errores temporales, con tres reintentos como máximo. Un destino vencido se desactiva. El aviso no tiene autoridad para marcar pagos ni entregas.
+
+Instala las dependencias del Worker con `bun --no-env-file install --cwd movil/permanente --frozen-lockfile --ignore-scripts`. El secreto de Cloudflare `WEB_PUSH` contiene un JSON VAPID con `publicKey` (P-256 sin comprimir), `privateKey` (escalar de 32 bytes), ambas en base64url, y `subject` (URL HTTPS de contacto). Usa `wrangler secret put WEB_PUSH --config movil/permanente/wrangler.toml` solo al configurar una tienda nueva. Rotar esa clave implica volver a suscribir el navegador. La página disponible en `/avisos/` solo recibe la clave pública. Mantén su service worker dentro de esa ruta para que no controle el menú de clientes.
+
 ## Preparar y desplegar la página
 
 Para actualizar la interfaz web, ejecuta este comando desde la raíz del repositorio con una carpeta de salida nueva.
@@ -32,9 +42,9 @@ Por defecto, el generador crea los archivos de Netlify `_redirects` y `_headers`
 bunx netlify-cli deploy --prod --dir data/caja-movil/permanente/sitio-03 --site hornodemiga
 ```
 
-Si el enlace responde **401** con una página de inicio de sesión de Netlify, el sitio tiene activado el acceso protegido para visitantes. Revisa [Project configuration → General → Visitor access → Project visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/) solo para el proyecto de demostración. Ante un 404 en `/menu.json`, comprueba que Netlify procesó las dos reglas de `_redirects`.
+Si el enlace responde **401** con una página de inicio de sesión de Netlify, el sitio tiene activado el acceso protegido para visitantes. Revisa [Project configuration → General → Visitor access → Project visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/) solo para el proyecto de demostración. Ante un 404 en `/menu.json`, comprueba que Netlify procesó las cuatro reglas de `_redirects`.
 
-El Worker se despliega con `wrangler deploy --config movil/permanente/wrangler.toml --var PHONE_ID:<huella>`. Usa la misma huella que el Worker en vivo. Si falta, se rechaza todo cambio del iPhone. Para un dominio propio futuro verifica su propiedad en Netlify, configura DNS y HTTPS, añade el host en `CUSTOM_HOST` y, cuando la URL funcione, usa ese host como `PUBLIC_HOST` para el QR. Conserva el anterior en `CUSTOM_HOST` si quieres que siga aceptando pedidos.
+El Worker se despliega con `wrangler deploy --keep-vars --config movil/permanente/wrangler.toml --var PHONE_ID:<huella>`. Usa la misma huella que el Worker en vivo. Si falta, se rechaza todo cambio del iPhone. Para un dominio propio futuro verifica su propiedad en Netlify, configura DNS y HTTPS, añade el host en `CUSTOM_HOST` y, cuando la URL funcione, usa ese host como `PUBLIC_HOST` para el QR. Conserva el anterior en `CUSTOM_HOST` si quieres que siga aceptando pedidos.
 
 ## Pruebas locales
 

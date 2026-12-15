@@ -9,6 +9,8 @@ const app=$('#app'), sheet=$('#sheet');
 const native=window.CajaIOS||window.CajaAndroid;
 const sound=new Audio('./ISyMarket_02_Alcancia.mp3');
 const paths={
+  cuenta:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2 M16 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  bell:'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8 M10 21h4 M12 2v1',
   inicio:'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
   tienda:'M4 11v10h16V11M2 10l2-7h16l2 7q-2 4-5 1-3 3-5 0-3 3-5 0-3 3-5-1M9 21v-6h6v6',
   pedidos:'M5 3h14v19l-3-2-4 2-4-2-3 2zM9 8h6m-6 5h4',
