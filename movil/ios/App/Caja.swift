@@ -34,6 +34,7 @@ final class ISyMarketApp: UIResponder, UIApplicationDelegate {
 }
 
 final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+    let cuenta = Cuenta()
     let tienda = Tienda()
     let vivo = EnVivo()
     let permanente = Permanente()
@@ -68,8 +69,10 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         config.userContentController.add(self, name: "tienda")
         config.userContentController.add(self, name: "vivo")
         config.userContentController.add(self, name: "permanente")
+        config.userContentController.add(self, name: "cuenta")
         let bridge = """
         window.CajaIOS = Object.freeze({
+          cuenta: \(cuenta.enabled ? "action => webkit.messageHandlers.cuenta.postMessage(action)" : "null"),
           nfc: () => "preview",
           vivo: (slug,menu) => webkit.messageHandlers.vivo.postMessage({slug,menu}),
           avisos: action => webkit.messageHandlers.permanente.postMessage({action,menu:""}),
@@ -104,6 +107,10 @@ final class Caja: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL == page.standardizedFileURL else { return }
+        if message.name == "cuenta", let action = message.body as? String {
+            cuenta.handle(action, from: self, web: web)
+            return
+        }
         if message.name == "vivo", let values = message.body as? [String:String],
            let slug = values["slug"], let menu = values["menu"] {
             if slug == "@share" { vivo.share() }

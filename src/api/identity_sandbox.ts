@@ -1,9 +1,10 @@
+import { phoneEndpoint } from "./identity_phone";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { openDb, type DB } from "../core/db";
 import { MarketError, invalid } from "../core/util";
 import { RateLimiter, DEFAULT_LIMITS } from "../core/ratelimit";
-import { installIdentity, passwordSession, googleSession, readProfile, renameProfile, sessionTTL, signOut } from "../market/sandbox_identity";
+import { phonePairing, installIdentity, passwordSession, googleSession, readProfile, renameProfile, sessionTTL, signOut } from "../market/sandbox_identity";
 import { callback, googleFlow } from "./sandbox_google";
 // @ts-expect-error The practice server is a standalone JS module.
 import { demo } from "../../movil/servidor.js";
@@ -34,7 +35,7 @@ function redirect(path: string, ...cookies: string[]) {
   return new Response(null, { status: 303, headers: h });
 }
 
-export function identitySandbox(db: DB, origin: string, google?: ReturnType<typeof googleFlow>) {
+export function identitySandbox(db: DB, origin: string, google?: ReturnType<typeof googleFlow>, phone?: ReturnType<typeof phonePairing>) {
   installIdentity(db);
   const limiter = new RateLimiter({ ...DEFAULT_LIMITS, authFail: { max: 10, windowS: 300 } }, Date.now, db);
   let busy = 0;
@@ -56,8 +57,8 @@ export function identitySandbox(db: DB, origin: string, google?: ReturnType<type
     if (req.headers.has("origin") && req.headers.get("origin") !== origin) return json(null, 403);
     if (req.method === "GET") {
       if (path === "/auth/me") {
-        try { return json({ user: readProfile(db, token), google: !!google }); }
-        catch { return json({ user: null, google: !!google }); }
+        try { return json({ user: readProfile(db, token), google: !!google, phone: !!phone }); }
+        catch { return json({ user: null, google: !!google, phone: !!phone }); }
       }
       if (["/", "/cuenta.js", "/cuenta.css"].includes(path)) {
         return new Response(Bun.file(join(ui, path === "/" ? "index.html" : path.slice(1))), { headers });
@@ -90,6 +91,7 @@ export function identitySandbox(db: DB, origin: string, google?: ReturnType<type
       }
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw invalid("Revisa el formulario.");
+      if (phone && path === "/auth/phone") return json(phone.start(token, (body as Record<string, unknown>).id));
       if (path === "/auth/name") {
         const input = body as Record<string, unknown>;
         if (readProfile(db, token).id !== input.id) return json({ error: "La cuenta cambió. Actualiza la página." }, 409);
@@ -123,6 +125,14 @@ if (import.meta.main) {
   const clientId = process.env.ISM_GOOGLE_CLIENT_ID, secret = process.env.ISM_GOOGLE_CLIENT_SECRET;
   const google = clientId && secret ? googleFlow({ clientId, secret }, origin) : undefined;
   const db = openDb(join(dir, "accounts.sqlite"));
-  Bun.serve({ port, hostname: "127.0.0.1", maxRequestBodySize: 4096, fetch: identitySandbox(db, origin, google) });
+  const ip = process.env.ISM_PHONE_IP;
+  const phone = ip ? phonePairing(db) : undefined;
+  if (ip && phone) {
+    const key = process.env.ISM_PHONE_KEY, cert = process.env.ISM_PHONE_CERT;
+    if (!key || !cert) throw Error("Falta configurar el certificado de práctica.");
+    Bun.serve({ hostname: ip, port: 18868, tls: { key: Bun.file(key), cert: Bun.file(cert) },
+      maxRequestBodySize: 512, fetch: phoneEndpoint(phone, ip), error: () => new Response(null, { status: 500 }) });
+  }
+  Bun.serve({ port, hostname: "127.0.0.1", maxRequestBodySize: 4096, fetch: identitySandbox(db, origin, google, phone) });
   console.log("ISyMarket · Cuentas de práctica", origin, google ? "Google configurado" : "Google pendiente");
 }

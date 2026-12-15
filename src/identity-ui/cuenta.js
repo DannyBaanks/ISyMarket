@@ -20,7 +20,14 @@ function mode(signup) {
   $('password').value = '';
   passwordVisible(false);
 }
+let expires;
+function clearCode() {
+  clearTimeout(expires);
+  $('pair').hidden = true;
+  $('pair').textContent = '';
+}
 function show(user) {
+  clearCode();
   activeId = user?.id;
   $('loading').hidden = true;
   $('guest').hidden = !!user;
@@ -52,11 +59,21 @@ async function run(fn) {
   finally { pending = false; document.querySelector('.account').inert = false; }
 }
 async function refresh() {
-  const { user, google } = await request('me');
+  const { user, google, phone } = await request('me');
   show(user);
+  $('phone').hidden = !phone;
   $('google').disabled = !google;
   $('google-note').textContent = google ? 'Solo usamos tu identidad y dirección de correo. No leemos tus mensajes.' : 'Google aún no está configurado en esta prueba.';
 }
+$('phone').onclick = () => run(async () => {
+  clearCode();
+  const { code } = await request('phone', { id: activeId });
+  $('pair').hidden = false;
+  $('pair').textContent = 'En ISyMarket → Cuenta → Vincular con la web, escribe ' +
+    code.slice(0, 4) + ' ' + code.slice(4) + '. Solo sirve una vez durante 2 minutos. No lo compartas.';
+  expires = setTimeout(clearCode, 120000);
+});
+window.addEventListener('pagehide', clearCode);
 $('show').onclick = () => passwordVisible($('password').type === 'password');
 $('toggle').onclick = () => mode(!register);
 $('access').onsubmit = event => {

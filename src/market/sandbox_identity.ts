@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import type { DB } from "../core/db";
 import { authenticate, mintToken } from "../core/auth";
@@ -56,9 +57,9 @@ function create(db: DB, email: string, name: string, hash: string | null, subjec
   return id;
 }
 
-function issue(db: DB, id: string) {
+function issue(db: DB, id: string, device = false) {
   // Identity only. No commerce, account administration, AI or payment grants.
-  const session = mintToken(db, id, [], null, "identity-sandbox", { ttlS: sessionTTL });
+  const session = mintToken(db, id, [], null, device ? "identity-iphone" : "identity-sandbox", { ttlS: sessionTTL });
   audit(db, id, "signed_in");
   return { user: profile(db, id), token: session.token };
 }
@@ -100,10 +101,10 @@ export function googleSession(db: DB, subject: string, rawEmail: string) {
   }).immediate();
 }
 
-function owner(db: DB, token: string) {
+function owner(db: DB, token: string, device = false) {
   const p = authenticate(db, "Bearer " + token);
   if (p.kind !== "human" || p.scopes.size ||
-      !db.query("SELECT 1 FROM api_tokens WHERE id=? AND label='identity-sandbox'").get(p.tokenId)) throw denied();
+      !db.query("SELECT 1 FROM api_tokens WHERE id=? AND label=?").get(p.tokenId, device ? "identity-iphone" : "identity-sandbox")) throw denied();
   return p;
 }
 
@@ -120,11 +121,48 @@ export function renameProfile(db: DB, token: string, name: unknown) {
   }).immediate();
 }
 
-export function signOut(db: DB, token: string, all: boolean) {
+export function signOut(db: DB, token: string, all: boolean, device = false) {
   db.transaction(() => {
-    const p = owner(db, token);
-    db.query(`UPDATE api_tokens SET revoked_at=? WHERE user_id=? AND label='identity-sandbox'
+    if (device && all) throw denied();
+    const p = owner(db, token, device);
+    db.query(`UPDATE api_tokens SET revoked_at=? WHERE user_id=? AND label IN ('identity-sandbox','identity-iphone')
       AND revoked_at IS NULL AND (id=? OR ?=1)`).run(nowIso(), p.userId, p.tokenId, Number(all));
     audit(db, p.userId, all ? "signed_out_everywhere" : "signed_out");
   }).immediate();
+}
+
+// Ephemeral, one pending code per account. Keep only a reference to the issuing
+// web session. Revalidate that session inside the redeem transaction.
+export function phonePairing(db: DB, clock = Date.now) {
+  const codes = new Map<string, { user: string; issuer: string; until: number }>();
+  const prune = () => {
+    for (const [code, row] of codes) if (row.until <= clock()) codes.delete(code);
+  };
+  return {
+    start(token: string, user: unknown) {
+      const p = owner(db, token);
+      if (user !== p.userId) throw denied();
+      prune();
+      for (const [code, row] of codes) if (row.user === user) codes.delete(code);
+      if (codes.size >= 32) throw denied();
+      let code: string;
+      do { code = String(randomInt(100_000_000)).padStart(8, "0"); } while (codes.has(code));
+      codes.set(code, { user, issuer: p.tokenId, until: clock() + 120_000 });
+      return { code };
+    },
+    redeem(code: unknown) {
+      prune();
+      const row = typeof code === "string" && codes.get(code);
+      if (!row) throw denied();
+      codes.delete(code as string);
+      return db.transaction(() => {
+        const session = db.query(`SELECT 1 FROM api_tokens WHERE id=? AND user_id=? AND label='identity-sandbox'
+          AND kind='human' AND revoked_at IS NULL AND expires_at>?`).get(row.issuer, row.user, nowIso());
+        if (!session) throw denied();
+        return issue(db, row.user, true);
+      }).immediate();
+    },
+    me(token: string) { return profile(db, owner(db, token, true).userId); },
+    logout(token: string) { signOut(db, token, false, true); },
+  };
 }

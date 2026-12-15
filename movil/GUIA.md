@@ -130,7 +130,7 @@ Las fotos provienen de Horno de Miga, con fuentes en FOTOS.txt. En iOS se adapt�
 
 ## Cuenta compartida en el sandbox local
 
-Esta prueba conecta una pantalla web de cuenta y la pestaña **Cuenta** de la versión móvil en el navegador. La instalación del iPhone, la demo pública y las cuentas del servidor comercial siguen independientes.
+Esta prueba conecta una pantalla web de cuenta y la pestaña **Cuenta** de la versión móvil en el navegador. El [iPhone 0.6](ios/GUIA.md#vincular-con-la-web-de-práctica) puede consultar la misma cuenta con un código de un solo uso en Wi-Fi. La demo pública y las cuentas del servidor comercial siguen independientes.
 
 ### Probar con dos sesiones
 
@@ -148,4 +148,4 @@ El administrador necesita un cliente OAuth web dedicado a la prueba. Registra ex
 
 El flujo [OpenID Connect de Google](https://developers.google.com/identity/openid-connect/openid-connect) solicita `openid email`. Recibe el identificador de cuenta y la dirección de correo, sin acceso a mensajes, Drive ni contactos. El código se canjea en el servidor. No se guardan tokens de Google. La cuenta se reconoce por el identificador de Google. Si el correo ya pertenece a una cuenta con contraseña, usa el método original. El sistema no vincula cuentas por coincidencia de correo.
 
-Antes de admitir usuarios reales faltan la verificación y recuperación de correo, el aislamiento del contenido comercial por cuenta, un servidor HTTPS y la conexión nativa. Para ensayar sin contactar a Google, ejecuta `CHROME=/usr/bin/google-chrome bun --no-env-file test tests/identity_sandbox.test.ts tests/identity_browser.test.ts`. Las pruebas generan firmas temporales y usan una base en memoria.
+Antes de admitir usuarios reales faltan la verificación y recuperación de correo, el aislamiento del contenido comercial por cuenta, un servicio de producción y el acceso nativo fuera de la red local. Para ensayar sin contactar a Google, ejecuta `CHROME=/usr/bin/google-chrome bun --no-env-file test tests/identity_sandbox.test.ts tests/identity_browser.test.ts`. Las pruebas generan firmas temporales y usan una base en memoria.

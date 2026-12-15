@@ -68,8 +68,19 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if((changed||done)&&page==='cuenta')render(page,true);
   };
   const shared = document.documentElement.dataset.identidad === 'sandbox';
-  let identity;
+  const phone = !shared && window.CajaIOS?.cuenta;
+  let identity, linked=false, accountNote='';
+  if(phone){
+    window.cuentaEstado=(user,active,note)=>{
+      identity=user;linked=active;accountNote=note;
+      if(page==='cuenta')render(page,true);
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden&&page==='cuenta')phone('me');
+    });
+  }
   async function refreshIdentity(){
+    if(phone)return phone('me');
     if(!shared)return;
     try{
       const response=await fetch('/auth/me',{cache:'no-store'});
@@ -84,21 +95,24 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshIdentity()});
   }
   function account(){
-    const current=shared?identity:profile;
-    const label=current?.name||(shared?'Cuenta ISyMarket':'Mi perfil');
-    const subtitle=current?.email||(shared?(identity===null?'Iniciar sesión o crear cuenta':'Abrir cuenta'):'Agregar nombre y correo');
+    const current=shared||linked?identity:profile;
+    const label=current?.name||(linked?'Cuenta vinculada':shared?'Cuenta ISyMarket':'Mi perfil');
+    const subtitle=current?.email||(linked?'Toca para actualizar':shared?(identity===null?'Iniciar sesión o crear cuenta':'Abrir cuenta'):'Agregar nombre y correo');
     const initials=(current?.name||'').split(' ').slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
     const status=alerts.failed?'Revisa la conexión de Avisos':alerts.enabled?'Activados para la tienda':'Recibe el folio con el iPhone bloqueado';
     const line=(key,pic,text,sub)=>action(key,'<span class="accountIcon">'+icon(pic)+'</span><div><b>'+text+'</b><small>'+esc(sub)+'</small></div>'+icon('right'),'line');
     return '<div class="top accountHead"><nav>'+mark()+'</nav><h1>Cuenta</h1></div>'+
-      '<section class="inside profile">'+action(shared?'cuentaWeb':'datosPerfil','<span class="avatar">'+(initials?esc(initials):icon('cuenta'))+'</span><div><b>'+esc(label)+'</b><small>'+esc(subtitle)+'</small></div>'+icon(shared?'right':'edit'),'line profileCard')+
-      '<p class="localOnly">'+(shared?'Cuenta compartida · Modo práctica':'Perfil local · Sin vincular a la web')+'</p>'+
+      '<section class="inside profile">'+action(linked?'actualizarCuenta':shared?'cuentaWeb':'datosPerfil','<span class="avatar">'+(initials?esc(initials):icon('cuenta'))+'</span><div><b>'+esc(label)+'</b><small>'+esc(subtitle)+'</small></div>'+icon(shared||linked?'right':'edit'),'line profileCard')+
+      '<p class="localOnly">'+(shared||linked?'Cuenta compartida · Modo práctica':'Perfil local · Sin vincular a la web')+'</p>'+
+      (phone?((linked?line('salirCuenta','cuenta','Cerrar sesión en el iPhone','Volver a mi perfil local'):
+        line('enlazarCuenta','cuenta','Vincular con la web','Usar un código de mi cuenta de práctica'))+
+        '<p role="status" class="note">'+esc(accountNote)+'</p>'):'')+
       title('Mi negocio')+
       line('tienda','tienda',esc(state.name),online.published()?'Tienda publicada':'Administrar tienda')+
       (notify?line('avisos','bell','Avisos de pedidos',configuring?'Conectando…':status)+
       '<p role="status" class="note">'+esc(alertMessage)+'</p>':'')+
       line('ventas','history','Mis ventas','Historial de práctica de este dispositivo')+
-      title('Privacidad')+'<p class="privateNote">'+(shared?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
+      title('Privacidad')+'<p class="privateNote">'+(shared||linked?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
   }
   function editProfile(){
     modal('Mi perfil','<form id="details">'+entry('Nombre','owner',profile.name,50)+
@@ -264,7 +278,9 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   function route(k,cmd){
     online.handle(k);
     if(shared&&k==='cuentaWeb'){location.assign('/');return}
-    if(k==='cuenta')refreshIdentity();
+    if(k==='cuenta'||k==='actualizarCuenta')refreshIdentity();
+    if(phone&&!linked&&k==='enlazarCuenta')phone('pair');
+    if(phone&&linked&&k==='salirCuenta')phone('logout');
     if(k==='datosPerfil'&&!shared)editProfile();
     if(k==='olvidarPerfil')modal('Quitar perfil local','<p>Se quitarán tu nombre y correo de este dispositivo. Tu tienda y pedidos se conservan.</p>'+primary('confirmarPerfil','Quitar nombre y correo')+btn('close','Cancelar'));
     if(k==='confirmarPerfil'){

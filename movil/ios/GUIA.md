@@ -1,6 +1,6 @@
 # ISyMarket en iPhone
 
-La versión 0.5 incluye Cuenta y [avisos de pedidos](../GUIA.md#cuenta-y-avisos-de-pedidos). La app abre el menú permanente de Netlify y permite revisar pedidos al volver a la app. Para compartir el menú en internet o en la misma red, sigue [la guía de Mi negocio](../GUIA.md). Solo los modos en vivo y Wi-Fi requieren dejar la app abierta. El enlace permanente guarda el menú y los pedidos de práctica en Cloudflare. El historial de ventas permanece en el dispositivo. Compartir por Wi-Fi permite consultar el menú y enviar pedidos de práctica desde otro celular. NFC, QR y enlace simulan el pago en esta versión. La Caja no procesa tarjetas ni confirma depósitos reales.
+La versión 0.6 incluye Cuenta y [avisos de pedidos](../GUIA.md#cuenta-y-avisos-de-pedidos). La app abre el menú permanente de Netlify y permite revisar pedidos al volver a la app. Para compartir el menú en internet o en la misma red, sigue [la guía de Mi negocio](../GUIA.md). Solo los modos en vivo y Wi-Fi requieren dejar la app abierta. El enlace permanente guarda el menú y los pedidos de práctica en Cloudflare. El historial de ventas permanece en el dispositivo. Compartir por Wi-Fi permite consultar el menú y enviar pedidos de práctica desde otro celular. NFC, QR y enlace simulan el pago en esta versión. La Caja no procesa tarjetas ni confirma depósitos reales.
 
 ## Prueba rápida
 
@@ -10,6 +10,35 @@ La versión 0.5 incluye Cuenta y [avisos de pedidos](../GUIA.md#cuenta-y-avisos-
 4. Di la frase y revisa la transcripción y el total de **$75.00 MXN**. Corrige cualquier error antes de confirmar. Si completas el pago simulado, encontrarás el ticket de práctica en **Mis ventas**.
 
 La app usa el reconocimiento de voz de iOS en español de México. Si el dispositivo admite reconocimiento local, lo solicita. En otros casos Apple puede procesar la voz y necesitar conexión. La captura se detiene al cerrar el asistente, al pasar al fondo o al alcanzar 20 segundos.
+
+## Vincular con la web de práctica
+
+Si el IPA incluye el certificado de prueba, en **Cuenta** aparece **Vincular con la web**. Conecta el iPhone y la computadora al mismo Wi-Fi privado. El servicio de cuentas debe estar activo en la computadora.
+
+1. Abre [Mi cuenta](http://localhost:18867/) en la computadora, crea una cuenta ficticia o inicia sesión y elige **Vincular mi iPhone**.
+2. En el iPhone toca **Cuenta → Vincular con la web**. Introduce los ocho dígitos en el aviso nativo. Usa únicamente tu propio código. Caduca en dos minutos y generar otro invalida el anterior. Acepta el permiso de red local si quieres conectarte.
+3. Comprueba nombre y correo. Para probar la sincronización, guarda un nombre distinto en la web y toca el perfil en el teléfono. El iPhone solo consulta esos dos datos. Las ventas, pedidos, avisos y la tienda siguen asociados al dispositivo.
+4. **Cerrar sesión en el iPhone** recupera el perfil local. Si estás sin conexión también cierra todas las sesiones desde la web para revocar la sesión del servidor. **Cerrar todas mis sesiones** invalida los accesos vigentes y se refleja en el iPhone en la siguiente consulta. Las sesiones duran ocho horas.
+
+Si no aparece el botón en la web, revisa la configuración del servicio. Si falla la conexión, comprueba la IP de la computadora, el certificado, el permiso de red local y que la red permita comunicar dispositivos entre sí. Tras varios códigos incorrectos espera dos minutos. No instales perfiles de confianza en el teléfono.
+
+## Preparar el enlace opcional de prueba
+
+El servidor predeterminado escucha solo en la computadora. Para habilitar también el iPhone, elige una dirección privada de tu interfaz Wi-Fi y una carpeta privada **nueva** fuera del repositorio. Desde la raíz del proyecto, con el puerto 18867 libre y en una red de confianza, ejecuta lo siguiente en Bash. Sustituye la dirección de ejemplo antes de continuar.
+
+```bash
+umask 077
+export ISM_PHONE_IP=192.168.1.100
+dir=$(mktemp -d "$HOME/.ism-iphone.XXXXXXXX")
+export ISM_PHONE_KEY="$dir/private.pem" ISM_PHONE_CERT="$dir/cert.pem"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 7 \
+  -subj '/CN=ISyMarket practica' -addext "subjectAltName=IP:$ISM_PHONE_IP" \
+  -addext 'basicConstraints=critical,CA:false' -addext 'keyUsage=critical,digitalSignature' \
+  -addext 'extendedKeyUsage=serverAuth' -keyout "$ISM_PHONE_KEY" -out "$ISM_PHONE_CERT"
+bun --no-env-file src/api/identity_sandbox.ts
+```
+
+Detén el proceso con Ctrl+C para cerrar el enlace. El servicio HTTPS de la red local usa el puerto 18868. Solo recibe canjes, consultas de perfil y cierres de sesión del teléfono. El formulario y el inicio con Google quedan en la computadora. No publiques este puerto en internet. Para compilar el IPA en otra terminal exporta la misma IP y la ruta al certificado público en `ISM_PHONE_IP` e `ISM_PHONE_CERT`. El empaquetador incorpora ambos al IPA. La clave privada permanece en la computadora. Un cambio de IP o de certificado requiere un nuevo IPA. Sin esas variables el IPA mantiene el perfil local independiente.
 
 ## Generar el IPA en Linux
 
@@ -24,4 +53,4 @@ El segundo comando incorpora la interfaz y los recursos de la Caja al IPA. Recha
 
 ## Instalar con AppLoader
 
-Con el iPhone desbloqueado y conectado por USB, abre sus documentos compartidos en Linux y copia el IPA a la carpeta AppLoader. Dentro de AppLoader elige **Instalar → Elegir archivo .ipa desde Archivos → En mi iPhone → AppLoader → ISyMarket-Cuenta-05.ipa**. Verifica el nombre y usa **Firmar e instalar en este iPhone** con tu configuración habitual. Si iOS solicita autorización, revísala en el dispositivo. Cuando caduque el perfil, renueva la firma en AppLoader.
+Con el iPhone desbloqueado y conectado por USB, abre sus documentos compartidos en Linux y copia el IPA a la carpeta AppLoader. Dentro de AppLoader elige **Instalar → Elegir archivo .ipa desde Archivos → En mi iPhone → AppLoader → ISyMarket-Identidad-06.ipa**. Verifica el nombre y usa **Firmar e instalar en este iPhone** con tu configuración habitual. Si iOS solicita autorización, revísala en el dispositivo. Cuando caduque el perfil, renueva la firma en AppLoader.

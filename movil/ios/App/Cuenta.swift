@@ -1,0 +1,153 @@
+import UIKit
+import WebKit
+import Security
+
+// Only this ephemeral session accepts the sandbox's bundled leaf as its trust anchor.
+private final class LocalTrust: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let ip: String
+    let pin: Data
+    init(_ ip: String, _ pin: Data) { self.ip = ip; self.pin = pin }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == ip, space.port == 18868,
+              let trust = space.serverTrust,
+              let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
+              SecCertificateCopyData(leaf) as Data == pin,
+              SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil)
+        else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+@MainActor final class Cuenta {
+    private struct Config: Decodable { let ip: String; let cert: Data }
+    private struct Profile: Decodable { let name: String; let email: String }
+    private struct Reply: Decodable { let user: Profile; let token: String? }
+    private let config: Config?
+    private var busy = false
+    var enabled: Bool { config != nil }
+
+    init() {
+        if let url = Bundle.main.url(forResource: "Cuenta", withExtension: "plist"),
+           let data = try? Data(contentsOf: url) {
+            config = try? PropertyListDecoder().decode(Config.self, from: data)
+        } else { config = nil }
+    }
+
+    private var key: [String:Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "mx.isymarket.identidad.practica",
+         kSecAttrAccount as String: "iphone"]
+    }
+
+    private func token() throws -> String? {
+        var query = key
+        query[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &value)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = value as? Data, let raw = String(data:data, encoding:.utf8)
+        else { throw URLError(.userAuthenticationRequired) }
+        return raw
+    }
+
+    private func forget() throws {
+        let status = SecItemDelete(key as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound { throw URLError(.userAuthenticationRequired) }
+    }
+
+    func handle(_ action: String, from vc: UIViewController, web: WKWebView) {
+        guard enabled, !busy, ["pair", "me", "logout"].contains(action) else { return }
+        if action == "me" { run(action, web: web); return }
+        guard vc.presentedViewController == nil else { return }
+        let pair = action == "pair"
+        let alert = UIAlertController(title: pair ? "Vincular con la web" : "¿Cerrar sesión?",
+            message: pair ? "Conéctate al mismo Wi-Fi. En la cuenta web, toca Vincular mi iPhone. Escribe aquí los 8 dígitos de tu propia cuenta." :
+            "Volverás al perfil local. Se conservan la tienda, los pedidos y los avisos.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title:"Cancelar", style:.cancel))
+        let confirm = UIAlertAction(title:pair ? "Vincular" : "Cerrar sesión", style:pair ? .default : .destructive) { [weak alert] _ in
+            self.run(action, code: alert?.textFields?.first?.text ?? "", web: web)
+        }
+        if pair {
+            confirm.isEnabled = false
+            alert.addTextField { [confirm] field in
+                field.placeholder = "Código de 8 dígitos"
+                field.keyboardType = .numberPad
+                field.isSecureTextEntry = true
+                field.addAction(UIAction { [weak field, weak confirm] _ in
+                    confirm?.isEnabled = (field?.text ?? "").range(of: "^[0-9]{8}$", options:.regularExpression) != nil
+                }, for:.editingChanged)
+            }
+        }
+        alert.addAction(confirm)
+        vc.present(alert, animated:true)
+    }
+
+    private func run(_ action: String, code: String = "", web: WKWebView) {
+        guard let config, !busy else { return }
+        busy = true
+        func report(_ active: Bool, _ note: String = "", _ user: Profile? = nil) {
+            let info: Any = user.map { ["name":$0.name, "email":$0.email] as Any } ?? NSNull()
+            web.callAsyncJavaScript("window.cuentaEstado?.(user,active,note)",
+                arguments:["user":info, "active":active, "note":note], in:nil, in:.page, completionHandler:nil)
+        }
+        Task {
+            defer { busy = false }
+            var linked = false
+            do {
+                let raw = try token()
+                linked = raw != nil
+                if !linked && action != "pair" { report(false); return }
+                if linked && action == "pair" { report(true, "Actualiza tu cuenta antes de vincular otra."); return }
+                if action == "logout" { try forget(); linked = false }
+                report(linked, "Conectando…")
+                let settings = URLSessionConfiguration.ephemeral
+                settings.httpCookieStorage = nil
+                settings.urlCredentialStorage = nil
+                settings.urlCache = nil
+                let session = URLSession(configuration: settings, delegate: LocalTrust(config.ip, config.cert), delegateQueue:nil)
+                defer { session.finishTasksAndInvalidate() }
+                guard let url = URL(string:"https://\(config.ip):18868/\(action)") else { throw URLError(.badURL) }
+                var req = URLRequest(url:url, timeoutInterval:8)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField:"Content-Type")
+                if let raw { req.setValue("Bearer " + raw, forHTTPHeaderField:"Authorization") }
+                req.httpBody = try JSONEncoder().encode(action == "pair" ? ["code":code] : [:])
+                let (data, response) = try await session.data(for:req)
+                let status = (response as? HTTPURLResponse)?.statusCode
+                if status == 401 {
+                    if action == "me" { try forget() }
+                    report(false, action == "pair" ? "Código inválido o vencido. Genera otro en la web." : "Sesión cerrada.")
+                    return
+                }
+                if status == 429 { report(linked, "Espera dos minutos y genera otro código."); return }
+                guard status == 200 else { throw URLError(.badServerResponse) }
+                if action == "logout" { report(false, "Sesión cerrada en este iPhone."); return }
+                let result = try JSONDecoder().decode(Reply.self, from:data)
+                if action == "pair" {
+                    guard let issued = result.token else { throw URLError(.badServerResponse) }
+                    var write = key
+                    write[kSecValueData as String] = Data(issued.utf8)
+                    write[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                    guard SecItemAdd(write as CFDictionary,nil) == errSecSuccess else {
+                        report(false, "No se guardó la sesión. Cierra todas las sesiones desde la web."); return
+                    }
+                }
+                report(true, "", result.user)
+            } catch {
+                report(linked, action == "logout" && !linked ?
+                    "Sesión quitada del iPhone. Para revocarla, cierra todas las sesiones desde la web." :
+                    "Revisa el Wi-Fi, el permiso de red local y que la web de práctica esté activa.")
+            }
+        }
+    }
+}

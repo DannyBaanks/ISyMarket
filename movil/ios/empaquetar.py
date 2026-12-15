@@ -1,5 +1,5 @@
 """Monta la interfaz local de práctica en el IPA de xtool antes de la firma de AppLoader."""
-import hashlib, io, plistlib, subprocess, sys, zipfile
+import ipaddress, os, ssl, hashlib, io, plistlib, subprocess, sys, zipfile
 from pathlib import Path
 from PIL import Image
 base=Path(__file__).resolve().parent
@@ -31,6 +31,12 @@ with zipfile.ZipFile(base/'xtool/ISyMarket.ipa') as orig, zipfile.ZipFile(target
             entry.external_attr=0o100755<<16
             entry.create_system=3
         z.writestr(entry,body)
+    # Optional sandbox pin lives outside the directory readable by WKWebView.
+    if os.environ.get('ISM_PHONE_IP'):
+        addr=ipaddress.IPv4Address(os.environ['ISM_PHONE_IP'])
+        assert any(addr in ipaddress.ip_network(n) for n in ('10.0.0.0/8','192.168.0.0/16','172.16.0.0/12'))
+        pin=ssl.PEM_cert_to_DER_cert(Path(os.environ['ISM_PHONE_CERT']).read_text())
+        z.writestr(bundle+'Cuenta.plist',plistlib.dumps({'ip':str(addr),'cert':pin}))
     z.writestr(app+'index.html',page)
     z.writestr(app+'caja.js',js)
     for f in ['movil.css','centro.css','cliente.html','vitrina.js','horno.jpg','cuernito.jpg','pan.jpg','galleta.jpg','rol.jpg']:
