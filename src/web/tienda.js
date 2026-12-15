@@ -834,12 +834,15 @@ async function orderPage(id, latest) {
     } else if (open) {
       const expiry = expiryText(p.expires_at);
       const dead = !expiry || expiry.time <= Date.now();
-      if (p.method === "QR" && validQrImage(p.qr_image) && !dead) {
+      // Pey puede devolver el PNG en base64 sin el prefijo de URL de datos.
+      const qrSrc = typeof p.qr_image === "string" && /^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(p.qr_image)
+        ? "data:image/png;base64," + p.qr_image : p.qr_image;
+      if (p.method === "QR" && validQrImage(qrSrc) && !dead) {
         const simulatedQr = p.live !== true;
         parts.push(h("div", { class: "qr-block" },
           h("p", { class: "qr-store" }, `CoDi · ${o.store.name}`),
           h("p", { class: "qr-amount" }, mxn(o.total_cents)),
-          h("div", { class: "qr-frame" }, h("img", { class: "qr", src: p.qr_image, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` })),
+          h("div", { class: "qr-frame" }, h("img", { class: "qr", src: qrSrc, alt: `Código QR CoDi de ${o.store.name} por ${mxn(o.total_cents)}` })),
           h("p", { id: "qr-expiry", class: "qr-expiry", "aria-live": "polite" }, expiry ? expiry.label() : "Sin fecha de vencimiento"),
           simulatedQr ? h("p", { class: "qr-state" }, "No escanees este QR. Pulsa «Simular pago» para continuar la prueba. Ningún banco realizará un cobro.") : h("ol", { class: "qr-steps", "aria-label": "Cómo pagar" },
             h("li", {}, "Abre la app de tu banco."),
