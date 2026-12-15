@@ -210,3 +210,15 @@ bun run perf:audit
 La auditoría abre un servidor temporal en tu PC y crea una panadería de prueba en memoria. Mide la primera visita móvil al inicio, Studio, Modo Fácil, Descubre y la tienda publicada. No necesita tus cuentas ni modifica tus tiendas. Muestra la mediana de tres ejecuciones y la carpeta de informes, con `summary.json` y los reportes completos en `.lighthouseci/`. En GitHub Actions se conservan como artefacto durante siete días.
 
 Usa `PERF_RUNS=1 bun run perf:audit` para una revisión rápida. Con `CHROME` puedes indicar la ruta del navegador y con `PERF_DIR` la carpeta de informes. La prueba falla si la mediana de JavaScript transferido supera 95 000 bytes en alguna ruta. Las puntuaciones y el tiempo de carga del contenido principal generan avisos porque dependen del equipo. La primera visita puede mostrar el aviso de privacidad. Esta medición no reproduce una sesión de edición.
+
+## Probar CoDiA en modo consulta
+
+Puedes ensayar la pregunta «¿Qué me queda con dos piezas o menos?» sin conectar tu tienda real. Desde la carpeta del proyecto ejecuta lo siguiente.
+
+```bash
+bun --no-env-file test tests/mcp.test.ts -t "CoDiA commerce"
+```
+
+El ensayo abre un cliente MCP local con dos negocios de ejemplo. Comprueba que la concha aparece con dos piezas, que la otra tienda queda fuera y que el asistente pierde el acceso al revocarlo. Verás una prueba aprobada si todo funciona. Si falla, revisa la primera comprobación marcada en la terminal antes de usar datos propios.
+
+La prueba usa el protocolo del asistente sin llamar a ningún modelo ni procesar pagos. Para conectar un cliente compatible, consulta [permisos y revocación](docs/MCP.md#consulta-comercial-desde-un-cliente-mcp).
