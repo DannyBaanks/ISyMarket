@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 import os,sys
 url=sys.argv[1].rstrip('/')+'/'
-out=Path(__file__).resolve().parents[1]/'data/caja-movil'
+out=Path(os.environ.get('SCREEN_DIR',Path(__file__).resolve().parents[1]/'data/caja-movil'))
 out.mkdir(parents=True,exist_ok=True)
 def button(p,act):
     return p.locator('[data-act="'+act+'"]')
@@ -44,7 +44,7 @@ def run(kind,launch):
     expect(seller.locator('dialog')).to_contain_text('Pago simulado')
     seller.wait_for_timeout(250)
     seller.screenshot(path=out/(kind.name+'-ticket.png'))
-    act('close');act('key1');act('key0');act('revisar');act('metodos');act('link')
+    act('close');act('caja');act('key1');act('key0');act('revisar');act('metodos');act('link')
     link=seller.locator('#remote input').input_value()
     assert link.startswith(url+'#pedido=')
     buyer=browser.new_page()

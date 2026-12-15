@@ -1,0 +1,192 @@
+import {initial,stages,menu,snapshot,changeItem,advance,receive,key,command,cleanLabel} from './negocio.js';
+import {esc,photo,storefront,price} from './vitrina.js';
+
+export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr,review,paid}){
+  const host=window.CajaIOS?.tienda;
+  let state=initial(), page='inicio', url='', opening=false, message='', locked=false;
+  try{
+    const prior=JSON.parse(localStorage.getItem(key));
+    if(prior&&Array.isArray(prior.items)&&Array.isArray(prior.orders))state=prior;
+  }catch{locked=true}
+  const pending=()=>state.orders.filter(o=>o.step<3);
+  const btn=(k,t)=>action(k,t,'text');
+  const title=(label,k,text)=>`<div class="bar"><h2>${label}</h2>${k?action(k,text):''}</div>`;
+  const entry=(label,name,value,max)=>`<label>${label}<input name="${name}" maxlength="${max}" value="${esc(value)}" required></label>`;
+  const prompt=()=>`<div class="prompt">${action('chat','<img src="./codia.svg" alt=""><span><b>Pregúntale a CoDiA</b><small>«Dos cafés y una concha»</small></span>','assistant') }
+    ${action('hablar',icon('mic'),'speak','Hablar con CoDiA')}</div>`;
+  const names={inicio:'Inicio',tienda:'Mi tienda',pedidos:'Pedidos',caja:'Caja'};
+  const dock=()=>`<nav class="dock" aria-label="Secciones">${Object.entries(names).map(([k,n])=>action(k,icon(k)+'<span>'+n+(k==='pedidos'&&pending().length?' ('+pending().length+')':'')+'</span>',page===k?'here':'')).join('')}</nav>`;
+  const mark=()=>`<div class="brand"><img src="./icon-192.png" alt="">ISyMarket</div><span class="tag">Práctica</span>`;
+  const orderLine=o=>action('order'+o.number,`<span class="num">#${o.number}</span><div><b>${stages[o.step]}</b><small>${o.rows.map(r=>r.qty+' × '+esc(r.name)).join(', ')}</small></div><b>${price(o.total)}</b>${icon('right')}`,'line');
+  const empty=()=>`<div class="empty">${icon('pedidos')}<div><b>Aún no hay pedidos</b><small>Prueba tu menú como cliente.</small></div>${action('vista','Ver menú')}</div>`;
+
+  const isPhoto=p=>!['item','cafe','concha'].includes(p.photo);
+  function dashboard(){
+    const {today,total}=sales();
+    return `<div class="cover maincover"><nav>${mark()}</nav>
+      <h1>${esc(state.name)}</h1>
+      ${action('tienda',icon('shop')+(url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
+      <section class="inside overview">
+      <div class="balance"><div><small>Ventas de hoy</small><strong>${price(total)}</strong>
+        ${action('ventas',today.length+' '+(today.length===1?'venta':'ventas')+' de práctica'+icon('right'))}</div>
+        ${action('caja',icon('plus')+'Cobrar','collect')}</div>
+      ${prompt()}
+      ${title('Pedidos', 'pedidos','Ver todos')}
+      ${pending().slice(0,2).map(orderLine).join('')||empty()}
+      ${title('Tus productos','nuevo',icon('plus')+' Agregar')}
+      <div class="strip">${state.items.map((p,i)=>({p,i})).sort((a,b)=>Number(isPhoto(b.p))-Number(isPhoto(a.p))).map(({p,i})=>action('editar'+i,photo(p)+'<b>'+esc(p.name)+'</b><small>'+(p.available?price(p.price):'Agotado')+'</small>','tile')).join('')}</div>
+      </section>`;
+  }
+  function store(){
+    return `<div class="cover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p></div>
+      <section class="inside">
+      <div class="duo">${action('perfil',icon('edit')+'Editar tienda')+action('vista',icon('shop')+'Ver menú')}</div>
+      ${host?primary('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi')):''}
+      ${title('Productos','nuevo',icon('plus')+' Agregar')}
+      ${state.items.map((p,i)=>action('editar'+i,photo(p)+'<div><b>'+esc(p.name)+'</b><small>'+(p.available?'Disponible':'Agotado')+'</small></div><b>'+price(p.price)+'</b>'+icon('right'),'line')).join('')}</section>`;
+  }
+  function orders(){
+    const closed=state.orders.filter(o=>o.step>=3);
+    return `<div class="top"><nav>${mark()}</nav><h1>Pedidos</h1><p>Para recoger en el mostrador</p></div>
+      <section class="inside">${title('Pendientes · '+pending().length)}${pending().map(orderLine).join('')||empty()}
+      ${closed.length?title('Anteriores')+closed.map(orderLine).join(''):''}
+      <p class="note">La entrega y el cobro se registran por separado.</p></section>`;
+  }
+  function render(k=page,keep=false){
+    const y=keep?app.querySelector('.scroll')?.scrollTop:0;
+    page=k;
+    app.className=k==='caja'?'':'centro';
+    if(k==='caja'){home();return}
+    app.innerHTML='<div class="scroll"></div>'+dock();
+    const body=app.querySelector('.scroll');
+    if(k==='vista'){
+      body.innerHTML='<div class="top peek">'+action('tienda',icon('back')+'Volver')+'Vista del cliente</div><div id="menu"></div>';
+      storefront(body.querySelector('#menu'),snapshot(state),data=>insert(data));
+    }else body.innerHTML=({inicio:dashboard,tienda:store,pedidos:orders})[k]();
+    body.scrollTop=y||0;
+  }
+  function persist(change){
+    if(locked)throw Error('No se puede guardar en este dispositivo.');
+    const next=JSON.parse(JSON.stringify(state));
+    const result=change(next);
+    try{ localStorage.setItem(key,JSON.stringify(next)) }
+    catch{throw Error('No se pudo guardar. Libera espacio o usa una foto más pequeña.')}
+    if(state.rev!==next.rev&&(url||opening))stop();
+    state=next;
+    return result;
+  }
+  function insert(data){
+    const n=persist(s=>receive(s,data).number);
+    if(page==='vista')app.querySelector('.dock').outerHTML=dock();
+    else if(page!=='caja')render(page,true);
+    if(sheet.open&&sheet.querySelector('#wifi'))network();
+    return n;
+  }
+  window.recibirPedido=text=>{
+    if(!url)return 0;
+    try{return insert(JSON.parse(text))}catch{return 0}
+  };
+  function stop(){url='';opening=false;message='';host?.('')}
+  window.tiendaLocal=(link,error)=>{
+    if(link||error)opening=false;
+    url=link;message=error;
+    if(page==='inicio'||page==='tienda')render(page,true);
+    if(sheet.open&&sheet.querySelector('#wifi'))network();
+  };
+  function network(){
+    const content=url?`<div id="shopqr"></div><p>Escanea desde otro celular en el mismo Wi-Fi. Mantén ISyMarket en pantalla.</p>${btn('pedidos','Ver pedidos ('+pending().length+')')+primary('parar','Dejar de compartir')}`:
+      `<p>Quien escanee el QR en tu Wi-Fi podrá ver el menú y pedir de práctica. Usa una red de confianza.</p>
+      <p>Al salir de la app, bloquear el iPhone o editar el menú tendrás que compartir un QR nuevo.</p>
+      <p class="note">${esc(message)}</p>${opening?'<p>Preparando el QR…</p>':primary('abrir','Crear QR del menú')}`;
+    modal('Compartir menú','<div id="wifi">'+content+'</div>');
+    if(url)sheet.querySelector('#shopqr').append(qr(url));
+  }
+  function edit(i,available){
+    const p=state.items[i]||{name:'',available:true,photo:'item'};
+    const item=i!==undefined;
+    const adding=item&&i===state.items.length;
+    const content=item?`${entry('Producto','product',p.name,42)}
+      <label>Precio en pesos<input name="amount" inputmode="decimal" placeholder="0.00" maxlength="9" required value="${p.price?(p.price/100).toFixed(2):''}"></label>
+      <label class="toggle"><input type="checkbox" name="shown" ${(available??p.available)?'checked':''}>Disponible para vender</label>
+      ${window.CajaAndroid?'':`<label class="picker">${photo(p)}<span>Elegir foto</span><input type="file" accept="image/*"></label>`}`:
+      entry('Nombre de tu negocio','shop',state.name,48)+entry('Descripción','line',state.line,100);
+    modal(item?adding?'Nuevo producto':'Editar producto':'Mi tienda',`<form id="details">${content}
+      <p role="alert">${url||opening?'Al guardar se cerrará el QR anterior.':''}</p>
+      <button class="primary">Guardar cambios</button></form>`);
+    const form=sheet.querySelector('form'),file=form.querySelector('[type=file]'),alert=form.querySelector('[role=alert]');
+    let image=p.photo;
+    if(file)file.onchange=async()=>{
+      const f=file.files[0];if(!f)return;
+      form.querySelector('button').disabled=true;
+      try{
+        if(f.size>15000000)throw Error();
+        const img=new Image();
+        img.src=await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=fail;r.readAsDataURL(f)});
+        await img.decode();
+        const canvas=document.createElement('canvas');
+        const scale=Math.min(1,480/Math.max(img.width,img.height));
+        canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        const encoded=canvas.toDataURL('image/jpeg',.8);
+        if(!encoded.startsWith('data:image/jpeg;'))throw Error();
+        image=encoded;
+        form.querySelector('.photo').outerHTML=photo({photo:image});
+        alert.textContent='';
+      }catch{alert.textContent='Prueba con una foto JPG o PNG más pequeña.'}
+      finally{form.querySelector('button').disabled=false}
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(form.querySelector('button').disabled)return;
+      const fields=form.elements;
+      try{
+        persist(s=>{
+          if(item)changeItem(s,i,fields.product.value,fields.amount.value,fields.shown.checked,image);
+          else{
+            const name=cleanLabel(fields.shop.value),line=cleanLabel(fields.line.value);
+            if(!name||!line)throw Error('Completa el nombre y la descripción.');
+            Object.assign(s,{name,line,rev:s.rev+1});
+          }
+        });
+        hide();render('tienda');
+        if(adding)app.querySelector('.scroll').scrollTop=app.querySelector('.scroll').scrollHeight;
+      }catch(e){alert.textContent=e.message}
+    };
+  }
+  function detail(n){
+    const o=state.orders.find(o=>o.number===n);
+    if(!o)return;
+    const settled=paid(o.id);
+    const items=o.rows.map(r=>`<div class="row"><span>${r.qty} × ${esc(r.name)}</span><b>${price(r.amount)}</b></div>`).join('');
+    modal('Pedido #'+n,`<p>${stages[o.step]} · ${new Date(o.at).toLocaleString('es-MX')}</p><div class="receipt">${items}<div class="row"><b>Total</b><b>${price(o.total)}</b></div></div>
+      <p class="note">Pedido de práctica · ${settled?'Cobro simulado registrado':'Sin cobro real'}</p>
+      ${!settled&&o.step<4?action('cobrarPedido',icon('caja')+'Cobrar '+price(o.total),'text'):''}
+      ${o.step<3?primary('siguiente',['Empezar a preparar','Marcar como listo','Entregar pedido'][o.step])+btn('cancelar','Cancelar pedido'):''}`);
+    function update(cancel){
+      try{persist(s=>advance(s,o.id,o.step,cancel));hide();render('pedidos')}
+      catch(e){modal('Revisa el pedido','<p>'+esc(e.message)+'</p>')}
+    }
+    if(!settled&&o.step<4)sheet.querySelector('[data-act=cobrarPedido]').onclick=()=>review({...o,orderId:o.id},'order'+n);
+    if(o.step<3){
+      sheet.querySelector('[data-act=siguiente]').onclick=()=>update(false);
+      sheet.querySelector('[data-act=cancelar]').onclick=()=>{
+        modal('¿Cancelar el pedido #'+n+'?',primary('anular','Sí, cancelar pedido')+btn('order'+n,'Conservar pedido'));
+        sheet.querySelector('[data-act=anular]').onclick=()=>update(true);
+      };
+    }
+  }
+  function route(k,cmd){
+    if(k==='nuevo'){edit(state.items.length);return}
+    if(/^editar\d+$/.test(k)){edit(+k.slice(6));return}
+    if(cmd&&k===cmd.go&&/^stock\d+$/.test(k)){edit(cmd.i,cmd.available);return}
+    if(/^order\d+$/.test(k)){detail(+k.slice(5));return}
+    if(Object.hasOwn(names,k)||k==='vista'){hide();render(k);return}
+    if(k==='perfil')edit();
+    if(k==='red'&&host)network();
+    if(k==='abrir'&&host&&!opening){opening=true;message='';network();host(JSON.stringify(snapshot(state)))}
+    if(k==='parar'){stop();hide();render('tienda')}
+  }
+  return {render,route,menu:()=>menu(state),name:()=>state.name,command:t=>command(state,t),
+    product:i=>state.items[i],refresh:()=>{if(page!=='caja')render(page,true)},
+    back:()=>{if(page==='inicio')return false;render(page==='vista'?'tienda':'inicio');return true}};
+}

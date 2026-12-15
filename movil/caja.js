@@ -1,4 +1,6 @@
-import {cents,understand,products,ticket} from './codia.js';
+import {business} from './centro.js';
+import {esc} from './vitrina.js';
+import {cents,understand,ticket} from './codia.js';
 import {voiceButton,voiceWave} from './voz.js';
 import {encodeQR} from './qr.js';
 
@@ -7,6 +9,11 @@ const app=$('#app'), sheet=$('#sheet');
 const native=window.CajaIOS||window.CajaAndroid;
 const sound=new Audio('./ISyMarket_02_Alcancia.mp3');
 const paths={
+  inicio:'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
+  tienda:'M4 11v10h16V11M2 10l2-7h16l2 7q-2 4-5 1-3 3-5 0-3 3-5 0-3 3-5-1M9 21v-6h6v6',
+  pedidos:'M5 3h14v19l-3-2-4 2-4-2-3 2zM9 8h6m-6 5h4',
+  caja:'M5 2h14v20H5zM9 6h6M9 11h.1m5 0h.1M9 16h.1m5 0h.1',
+
   mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3',
   history:'M3 5v5h5 M3.7 10a9 9 0 1 1 .6 6 M12 7v5l3 2',
   erase:'M9 5h11q2 0 2 2v10q0 2-2 2H9L2 12z M12 9l6 6m-6 0 6-6',
@@ -27,9 +34,10 @@ const primary=(key,text)=>action(key,text,'primary');
 let digits='',draft=null,counts=[],session=0,poll,stopVoice=()=>{},pending=null;
 let history=[];
 try {history=JSON.parse(localStorage.getItem('ism.practica')||'[]').filter(h=>Number.isSafeInteger(h.total)&&Number.isFinite(h.at)&&['NFC','QR','Enlace'].includes(h.method)).slice(0,200)} catch {}
+let products=[];
 function home(){
-  app.innerHTML=`<header><nav><div class="brand"><img src="./icon-192.png" alt="">ISyMarket</div><span class="tag">Práctica</span>${action('ventas',icon('history'),'circle','Mis ventas')}</nav>
-    <div class="amount"><p>Horno de Miga</p><div><output id="cash" aria-label="Monto en pesos">$0.00</output><small>MXN</small></div>
+  app.innerHTML=`<header><nav><div class="brand">${action('inicio',icon('back'),'circle','Volver al inicio')}Caja</div><span class="tag">Práctica</span>${action('ventas',icon('history'),'circle','Mis ventas')}</nav>
+    <div class="amount"><p>${esc(centre.name())}</p><div><output id="cash" aria-label="Monto en pesos">$0.00</output><small>MXN</small></div>
     ${action('catalogo',icon('grid')+' Productos','catalog')}</div></header>
     <section class="pad"><div class="prompt">
       ${action('chat','<img src="./codia.svg" alt=""><span><b>Pregúntale a CoDiA</b><small>«Dos cafés y una concha»</small></span>','assistant')}
@@ -40,7 +48,7 @@ function home(){
 }
 function paint(){
   const [m,f]=digits.split('.');
-  const cash=$('#cash');
+  const cash=$('#cash');if(!cash)return;
   cash.textContent=digits?'$'+Number(m||0).toLocaleString('en-US')+(f===undefined?'':'.'+f):'$0.00';
   cash.classList.toggle('long',cash.textContent.length>=9);
   $('#cta').textContent=digits?'Revisar cobro':'Cobrar con CoDiA';
@@ -68,23 +76,25 @@ function modal(title,body,back=''){
 }
 const row=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>';
 function summary(t){
-  return (t.rows||[]).map(r=>row(r.qty+' × '+r.name,money(r.amount))).join('')+row('<strong>Total</strong>','<strong>'+money(t.total)+' MXN</strong>');
+  return (t.rows||[]).map(r=>row(r.qty+' × '+esc(r.name),money(r.amount))).join('')+row('<strong>Total</strong>','<strong>'+money(t.total)+' MXN</strong>');
 }
 function review(t,source){
   if(!t?.total)return;
+  if(t.total>99999999){modal('Revisa el total','<p>Reduce la cantidad de productos.</p>');return}
   draft={...t,source};
   modal('Revisar pedido','<div class="receipt">'+summary(t)+'</div>'+note+primary('metodos','Confirmar '+money(t.total)+icon('next'))+action(source,'Corregir pedido','text'));
 }
 function catalog(){
-  if(!sheet.open)counts=products.map(()=>0);
+  if(!sheet.open){products=centre.menu();counts=products.map(()=>0)}
+  if(!products.length){modal('Sin productos',primary('nuevo','Agregar producto'));return}
   modal('Productos','<div id="items"></div>'+primary('cart','Revisar pedido'));
   paintItems();
 }
 function paintItems(){
-  $('#items').innerHTML=products.map(([name,c],i)=>'<div class="product"><div><b>'+name+'</b><small>'+money(c)+'</small></div>'+
-    action('sub'+i,icon('minus'),'muted','Quitar '+name)+'<b>'+counts[i]+'</b>'+action('add'+i,icon('plus'),'muted','Agregar '+name)+'</div>').join('');
+  $('#items').innerHTML=products.map(([name,c],i)=>'<div class="product"><div><b>'+esc(name)+'</b><small>'+money(c)+'</small></div>'+
+    action('sub'+i,icon('minus'),'muted','Quitar '+esc(name))+'<b>'+counts[i]+'</b>'+action('add'+i,icon('plus'),'muted','Agregar '+esc(name))+'</div>').join('');
   const btn=$('[data-act=cart]');
-  const sum=ticket(counts).total;
+  const sum=ticket(counts,products).total;
   btn.disabled=!sum;btn.textContent='Revisar · '+money(sum);
 }
 function sales(){
@@ -99,30 +109,38 @@ function salesPanel(){
     '<p class="note">En este dispositivo · Últimas 200 prácticas</p>'+primary('close','Volver a Caja'));
 }
 function assistant(mic){
-  modal('CoDiA',`<p class="intro">Dime qué vendiste. Te muestro el total antes de cobrar.</p>
+  products=centre.menu();
+  modal('CoDiA',`<p class="intro">Dime qué vendiste o qué quieres cambiar en tu tienda.</p>
     <form><div class="entry"><input id="ask" type="text" enterkeyhint="done" autocomplete="off" maxlength="160" aria-label="Pedido o pregunta" placeholder="Dos cafés y una concha">${action('dictar',icon('mic'),'speak','Dictar pedido')}</div>
     <div id="listening" role="status"></div>
     <div id="preview" aria-live="polite"></div><button class="primary" id="submit">Revisar</button></form>
-    <div class="suggest">${['Cóbrale dos cafés y una concha','¿Cuánto vendí hoy?','¿Qué precios tienen?'].map((s,i)=>action('sample'+i,s)).join('')}</div>
+    <div class="suggest">${['Cóbrale dos cafés y una concha','¿Cuánto vendí hoy?','¿Qué precios tienen?','Ver pedidos','Se acabaron las conchas','Agregar producto'].map((s,i)=>action('sample'+i,s)).join('')}</div>
     <p class="note">CoDiA interpreta el pedido aquí. El dictado usa el servicio de voz de tu dispositivo.</p>`);
   const input=$('#ask'),preview=$('#preview'),status=$('#listening'),btn=$('[data-act=dictar]');
   let listening=false, result=null;
   const wave=voiceWave();
   const answer=()=>{
     const text=input.value.trim();
-    result=text?understand(text):null;
+    const cmd=text?centre.command(text):null;
+    result=cmd||(text?understand(text,products):null);
+    if(cmd){
+      preview.textContent=cmd.i===undefined?cmd.label:centre.product(cmd.i).name+' · '+(cmd.available?'Disponible':'Agotado')+'. Revisa antes de guardar.';
+      $('#submit').disabled=false;
+      $('#submit').textContent=cmd.label;
+      return;
+    }
     const {today,total}=sales();
     const replies={
       ventas:'Hoy llevas '+money(total)+' en '+today.length+' ventas de práctica.',
       ultimo:today.length?'Última venta de práctica por '+money(today[0].total)+' con '+today[0].method+'.':'Aún no tienes ventas hoy.',
-      menu:products.map(([n,c])=>row(n,money(c))).join(''),
+      menu:products.map(([n,c])=>row(esc(n),money(c))).join(''),
       nfc:'En esta práctica elige «Sin contacto». Para leer tarjetas de verdad hace falta activar un proveedor compatible.',
       qr:'Confirma el total y elige QR o enlace. Otra persona podrá completar el ensayo desde su teléfono.',
       hola:'Puedo preparar un pedido, enseñarte los precios o sumar tus ventas de hoy.',
       duda:'No entendí el pedido completo. Prueba «dos cafés y una concha» o elige Productos.'
     };
     preview.innerHTML=result?.total?summary(result):result?replies[result.intent]:'';
-    $('#submit').disabled=!result?.total;
+    $('#submit').disabled=!result?.total||result.total>99999999;
     $('#submit').textContent=result?.total?'Confirmar '+money(result.total):'Revisar pedido';
   };
   const live={
@@ -149,7 +167,7 @@ function assistant(mic){
   btn.onclick=start;
   input.onbeforeinput=()=>{if(listening)stopCurrent()};
   input.oninput=answer;
-  $('form').onsubmit=e=>{e.preventDefault();if(result?.total){draft={...result,source:'chat'};methods()}};
+  sheet.querySelector('form').onsubmit=e=>{e.preventDefault();if(result?.go){centre.route(result.go,result);return}if(result?.total&&result.total<=99999999){draft={...result,source:'chat'};methods()}};
   document.querySelectorAll('.suggest button').forEach(b=>b.onclick=()=>{
     if(listening)stopCurrent();input.value=b.textContent;answer();
   });
@@ -160,8 +178,8 @@ function methods(){
   const option=(key,ico,label,hint)=>action(key,icon(ico)+'<span><b>'+label+'</b><small>'+hint+'</small></span>'+icon('right'),'option');
   modal('Cómo cobrar','<h3>'+money(draft.total)+'</h3>'+note+
     option('nfc','nfc','Sin contacto','Ensayar con tarjeta o celular')+
-    option('qr','qr','Código QR','Escanear con otro teléfono')+
-    option('link','link','Enlace','Compartir la práctica'),'volver');
+    option('qr','qr','Código QR',native?'Ensayar en esta pantalla':'Escanear con otro teléfono')+
+    option('link','link','Enlace',native?'Ensayar en esta pantalla':'Compartir la práctica'),'volver');
 }
 function contact(){
   const state=native?.nfc();
@@ -171,13 +189,13 @@ function contact(){
   pending='NFC';
 }
 function complete(){
-  if(!pending||!draft)return;
-  const sale={at:Date.now(),method:pending,total:draft.total};
+  if(!pending||!draft||paid(draft.orderId))return;
+  const sale={at:Date.now(),method:pending,total:draft.total,orderId:draft.orderId};
   history.unshift(sale);history=history.slice(0,200);
   let saved=true;
   try{localStorage.setItem('ism.practica',JSON.stringify(history))}catch{saved=false}
   const content=summary(draft);
-  digits='';draft=null;paint();
+  digits='';draft=null;paint();centre.refresh();
   modal('Venta de práctica','<div class="success">'+icon('check')+'</div><h3>¡Cayó la lana!</h3><p class="note">Pago simulado · '+sale.method+' · Sin valor fiscal</p><div class="receipt">'+content+'</div>'+
     (saved?'':'<p>Solo se guardó durante esta sesión.</p>')+primary('close','Nueva venta')+action('ventas','Ver ventas de hoy','text'));
   sound.play().catch(()=>{});
@@ -186,6 +204,15 @@ async function request(path,method='GET'){
   const resp=await fetch('./practica/'+path,{method,headers:{'x-practica':'1'},credentials:'omit',signal:AbortSignal.timeout(5000)});
   if(!resp.ok)throw Error('no disponible');
   return resp.json();
+}
+function makeQR(value){
+      const qr=encodeQR(value,'raw',{ecc:'medium',border:4});
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      canvas.width=canvas.height=qr.length*7;
+      ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#073e35';
+      qr.forEach((r,i)=>r.forEach((v,j)=>{if(v)ctx.fillRect(j*7,i*7,7,7)}));
+      return canvas;
 }
 async function remote(kind){
   modal(kind==='qr'?'Código QR':'Enlace de práctica','<h3>'+money(draft.total)+'</h3>'+note+'<div id="remote">Preparando el ensayo…</div>','metodos');
@@ -197,12 +224,7 @@ async function remote(kind){
     if(generation!==session)return;
     const url=new URL('./',location.href);url.hash='pedido='+id;
     if(kind==='qr'){
-      const qr=encodeQR(url.href,'raw',{ecc:'medium',border:4});
-      const canvas=document.createElement('canvas');
-      const ctx=canvas.getContext('2d');
-      canvas.width=canvas.height=qr.length*7;
-      ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#073e35';
-      qr.forEach((r,i)=>r.forEach((v,j)=>{if(v)ctx.fillRect(j*7,i*7,7,7)}));
+      const canvas=makeQR(url.href);
       dest.replaceChildren(canvas);
       dest.append('Escanea con la cámara de otro celular. Este QR solo sirve para la práctica.');
     }else{
@@ -250,20 +272,22 @@ document.addEventListener('click',e=>{
   const k=e.target.closest('[data-act]')?.dataset.act;
   if(!k)return;
   if(k.startsWith('key')||k==='erase'){digit(k.slice(0,3)==='key'?k.slice(3):k);return}
-  if(/^(add|sub)\d$/.test(k)){
+  if(/^(add|sub)\d+$/.test(k)){
     const i=Number(k.slice(3));counts[i]=Math.min(99,Math.max(0,counts[i]+(k.startsWith('add')?1:-1)));paintItems();return;
   }
-  const map={ventas:salesPanel,catalogo:catalog,cart:()=>review(ticket(counts),'catalogo'),
+  const map={ventas:salesPanel,catalogo:catalog,cart:()=>review(ticket(counts,products),'catalogo'),
     revisar:()=>{if(!digits)assistant(true);else if(cents(digits.replace(/\.$/,'')))review({total:cents(digits.replace(/\.$/,'')),rows:[]},'close');else modal('Falta el importe','<p>Escribe una cantidad mayor a cero.</p>'+primary('close','Corregir'))},
     chat:()=>assistant(false),hablar:()=>assistant(true),close:hide,
     volver:()=>review(draft,draft.source),metodos:methods,nfc:contact,
     rechazar:()=>modal('Pago rechazado','<p>La práctica se rechazó. No se registró ninguna venta.</p>'+primary('nfc','Reintentar')+action('metodos','Cambiar método','text')),
     aprobar:complete,qr:()=>remote('qr'),link:()=>remote('link')};
-  if(Object.hasOwn(map,k))map[k]();
+  if(Object.hasOwn(map,k))map[k]();else centre.route(k);
 });
-window.cerrarModal=()=>{if(!sheet.open)return false;hide();return true};
+window.cerrarModal=()=>{if(!sheet.open)return centre.back();hide();return true};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&sheet.open&&$('#ask')){stopVoice();hide()}});
 const link=location.hash.match(/^#pedido=([0-9a-f-]{36})$/);
-if(link)buyer(link[1]);else home();
+const paid=id=>Boolean(id&&history.some(s=>s.orderId===id));
+const centre=business({review,paid,app,sheet,icon,action,modal,hide,primary,sales,home,qr:makeQR});
+if(link)buyer(link[1]);else centre.render();
 if(!native && 'serviceWorker' in navigator && window.isSecureContext)
   navigator.serviceWorker.register('./sw.js').catch(()=>{});

@@ -1,11 +1,40 @@
-# ISyMarket Móvil · Caja de práctica
+# ISyMarket Móvil · Mi negocio 0.2
+
+Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde el mismo celular.
+
+**Es una práctica.** Los pedidos son locales, los cobros son simulados y entregar un pedido jamás lo marca como pagado. No compartas datos bancarios ni personales.
+
+## Prueba en un minuto
+
+1. En **Mi tienda**, toca **Editar tienda** y guarda el nombre y la descripción. Toca un producto para cambiar su precio o marcarlo como agotado. **Agregar** crea uno nuevo. En iOS y navegador puedes elegir una foto. Si quieres ofrecer solo tus productos, desmarca la disponibilidad de los de ejemplo.
+2. En **Ver menú**, agrega dos cafés y una concha. Con los precios iniciales verás $75.00. Pulsa **Enviar pedido**. Aparece un folio.
+3. En **Pedidos**, abre el folio y toca **Empezar a preparar**, **Marcar como listo** y **Entregar pedido**. También puedes cancelar antes de entregarlo. La opción **Cobrar** usa los importes que tenía el pedido al enviarse.
+4. En **Inicio**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
+
+## Compartir con otro celular desde el iPhone
+
+En la app instalada, conecta ambos dispositivos al mismo Wi-Fi de confianza. Ve a **Mi tienda → Compartir por Wi-Fi → Crear QR del menú**. Revisa el permiso de red local si iOS lo solicita. El cliente escanea el QR desde el otro dispositivo, elige productos en el navegador y envía el pedido. El vendedor ve el contador en la pantalla del QR y puede ir a **Pedidos**.
+
+| Indicación | Qué hacer |
+|---|---|
+| Nuevo | Revisa cantidades, importe y folio antes de preparar. |
+| En preparación | Cuando termines toca **Marcar como listo**. |
+| Listo para recoger | Entrega el pedido y registra la entrega. |
+| Entregado o Cancelado | Queda en Anteriores. No se genera una venta automática. |
+| Ver QR de mi tienda | El menú sigue disponible. Entra aquí y pulsa **Dejar de compartir** para cerrarlo. |
+| El cliente no ve el menú | Comprueba la red. Las redes de invitados pueden aislar a los clientes. Genera otro QR después de salir de la app, editar, bloquear o cambiar de red. |
+
+Solo funciona en primer plano. El QR del menú abre una página HTTP local sin cifrado y con una dirección nueva cada vez. Cualquier persona con la dirección y acceso a la red puede consultar el menú y enviar pedidos. Comparte solo información pública de práctica. El servidor expone el menú y sus recursos, sin acceso a la Caja ni a las ventas. No hay dominio público, sincronización, reparto ni pagos reales. La app Android y el navegador permiten probar el menú en la misma pantalla. El QR de **Caja** es un ensayo de cobro distinto.
+
+Se guardan hasta 40 productos y 200 pedidos en el dispositivo, con un máximo de 30 pendientes. La tienda compartida admite un menú de hasta 2.5 MB. Las fotos y el almacenamiento del navegador pueden limitar el espacio disponible. Cerrar la app conserva los datos locales. Al borrar los datos de la app se pierde el historial.
+
 
 ## Primera venta
 
 1. Abre el enlace de la práctica en Safari. Puedes elegir Compartir y Agregar a la pantalla de inicio en el iPhone.
-2. Toca el micrófono y acepta el permiso de voz si aparece. Di «Cóbrale dos cafés y una concha». También puedes usar el micrófono del teclado, escribir el pedido o elegir Productos.
+2. En **Inicio** o **Caja**, toca el micrófono y acepta el permiso de voz si aparece. Di «Cóbrale dos cafés y una concha». También puedes usar el micrófono del teclado, escribir el pedido o elegir Productos.
 3. Revisa las cantidades. Cada café cuesta $30 y la concha cuesta $15. El total es $75 MXN. Si algo no coincide, corrige la frase. El lector no autoriza pagos.
-4. Toca Confirmar y elige Sin contacto. Selecciona Simular pago para ver el recibo. Con Simular rechazo puedes ensayar el reintento. El historial está en el reloj de la parte superior.
+4. Toca Confirmar y elige Sin contacto. Selecciona Simular pago para ver el recibo. Con Simular rechazo puedes ensayar el reintento. El historial está en el reloj de Caja o al tocar el número de ventas en Inicio.
 5. En la versión web, elige QR o Enlace para practicar con un segundo celular. El cliente abre el enlace, pulsa Simular pago y la Caja recibe la confirmación mientras siga en esa pantalla. El enlace vence en cinco minutos. Nadie tiene que introducir datos bancarios.
 
 ## Alcance
@@ -40,7 +69,7 @@ Compila en Linux con JDK 21, SDK 35, Build Tools 35.0.0, zip y la firma de depur
 bash movil/android/compilar.sh
 ```
 
-La última línea indica la ruta y la huella SHA-256 del APK. Es una compilación de prueba. Ábrela en tu Android de pruebas y permite el micrófono al usar el dictado. Si tu celular carece de reconocimiento de voz compatible, usa el teclado. El APK incluye los recursos locales de la Caja. La práctica con dos dispositivos requiere el enlace web. El APK funciona en un solo dispositivo.
+La última línea indica la ruta y la huella SHA-256 del APK. Es una compilación de prueba. Ábrela en tu Android de pruebas y permite el micrófono al usar el dictado. Si tu celular carece de reconocimiento de voz compatible, usa el teclado. El APK incluye los recursos locales de la Caja. El APK funciona en un solo dispositivo. El servidor del menú por Wi-Fi está disponible en iPhone.
 
 ## Verificación
 
@@ -53,3 +82,18 @@ python3 movil/probar.py http://127.0.0.1:18864/
 ```
 
 Las variables WEBKIT_PATH y CHROMIUM_PATH permiten indicar ejecutables locales compatibles. Las pruebas de voz inyectan transcripciones parciales, finales y tardías. Los tiempos miden el procesamiento tras recibir texto y dos repintados. No incluyen el tiempo de reconocimiento del micrófono. Se comprueban el rechazo, la confirmación desde otro navegador, el recibo, la cantidad de ventas y el comportamiento del puente Android simulado. Guarda las capturas en data/caja-movil.
+
+## Prueba del menú empaquetado
+
+Con WebKit y Chromium de Playwright disponibles, la prueba admite la ruta del IPA y un directorio de salida nuevo. Usa el HTML y JavaScript incluidos en el IPA y simula el puente de red de iOS. No acredita que el servicio Wi-Fi esté activo en un teléfono.
+
+```bash
+python3 movil/probar_tienda.py data/caja-movil/centro/prueba.ipa data/caja-movil/centro/flow1
+```
+
+```text
+webkit OK · IPA web, edición y foto, dictado por texto, disponibilidad, dos pedidos, puente simulado y venta de práctica
+chromium OK · IPA web, edición y foto, dictado por texto, disponibilidad, dos pedidos, puente simulado y venta de práctica
+```
+
+Las fotos provienen de Horno de Miga, con fuentes en FOTOS.txt. En iOS se adaptó IOSWorkspace de ISyCodeMovil para guardar el menú en un archivo privado. La licencia MIT acompaña el código Swift.

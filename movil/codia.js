@@ -51,11 +51,11 @@ export function cents(value){
   const [mx,ct='']=value.split(/[.,]/);
   return Number(mx)*100+Number(ct.padEnd(2,'0'));
 }
-export function ticket(qty){
-  const rows=products.flatMap(([name,price],i)=>qty[i]?[{name,qty:qty[i],amount:qty[i]*price}]:[]);
+export function ticket(qty,catalog=products){
+  const rows=catalog.flatMap(([name,price],i)=>qty[i]?[{name,qty:qty[i],amount:qty[i]*price}]:[]);
   return {rows,total:rows.reduce((v,row)=>v+row.amount,0)};
 }
-export function understand(input){
+export function understand(input,catalog=products){
   if(input.length>160)return {intent:'duda'};
   const s=clean(input).replace(/[.,]$/,'').replace(/,\s+y\s+/g,' y ');
   if(/^(cuanto (cuesta|vale|sale)|precio de)/.test(s))return {intent:'menu'};
@@ -67,15 +67,15 @@ export function understand(input){
   }
   if(/\d,\d/.test(request))return {intent:'duda'};
   const parts=request.split(/\s*(?:,|\+|\by\b|\bmas\b)\s*/);
-  const qty=products.map(()=>0);
+  const qty=catalog.map(()=>0);
   for(const part of parts){
-    const m=products.some(([,,names])=>names.split('|').includes(part))?[part,undefined,part]:part.match(/^(?:(\d{1,2}|[a-z]+)\s+)?(.+)$/);
+    const m=catalog.some(([,,names])=>names.split('|').includes(part))?[part,undefined,part]:part.match(/^(?:(\d{1,2}|[a-z]+)\s+)?(.+)$/);
     if(!m)return {intent:'duda'};
     const q=m[1]===undefined?1:(counts[m[1]]??Number(m[1]));
-    const i=products.findIndex(([,,names])=>names.split('|').includes(m[2]));
+    const i=catalog.findIndex(([,,names])=>names.split('|').includes(m[2]));
     if(i<0 || !Number.isInteger(q) || q<1 || qty[i]+q>99)
       return {intent:parts.length>1?'duda':classify(s)};
     qty[i]+=q;
   }
-  return {intent:'ticket',...ticket(qty)};
+  return {intent:'ticket',...ticket(qty,catalog)};
 }

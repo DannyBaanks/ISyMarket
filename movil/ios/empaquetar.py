@@ -11,7 +11,7 @@ app=bundle+'Caja/'
 # Un solo script clásico para cargar desde file:// sin imports entre orígenes opacos.
 from uuid import uuid4
 entry=base/'.build'/('caja-'+uuid4().hex+'.js')
-entry.write_text((mobile/'caja.js').read_text().replace("from './qr.js'","from '../../../src/web/qr.js'").replace("from './voz.js'","from '../../../src/web/voz.js'").replace("from './codia.js'","from '../../codia.js'"))
+entry.write_text((mobile/'caja.js').read_text().replace("from './qr.js'","from '../../../src/web/qr.js'").replace("from './voz.js'","from '../../../src/web/voz.js'").replace("from './codia.js'","from '../../codia.js'").replace("from './centro.js'","from '../../centro.js'").replace("from './vitrina.js'","from '../../vitrina.js'"))
 result=subprocess.run(['bun','--no-env-file','build',str(entry),'--target=browser','--format=iife','--minify'],cwd=mobile,check=True,stdout=subprocess.PIPE)
 js=result.stdout
 assert b'CajaIOS' in js and b'CoDiA' in js and b'./qr.js' not in js
@@ -33,7 +33,8 @@ with zipfile.ZipFile(base/'xtool/ISyMarket.ipa') as orig, zipfile.ZipFile(target
         z.writestr(entry,body)
     z.writestr(app+'index.html',page)
     z.writestr(app+'caja.js',js)
-    z.write(mobile/'movil.css',app+'movil.css')
+    for f in ['movil.css','centro.css','cliente.html','vitrina.js','horno.jpg','cuernito.jpg','pan.jpg','galleta.jpg','rol.jpg']:
+        z.write(mobile/f,app+f)
     for f in ['icon-192.png','codia.svg','font-fraunces.woff2','font-inter.woff2','ISyMarket_02_Alcancia.mp3']:
         z.write(web/f,app+f)
     icon=Image.open(web/'icon-512.png').convert('RGB')

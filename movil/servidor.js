@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 const dir = import.meta.dir;
 const files = new Map();
-for (const name of ['index.html','caja.js','codia.js','movil.css','manifest.webmanifest','sw.js'])
+for (const name of ['index.html','centro.js','centro.css','negocio.js','vitrina.js','horno.jpg','cuernito.jpg','pan.jpg','galleta.jpg','rol.jpg','caja.js','codia.js','movil.css','manifest.webmanifest','sw.js'])
   files.set('/'+name,join(dir,name));
 for (const name of ['codia.svg','icon-192.png','icon-512.png','font-inter.woff2','font-fraunces.woff2','voz.js','qr.js','ISyMarket_02_Alcancia.mp3'])
   files.set('/'+name,join(dir,'../src/web',name));

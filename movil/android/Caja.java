@@ -45,7 +45,7 @@ public final class Caja extends Activity {
                     String file=uri.substring(LOCAL.length());
                     if(file.matches("[A-Za-z0-9_-]+\\.[a-z0-9]+")){
                         String type=file.endsWith(".js")?"text/javascript":file.endsWith(".css")?"text/css":
-                            file.endsWith(".svg")?"image/svg+xml":file.endsWith(".png")?"image/png":
+                            file.endsWith(".svg")?"image/svg+xml":file.endsWith(".jpg")?"image/jpeg":file.endsWith(".png")?"image/png":
                             file.endsWith(".woff2")?"font/woff2":file.endsWith(".mp3")?"audio/mpeg":
                             file.endsWith(".webmanifest")?"application/manifest+json":"text/html";
                         try{return new WebResourceResponse(type,null,getAssets().open(file));}
