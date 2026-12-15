@@ -23,6 +23,8 @@ En **Mensajes**, pulsa **Probar ahora**. Se abre una panadería de ejemplo indep
 
 ## Comprobar tus cuentas de Linq y Pey
 
+Si necesitas pausar los enlaces de pago y conservar CoDi, consulta la [guía de protección de cobros](src/payments/GUIA.md).
+
 Son pasos opcionales. El acceso al portal con Google, si aparece, solo inicia sesión en ese portal. La API de cada proveedor requiere una credencial independiente. Usa **Verificar Linq** con la terminal del asistente. Para Pey abre [Cobros](http://127.0.0.1:18842/setup?paso=cobros) en tu servidor local. Ambos pasos son consultas de lectura. La demo sigue en simulación.
 
 - `python3 wizard linq` consulta las líneas y suscripciones de [tu panel de Linq](https://dashboard.linqapp.com/api-tooling). Puedes empezar por el [entorno de prueba](https://linqapp.com/s/sandbox). El acceso a una línea y los permisos de la [API de Linq](https://docs.linqapp.com/channel/imessage/getting-started/authentication/) dependen de tu cuenta.

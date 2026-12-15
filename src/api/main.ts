@@ -31,6 +31,7 @@ const webhookSecret = process.env.PEY_WEBHOOK_SECRET || (mode === "fixture" ? "w
 if (mode === "live" && (!process.env.PEY_API_KEY || !webhookSecret.startsWith("whsec_"))) throw new Error("live mode needs PEY_API_KEY and PEY_WEBHOOK_SECRET");
 const payments: PaymentsConfig = {
   mode,
+  pauseNewLinks: process.env.ISYMARKET_PAUSE_NEW_LINKS === "1",
   client: mode === "live" ? new HttpPeyClient(process.env.PEY_API_KEY!, process.env.PEY_BASE_URL ?? "https://api.pey.mx") : mode === "fixture" ? new FixturePeyClient() : null,
   webhookSecret,
   accountOwnerHandle: process.env.PEY_ACCOUNT_OWNER_HANDLE ?? null,
