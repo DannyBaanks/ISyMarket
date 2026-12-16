@@ -49,8 +49,12 @@ import { connectSiteLinq, disconnectSiteLinq, flushLinqOutbox, getSiteLinq, hand
 
 import { decideGiro, getSiteGiroRequest, listGiroRequests, lookupGiroDecision, requestGiroReview } from "../market/giro_queue";
 import { codiaSynthesize, MAX_TTS_CHARS, TTS_OFF, ttsAllow, type CodiaTtsConfig } from "./codia_tts";
+import { icpGenerate } from "../icp/api_route";
+import type { InferenceBroker } from "../icp/broker";
 
 export interface AppOptions {
+  /** ICP inference broker (SB7). Unset => /v1/icp/generate answers 404 (route off). */
+  icpBroker?: InferenceBroker | null;
   /** Allow self-service sign-up with a bare handle. Development and demo only. */
   devSignup: boolean;
   webDir?: string;
@@ -175,6 +179,10 @@ r("GET", "/v1/providers/:id/payout-account", ({ db, principal, params }) => getP
 r("POST", "/v1/providers/:id/payout-account", ({ db, pay, principal, params, body }) => upsertProviderPayoutAccount(db, pay, principal(), params[0]!, body), true, true);
 r("POST", "/v1/providers/:id/payout-account/refresh", ({ db, pay, principal, params }) => refreshProviderPayoutAccount(db, pay, principal(), params[0]!));
 r("POST", "/v1/services", ({ db, principal, body }) => createService(db, principal(), body), true, true);
+r("POST", "/v1/icp/generate", ({ principal, body, opts }) => {
+  if (!opts.icpBroker) throw new MarketError(404, "not_found", "not found");
+  return icpGenerate(opts.icpBroker, principal().userId, body);
+});
 r("GET", "/v1/services", ({ db, url }) => listServices(db, { kind: url.searchParams.get("kind"), q: url.searchParams.get("q"), provider_id: url.searchParams.get("provider_id") }), false);
 
 r("POST", "/v1/tasks", ({ db, principal, body }) => publishTask(db, principal(), body), true, true);
