@@ -151,3 +151,37 @@
   .marketHead label{gap:6px;padding:0 10px}
   .serviceMark{width:40px;height:40px}
 }
+
+/* Public menus and the seller's customer preview share the same rows. */
+.productBrowser [hidden]{display:none!important}
+.productSearch{display:flex;align-items:center;gap:10px;border-radius:16px;background:white;border:1px solid #d6e0d9;color:var(--green);padding:0 12px;margin:14px 0 5px}
+.productSearch:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.productSearch svg{width:20px;height:20px}
+.productSearch input{font:inherit;font-size:16px;height:48px;padding:0;min-width:0;width:100%;border:0;background:transparent;color:var(--ink);outline:none;box-shadow:none;margin:0}
+.productSearch input::placeholder{font-size:14px;color:#526761}
+.productSearch input::-webkit-search-cancel-button{display:none}
+.productSearch .clearProducts{flex:none;width:40px;font-size:22px;margin-right:-9px}
+.productBrowser .line{letter-spacing:-.015em;gap:11px;min-height:71px;padding:8px 0}
+.productBrowser .line .photo{width:54px;height:54px;border-radius:14px}
+.productBrowser .line>div{overflow-wrap:anywhere}
+.productBrowser .line b{font-size:15px;font-weight:600}
+.productBrowser .line>b{color:var(--green);font-variant-numeric:tabular-nums}
+.photoCredits{color:var(--secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere;text-align:left}
+.photoCredits summary{padding:12px 0;cursor:pointer}
+.photoCredits p{margin:0 0 8px}
+.productBrowser .noProducts{padding:24px 6px;text-align:center;color:var(--secondary);font-size:14px;line-height:1.5}
+.shopPreview>p:first-child{margin:0 0 4px;font-size:14px;color:var(--secondary);text-align:left}
+.shopPreview .shopActions{position:sticky;bottom:calc(-1 * var(--bottom));background:var(--paper);padding:12px 0 var(--bottom);margin-bottom:calc(-1 * var(--bottom));text-align:center;box-shadow:0 -10px 14px -9px #113c351a}
+.shopActions small{display:block;font-size:12px;color:var(--secondary);margin-bottom:10px}
+.shopActions .text{margin:2px auto 0;min-height:40px}
+dialog:has(.shopPreview) .head h2{overflow-wrap:anywhere;min-width:0}
+dialog:has(.shopPreview) .head button{flex:none}
+#menu .publicTitle{background:linear-gradient(130deg,var(--deep),var(--green))}
+.cover + .inside .productBrowser,.publicTitle + .inside .productBrowser{margin-top:12px}
+#menu .inside:has(.productBrowser),#cliente .inside:has(.productBrowser){padding-top:18px}
+@media(max-width:370px){
+  .productBrowser .line{gap:6px}
+  .productBrowser .line .photo{width:43px;height:43px;border-radius:12px}
+  .productBrowser .line b{font-size:14px}
+  .productBrowser .line .muted{width:36px;min-width:36px}
+}

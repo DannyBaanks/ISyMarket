@@ -1,7 +1,7 @@
 import {businessCopy,copyView} from './respaldo.js';
 import {mobileAction,publicStore} from './publicar.js';
 import {initial,stages,menu,snapshot,changeItem,advance,receive,adopt,key,command,cleanLabel} from './negocio.js';
-import {esc,photo,storefront,price} from './vitrina.js';
+import {esc,photo,storefront,price,catalog,browse} from './vitrina.js';
 
 export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr,review,paid}){
   const host=mobileAction('tienda');
@@ -26,9 +26,10 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   const empty=()=>`<div class="empty">${icon('pedidos')}<div><b>Aún no hay pedidos</b><small>Prueba tu menú como cliente.</small></div>${action('vista','Ver menú')}</div>`;
 
   const isPhoto=p=>!['item','cafe','concha'].includes(p.photo);
-  const explore=marketplace({action,icon,mark,modal,primary,
+  let selectedShop;
+  const explore=marketplace({action,icon,mark,modal,primary,sheet,
     canOrder:()=>!locked&&JSON.stringify(snapshot(state))===JSON.stringify(snapshot(initial())),
-    openMenu:()=>render('muestra')});
+    openMenu:shop=>{selectedShop=shop;hide();render('muestra')}});
   function dashboard(){
     const {today,total}=sales();
     return `<div class="cover maincover"><nav>${mark()}</nav>
@@ -205,8 +206,15 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='inicio'){
       explore.mount(body,keep);
     }else if(k==='muestra'){
-      body.innerHTML='<div class="top peek">'+action('inicio',icon('back')+'Volver')+'Menú de ejemplo</div><div id="menu"></div>';
-      storefront(body.querySelector('#menu'),snapshot(initial()),data=>insert(data));
+      body.innerHTML='<div class="top peek">'+action('inicio',icon('back')+'Volver')+'Tienda</div><div id="menu"></div>';
+      const {name,tagline,products,example,orderable}=selectedShop;
+      storefront(body.querySelector('#menu'),{name,line:tagline,items:products,example,rev:initial().rev},
+        orderable?data=>insert(data):null);
+      if(selectedShop.search){
+        const box=body.querySelector('.productSearch input');
+        box.value=selectedShop.search;
+        box.dispatchEvent(new Event('input'));
+      }
     }else if(k==='vista'){
       body.innerHTML='<div class="top peek">'+action('tienda',icon('back')+'Volver')+'Vista del cliente</div><div id="menu"></div>';
       storefront(body.querySelector('#menu'),snapshot(state),data=>insert(data));
@@ -376,7 +384,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
 
 // The public browser never reads the seller's draft, remote backup, sales or profile.
 // Only a pristine example menu can accept a local practice order from this screen.
-function marketplace({action,icon,mark,modal,primary,canOrder,openMenu}){
+function marketplace({action,icon,mark,modal,primary,sheet,canOrder,openMenu}){
   const sample=initial();
   const examples={
     shops:[{name:sample.name,tagline:'Panadería y café',products:sample.items}],
@@ -497,12 +505,22 @@ function marketplace({action,icon,mark,modal,primary,canOrder,openMenu}){
     if(k==='resetMarket'){
       filter='all';query='';root.querySelector('input').value='';draw();return true;
     }
-    if(/^shopCard\d+$/.test(k)){
-      const s=data.shops[Number(k.slice(8))];
-      if(mode==='example'&&canOrder()){openMenu();return true}
-      modal(esc(s.name),'<p class="note">'+esc(s.tagline)+'</p><div class="receipt">'+s.products.map(p=>
-        '<div class="row"><span>'+esc(p.name)+'</span><b>'+price(p.price)+'</b></div>').join('')+
-        '</div><p class="note">'+source()+' · Solo consulta</p>'+primary('close','Volver a explorar'));
+    const shopAction=/^(shopCard|visitShop)(\d+)$/.exec(k);
+    if(shopAction){
+      const s=data?.shops[Number(shopAction[2])];
+      if(!s)return true;
+      const example=mode==='example';
+      const orderable=example&&canOrder();
+      if(orderable||shopAction[1]==='visitShop'){
+        const search=sheet.querySelector('.shopPreview input')?.value||'';
+        openMenu({...s,example,orderable,search});
+        return true;
+      }
+      modal(esc(s.name),'<div class="shopPreview"><p>'+esc(s.tagline)+'</p>'+catalog(s.products)+
+        '<div class="shopActions"><small>'+source()+' · Solo consulta</small>'+
+        primary('visitShop'+shopAction[2],icon('shop')+'Ver tienda'+icon('next'))+
+        action('close','Volver a explorar','text')+'</div></div>');
+      browse(sheet,s.products);
       return true;
     }
     if(/^serviceCard\d+$/.test(k)){
