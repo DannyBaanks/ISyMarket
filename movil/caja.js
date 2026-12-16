@@ -108,21 +108,32 @@ function salesPanel(){
   const {today,total}=sales();
   modal('Ventas de hoy','<h3>'+money(total)+'</h3>'+note+
     (today.length?today.map(h=>row(h.method+' · '+new Date(h.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),money(h.total))).join(''):'<p>Aún no hay ventas de práctica.</p>')+
-    '<p class="note">En este dispositivo · Últimas 200 prácticas</p>'+primary('close','Volver a Caja'));
+    '<p class="note">En este dispositivo · Últimas 200 prácticas</p>'+primary('close','Listo'));
 }
-function assistant(mic){
-  products=centre.menu();
-  modal('CoDiA',`<p class="intro">Dime qué vendiste o qué quieres cambiar en tu tienda.</p>
-    <form><div class="entry"><input id="ask" type="text" enterkeyhint="done" autocomplete="off" maxlength="160" aria-label="Pedido o pregunta" placeholder="Dos cafés y una concha">${action('dictar',icon('mic'),'speak','Dictar pedido')}</div>
+function assistant(mic,general=false){
+  if(!general)products=centre.menu();
+  const samples=general
+    ?['¿Cómo empiezo a vender?','Ver servicios','Vincular mi cuenta','Buscar café','¿Dónde están mis pedidos?','¿Cómo funcionan los pagos?']
+    :['Cóbrale dos cafés y una concha','¿Cuánto vendí hoy?','¿Qué precios tienen?','Ver pedidos','Se acabaron las conchas','Agregar producto'];
+  const dictate=general?'Dictar pregunta':'Dictar pedido';
+  modal(general?'CoDiA · ISyMarket':'CoDiA · Mi tienda',`<p class="intro">${general?'¿Qué quieres hacer en ISyMarket? Escribe tu pregunta o elige un ejemplo.':'Dime qué vendiste o qué quieres cambiar en tu tienda.'}</p>
+    <form><div class="entry"><input id="ask" type="text" enterkeyhint="done" autocomplete="off" maxlength="160" aria-label="${general?'Pregunta sobre ISyMarket':'Pedido o pregunta'}" placeholder="${general?'¿Cómo empiezo a vender?':'Dos cafés y una concha'}">${action('dictar',icon('mic'),'speak',dictate)}</div>
     <div id="listening" role="status"></div>
     <div id="preview" aria-live="polite"></div><button class="primary" id="submit">Revisar</button></form>
-    <div class="suggest">${['Cóbrale dos cafés y una concha','¿Cuánto vendí hoy?','¿Qué precios tienen?','Ver pedidos','Se acabaron las conchas','Agregar producto'].map((s,i)=>action('sample'+i,s)).join('')}</div>
-    <p class="note">CoDiA interpreta el pedido aquí. El dictado usa el servicio de voz de tu dispositivo.</p>`);
+    <div class="suggest">${samples.map((s,i)=>action('sample'+i,s)).join('')}</div>
+    <p class="note">CoDiA interpreta tu consulta aquí. El dictado usa el servicio de voz de tu dispositivo.</p>`);
   const input=$('#ask'),preview=$('#preview'),status=$('#listening'),btn=$('[data-act=dictar]');
   let listening=false, result=null;
   const wave=voiceWave();
   const answer=()=>{
     const text=input.value.trim();
+    if(general){
+      result=text?centre.guide(text):null;
+      preview.textContent=result?.text||'';
+      $('#submit').disabled=!result?.go;
+      $('#submit').textContent=result?.label||'Continuar';
+      return;
+    }
     const cmd=text?centre.command(text):null;
     result=cmd||(text?understand(text,products):null);
     if(cmd){
@@ -147,9 +158,9 @@ function assistant(mic){
   };
   const live={
     start(){listening=true; status.textContent='Te escucho… ';status.append(wave.el);wave.setLive(true);btn.classList.add('on');btn.setAttribute('aria-label','Detener dictado')},
-    result(text,final){if(final)status.textContent='Listo. Revisa tu pedido.'},
-    end(error){listening=false;btn.classList.remove('on');btn.setAttribute('aria-label','Dictar pedido');wave.setLive(false);
-      status.textContent=error||!input.value.trim()?'Usa el micrófono del teclado o escribe el pedido.':'Puedes corregir el texto antes de seguir.'}
+    result(text,final){if(final)status.textContent='Listo. Revisa el texto.'},
+    end(error){listening=false;btn.classList.remove('on');btn.setAttribute('aria-label',dictate);wave.setLive(false);
+      status.textContent=error||!input.value.trim()?'Usa el micrófono del teclado o escribe tu consulta.':'Puedes corregir el texto antes de seguir.'}
   };
   const rec=voiceButton(input,{live,wave});
   let key;
@@ -279,6 +290,7 @@ document.addEventListener('click',e=>{
   }
   const map={ventas:salesPanel,catalogo:catalog,cart:()=>review(ticket(counts,products),'catalogo'),
     revisar:()=>{if(!digits)assistant(true);else if(cents(digits.replace(/\.$/,'')))review({total:cents(digits.replace(/\.$/,'')),rows:[]},'close');else modal('Falta el importe','<p>Escribe una cantidad mayor a cero.</p>'+primary('close','Corregir'))},
+    guide:()=>assistant(false,true),guideVoice:()=>assistant(true,true),
     chat:()=>assistant(false),hablar:()=>assistant(true),close:hide,
     volver:()=>review(draft,draft.source),metodos:methods,nfc:contact,
     rechazar:()=>modal('Pago rechazado','<p>La práctica se rechazó. No se registró ninguna venta.</p>'+primary('nfc','Reintentar')+action('metodos','Cambiar método','text')),

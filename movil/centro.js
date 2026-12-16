@@ -17,8 +17,8 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   const btn=(k,t)=>action(k,t,'text');
   const title=(label,k,text)=>`<div class="bar"><h2>${label}</h2>${k?action(k,text):''}</div>`;
   const entry=(label,name,value,max)=>`<label>${label}<input name="${name}" maxlength="${max}" value="${esc(value)}" required></label>`;
-  const prompt=()=>`<div class="prompt">${action('chat','<img src="./codia.svg" alt=""><span><b>Pregúntale a CoDiA</b><small>«Dos cafés y una concha»</small></span>','assistant') }
-    ${action('hablar',icon('mic'),'speak','Hablar con CoDiA')}</div>`;
+  const prompt=(chat,mic,role,hint)=>`<div class="prompt">${action(chat,'<img src="./codia.svg" alt=""><span><b>CoDiA de '+role+'</b><small>'+hint+'</small></span>','assistant')}
+    ${action(mic,icon('mic'),'speak','Hablar con CoDiA de '+role)}</div>`;
   const names={inicio:'Inicio',tienda:'Mi tienda',pedidos:'Pedidos',caja:'Caja',cuenta:'Cuenta'};
   const dock=()=>`<nav class="dock" aria-label="Secciones">${Object.entries(names).map(([k,n])=>action(k,icon(k)+'<span>'+n+(k==='pedidos'&&pending().length?' ('+pending().length+')':'')+'</span>',(page===k||k==='tienda'&&['vista','resumen'].includes(page)||k==='inicio'&&page==='muestra')?'here':'')).join('')}</nav>`;
   const mark=()=>`<div class="brand"><img src="./icon-192.png" alt="">ISyMarket</div><span class="tag">Práctica</span>`;
@@ -27,19 +27,22 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
 
   const isPhoto=p=>!['item','cafe','concha'].includes(p.photo);
   let selectedShop;
-  const explore=marketplace({action,icon,mark,modal,primary,sheet,
+  const explore=marketplace({action,icon,mark,modal,primary,sheet,prompt,
     canOrder:()=>!locked&&JSON.stringify(snapshot(state))===JSON.stringify(snapshot(initial())),
     openMenu:shop=>{selectedShop=shop;hide();render('muestra')}});
-  function dashboard(){
+  function sellerOverview(){
     const {today,total}=sales();
+    return `<div class="balance"><div><small>Ventas de hoy</small><strong>${price(total)}</strong>
+        ${action('ventas',today.length+' '+(today.length===1?'venta':'ventas')+' de práctica'+icon('right'))}</div>
+        ${action('caja',icon('plus')+'Cobrar','collect')}</div>
+      ${prompt('chat','hablar','tu tienda','Ventas, pedidos y productos')}`;
+  }
+  function dashboard(){
     return `<div class="cover maincover"><nav>${mark()}</nav>
       <h1>${esc(state.name)}</h1>
       ${action('tienda',icon('shop')+(online.live()||online.published()?'Abierta en internet':url?'Abierta en Wi-Fi':'Administrar tienda')+icon('right'),'shoplink')}</div>
       <section class="inside overview">
-      <div class="balance"><div><small>Ventas de hoy</small><strong>${price(total)}</strong>
-        ${action('ventas',today.length+' '+(today.length===1?'venta':'ventas')+' de práctica'+icon('right'))}</div>
-        ${action('caja',icon('plus')+'Cobrar','collect')}</div>
-      ${prompt()}
+      ${sellerOverview()}
       ${title('Pedidos', 'pedidos','Ver todos')}
       ${pending().slice(0,2).map(orderLine).join('')||empty()}
       ${title('Tus productos','nuevo',icon('plus')+' Agregar')}
@@ -47,9 +50,10 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       </section>`;
   }
   function store(){
-    return `<div class="cover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p>
+    return `<div class="cover maincover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p>
       ${action('resumen',icon('history')+'Resumen de ventas'+icon('right'),'shoplink')}</div>
-      <section class="inside">
+      <section class="inside overview">
+      ${sellerOverview()}
       <div class="duo">${action('perfil',icon('edit')+'Editar tienda')+action('vista',icon('shop')+'Ver menú')}</div>
       ${online.button()}
       ${host&&!online.active()?action('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi'),mobileAction('vivo')?'text':'primary'):''}
@@ -339,6 +343,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     }
   }
   function route(k,cmd){
+    if(page==='inicio'&&k==='directorio'&&cmd){hide();explore.search(cmd);return}
     if(page==='inicio'&&explore.handle(k))return;
     online.handle(k);
     if(shared&&k==='cuentaWeb'){location.assign('/');return}
@@ -377,14 +382,14 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='parar'){stop();hide();render('tienda')}
   }
   if(backup)refreshIdentity();
-  return {render,route,menu:()=>menu(state),name:()=>state.name,command:t=>command(state,t),
+  return {render,route,guide:explore.guide,menu:()=>menu(state),name:()=>state.name,command:t=>command(state,t),
     product:i=>state.items[i],refresh:()=>{if(!['caja','muestra','inicio'].includes(page))render(page,true)},
     back:()=>{if(page==='inicio')return false;render(['vista','resumen'].includes(page)?'tienda':'inicio');return true}};
 }
 
 // The public browser never reads the seller's draft, remote backup, sales or profile.
 // Only a pristine example menu can accept a local practice order from this screen.
-function marketplace({action,icon,mark,modal,primary,sheet,canOrder,openMenu}){
+function marketplace({action,icon,mark,modal,primary,sheet,prompt,canOrder,openMenu}){
   const sample=initial();
   const examples={
     shops:[{name:sample.name,tagline:'Panadería y café',products:sample.items}],
@@ -417,9 +422,12 @@ function marketplace({action,icon,mark,modal,primary,sheet,canOrder,openMenu}){
     if(mode==='error')return 'No pudimos abrir el directorio.';
     return 'Catálogo de ejemplo';
   }
+  function matcher(value){
+    const words=norm(value).split(/\s+/).filter(Boolean);
+    return text=>words.every(word=>norm(text).includes(word));
+  }
   function results(){
-    const words=norm(query).split(/\s+/).filter(Boolean);
-    const matches=text=>words.every(word=>norm(text).includes(word));
+    const matches=matcher(query);
     const shops=[],services=[];
     if(filter!=='services')data?.shops.forEach((s,i)=>{
       const label=s.name+' '+s.tagline;
@@ -486,11 +494,10 @@ function marketplace({action,icon,mark,modal,primary,sheet,canOrder,openMenu}){
       <h1>¿Qué buscas hoy?</h1>
       <label>${art('search')}<input type="search" placeholder="Tiendas, productos o servicios" aria-label="Buscar tiendas, productos o servicios" maxlength="100" enterkeyhint="search" autocomplete="off"></label></div>
       <div class="inside discover">
+        ${prompt('guide','guideVoice','ISyMarket','¿En qué te ayudo?')}
         <div class="marketFilters" role="group" aria-label="Mostrar">${filters.map(([key,name,image])=>action('filter-'+key,image+name)).join('')}</div>
         <div class="source"></div><div class="count" role="status"></div>
         <div class="matches"></div>
-        <aside class="sellerShortcut">${action('chat','<img src="./codia.svg" alt="">CoDiA de Caja'+icon('right'))}
-        ${action('hablar',icon('mic'),'','Dictar un pedido de práctica')}</aside>
       </div>`;
     const input=body.querySelector('input');
     input.value=query;
@@ -532,5 +539,57 @@ function marketplace({action,icon,mark,modal,primary,sheet,canOrder,openMenu}){
     }
     return false;
   }
-  return {mount,handle};
+  function search(cmd){
+    filter=cmd.filter;
+    query=cmd.query;
+    root.querySelector('input').value=query;
+    draw();
+    root.querySelector('.marketFilters').scrollIntoView({block:'start'});
+  }
+  function guide(text){
+    const answer=marketGuide(norm(text));
+    if(!answer.query||!data)return answer;
+    const matches=matcher(answer.query);
+    if(answer.filter!=='services'){
+      for(const shop of data.shops){
+        const item=shop.products.find(p=>matches(p.name));
+        if(item)return {...answer,text:item.name+' · '+price(item.price)+' en '+shop.name+'. '+source()+'.'};
+      }
+    }
+    if(answer.filter!=='shops'){
+      const service=data.services.find(s=>matches(s.name));
+      if(service)return {...answer,text:service.name+' · '+price(service.price)+' con '+service.provider+'. '+source()+'.'};
+    }
+    return answer;
+  }
+  return {mount,handle,search,guide};
+}
+
+// Inicio can suggest navigation or a public search. It has no seller state or write actions.
+function marketGuide(text){
+  const q=text.replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  const section=(go,label,text)=>({go,label,text});
+  const directory=(filter,query,label,text)=>({go:'directorio',filter,query,label,text});
+  if(/^(hola )?(que es|como se usa|como funciona|para que sirve|que puedo hacer en) (isy ?market|esta app|la app)$/.test(q))
+    return directory('all','','Explorar todo','ISyMarket reúne tiendas y servicios. En Inicio puedes explorar el catálogo. En Mi tienda puedes ofrecer productos y en Caja ensayar cobros.');
+  if(/\b(cuenta|perfil|registro|registrarme|sesion|vincular|vinculo|avisos|notificaciones|sincronizar|respaldo)\b/.test(q))
+    return section('cuenta','Abrir Cuenta','En Cuenta puedes revisar tu perfil y las opciones de vinculación y avisos de este dispositivo.');
+  if(/\b(pedidos|mi pedido|entregas|pedido pendiente)\b/.test(q))
+    return section('pedidos','Ver pedidos','En Pedidos puedes revisar los que recibió tu tienda y seguir cada entrega.');
+  if(/\b(vender|vendo|publicar|publico|mi tienda|negocio|inventario|stock|ventas|vendi|agotar|agotado|se acabo|se acabaron|agregar (un )?producto|crear (una )?tienda|abrir (una )?tienda)\b/.test(q))
+    return section('tienda','Ir a Mi tienda','En Mi tienda puedes editar tu escaparate, agregar productos y consultar las ventas de hoy con CoDiA.');
+  if(/\b(caja|cobrar|cobrale|cobro|pagos?|pagar|tarjeta|nfc|qr|codi)\b/.test(q))
+    return section('caja','Abrir Caja','En Caja puedes ensayar un cobro por QR, enlace o sin contacto. En esta práctica no se mueve dinero.');
+  if(/\b(comprar|compro|hacer un pedido)$/.test(q))
+    return directory('shops','','Ver tiendas','Abre una tienda para ver su menú. Si permite pedidos de práctica, elige los productos y revisa el total.');
+  const filter=/\bservicios?\b/.test(q)?'services':/\b(tiendas?|productos?)\b/.test(q)?'shops':'all';
+  const query=q.replace(/\b(hola|codia|isymarket|por favor|buscame|busca|busco|buscar|muestrame|ver|quiero|necesito|comprar|encuentro|encontrar|donde|cuanto|cuesta|hay|que|ofrecen|disponibles|servicios?|tiendas?|productos?|el|la|los|las|de|un|una)\b/g,' ').replace(/\s+/g,' ').trim();
+  if(!query&&filter!=='all'){
+    return filter==='services'
+      ?directory(filter,'','Ver servicios','Elige un servicio para ver quién lo ofrece, su precio y el plazo de entrega si está publicado.')
+      :directory(filter,'','Ver tiendas','Explora las tiendas y busca productos dentro de cada menú.');
+  }
+  if(!query||/\b(ayuda|ayudame|puedes|funciona|haces|sirve|opciones|puedo hacer)\b/.test(q))
+    return directory('all','','Explorar todo','Te ayudo a encontrar tiendas y servicios, empezar a vender, revisar pedidos o configurar tu cuenta.');
+  return directory(filter,query.slice(0,100),'Buscar en Inicio','Puedo buscar «'+query.slice(0,100)+'» en el catálogo de Inicio.');
 }

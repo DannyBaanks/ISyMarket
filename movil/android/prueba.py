@@ -54,6 +54,7 @@ with sync_playwright() as pw:
     def tap(key):
         dialog=page.locator("dialog[open]")
         (dialog if dialog.count() else page).locator('[data-act="'+key+'"]').first.click()
+    tap("tienda")
     tap("chat")
     page.locator("#ask").fill("Cóbrale dos cafés y una concha")
     expect(page.locator("#preview")).to_contain_text("75.00")

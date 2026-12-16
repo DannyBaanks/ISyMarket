@@ -74,6 +74,7 @@ def demo(kind):
     shop.locator('#details button').click()
     expect(shop.locator('[data-act=editar6]')).to_contain_text('25.50')
     shop.reload(wait_until='networkidle')
+    tap('tienda')
     tap('chat')
     shop.locator('#ask').fill('dos tamales y un café')
     expect(shop.locator('#preview')).to_contain_text('81.00')

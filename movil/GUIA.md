@@ -1,6 +1,11 @@
 # ISyMarket Móvil · Explorar y vender
 
-Abre **ISyMarket → Inicio**. Busca una tienda, un producto o un servicio sin iniciar sesión. Para administrar tu negocio entra en **Mi tienda**. Las ventas del día están en **Mi tienda → Resumen de ventas**.
+Abre **ISyMarket → Inicio**. Busca una tienda, un producto o un servicio sin iniciar sesión. Para administrar tu negocio entra en **Mi tienda**.
+
+- **CoDiA de ISyMarket** está bajo el buscador de Inicio. Pregunta «¿Cómo empiezo a vender?», «Ver servicios» o «Vincular mi cuenta». Lee la respuesta y toca el botón para ir a esa sección. Las búsquedas usan el catálogo de Inicio. Este asistente no consulta ventas ni cambia productos.
+- **CoDiA de tu tienda** está debajo de **Ventas de hoy** en Mi tienda. Toca el número de ventas para ver el historial de práctica o **Cobrar** para abrir Caja. Prueba «¿Cuánto vendí hoy?» o «Se acabaron las conchas». Revisa cualquier cambio antes de guardarlo.
+
+Ambos asistentes interpretan frases breves en el dispositivo mediante reglas locales. Puedes escribir o dictar. El dictado usa el servicio de voz de tu dispositivo.
 
 **Es una práctica.** El enlace permanente guarda los pedidos en la nube, los cobros son simulados y entregar un pedido jamás lo marca como pagado. No compartas datos bancarios ni personales.
 
@@ -79,7 +84,7 @@ Se guardan hasta 40 productos y 200 pedidos en el dispositivo, con un máximo de
 ## Primera venta
 
 1. Abre el enlace de la práctica en Safari. Puedes elegir Compartir y Agregar a la pantalla de inicio en el iPhone.
-2. En **Inicio** o **Caja**, toca el micrófono y acepta el permiso de voz si aparece. Di «Cóbrale dos cafés y una concha». También puedes usar el micrófono del teclado, escribir el pedido o elegir Productos.
+2. En **Mi tienda** o **Caja**, toca el micrófono y acepta el permiso de voz si aparece. Di «Cóbrale dos cafés y una concha». También puedes usar el micrófono del teclado, escribir el pedido o elegir Productos.
 3. Revisa las cantidades. Cada café cuesta $30 y la concha cuesta $15. El total es $75 MXN. Si algo no coincide, corrige la frase. El lector no autoriza pagos.
 4. Toca Confirmar y elige Sin contacto. Selecciona Simular pago para ver el recibo. Con Simular rechazo puedes ensayar el reintento. El historial está en el reloj de Caja o en **Mi tienda → Resumen de ventas**.
 5. En la versión web, elige QR o Enlace para practicar con un segundo celular. El cliente abre el enlace, pulsa Simular pago y la Caja recibe la confirmación mientras siga en esa pantalla. El enlace vence en cinco minutos. Nadie tiene que introducir datos bancarios.

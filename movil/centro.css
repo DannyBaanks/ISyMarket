@@ -114,6 +114,7 @@
 .marketHead label:focus-within{outline:3px solid var(--mint);outline-offset:2px}
 .marketHead input:focus{outline:none}
 .marketHead svg{width:21px}
+.discover>.prompt{margin-top:15px}
 .marketFilters{display:flex;gap:8px;padding:16px 0 13px}
 .marketFilters button{border-radius:15px;flex:1 0 auto;border:1px solid #d9e2dc;background:white;font-size:14px;font-weight:620;gap:6px}
 .marketFilters button[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
@@ -137,10 +138,6 @@
 .serviceMark.camera{background:#ffdfb0;color:#80460e}
 .serviceMark.pen{background:#e1e2fc;color:#494689}
 .marketService>svg,.marketShop>svg:last-child{width:17px;color:var(--secondary);margin-left:-6px}
-.sellerShortcut{margin-top:24px;padding:5px 10px 5px 15px;background:#e6f3ed;border-radius:15px;display:flex;align-items:center;justify-content:space-between}
-.sellerShortcut button{font-weight:650;min-width:44px;font-size:14px}
-.sellerShortcut img{width:28px;height:28px}
-.sellerShortcut svg{width:18px}
 .noMatch{padding:36px 0;text-align:center;display:grid;gap:12px;justify-items:center}
 .noMatch svg{width:36px;height:36px;color:var(--green)}
 .serviceInfo{display:grid;gap:10px;margin:14px 0;line-height:1.5;overflow-wrap:anywhere}
