@@ -56,10 +56,12 @@ def demo(kind):
         for width,height in [(320,568),(360,640),(430,932),(390,844)]:
             p.set_viewport_size({'width':width,'height':height})
             assert p.evaluate("document.body.scrollWidth<=innerWidth && document.querySelector('.scroll').scrollWidth<=innerWidth"),width
-    expect(shop.locator('h1')).to_have_text('Horno de Miga')
+    expect(shop.get_by_role('searchbox')).to_be_visible()
+    expect(shop.locator('.balance')).to_have_count(0)
     sizes(shop)
     snap('inicio')
     tap('tienda')
+    expect(shop.locator('h1')).to_have_text('Horno de Miga')
     tap('perfil')
     shop.locator('[name=shop]').fill('Pan & Sol <b>')
     shop.locator('#details button').click()
@@ -141,6 +143,9 @@ def demo(kind):
     tap('parar')
     assert shop.evaluate("recibirPedido('{}')")==0
     tap('inicio')
+    expect(shop.get_by_role('searchbox')).to_be_visible()
+    tap('tienda')
+    tap('resumen')
     expect(shop.locator('.balance')).to_contain_text('25.50')
     if 'respaldo.css' in assets:
         tap('cuenta')

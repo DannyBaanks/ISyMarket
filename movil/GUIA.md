@@ -1,19 +1,36 @@
-# ISyMarket Móvil · Mi negocio · iPhone 0.5 y Android 0.2
+# ISyMarket Móvil · Explorar y vender
 
-Abre **ISyMarket → Mi tienda → Ver menú** para hacer tu primer pedido desde el mismo celular.
+Abre **ISyMarket → Inicio**. Busca una tienda, un producto o un servicio sin iniciar sesión. Para administrar tu negocio entra en **Mi tienda**. Las ventas del día están en **Mi tienda → Resumen de ventas**.
 
 **Es una práctica.** El enlace permanente guarda los pedidos en la nube, los cobros son simulados y entregar un pedido jamás lo marca como pagado. No compartas datos bancarios ni personales.
 
+## Cómo probar Inicio
+
+1. En **Catálogo de ejemplo**, escribe «canela» para encontrar el rol de Horno de Miga. Toca la tienda para abrir su menú. Si el negocio local conserva el catálogo inicial, puedes enviar un pedido de práctica. Si lo editaste, el ejemplo queda en modo consulta y puedes pedir desde **Mi tienda → Ver menú**.
+2. Borra la búsqueda y toca **Servicios**. Busca «fotografia», abre la ficha y consulta precio y plazo. Al cerrar se conservan el filtro y el texto. Las fichas de servicios son de consulta.
+3. Si aparece **Publicaciones de ISyMarket**, estás viendo el catálogo de la base web de práctica. Vuelve a Inicio para actualizarlo. Una publicación web y la copia privada de Cuenta son independientes.
+4. **Catálogo incluido** indica que el equipo preparó una copia de publicaciones para esa compilación. Funciona sin red y se actualiza al preparar otra versión. Los precios son informativos.
+
+### Vista local para el equipo
+
+Desde la raíz del repositorio ejecuta `bun --no-env-file movil/servidor.js` y abre [los ejemplos](http://127.0.0.1:18864). Para leer una base existente usa `bun --no-env-file movil/mercado.ts ruta/a/practica.sqlite` y abre [el directorio](http://127.0.0.1:18932). Sustituye la ruta por la de tu archivo de prueba. Ambos servidores escuchan en la computadora y se detienen con Ctrl+C.
+
+El directorio lee tiendas con productos publicados, servicios publicados por tiendas y hasta 100 servicios independientes activos que devuelve el catálogo web. Si falta una tienda, verifica que se haya publicado una versión con productos o servicios y vuelve a Inicio. Si la consulta falla, revisa la ruta y pulsa **Volver a intentar**.
+
+Para incluir datos ficticios de esa base en los dos paquetes, ejecuta `python3 movil/preparar_catalogo.py ruta/a/practica.sqlite`. El comando imprime la carpeta de compilación. Dentro de ella sigue [la guía de Android](android/GUIA.md) o [la de iOS](ios/GUIA.md). Revisa las descripciones públicas antes de compartir cualquier archivo. Quien tenga el paquete podrá leer las publicaciones incluidas.
+
+Desde el repositorio, con Bun, Playwright, WebKit y Chromium instalados, ejecuta `python3 movil/probar_inicio.py` para comprobar el recorrido. El programa imprime la ruta de las capturas. Para verificar el directorio y el buscador juntos usa `bun --no-env-file test tests/inicio_movil.test.ts`.
+
 ## Prueba en un minuto
 
-1. En **Mi tienda**, toca **Editar tienda** y guarda el nombre y la descripción. Toca un producto para cambiar su precio o marcarlo como agotado. **Agregar** crea uno nuevo. En iOS y navegador puedes elegir una foto. Si quieres ofrecer solo tus productos, desmarca la disponibilidad de los de ejemplo.
+1. En **Mi tienda**, toca **Editar tienda** y guarda el nombre y la descripción. Toca un producto para cambiar su precio o marcarlo como agotado. **Agregar** crea uno nuevo. Puedes elegir una foto en iOS, Android o el navegador. Si quieres ofrecer solo tus productos, desmarca la disponibilidad de los de ejemplo.
 2. En **Ver menú**, agrega dos cafés y una concha. Con los precios iniciales verás $75.00. Pulsa **Enviar pedido**. Aparece un folio.
 3. En **Pedidos**, abre el folio y toca **Empezar a preparar**, **Marcar como listo** y **Entregar pedido**. También puedes cancelar antes de entregarlo. La opción **Cobrar** usa los importes que tenía el pedido al enviarse.
-4. En **Inicio**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
+4. En **Caja**, toca **Pregúntale a CoDiA**. Prueba «Se acabaron las conchas». Toca **Revisar disponibilidad** y luego **Guardar cambios**. Para recuperarlas prueba «Ya hay conchas». Puedes usar «Ver pedidos», «Agregar producto» y «Ver mi tienda». Los cambios requieren tu confirmación.
 
 ## Cuenta y avisos de pedidos
 
-Abre **Cuenta → Mi perfil** para elegir un nombre y, si quieres, un correo. Es un perfil local de práctica. Puedes quitar esos datos sin borrar los pedidos. La cuenta compartida con la web sigue pendiente.
+Abre **Cuenta → Mi perfil** para elegir un nombre y, si quieres, un correo. Es un perfil local de práctica. Puedes quitar esos datos sin borrar los pedidos. En las apps con acceso al piloto usa **Cuenta → Vincular con la web** con tu invitación. La sincronización de la copia privada necesita tu confirmación.
 
 1. En el iPhone vinculado entra en **Cuenta → Avisos de pedidos → Copiar código y abrir Avisos**. La app copia un código de un solo uso que dura 10 minutos y abre [Avisos](https://hornodemiga.netlify.app/avisos/). Si se abre en otro navegador, usa Safari.
 2. En Safari toca **Compartir → Agregar a inicio**. Abre el nuevo icono **Avisos** desde la pantalla de inicio. La siguiente vez puedes ir directo al icono.
@@ -64,7 +81,7 @@ Se guardan hasta 40 productos y 200 pedidos en el dispositivo, con un máximo de
 1. Abre el enlace de la práctica en Safari. Puedes elegir Compartir y Agregar a la pantalla de inicio en el iPhone.
 2. En **Inicio** o **Caja**, toca el micrófono y acepta el permiso de voz si aparece. Di «Cóbrale dos cafés y una concha». También puedes usar el micrófono del teclado, escribir el pedido o elegir Productos.
 3. Revisa las cantidades. Cada café cuesta $30 y la concha cuesta $15. El total es $75 MXN. Si algo no coincide, corrige la frase. El lector no autoriza pagos.
-4. Toca Confirmar y elige Sin contacto. Selecciona Simular pago para ver el recibo. Con Simular rechazo puedes ensayar el reintento. El historial está en el reloj de Caja o al tocar el número de ventas en Inicio.
+4. Toca Confirmar y elige Sin contacto. Selecciona Simular pago para ver el recibo. Con Simular rechazo puedes ensayar el reintento. El historial está en el reloj de Caja o en **Mi tienda → Resumen de ventas**.
 5. En la versión web, elige QR o Enlace para practicar con un segundo celular. El cliente abre el enlace, pulsa Simular pago y la Caja recibe la confirmación mientras siga en esa pantalla. El enlace vence en cinco minutos. Nadie tiene que introducir datos bancarios.
 
 ## Alcance

@@ -12,7 +12,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   }catch{locked=true}
   const pending=()=>state.orders.filter(o=>o.step<3);
   const online=publicStore({action,icon,primary,modal,sheet,qr,
-    refresh:()=>{if(page==='inicio'||page==='tienda'||page==='pedidos')render(page,true)},
+    refresh:()=>{if(page==='resumen'||page==='tienda'||page==='pedidos')render(page,true)},
     count:()=>pending().length,menu:()=>snapshot(state),closeWifi:stop,activeWifi:()=>!!url||opening});
   const btn=(k,t)=>action(k,t,'text');
   const title=(label,k,text)=>`<div class="bar"><h2>${label}</h2>${k?action(k,text):''}</div>`;
@@ -20,12 +20,15 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   const prompt=()=>`<div class="prompt">${action('chat','<img src="./codia.svg" alt=""><span><b>Pregúntale a CoDiA</b><small>«Dos cafés y una concha»</small></span>','assistant') }
     ${action('hablar',icon('mic'),'speak','Hablar con CoDiA')}</div>`;
   const names={inicio:'Inicio',tienda:'Mi tienda',pedidos:'Pedidos',caja:'Caja',cuenta:'Cuenta'};
-  const dock=()=>`<nav class="dock" aria-label="Secciones">${Object.entries(names).map(([k,n])=>action(k,icon(k)+'<span>'+n+(k==='pedidos'&&pending().length?' ('+pending().length+')':'')+'</span>',page===k?'here':'')).join('')}</nav>`;
+  const dock=()=>`<nav class="dock" aria-label="Secciones">${Object.entries(names).map(([k,n])=>action(k,icon(k)+'<span>'+n+(k==='pedidos'&&pending().length?' ('+pending().length+')':'')+'</span>',(page===k||k==='tienda'&&['vista','resumen'].includes(page)||k==='inicio'&&page==='muestra')?'here':'')).join('')}</nav>`;
   const mark=()=>`<div class="brand"><img src="./icon-192.png" alt="">ISyMarket</div><span class="tag">Práctica</span>`;
   const orderLine=o=>action('order'+o.number,`<span class="num">#${o.number}</span><div><b>${stages[o.step]}</b><small>${o.rows.map(r=>r.qty+' × '+esc(r.name)).join(', ')}</small></div><b>${price(o.total)}</b>${icon('right')}`,'line');
   const empty=()=>`<div class="empty">${icon('pedidos')}<div><b>Aún no hay pedidos</b><small>Prueba tu menú como cliente.</small></div>${action('vista','Ver menú')}</div>`;
 
   const isPhoto=p=>!['item','cafe','concha'].includes(p.photo);
+  const explore=marketplace({action,icon,mark,modal,primary,
+    canOrder:()=>!locked&&JSON.stringify(snapshot(state))===JSON.stringify(snapshot(initial())),
+    openMenu:()=>render('muestra')});
   function dashboard(){
     const {today,total}=sales();
     return `<div class="cover maincover"><nav>${mark()}</nav>
@@ -43,7 +46,8 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       </section>`;
   }
   function store(){
-    return `<div class="cover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p></div>
+    return `<div class="cover"><nav>${mark()}</nav><h1>${esc(state.name)}</h1><p>${esc(state.line)}</p>
+      ${action('resumen',icon('history')+'Resumen de ventas'+icon('right'),'shoplink')}</div>
       <section class="inside">
       <div class="duo">${action('perfil',icon('edit')+'Editar tienda')+action('vista',icon('shop')+'Ver menú')}</div>
       ${online.button()}
@@ -198,10 +202,15 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(k==='caja'){home();return}
     app.innerHTML='<div class="scroll"></div>'+dock();
     const body=app.querySelector('.scroll');
-    if(k==='vista'){
+    if(k==='inicio'){
+      explore.mount(body,keep);
+    }else if(k==='muestra'){
+      body.innerHTML='<div class="top peek">'+action('inicio',icon('back')+'Volver')+'Menú de ejemplo</div><div id="menu"></div>';
+      storefront(body.querySelector('#menu'),snapshot(initial()),data=>insert(data));
+    }else if(k==='vista'){
       body.innerHTML='<div class="top peek">'+action('tienda',icon('back')+'Volver')+'Vista del cliente</div><div id="menu"></div>';
       storefront(body.querySelector('#menu'),snapshot(state),data=>insert(data));
-    }else body.innerHTML=({inicio:dashboard,tienda:store,pedidos:orders,cuenta:account})[k]();
+    }else body.innerHTML=({resumen:dashboard,tienda:store,pedidos:orders,cuenta:account})[k]();
     body.scrollTop=y||0;
   }
   function persist(change){
@@ -217,8 +226,8 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   }
   function insert(data,kept=false){
     const n=persist(s=>(kept?adopt:receive)(s,data).number);
-    if(page==='vista')app.querySelector('.dock').outerHTML=dock();
-    else if(page!=='caja')render(page,true);
+    if(['vista','muestra','inicio'].includes(page))app.querySelector('.dock').outerHTML=dock();
+    else if(!['caja','muestra','inicio'].includes(page))render(page,true);
     if(sheet.open&&sheet.querySelector('#wifi'))network();
     if((online.live()||online.published())&&sheet.open&&sheet.querySelector('#online'))online.update();
     return n;
@@ -236,7 +245,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   window.tiendaLocal=(link,error)=>{
     if(link||error)opening=false;
     url=link;message=error;
-    if(page==='inicio'||page==='tienda')render(page,true);
+    if(page==='resumen'||page==='tienda')render(page,true);
     if(sheet.open&&sheet.querySelector('#wifi'))network();
   };
   function network(){
@@ -322,6 +331,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     }
   }
   function route(k,cmd){
+    if(page==='inicio'&&explore.handle(k))return;
     online.handle(k);
     if(shared&&k==='cuentaWeb'){location.assign('/');return}
     if(k==='cuenta'||k==='actualizarCuenta')refreshIdentity();
@@ -352,7 +362,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(/^editar\d+$/.test(k)){edit(+k.slice(6));return}
     if(cmd&&k===cmd.go&&/^stock\d+$/.test(k)){edit(cmd.i,cmd.available);return}
     if(/^order\d+$/.test(k)){detail(+k.slice(5));return}
-    if(Object.hasOwn(names,k)||k==='vista'){hide();render(k);return}
+    if(Object.hasOwn(names,k)||k==='vista'||k==='resumen'){hide();render(k);return}
     if(k==='perfil')edit();
     if(k==='red'&&host)network();
     if(k==='abrir'&&host&&!opening){opening=true;message='';network();host(JSON.stringify(snapshot(state)))}
@@ -360,6 +370,149 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   }
   if(backup)refreshIdentity();
   return {render,route,menu:()=>menu(state),name:()=>state.name,command:t=>command(state,t),
-    product:i=>state.items[i],refresh:()=>{if(page!=='caja')render(page,true)},
-    back:()=>{if(page==='inicio')return false;render(page==='vista'?'tienda':'inicio');return true}};
+    product:i=>state.items[i],refresh:()=>{if(!['caja','muestra','inicio'].includes(page))render(page,true)},
+    back:()=>{if(page==='inicio')return false;render(['vista','resumen'].includes(page)?'tienda':'inicio');return true}};
+}
+
+// The public browser never reads the seller's draft, remote backup, sales or profile.
+// Only a pristine example menu can accept a local practice order from this screen.
+function marketplace({action,icon,mark,modal,primary,canOrder,openMenu}){
+  const sample=initial();
+  const examples={
+    shops:[{name:sample.name,tagline:'Panadería y café',products:sample.items}],
+    services:[
+      {name:'Fotografía de producto',provider:'Estudio Luz',category:'Fotografía',price:45000,days:2,
+        description:'Una sesión de estudio con cinco fotos editadas para tu catálogo.'},
+      {name:'Diseño de logotipo',provider:'Taller Mistral',category:'Diseño',price:80000,days:5,
+        description:'Dos propuestas para tu marca y una ronda de ajustes. Entrega en SVG y PNG.'},
+      {name:'Afinación de bicicleta',provider:'Ciclo Norte',category:'Taller',price:26000,days:1,
+        description:'Ajuste de frenos, revisión de cambios y lubricación de cadena. Las refacciones se cotizan aparte.'}
+    ]
+  };
+  const glyphs={
+    search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+    case:'M9 7V4h6v3 M3 7h18v13H3z M3 11q9 5 18 0 M12 12v3',
+    camera:'M2 7h5l2-3h6l2 3h5v13H2z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+    pen:'M3 21l3-11 10-6 4 4-6 10z M3 21l8-8 M14 5l5 5 M13 12a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 1 1 2.8 0',
+    bike:'M10 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M22 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M6 16l4-8 3 8H6 M10 8h6l-3 8 M18 16L15 5h-3 M7 6h3'
+  };
+  const art=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+glyphs[name]+'"/></svg>';
+  const filters=[['all','Todo',icon('grid')],['shops','Tiendas',icon('shop')],['services','Servicios',art('case')]];
+  const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  let query='',filter='all',root,data,mode,request=0;
+  const packaged=document.querySelector('meta[name="isymarket-catalogo"]')?.content;
+  const live=document.documentElement.dataset.directorio==='web'&&!window.CajaAndroid&&!window.CajaIOS;
+  function source(){
+    if(mode==='loading')return 'Buscando publicaciones…';
+    if(mode==='web')return 'Publicaciones de ISyMarket';
+    if(mode==='snapshot')return 'Catálogo incluido · Solo consulta';
+    if(mode==='error')return 'No pudimos abrir el directorio.';
+    return 'Catálogo de ejemplo';
+  }
+  function results(){
+    const words=norm(query).split(/\s+/).filter(Boolean);
+    const matches=text=>words.every(word=>norm(text).includes(word));
+    const shops=[],services=[];
+    if(filter!=='services')data?.shops.forEach((s,i)=>{
+      const label=s.name+' '+s.tagline;
+      const match=s.products.find(item=>matches(label+' '+item.name+' '+(item.category||'')));
+      if(!match&&!matches(label))return;
+      const example=mode==='example';
+      const caption=matches(label)?(s.tagline||'Tienda')+' · '+s.products.length+(s.products.length===1?' producto':' productos'):match.name+' · '+price(match.price);
+      shops.push(action('shopCard'+i,
+        (example?'':icon('shop'))+'<span><b>'+esc(s.name)+'</b><small>'+esc(caption)+'</small></span>'+icon('next'),
+        example?'marketHero':'marketShop'));
+    });
+    if(filter!=='shops')data?.services.forEach((s,i)=>{
+      if(!matches([s.name,s.category,s.provider,s.description].join(' ')))return;
+      const mark=mode==='example'?['camera','pen','bike'][i]:'case';
+      services.push(action('serviceCard'+i,
+        '<span class="serviceMark '+mark+'">'+art(mark)+'</span><span><b>'+esc(s.name)+'</b><small>'+esc(s.provider)+'</small></span>'+
+        '<strong>'+price(s.price)+'</strong>'+icon('right'),'marketService'));
+    });
+    const group=(label,list)=>list.length?'<section><h2>'+label+'</h2>'+list.join('')+'</section>':'';
+    const n=shops.length+services.length;
+    root.querySelector('[role=status]').textContent=n===1?'1 resultado':n+' resultados';
+    root.querySelector('.source').textContent=source();
+    root.querySelector('.matches').innerHTML=group('Tiendas',shops)+group('Servicios',services)||
+      (mode==='loading'?'':mode==='error'?action('refreshMarket','Volver a intentar','text'):
+        '<div class="noMatch">'+art('search')+'<b>'+(query.trim()?'Sin resultados para «'+esc(query.trim())+'»':'Todavía no hay publicaciones aquí')+
+        '</b>'+(query||filter!=='all'?action('resetMarket','Ver todo','text'):'')+'</div>');
+  }
+  function draw(){
+    const bar=root.querySelector('.marketFilters');
+    for(const b of bar.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.act==='filter-'+filter));
+    results();
+  }
+  async function refresh(){
+    const ticket=++request;
+    if(!live){
+      data=packaged?JSON.parse(packaged):examples;
+      mode=packaged?'snapshot':'example';
+    }else{
+      mode='loading';data=null;draw();
+      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4500);
+      try{
+        const response=await fetch('./directorio.json',{cache:'no-store',credentials:'omit',signal:abort.signal});
+        if(!response.ok)throw Error();
+        const next=await response.json();
+        if(ticket!==request)return;
+        if(!Array.isArray(next?.shops)||!Array.isArray(next.services)||
+          !next.shops.every(s=>typeof s?.name==='string'&&Array.isArray(s.products)&&s.products.every(validItem))||
+          !next.services.every(validItem))throw Error();
+        data=next;mode='web';
+      }catch{
+        if(ticket!==request)return;
+        mode='error';data=null;
+      }finally{clearTimeout(timer)}
+    }
+    if(root.isConnected)draw();
+  }
+  function validItem(item){
+    return typeof item?.name==='string'&&Number.isSafeInteger(item.price)&&item.price>=0;
+  }
+  function mount(body,keep){
+    root=body;
+    document.title='ISyMarket · Explorar';
+    body.innerHTML=`<div class="marketHead"><nav>${mark()}</nav>
+      <h1>¿Qué buscas hoy?</h1>
+      <label>${art('search')}<input type="search" placeholder="Tiendas, productos o servicios" aria-label="Buscar tiendas, productos o servicios" maxlength="100" enterkeyhint="search" autocomplete="off"></label></div>
+      <div class="inside discover">
+        <div class="marketFilters" role="group" aria-label="Mostrar">${filters.map(([key,name,image])=>action('filter-'+key,image+name)).join('')}</div>
+        <div class="source"></div><div class="count" role="status"></div>
+        <div class="matches"></div>
+        <aside class="sellerShortcut">${action('chat','<img src="./codia.svg" alt="">CoDiA de Caja'+icon('right'))}
+        ${action('hablar',icon('mic'),'','Dictar un pedido de práctica')}</aside>
+      </div>`;
+    const input=body.querySelector('input');
+    input.value=query;
+    input.oninput=()=>{query=input.value;results()};
+    input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+    if(keep&&data)draw();else refresh();
+  }
+  function handle(k){
+    const choice=filters.find(([key])=>k==='filter-'+key);
+    if(choice){filter=choice[0];draw();return true}
+    if(k==='refreshMarket'){refresh();return true}
+    if(k==='resetMarket'){
+      filter='all';query='';root.querySelector('input').value='';draw();return true;
+    }
+    if(/^shopCard\d+$/.test(k)){
+      const s=data.shops[Number(k.slice(8))];
+      if(mode==='example'&&canOrder()){openMenu();return true}
+      modal(esc(s.name),'<p class="note">'+esc(s.tagline)+'</p><div class="receipt">'+s.products.map(p=>
+        '<div class="row"><span>'+esc(p.name)+'</span><b>'+price(p.price)+'</b></div>').join('')+
+        '</div><p class="note">'+source()+' · Solo consulta</p>'+primary('close','Volver a explorar'));
+      return true;
+    }
+    if(/^serviceCard\d+$/.test(k)){
+      const s=data.services[Number(k.slice(11))];
+      modal(esc(s.name),'<div class="serviceInfo"><b>'+esc(s.provider)+'</b><p>'+esc(s.description||s.category)+'</p>'+
+        '<strong>'+price(s.price)+' MXN</strong>'+(Number.isSafeInteger(s.days)?'<p>Entrega en '+s.days+(s.days===1?' día':' días')+'</p>':'')+
+        '</div><p class="note">'+source()+' · Solo consulta</p>'+primary('close','Volver a explorar'));
+      return true;
+    }
+    return false;
+  }
+  return {mount,handle};
 }

@@ -102,3 +102,52 @@
 #online label{text-align:left;font-size:15px;font-weight:590}
 #online canvas{width:min(56vw,224px)}
 #online [data-act=apagar]{color:#953119}
+
+/* Public directory */
+.marketHead{background:radial-gradient(ellipse at 94% 130%,#097768,transparent 68%),var(--deep);padding:calc(14px + env(safe-area-inset-top)) var(--max) 20px;color:#fff;position:relative;overflow:hidden;isolation:isolate}
+.marketHead:after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:repeating-radial-gradient(circle at 121% 118%,transparent 0 17px,#98ffcf25 17.5px 18.5px,transparent 19px 23px);mask-image:linear-gradient(105deg,transparent 39%,black)}
+.marketHead .brand{font-size:22px}
+.marketHead h1{font:590 clamp(31px,8.7vw,40px)/1.08 Fraunces,serif;letter-spacing:-.045em;margin:22px 0 16px}
+.marketHead label{background:white;color:var(--green);display:flex;align-items:center;gap:11px;padding:0 14px;border-radius:16px;box-shadow:0 4px 18px #053d342b}
+.marketHead input{min-width:0;flex:1;background:none;border:0;height:50px;padding:0;color:var(--ink);font-size:16px;border-radius:0}
+.marketHead input::placeholder{color:#546d65;font-size:clamp(13px,3.75vw,15px)}
+.marketHead label:focus-within{outline:3px solid var(--mint);outline-offset:2px}
+.marketHead input:focus{outline:none}
+.marketHead svg{width:21px}
+.marketFilters{display:flex;gap:8px;padding:16px 0 13px}
+.marketFilters button{border-radius:15px;flex:1 0 auto;border:1px solid #d9e2dc;background:white;font-size:14px;font-weight:620;gap:6px}
+.marketFilters button[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
+.marketFilters svg{width:18px;height:18px}
+.discover .source{font-size:12px;color:#556c61;display:flex;align-items:center;gap:10px}
+.discover .source:after{content:"";height:1px;flex:1;background:var(--line)}
+.discover .count{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.matches h2{font:610 25px/1.15 Fraunces,serif;letter-spacing:-.8px;margin:18px 0 9px}
+.marketHero,.marketShop,.marketService{width:100%;display:flex;align-items:center;text-align:left;gap:11px;letter-spacing:-.02em}
+.matches button>span:not(.serviceMark){flex:1;min-width:0;overflow-wrap:anywhere}
+.matches b,.matches small{display:block}
+.matches small{font-size:13px;margin-top:4px;line-height:1.35;letter-spacing:0}
+.marketHero{align-items:end;border-radius:21px;min-height:clamp(138px,38vw,182px);padding:18px;color:white;background:linear-gradient(0deg,#09241efc,#09241e94 51%,#09241e05 95%),url(./horno.jpg) center 55% / cover}
+.marketHero b{font:600 27px/1.1 Fraunces,serif;letter-spacing:-1px}
+.marketHero svg,.marketShop>svg:first-child{border-radius:50%;background:#fff;color:var(--ink);width:40px;height:40px;padding:9px}
+.marketShop>svg:first-child{color:var(--green);background:#d1f4e2;border-radius:14px}
+.marketShop,.marketService{padding:12px 0;min-height:76px;border-bottom:1px solid var(--line);font-size:15px}
+.marketShop small,.marketService small{color:var(--secondary)}
+.marketService strong{font-size:14px;font-weight:650;letter-spacing:-.035em}
+.serviceMark{width:47px;height:47px;border-radius:16px;display:grid;place-items:center;background:#dbefe4;flex:none}
+.serviceMark.camera{background:#ffdfb0;color:#80460e}
+.serviceMark.pen{background:#e1e2fc;color:#494689}
+.marketService>svg,.marketShop>svg:last-child{width:17px;color:var(--secondary);margin-left:-6px}
+.sellerShortcut{margin-top:24px;padding:5px 10px 5px 15px;background:#e6f3ed;border-radius:15px;display:flex;align-items:center;justify-content:space-between}
+.sellerShortcut button{font-weight:650;min-width:44px;font-size:14px}
+.sellerShortcut img{width:28px;height:28px}
+.sellerShortcut svg{width:18px}
+.noMatch{padding:36px 0;text-align:center;display:grid;gap:12px;justify-items:center}
+.noMatch svg{width:36px;height:36px;color:var(--green)}
+.serviceInfo{display:grid;gap:10px;margin:14px 0;line-height:1.5;overflow-wrap:anywhere}
+.serviceInfo strong{font-size:23px}
+@media(max-width:359px){
+  .marketFilters{gap:5px}.marketFilters button{font-size:13px;gap:4px}
+  .marketFilters svg{width:16px}.marketService{gap:7px;font-size:14px}
+  .marketHead label{gap:6px;padding:0 10px}
+  .serviceMark{width:40px;height:40px}
+}
