@@ -1,0 +1,6 @@
+e6cf4a6876b554954c2c11f9b1a472323b36ea20b0ea58abcf1409f2c580d860  assets/cafe-canela/cafe-canela.blend
+e1aea42d911fb5e880b32a39a6b392ab5b924026e358ea33f026a1a0aacfd104  assets/cafe-canela/cafe-canela.png
+9391da7f186e4e42ea4a67434d20fe24e6e0c2471ea0c3afb120d86556c13ea1  assets/cafe-canela/modelar.py
+87892e88a6c25837a74ff886b6319889d4e773971831f707f082abbeaa22326f  src/web/modelos/cafe-de-olla.glb
+1f801db708ecdb8a4a4acafb1d06c2ee8e0e56738582d0e8b8c43449f14c0528  src/web/modelos/concha.glb
+dfc99866402954f15df72d122d1410b4ea2cb9ef6c2639c35ce85692a7022245  src/web/modelos/vinilo.glb

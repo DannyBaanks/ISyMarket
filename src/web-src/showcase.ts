@@ -8,6 +8,7 @@ import {
   HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
   PMREMGenerator, Scene, SRGBColorSpace, TorusGeometry, WebGLRenderer, type Material, type BufferGeometry, type Texture,
 } from "three";
+import { isCafeDemo, loadModels, productCaption, releaseModels } from "./cafe-canela";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
@@ -121,28 +122,44 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
   const blobGeo = own(new CircleGeometry(0.62, 32));
   const blobTex = own(shadowTexture());
   const boxMat = own(new MeshStandardMaterial({ color: opts.dark ? 0x30363a : 0xf6f1e6, roughness: 0.7 }));
-  let items: Array<{ group: Group; label: MeshBasicMaterial; tex: CanvasTexture }> = [];
+  const blobMat = own(new MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
+  let items: Array<{ group: Group; label?: MeshBasicMaterial }> = [];
+  function clearItems() {
+    for (const { group, label } of items) {
+      turntable.remove(group);
+      label?.map?.dispose();
+      label?.dispose();
+    }
+  }
   let accent = opts.accent;
   let products = opts.products;
 
+  let models: Group[] | null = null;
+  let caption: ((i: number) => void) | undefined;
   const build = () => {
-    for (const it of items) { turntable.remove(it.group); it.tex.dispose(); it.label.dispose(); }
+    clearItems();
     const list: Array<ShowcaseProduct | null> = products.length ? products.slice(0, MAX_ITEMS) : [null];
     const n = list.length;
     items = list.map((p, i) => {
       const group = new Group();
       const a = (i / n) * Math.PI * 2;
       group.position.set(Math.sin(a) * (n === 1 ? 0 : RING), 0, Math.cos(a) * (n === 1 ? 0 : RING));
+      const blob = new Mesh(blobGeo, blobMat);
+      blob.rotation.x = -Math.PI / 2; blob.position.y = 0.002;
+      group.add(blob);
+      turntable.add(group);
+      const model = models?.[i];
+      if (model) {
+        blob.scale.setScalar(1.65);
+        group.add(model);
+        return { group };
+      }
       const body = new Mesh(boxGeo, boxMat); body.position.y = 0.63;
       const tex = labelTexture(p, accent, opts.dark);
       const label = new MeshBasicMaterial({ map: tex, toneMapped: false, transparent: !p, opacity: p ? 1 : 0.85 });
       const face = new Mesh(labelGeo, label); face.position.set(0, 0.63, 0.252);
-      const blob = new Mesh(blobGeo, new MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
-      blob.rotation.x = -Math.PI / 2; blob.position.y = 0.002;
-      own(blob.material as Material);
-      group.add(blob, body, face);
-      turntable.add(group);
-      return { group, label, tex };
+      group.add(body, face);
+      return { group, label };
     });
   };
   build();
@@ -158,6 +175,19 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
     target = angle + (((t - angle) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; // shortest way
     kick();
   };
+  if (isCafeDemo(canvas, products)) {
+    void loadModels().then(loaded => {
+      if (!loaded) return; // retain the labeled boxes when offline or missing a file
+      if (disposed) { releaseModels(loaded); return; }
+      models = loaded;
+      idle = false; vel = 0;
+      camera.position.y = 3.85;
+      target = Math.round(angle / step()) * step();
+      caption = productCaption(canvas, products.map(p => p.name + " · " + mxn(p.price_cents)), focus);
+      build();
+      kick();
+    });
+  }
   const onDown = (e: PointerEvent) => { dragging = true; idle = false; lastX = e.clientX; vel = 0; canvas.setPointerCapture(e.pointerId); kick(); };
   const onMove = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
@@ -165,7 +195,14 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
     if (dragging) { const d = (e.clientX - lastX) / r.width * 4; angle += d; target = angle; vel = d; lastX = e.clientX; }
     kick();
   };
-  const onUp = () => { dragging = false; };
+  const onUp = () => {
+    dragging = false;
+    if (models) {
+      vel = 0;
+      target = Math.round(angle / step()) * step();
+      kick();
+    }
+  };
   const onLeave = () => { px = py = 0; kick(); };
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
@@ -197,6 +234,7 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
     const dt = Math.min(0.05, (now - (last || now)) / 1000);
     last = now;
     let moving = false;
+    const elevation = models ? 3.85 : 2.35;
     if (!opts.reducedMotion) {
       if (!dragging) {
         if (Math.abs(vel) > 0.0005) { angle += vel; target = angle; vel *= 0.92; moving = true; }
@@ -204,18 +242,23 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
         else if (Math.abs(target - angle) > 0.0005) { angle += (target - angle) * Math.min(1, dt * 6); moving = true; }
       } else moving = true;
       camera.position.x += (px * 0.5 - camera.position.x) * Math.min(1, dt * 4);
-      camera.position.y += (2.35 - py * 0.25 - camera.position.y) * Math.min(1, dt * 4);
-      if (Math.abs(px * 0.5 - camera.position.x) > 0.002) moving = true;
+      camera.position.y += (elevation - py * 0.25 - camera.position.y) * Math.min(1, dt * 4);
+      if (Math.abs(px * 0.5 - camera.position.x) > 0.002 || Math.abs(elevation - py * .25 - camera.position.y) > .002) moving = true;
     } else {
       angle = target;
-      camera.position.x = 0; camera.position.y = 2.35;
+      camera.position.x = 0; camera.position.y = elevation;
     }
-    camera.position.z = 6.9;
-    camera.lookAt(0, 0.72, 0);
+    camera.position.z = models ? 7.4 : 6.9;
+    camera.lookAt(0, models ? .23 : .72, 0);
+    if (caption) {
+      const n = items.length;
+      caption(((Math.round(-angle / step()) % n) + n) % n);
+    }
     turntable.rotation.y = angle;
     items.forEach((it, i) => {
-      it.group.rotation.y = -angle; // each product faces the viewer, so every label stays readable
-      const lift = i === focused ? 0.12 : 0;
+      // Give solid pieces a three-quarter view at the sides. Keep flat labels front-facing.
+      it.group.rotation.y = -angle - (models ? .32 * Math.sin(angle + i * step()) : 0);
+      const lift = !models && i === focused ? 0.12 : 0;
       const y = it.group.position.y + (lift - it.group.position.y) * (opts.reducedMotion ? 1 : Math.min(1, dt * 8));
       if (Math.abs(y - it.group.position.y) > 0.0005) moving = true;
       it.group.position.y = y;
@@ -225,7 +268,7 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
   }
   function kick() { if (!raf && !disposed) raf = requestAnimationFrame(frame); }
   resize();
-  void document.fonts?.ready.then(() => { if (!disposed) { build(); kick(); } });
+  void document.fonts?.ready.then(() => { if (!disposed && !models) { build(); kick(); } });
   kick();
 
   return {
@@ -245,8 +288,9 @@ export function mountShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions):
       document.removeEventListener("visibilitychange", onVis);
       canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp); canvas.removeEventListener("pointerleave", onLeave);
-      for (const it of items) { it.tex.dispose(); it.label.dispose(); }
+      clearItems();
       for (const d of disposables) d.dispose();
+      if (models) releaseModels(models);
       renderer.dispose();
       renderer.forceContextLoss();
     },

@@ -1668,6 +1668,11 @@ body.home-cover .menu-extra a, body.home-cover .menu-extra button { color: #b9cb
 .im-print{aspect-ratio:600/440;overflow:hidden;position:relative}
 .im-print .local-print{width:100%;display:block}
 .im-print .vitrina{height:100%;width:100%;margin:0;position:absolute;inset:0}
+.im-print .cafe-caption{pointer-events:auto;bottom:2.5%;align-items:center;left:3%;right:3%;max-width:310px;margin:auto;color:#fff3d9;background:#113b31;gap:0;border-radius:24px}
+.im-print .cafe-caption button{color:inherit;font-size:20px;min-width:44px;min-height:clamp(34px,4vw,44px);padding:0;border-radius:24px}
+.im-print .cafe-caption button:hover{color:#113b31}
+.im-print .cafe-caption button:focus-visible{outline-color:#f9b535;outline-offset:-4px}
+.im-print .cafe-caption strong{font-size:clamp(11px,3.3vw,14px);letter-spacing:-.02em}
 .im-caption,.im-choices{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .im-caption{padding:13px 5px;flex-wrap:wrap;font:650 clamp(24px,2.6vw,39px)/1.1 var(--font-display);letter-spacing:-.04em}
 .im-exhibit button{color:#113b31;background:transparent;border:0;font:600 14px var(--font-ui);min-height:44px;padding:6px 10px;box-shadow:none;border-radius:6px}
