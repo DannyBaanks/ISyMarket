@@ -784,6 +784,9 @@ function receiptShareText(order, receiptData) {
 }
 
 function payBlockerCopy(blocker) {
+  if (blocker?.code === "LINK_LIMITED" || blocker?.code === "LINK_PAUSED") {
+    return { title: "Pago por enlace en pausa.", detail: "Puedes pagar con CoDi desde la app de tu banco." };
+  }
   if (blocker?.code === "PAYOUT_NOT_ELIGIBLE") {
     return {
       title: "Esta tienda todavía no puede recibir pagos con CoDi.",
@@ -944,7 +947,13 @@ async function orderPage(id, latest) {
     }
     const waitingForAgreement = neg?.status === "PROPOSED" || (o.negotiation_required && neg?.status !== "ACCEPTED");
     if (!open && !waitingForAgreement) {
-      if (payBlocker) {
+      const linkBlocker = config.new_links_paused ? { code: "LINK_PAUSED" } : payBlocker;
+      const linkUnavailable = ["LINK_LIMITED", "LINK_PAUSED"].includes(linkBlocker?.code);
+      if (linkUnavailable) {
+        const copy = payBlockerCopy(linkBlocker);
+        parts.push(h("div", { class: "notice notice-info" }, icon("clock"), h("div", {}, h("b", {}, copy.title), " ", copy.detail)));
+      }
+      if (payBlocker && !["LINK_LIMITED", "LINK_PAUSED"].includes(payBlocker.code)) {
         const copy = payBlockerCopy(payBlocker);
         parts.push(h("div", { class: "notice notice-warn" }, icon("alert"), h("div", {}, h("b", {}, copy.title), " ", copy.detail)));
         parts.push(h("div", { class: "pay-choices" }, h("button", { type: "button", class: "choice choice-retry", onclick: () => { payBlocker = null; orderPage(id).catch((err) => toast(err?.message || "No se pudo recargar el pedido.", true)); } }, h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Intentar de nuevo"), h("span", { class: "choice-desc" }, "Volver a cargar las formas de pago")))));
@@ -973,7 +982,7 @@ async function orderPage(id, latest) {
         const demoPay = config.browser_demo === true || config.payments_mode === "fixture";
         const qr = withPayment(h("button", { type: "button", class: "choice choice-on" }, icon("qr"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, "Pagar con CoDi"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: se simula aquí, sin banco." : "Desde la app de tu banco, sin instalar nada"))), () => api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "QR" }, id));
         const link = withPayment(h("button", { type: "button", class: "choice" }, icon("card"), h("span", { class: "choice-text" }, h("span", { class: "choice-title" }, config.browser_demo === true ? "Pagar con tarjeta" : "Pagar por enlace"), h("span", { class: "choice-desc" }, demoPay ? "Cobro de prueba: no se abre el sitio de Pey. Se simula aquí." : "Revisa en Pey las formas de pago y el total con posibles comisiones"))), async () => { await api("POST", `/v1/orders/${encodeURIComponent(id)}/pay`, { method: "LINK" }, id); });
-        parts.push(h("div", { class: "pay-choices" }, qr, link));
+        parts.push(h("div", { class: "pay-choices" }, qr, linkUnavailable ? null : link));
       }
     } else if (open) {
       const expiry = expiryText(p.expires_at);
