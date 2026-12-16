@@ -1,10 +1,15 @@
 import {esc} from './vitrina.js';
 
 // Two ways to publish. The permanent link (Netlify page + stored catalog) comes first because it keeps
-// taking practice orders with the iPhone locked. The live link needs ISyMarket on screen.
+// taking practice orders with the teléfono locked. The live link needs ISyMarket on screen.
+// Keep the native receiver when calling a Java @JavascriptInterface method.
+export function mobileAction(method){
+  const bridge=window.CajaIOS||window.CajaAndroid;
+  return typeof bridge?.[method]==='function'?(...args)=>bridge[method](...args):null;
+}
 export function publicStore({action,icon,primary,modal,sheet,qr,refresh,count,menu,closeWifi,activeWifi}){
-  const bridge=window.CajaIOS?.vivo;
-  const keeper=window.CajaIOS?.permanente;
+  const bridge=mobileAction('vivo');
+  const keeper=mobileAction('permanente');
   let address='',opening=false,error='',identity='',slug='';
   const kept={host:'',open:false,busy:false,error:'',identity:'',stale:false};
   let publishedRev=1,sentRev=0;
@@ -19,27 +24,27 @@ export function publicStore({action,icon,primary,modal,sheet,qr,refresh,count,me
       ${kept.identity&&kept.error?'<small>Identificador de activación</small><code>'+esc(kept.identity)+'</code>':''}`;
     if(kept.busy)return `<h3>Enlace permanente</h3><p>Guardando tu tienda en ${esc(link)}…</p>`;
     if(kept.open)return `<h3>Enlace permanente</h3><div class="liveqr" data-host="${esc(kept.host)}"></div><strong>${esc(kept.host)}</strong>
-      <p>Tu tienda sigue abierta aunque bloquees el iPhone. Los pedidos se guardan y llegan cuando abres ISyMarket.</p>
+      <p>Tu tienda sigue abierta aunque bloquees el teléfono. Los pedidos se guardan y llegan cuando abres ISyMarket.</p>
       ${kept.stale?'<p class="note">Tienes cambios sin publicar. El enlace muestra el menú anterior.</p>'+primary('permanente','Publicar cambios'):''}
       ${status}
       ${(kept.stale?action('compartirPermanente',icon('link')+'Compartir enlace','text'):primary('compartirPermanente',icon('link')+'Compartir enlace'))+
         action('pedidos','Ver pedidos ('+count()+')','text')+action('pausarPermanente','Pausar tienda','text')}`;
     return `<h3>Enlace permanente</h3><strong>${esc(link)}</strong>
-      <p>Tu menú queda publicado en Netlify. Sigue abierto aunque bloquees el iPhone y los pedidos llegan cuando abres ISyMarket.</p>
+      <p>Tu menú queda publicado en Netlify. Sigue abierto aunque bloquees el teléfono y los pedidos llegan cuando abres ISyMarket.</p>
       ${status}${primary('permanente','Publicar con enlace permanente')}`;
   }
   function live(){
     if(!bridge)return '';
     const name=normalized(slug||menu().name);
-    const head=keeper?'<h3>En vivo desde este iPhone</h3>':'';
+    const head=keeper?'<h3>En vivo desde este teléfono</h3>':'';
     if(address)return `${head}<div class="liveqr" data-host=""></div><strong>${esc(address)}</strong>
-        <p>Tu tienda está abierta. Si bloqueas el iPhone o sales de la app, se cerrará.</p>
+        <p>Tu tienda está abierta. Si bloqueas el teléfono o sales de la app, se cerrará.</p>
         ${primary('enviarLink',icon('link')+'Compartir enlace')+action('pedidos','Ver pedidos ('+count()+')','text')+action('apagar','Cerrar tienda','text')}`;
     if(opening)return head+'<p>Conectando tu tienda…</p>'+action('apagar','Cancelar','text');
     const open=keeper?action('publicar','Abrir en vivo','text'):primary('publicar','Abrir mi tienda en internet');
     return `${head}<label>Nombre del enlace<input maxlength="40" id="slug" autocapitalize="none" spellcheck="false" value="${esc(name)}" required></label>
         <p>Quien tenga el enlace podrá ver el menú y enviar pedidos de práctica desde cualquier red.</p>
-        <p>La pantalla se mantendrá encendida. Al salir de la app o bloquear el iPhone se cerrará la tienda.</p>
+        <p>La pantalla se mantendrá encendida. Al salir de la app o bloquear el teléfono se cerrará la tienda.</p>
         ${activeWifi()?'<p>Se cerrará el QR de Wi-Fi.</p>':''}
         <p class="note" role="status" data-live>${esc(error)}</p>
         ${identity&&error?'<small>Identificador de activación</small><code>'+esc(identity)+'</code>':''}
@@ -114,7 +119,7 @@ export function publicStore({action,icon,primary,modal,sheet,qr,refresh,count,me
     if(k==='enviarLink'&&address)bridge('@share','');
     if(k==='apagar'){stop();update()}
   }
-  keeper?.('consultar','');
+  if(window.CajaIOS)keeper?.('consultar','');
   return {handle,stop,changed,active:()=>!!address||opening,live:()=>!!address,published:()=>kept.open,update,
     status:()=>keeper?'<p class="note" role="status">'+(kept.busy?'Actualizando…':esc(kept.error))+'</p>':'',
     button:()=>bridge||keeper?primary('internet',icon('link')+(address||kept.open?'Ver mi tienda en internet':'Publicar en internet')):''};

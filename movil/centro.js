@@ -1,10 +1,10 @@
 import {businessCopy,copyView} from './respaldo.js';
-import {publicStore} from './publicar.js';
+import {mobileAction,publicStore} from './publicar.js';
 import {initial,stages,menu,snapshot,changeItem,advance,receive,adopt,key,command,cleanLabel} from './negocio.js';
 import {esc,photo,storefront,price} from './vitrina.js';
 
 export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr,review,paid}){
-  const host=window.CajaIOS?.tienda;
+  const host=mobileAction('tienda');
   let state=initial(), page='inicio', url='', opening=false, message='', locked=false;
   try{
     const prior=JSON.parse(localStorage.getItem(key));
@@ -47,12 +47,12 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       <section class="inside">
       <div class="duo">${action('perfil',icon('edit')+'Editar tienda')+action('vista',icon('shop')+'Ver menú')}</div>
       ${online.button()}
-      ${host&&!online.active()?action('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi'),window.CajaIOS?.vivo?'text':'primary'):''}
+      ${host&&!online.active()?action('red',icon('qr')+(url?'Ver QR de mi tienda':'Compartir por Wi-Fi'),mobileAction('vivo')?'text':'primary'):''}
       ${title('Productos','nuevo',icon('plus')+' Agregar')}
       ${state.items.map((p,i)=>action('editar'+i,photo(p)+'<div><b>'+esc(p.name)+'</b><small>'+(p.available?'Disponible':'Agotado')+'</small></div><b>'+price(p.price)+'</b>'+icon('right'),'line')).join('')}</section>`;
   }
   // This device's profile never goes in snapshot(), the storefront or a signed seller session.
-  const notify=window.CajaIOS?.avisos;
+  const notify=mobileAction('avisos');
   let alerts={enabled:false,failed:false},alertMessage='',configuring=false;
   const profileKey='ism.perfil.local.v1';
   let profile={name:'',email:''};
@@ -69,9 +69,9 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if((changed||done)&&page==='cuenta')render(page,true);
   };
   const shared = document.documentElement.dataset.identidad === 'sandbox';
-  const phone = !shared && window.CajaIOS?.cuenta;
+  const phone = !shared && mobileAction('cuenta');
   let identity, linked=false, accountNote='';
-  const backup=phone && window.CajaIOS?.respaldo;
+  const backup=phone && mobileAction('respaldo');
   let copying=false,autoCopy=false,copyNote='',timer,copyOpen=false;
   function scheduleCopy(){
     clearTimeout(timer);
@@ -137,12 +137,12 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const label=current?.name||(linked?'Cuenta vinculada':shared?'Cuenta ISyMarket':'Mi perfil');
     const subtitle=current?.email||(linked?'Toca para actualizar':shared?(identity===null?'Iniciar sesión o crear cuenta':'Abrir cuenta'):'Agregar nombre y correo');
     const initials=(current?.name||'').split(' ').slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
-    const status=alerts.failed?'Revisa la conexión de Avisos':alerts.enabled?'Activados para la tienda':'Recibe el folio con el iPhone bloqueado';
+    const status=alerts.failed?'Revisa la conexión de Avisos':alerts.enabled?'Activados para la tienda':'Recibe el folio con el teléfono bloqueado';
     const line=(key,pic,text,sub)=>action(key,'<span class="accountIcon">'+icon(pic)+'</span><div><b>'+text+'</b><small>'+esc(sub)+'</small></div>'+icon('right'),'line');
     return '<div class="top accountHead"><nav>'+mark()+'</nav><h1>Cuenta</h1></div>'+
       '<section class="inside profile">'+action(linked?'actualizarCuenta':shared?'cuentaWeb':'datosPerfil','<span class="avatar">'+(initials?esc(initials):icon('cuenta'))+'</span><div><b>'+esc(label)+'</b><small>'+esc(subtitle)+'</small></div>'+icon(shared||linked?'right':'edit'),'line profileCard')+
       '<p class="localOnly">'+(shared||linked?'Cuenta compartida · Modo práctica':'Perfil local · Sin vincular a la web')+'</p>'+
-      (phone?((linked?line('salirCuenta','cuenta','Cerrar sesión en el iPhone','Volver a mi perfil local'):
+      (phone?((linked?line('salirCuenta','cuenta',window.CajaAndroid?'Cerrar sesión en Android':'Cerrar sesión en el iPhone','Volver a mi perfil local'):
         line('enlazarCuenta','cuenta','Vincular con la web','Usar un código de mi cuenta de práctica'))+
         '<p role="status" class="note">'+esc(accountNote)+'</p>'):'')+
       (backup&&linked&&identity?
@@ -156,7 +156,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
       (notify?line('avisos','bell','Avisos de pedidos',configuring?'Conectando…':status)+
       '<p role="status" class="note">'+esc(alertMessage)+'</p>':'')+
       line('ventas','history','Mis ventas','Historial de práctica de este dispositivo')+
-      title('Privacidad')+'<p class="privateNote">'+(backup&&linked?'La copia incluye productos, fotos y pedidos de práctica si la activas. Tus ventas siguen en el iPhone.':shared||linked?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
+      title('Privacidad')+'<p class="privateNote">'+(backup&&linked?'La copia incluye productos, fotos y pedidos de práctica si la activas. Tus ventas siguen en el teléfono.':shared||linked?'La cuenta se comparte con la web de práctica. Las ventas y la tienda siguen en este dispositivo.':'Tu nombre y correo se guardan solo en este dispositivo. Los clientes no los ven en el menú.')+'</p></section>';
   }
   function editProfile(){
     modal('Mi perfil','<form id="details">'+entry('Nombre','owner',profile.name,50)+
@@ -178,7 +178,8 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(configuring||!notify)return;
     modal('Avisos de pedidos','<div class="instructions">'+
       '<p>Recibe el folio de cada pedido del enlace permanente, incluso con ISyMarket cerrada.</p>'+
-      '<ol><li>Te copiaremos un código temporal y abriremos la página de Avisos.</li><li>En Safari toca <b>Compartir → Agregar a inicio</b>.</li><li>Abre <b>Avisos</b>, pega el código y permite las notificaciones.</li></ol>'+
+      (window.CajaAndroid?'<ol><li>Te copiaremos un código de un solo uso.</li><li>Abre Avisos en Chrome, pega el código y permite las notificaciones.</li></ol>':
+      '<ol><li>Te copiaremos un código temporal y abriremos la página de Avisos.</li><li>En Safari toca <b>Compartir → Agregar a inicio</b>.</li><li>Abre <b>Avisos</b>, pega el código y permite las notificaciones.</li></ol>')+
       '<p class="note">El código dura 10 minutos. No lo compartas. Solo puedes vincular un teléfono a la vez.</p>'+
       primary('activarAvisos',alerts.enabled?'Vincular de nuevo':'Copiar código y abrir Avisos')+
       (alerts.enabled?btn('quitarAvisos','Desactivar avisos'):'')+'</div>');
@@ -186,7 +187,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   function orders(){
     const closed=state.orders.filter(o=>o.step>=3);
     return `<div class="top"><nav>${mark()}</nav><h1>Pedidos</h1><p>Para recoger en el mostrador</p></div>
-      <section class="inside">${title('Pendientes · '+pending().length,window.CajaIOS?.permanente?'sincronizar':'','Actualizar')}${online.status()}${pending().map(orderLine).join('')||empty()}
+      <section class="inside">${title('Pendientes · '+pending().length,mobileAction('permanente')?'sincronizar':'','Actualizar')}${online.status()}${pending().map(orderLine).join('')||empty()}
       ${closed.length?title('Anteriores')+closed.map(orderLine).join(''):''}
       <p class="note">La entrega y el cobro se registran por separado.</p></section>`;
   }
@@ -241,7 +242,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
   function network(){
     const content=url?`<div id="shopqr"></div><p>Escanea desde otro celular en el mismo Wi-Fi. Mantén ISyMarket en pantalla.</p>${btn('pedidos','Ver pedidos ('+pending().length+')')+primary('parar','Dejar de compartir')}`:
       `<p>Quien escanee el QR en tu Wi-Fi podrá ver el menú y pedir de práctica. Usa una red de confianza.</p>
-      <p>Al salir de la app, bloquear el iPhone o editar el menú tendrás que compartir un QR nuevo.</p>
+      <p>Al salir de la app, bloquear el teléfono o editar el menú tendrás que compartir un QR nuevo.</p>
       <p class="note">${esc(message)}</p>${opening?'<p>Preparando el QR…</p>':primary('abrir','Crear QR del menú')}`;
     modal('Compartir menú','<div id="wifi">'+content+'</div>');
     if(url)sheet.querySelector('#shopqr').append(qr(url));
@@ -253,7 +254,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     const content=item?`${entry('Producto','product',p.name,42)}
       <label>Precio en pesos<input name="amount" inputmode="decimal" placeholder="0.00" maxlength="9" required value="${p.price?(p.price/100).toFixed(2):''}"></label>
       <label class="toggle"><input type="checkbox" name="shown" ${(available??p.available)?'checked':''}>Disponible para vender</label>
-      ${window.CajaAndroid?'':`<label class="picker">${photo(p)}<span>Elegir foto</span><input type="file" accept="image/*"></label>`}`:
+      <label class="picker">${photo(p)}<span>Elegir foto</span><input type="file" accept="image/*"></label>`:
       entry('Nombre de tu negocio','shop',state.name,48)+entry('Descripción','line',state.line,100);
     modal(item?adding?'Nuevo producto':'Editar producto':'Mi tienda',`<form id="details">${content}
       <p role="alert">${url||opening||online.active()?'Al guardar se cerrará la tienda. Vuelve a abrirla para compartir los cambios.':''}${online.published()?' Tu enlace permanente mostrará el menú anterior hasta que publiques los cambios.':''}</p>
@@ -329,7 +330,7 @@ export function business({app,sheet,icon,action,modal,hide,primary,sales,home,qr
     if(backup&&linked&&identity&&!copying){
       if(k==='verCopia')backup('read','');
       if(k==='configCopia'){
-        if(locked){modal('Copia privada','Revisa el almacenamiento de tu iPhone.');return}
+        if(locked){modal('Copia privada','Revisa el almacenamiento de tu teléfono.');return}
         try{
           if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(state));
           backup('manage',businessCopy(state));
