@@ -42,13 +42,19 @@ export function voiceSupported() {
 }
 
 /** One active recognizer. React to renders without starting a second microphone session. */
-export function continuousDictation({ onText, onStatus, onError }) {
+export function continuousDictation({ onText, onStatus, onError, onSpeechActivity }) {
   let turn = null;
   let active = null;
   let restart = null;
+  let draining = null;
   const join = (parts) => parts.filter(Boolean).join(" ").trim();
 
   function pause() {
+    if (draining) {
+      const cancel = draining;
+      draining = null;
+      cancel(false);
+    }
     turn = null;
     clearTimeout(restart);
     restart = null;
@@ -67,6 +73,8 @@ export function continuousDictation({ onText, onStatus, onError }) {
     rec.continuous = true;
     rec.interimResults = true;
     rec.onstart = () => { if (active === rec) onStatus("listening"); };
+    rec.onspeechstart = () => { if (active === rec) onSpeechActivity?.(true); };
+    rec.onspeechend = () => { if (active === rec) onSpeechActivity?.(false); };
     rec.onresult = (event) => {
       if (active !== rec) return;
       const final = [], interim = [];
@@ -84,7 +92,9 @@ export function continuousDictation({ onText, onStatus, onError }) {
     };
     rec.onend = () => {
       if (active !== rec) return;
+      if (draining) { draining(true); return; }
       active = null;
+      onSpeechActivity?.(false);
       if (turn === session) {
         onStatus("starting");
         restart = setTimeout(start, 360);
@@ -100,6 +110,20 @@ export function continuousDictation({ onText, onStatus, onError }) {
       pause();
       turn = { key, confirmed: value.trim() };
       start();
+    },
+    finish() {
+      const rec = active;
+      if (!rec?.stop) { pause(); return Promise.resolve(true); }
+      return new Promise(resolve => {
+        const timer = setTimeout(() => draining?.(true), 450);
+        draining = (finished) => {
+          clearTimeout(timer);
+          draining = null;
+          if (finished) pause();
+          resolve(finished);
+        };
+        try { rec.stop(); } catch { draining?.(true); }
+      });
     },
     pause,
   };
@@ -209,13 +233,14 @@ export function setCodiaVoiceConfig(patch) {
 // caché HTTP del navegador no entregue WAVs de la voz anterior tras desplegar.
 // (La caché en memoria `trackCache` sólo guarda EXISTENCIA por sesión y no
 // necesita invalidación: cada carga de página vuelve a preguntar al servidor.)
-const TRACK_VERSION = "dalia-v1";
+const TRACK_VERSION = "dalia-v2";
 
 const trackCache = new Map(); // id -> true | false
 
 /** ¿Existe la pista local de este turno? (HEAD una sola vez, luego caché) */
-export async function codiaTrack(id) {
+export async function codiaTrack(id, { bundled = false } = {}) {
   const url = `${new URL(`./voz/${id}.wav`, import.meta.url).href}?v=${TRACK_VERSION}`;
+  if (bundled) return url;
   if (trackCache.has(id)) return trackCache.get(id) ? url : null;
   try {
     const res = await fetch(url, { method: "HEAD" });
@@ -247,6 +272,7 @@ export async function codiaTtsTrack(text) {
   try {
     const res = await fetch("/v1/codia/tts", {
       method: "POST",
+      signal: AbortSignal.timeout(2800),
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: t }),
     });
@@ -303,17 +329,15 @@ export function audioReady() {
  * onState("speaking"|"rest") marca los estados del núcleo. resolve al terminar.
  * stop() cancela de inmediato (salir de la pantalla, Atrás, «Empezar de nuevo»).
  */
-export function codiaSay(text, { track = null, voice = null, onLevel = () => {}, onState = () => {} } = {}) {
+export function codiaSay(text, { track = null, voice = null, rate = .94, onLevel = () => {}, onState = () => {}, onPlaybackBlocked = () => {} } = {}) {
   if (track) {
-    return sayWithWav(text, track, { onLevel, onState });
+    return sayWithWav(text, track, { onLevel, onState, onPlaybackBlocked });
   }
-  return sayWithSpeech(text, { voice, onLevel, onState });
+  return sayWithSpeech(text, { voice, rate, onLevel, onState });
 }
 
-function sayWithWav(text, track, { onLevel, onState }) {
+function sayWithWav(text, track, { onLevel, onState, onPlaybackBlocked }) {
   return new Promise((resolve) => {
-    const c = ctx();
-    if (!c) { onState("rest"); resolve(false); return; }
     let finished = false;
     let src = null;
     let raf = 0;
@@ -329,8 +353,8 @@ function sayWithWav(text, track, { onLevel, onState }) {
     currentStop = finish;
     (async () => {
       try {
-        if (!(await unlockAudio())) { finish(false); return; }
-        if (finished) return;
+        // Si hay un gesto activo, úsalo para desbloquear el audio antes de la red.
+        const unlocked = navigator.userActivation?.isActive ? unlockAudio() : null;
         // Eco dinámico: Blob ya descargado por codiaTtsTrack (una URL blob: la
         // bloquearía el CSP). Pistas fijas: URL ./voz/*.wav del mismo origen.
         const sound = track instanceof Blob
@@ -340,14 +364,21 @@ function sayWithWav(text, track, { onLevel, onState }) {
               if (!res.ok) throw new Error(`track ${res.status}`);
               return res.arrayBuffer();
             })();
-        const buf = await c.decodeAudioData(sound);
         if (finished) return;
-        src = c.createBufferSource();
+        if (!(await (unlocked ?? unlockAudio()))) {
+          if (!finished) onPlaybackBlocked();
+          finish(false);
+          return;
+        }
+        if (finished) return;
+        const buf = await audioCtx.decodeAudioData(sound);
+        if (finished) return;
+        src = audioCtx.createBufferSource();
         src.buffer = buf;
-        const analyser = c.createAnalyser();
+        const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         src.connect(analyser);
-        analyser.connect(c.destination);
+        analyser.connect(audioCtx.destination);
         const data = new Uint8Array(analyser.frequencyBinCount);
         const tick = () => {
           if (finished) return;
@@ -368,7 +399,7 @@ function sayWithWav(text, track, { onLevel, onState }) {
   });
 }
 
-function sayWithSpeech(text, { voice, onLevel, onState }) {
+function sayWithSpeech(text, { voice, rate, onLevel, onState }) {
   return new Promise((resolve) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) { onState("rest"); resolve(false); return; }
     let finished = false;
@@ -400,7 +431,7 @@ function sayWithSpeech(text, { voice, onLevel, onState }) {
     u.lang = "es-MX";
     const v = voice || pickCodiaVoice();
     if (v) u.voice = v;
-    u.rate = .94;
+    u.rate = rate;
     u.pitch = 1.02;
     u.onstart = () => {
       clearTimeout(timeout);

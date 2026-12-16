@@ -106,6 +106,7 @@ export interface Proposal {
   category: Category | null;
   subcategory: Subcategory | null;
   suggestion: { categoryId: string; subcategoryId: string | null; label: string; exact: boolean } | null;
+  ideas: { template: string; products: string[] } | null;
 }
 
 export declare const WIZARD_ENTRY: WizardEntry;
@@ -172,7 +173,7 @@ export declare function migrateQIndex(oldIndex: number): number;
 export declare function migrateAnswers(raw: unknown): Required<Omit<WizardAnswers, "zone">> & { zone: Zone | null };
 export declare function readyForSummary(answers: WizardAnswers): boolean;
 export declare function validateQuestion(q: WizardQuestion, answers: WizardAnswers, resolvedWhat: CategoryOverride | null, showChoices: boolean): { ok: boolean; error?: string };
-export declare function questionSpeech(q: WizardQuestion, answers?: WizardAnswers): string;
+export declare function questionSpeech(q: Pick<WizardQuestion, "title">): string;
 
 export interface CreateAccount { handle: string; name: string; token: string; providerId: string }
 export interface CreateAttempt {

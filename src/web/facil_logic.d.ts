@@ -75,6 +75,7 @@ export interface WhatsAppCountry {
   localLens: number[];
   example: string;
 }
+export declare const EMAIL_DOMAINS: string[];
 export declare const WHATSAPP_COUNTRIES: WhatsAppCountry[];
 export declare const WHATSAPP_DEFAULT_COUNTRY: string;
 export declare function whatsappCountry(id: unknown): WhatsAppCountry;
@@ -102,6 +103,7 @@ export interface CropGeometry {
 export declare function clampCropZoom(raw: unknown): number;
 export declare function cropCoverScale(frameW: number, frameH: number, imgW: number, imgH: number): number;
 export declare function clampCropPan(g: CropGeometry): { tx: number; ty: number };
+export declare function fitPhoto(frameW: number, frameH: number, imgW: number, imgH: number): { dispW: number; dispH: number; left: number; top: number };
 export declare function cropDisplayMetrics(g: CropGeometry): {
   scale: number;
   dispW: number;
@@ -182,6 +184,8 @@ export declare function holidayCountdownText(daysUntil: number): string;
 export declare function profileHeroFromDocument(doc: unknown): { coverUrl: string; promo: string };
 export declare function productsSyncFingerprint(products: unknown): string;
 export declare const FIXTURE_PAYOUT: Readonly<{ clabe: string; holder: string; label: string }>;
+export declare function validDeliveryZones(zones: unknown): { kind: "postal" | "address"; center: string; radius_km?: number }[];
+
 export declare function computePublishChecklist(draft: Record<string, unknown>): {
   items: Array<{ id: string; label: string; done: boolean; required: boolean; step: number }>;
   requiredDone: number;
@@ -207,7 +211,7 @@ export declare function applyProposedActionsToDraft(
   applied: string[];
   docTokens: Record<string, string>;
 };
-export declare function renderLocalPreviewHtml(draft: Record<string, unknown>): string;
+export declare function renderLocalPreviewHtml(draft: Record<string, unknown>, publishedSlug?: string | null): string;
 export declare function encodeQrMatrix(text: string): Uint8Array[];
 export declare function renderQrSvg(text: string, opts?: { size?: number; fg?: string; bg?: string; quiet?: number }): string;
 export declare function validateClabe(raw: string): {

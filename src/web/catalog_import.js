@@ -1,13 +1,7 @@
-// Carga masiva del catálogo (#carga): «Cargar varios» en Mi negocio > Abrir editor > Catálogo.
-// Módulo dedicado: helpers puros (probables sin DOM) + el bloque que app.js (catalogTab)
-// incrusta. Es el ÚNICO camino de importación: sustituyó a los <details> viejos (CSV sin
-// plantilla y «importar varios con plecas»); esas listas viejas se aceptan aquí y se
-// convierten a CSV (normalizeImportText). Flujo: archivo CSV o pegado → plantilla UTF-8 →
-// previsualización honesta (nuevos/actualizados + errores por fila en español sencillo) →
-// confirmación explícita → verificación real de lo que quedó en el catálogo (nunca éxito falso).
-//
-// Contrato con app.js: este archivo NO lo importa (evita el círculo); todo llega en `deps`.
-// Sin DOM en el nivel superior (sólo dentro de funciones), para que bun pruebe los helpers.
+import { CATEGORIES } from "./taxonomy.js";
+// «Cargar varios» en el catálogo. El formulario de publicaciones agrega un lote
+// sin reemplazar el catálogo. La importación CSV conserva la revisión y confirmación
+// de las filas que ya usaban las personas que importan desde una hoja.
 //
 // Auditoría de doCommit (2026-12-12), todos cubiertos:
 //  · UNA idempotency_key por previsualización (previewed.key): si el servidor ya guardó pero
@@ -21,6 +15,12 @@
 //    lenta puede pisar el CSV nuevo ni su estado en pantalla.
 //  · La verificación es consciente de `replayed` (reintento): el delta de productos sólo se
 //    exige cuando el servidor no estaba repitiendo la respuesta.
+
+import { PHOTO_ACCEPT, PHOTO_MAX_BYTES } from "./product_photo.js";
+import { suggestCatalogListing } from "./catalog_suggestions.js";
+
+const BATCH_LIMIT = 10;
+const PHOTO_LIMIT = 10;
 
 export const TEMPLATE_FILENAME = "isymarket-plantilla-catalogo.csv";
 
@@ -228,7 +228,7 @@ const CSV_ERROR_RULES = [
   [/^csv text is required$/i, "Pega el contenido o elige un archivo antes de continuar."],
   [/^csv exceeds 1 MB limit$/i, "El archivo pasa de 1 MB: divídelo en partes más pequeñas."],
   [/^csv must include a header row/i, "Falta el renglón de encabezados (sku, nombre, precio…)."],
-  [/^csv exceeds \d+ data rows$/i, "Son demasiadas filas: divídelo en archivos de hasta 1000."],
+  [/^csv exceeds \d+ data rows$/i, "Divide tu archivo en lotes de hasta 10 publicaciones."],
   [/^idempotency_key is required$/i, "La confirmación no llegó completa: inténtalo de nuevo."],
 ];
 
@@ -262,6 +262,281 @@ function downloadTemplate(h) {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
+}
+
+const deliveryChoices = [
+  ["HOME", "A domicilio", "M3 10 12 3l9 7v11h-6v-7H9v7H3Z"],
+  ["MEET", "En persona", "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"],
+];
+
+function batchDelivery(h, row) {
+  return h("fieldset", { class: "batch-delivery" }, h("legend", {}, "Preferencias de entrega"),
+    ...deliveryChoices.map(([value, label, path]) => {
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("aria-hidden", "true");
+      const line = document.createElementNS(icon.namespaceURI, "path");
+      line.setAttribute("d", path);
+      icon.append(line);
+      return h("button", { type: "button", "aria-pressed": String(row.delivery.has(value)), onclick: e => {
+        if (row.delivery.has(value)) row.delivery.delete(value);
+        else row.delivery.add(value);
+        e.currentTarget.setAttribute("aria-pressed", String(row.delivery.has(value)));
+      } }, icon, label);
+    }));
+}
+
+function quickCatalogBatch({ siteId, privateSku, photoHelp, prepareFile, dirtyCount, prepareBatch, reload, api, h, fill, uploadPhoto, confirmDialog, fmtMoney, aiConfigured, toast, fixedKind, editPhoto }) {
+  const freshRow = () => ({ sku: `LOTE-${crypto.randomUUID().slice(0, 18).toUpperCase()}`, name: "", price: "",
+    category: "", stock: "", description: "", sellerSku: "", delivery: new Set(), kind: fixedKind ?? "PRODUCT", files: [] });
+  const rows = [freshRow()];
+  let expanded = rows[0];
+  const group = `lote-${siteId}-${crypto.randomUUID()}`;
+  const uploads = new WeakMap();
+  const thumbnails = new WeakMap();
+  async function thumbnail(file) {
+    try {
+      const bitmap = await createImageBitmap(file, { resizeWidth: 96 });
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 48;
+      const scale = Math.min(48 / bitmap.width, 48 / bitmap.height);
+      const w = bitmap.width * scale, height = bitmap.height * scale;
+      canvas.getContext("2d").drawImage(bitmap, (48 - w) / 2, (48 - height) / 2, w, height);
+      bitmap.close();
+      return canvas.toDataURL("image/png");
+    } catch { return ""; }
+  }
+  let attempt = null;
+  let running = false;
+  const status = h("p", { class: "meta", role: "status", "aria-live": "polite" });
+  const list = h("div", { class: "batch-list" });
+  const add = h("button", { type: "button", class: "ghost", onclick: () => {
+    if (rows.length >= BATCH_LIMIT) return;
+    expanded = freshRow();
+    rows.push(expanded);
+    paint();
+    list.lastElementChild?.querySelector("input")?.focus();
+  } }, "Agregar otra publicación");
+  const fields = h("fieldset", { class: "batch-fields" }, list, add);
+  const save = h("button", { type: "button", class: fixedKind ? "btn-secondary" : "primary", onclick: () => saveBatch(false) }, "Revisar lote");
+  const advance = fixedKind ? h("button", { type: "button", class: "btn-primary", onclick: () => saveBatch(true) }, "Guardar") : null;
+
+  function field(row, key, label, tag = "input", attrs = {}) {
+    const input = h(tag, { class: "input", ...attrs, value: row[key], oninput: (ev) => { row[key] = ev.target.value; } });
+    if (tag === "textarea") input.value = row[key];
+    return [h("label", { class: "batch-label" }, label, input), input];
+  }
+
+  function paint() {
+    fill(list, ...rows.map((row, i) => {
+      const [name, nameInput] = field(row, "name", fixedKind ? "🔒 Nombre" : "Nombre", "input", { maxlength: 80, autocomplete: "off" });
+      const [price] = field(row, "price", fixedKind ? "🔒 Precio en pesos" : "Precio en pesos", "input", { inputmode: "decimal" });
+      const shelves = [...CATEGORIES.map(c => c.label), "Otra"];
+      const categoryInput = fixedKind ? h("select", { class: "input", required: true,
+        onchange: e => { row.category = e.target.value; row.categoryChosen = true; } },
+        h("option", { value: "", selected: !row.category }, "Selecciona una categoría"),
+        ...shelves.map(label => h("option", { value: label, selected: row.category === label }, label)))
+        : field(row, "category", "Categoría", "input", { maxlength: 40 })[1];
+      const category = h("label", { class: "batch-label" }, fixedKind ? "🔒 Categoría" : "Categoría", categoryInput);
+      const stock = fixedKind === "PRODUCT" ? field(row, "stock", "🔒 Stock disponible", "input",
+        { inputmode: "numeric", type: "number", min: 0, step: 1, required: true })[0] : null;
+      const [description] = field(row, "description", "Descripción", "textarea", { maxlength: 240, rows: 2, placeholder: "¿Qué incluye?" });
+      const sellerSku = privateSku ? field(row, "sellerSku", "SKU (opcional) · Solo tú", "input",
+        { maxlength: 64, placeholder: "Ej. CAM-042", autocomplete: "off", spellcheck: "false" })[0] : null;
+      const kind = h("select", { onchange: (ev) => { row.kind = ev.target.value; } },
+        h("option", { value: "PRODUCT", selected: row.kind === "PRODUCT" }, "Producto"),
+        h("option", { value: "SERVICE", selected: row.kind === "SERVICE" }, "Servicio"));
+      const photoList = h("ul", { class: "batch-photo-list" });
+      const count = h("span");
+      const picker = h("input", { type: "file", multiple: true, "aria-label": "Agregar fotos", accept: PHOTO_ACCEPT, onchange: async (ev) => {
+        const selected = Array.from(ev.target.files || []);
+        ev.target.value = "";
+        if (selected.some(file => !file.size || (!prepareFile && file.size > PHOTO_MAX_BYTES))) {
+          status.textContent = "Cada foto debe pesar hasta 5 MB y contener una imagen.";
+          return;
+        }
+        if (row.files.length + selected.length > PHOTO_LIMIT) {
+          status.textContent = "Puedes guardar hasta 10 fotos por publicación.";
+          return;
+        }
+        if (prepareFile && selected.some(file => file.size > PHOTO_MAX_BYTES)) {
+          if (running) return;
+          running = fields.disabled = save.disabled = true;
+          if (advance) advance.disabled = true;
+          status.textContent = "Ajustando fotos…";
+          try {
+            for (const [i, file] of selected.entries()) selected[i] = await prepareFile(file);
+          } catch (err) {
+            status.textContent = err.message;
+            return;
+          } finally {
+            running = fields.disabled = save.disabled = false;
+            if (advance) advance.disabled = false;
+          }
+        }
+        row.files.push(...selected);
+        status.textContent = "";
+        photos();
+      } });
+      function photos() {
+        count.textContent = `Fotos (${row.files.length}/${PHOTO_LIMIT})`;
+        picker.disabled = row.files.length === PHOTO_LIMIT;
+        fill(photoList, ...row.files.map((file, n) => {
+          const photo = h("img", { alt: "", hidden: true, width: 48, height: 48 });
+          if (!thumbnails.has(file)) thumbnails.set(file, thumbnail(file));
+          thumbnails.get(file).then(url => {
+            if (url && photo.isConnected) { photo.src = url; photo.hidden = false; }
+          });
+          return h("li", {},
+            h("span", { class: "batch-photo-name" }, photo, photoHelp?.("product", n + 1) ?? null, n === 0 ? `Portada · ${file.name}` : file.name),
+            editPhoto ? h("button", { type: "button", class: "ghost", onclick: () => editPhoto(file, updated => {
+              const index = row.files.indexOf(file);
+              if (index < 0) return;
+              row.files[index] = updated;
+              photos();
+            }) }, "Editar encuadre") : null,
+            h("button", { type: "button", class: "ghost", "aria-label": `Quitar ${file.name}`,
+              onclick: () => { row.files.splice(n, 1); photos(); picker.focus(); } }, "Quitar"));
+        }));
+      }
+      photos();
+      const advice = h("div", { class: "batch-advice", role: "status", "aria-live": "polite" });
+      const help = h("button", { type: "button", class: "ghost", onclick: async () => {
+        const suggestion = suggestCatalogListing({ ...row, photoCount: row.files.length });
+        fill(advice,
+          h("p", {}, suggestion.title && suggestion.title !== row.name
+            ? h("button", { type: "button", class: "ghost", onclick: () => { row.name = suggestion.title; nameInput.value = row.name; } }, `Usar nombre «${suggestion.title}»`)
+            : "Nombre: escribe qué vendes y un detalle que lo distinga."),
+          h("p", {}, suggestion.category && suggestion.category !== row.category
+            ? h("button", { type: "button", class: "ghost", onclick: () => { row.category = fixedKind && !shelves.includes(suggestion.category) ? "Otra" : suggestion.category; categoryInput.value = row.category; } }, `Usar categoría «${suggestion.category}»`)
+            : "Categoría: elige la que usaría tu cliente para encontrarlo."),
+          h("p", {}, "Descripción: cuenta qué incluye. Añade el tamaño, material o duración si aplica."),
+          h("p", {}, "Precio: escribe el importe final en pesos. Si hay variantes, aclara qué incluye este precio."),
+          h("p", {}, suggestion.tip || "Fotos: usa una portada clara y muestra detalles desde otro ángulo."));
+        if (!row.name.trim() || !aiConfigured?.()) return;
+        help.disabled = true;
+        help.setAttribute("aria-busy", "true");
+        try {
+          const input = JSON.stringify({ nombre: row.name, tipo: row.kind, descripción: row.description.slice(0, 100), categoría: row.category,
+            precio: row.price, numeroDeFotos: row.files.length });
+          const result = await api("POST", "/v1/assistant/converse", {
+            message: `Da sugerencias breves de edición para nombre, descripción, categoría, precio y fotos de esta publicación. Conserva los datos reales y no supongas qué se ve en las fotos. Datos: ${input}`,
+          });
+          if (result.engine === "gemini" && result.reply && advice.isConnected) {
+            advice.append(h("p", {}, result.reply));
+          }
+        } catch { /* Las sugerencias locales permanecen disponibles. */ }
+        finally { help.disabled = false; help.removeAttribute("aria-busy"); }
+      } }, "Ayuda de CoDIA");
+      const caption = () => row.name.trim() || `Publicación ${i + 1}`;
+      const summary = h("summary", {}, caption());
+      nameInput.addEventListener("input", () => {
+        summary.textContent = caption();
+        if (!fixedKind || row.categoryChosen || row.name.trim().length < 2) return;
+        const suggestion = suggestCatalogListing(row);
+        row.category = shelves.includes(suggestion.category) ? suggestion.category : "Otra";
+        categoryInput.value = row.category;
+      });
+      const item = h("fieldset", { class: "batch-item", "aria-label": `Publicación ${i + 1}` },
+        name, fixedKind ? null : h("label", { class: "batch-label" }, "Tipo", kind), price, category, stock, sellerSku, description, batchDelivery(h, row),
+        h("div", { class: "batch-label" },
+          h("div", { class: "photo-caption" }, count, photoHelp?.("product") ?? null), picker), photoList, help, advice,
+        rows.length > 1 ? h("button", { type: "button", class: "ghost", onclick: () => {
+          rows.splice(i, 1);
+          const at = Math.min(i, rows.length - 1);
+          expanded = rows[at];
+          paint();
+          list.children[at]?.querySelector("input")?.focus();
+        } }, "Quitar publicación") : null);
+      return h("details", { name: group, open: row === expanded, class: "batch-card", ontoggle: (ev) => {
+        if (ev.target.open) expanded = row;
+      } }, summary, item);
+    }));
+    add.disabled = rows.length >= BATCH_LIMIT;
+  }
+
+  function priceCents(value) {
+    const text = value.trim().replace(",", ".");
+    return /^\d{1,6}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : 0;
+  }
+
+  async function saveBatch(direct) {
+    if (running) return;
+    if (dirtyCount()) {
+      status.textContent = "Guarda o cierra los cambios pendientes en el catálogo antes de cargar el lote.";
+      return;
+    }
+    running = true;
+    fields.disabled = save.disabled = true;
+    if (advance) advance.disabled = true;
+    try {
+      if (!attempt) {
+        const invalid = rows.findIndex(row => row.name.trim().length < 2 || priceCents(row.price) < 1 ||
+          priceCents(row.price) > 10_000_000 || (fixedKind && !row.category) ||
+          (fixedKind === "PRODUCT" && (!/^[0-9]+$/.test(row.stock) || !Number.isSafeInteger(Number(row.stock)))));
+        if (invalid >= 0) {
+          status.textContent = `Revisa la publicación ${invalid + 1}. Completa los campos con candado.`;
+          fields.disabled = false;
+          const card = list.children[invalid];
+          if (card) card.open = true;
+          card?.querySelector("input")?.focus();
+          return;
+        }
+        const accepted = direct || await confirmDialog({
+          title: "Guardar publicaciones",
+          body: h("span", { class: "batch-review" }, ...rows.map(row => h("span", {}, `${row.name} · ${fmtMoney(priceCents(row.price))} · ${row.files.length} fotos` + deliveryChoices.filter(([key]) => row.delivery.has(key)).map(([, label]) => " · " + label).join("")))),
+          confirm: "Guardar en el catálogo",
+        });
+        if (!accepted) return;
+        status.textContent = "Preparando el catálogo…";
+        await prepareBatch?.();
+        const products = [];
+        for (const [i, row] of rows.entries()) {
+          const images = [];
+          for (const [n, file] of row.files.entries()) {
+            status.textContent = `Publicación ${i + 1} de ${rows.length}, foto ${n + 1} de ${row.files.length}…`;
+            if (!uploads.has(file)) uploads.set(file, await uploadPhoto(file));
+            images.push(uploads.get(file));
+          }
+          products.push({ sku: row.sku, name: row.name.trim(), price_cents: priceCents(row.price), kind: row.kind, shippable: row.kind !== "SERVICE",
+            ...(fixedKind === "PRODUCT" ? { stock_qty: Number(row.stock), condition: "NEW" } : {}),
+            ...(row.sellerSku.trim() ? { seller_sku: row.sellerSku.trim() } : {}),
+            delivery_options: [...row.delivery],
+            description: row.description.trim(), category: row.category.trim(), image_url: images[0] ?? "", image_urls: images });
+        }
+        attempt = { products, direct, key: `lote-${crypto.randomUUID()}` };
+      }
+      status.textContent = "Guardando el lote…";
+      const result = await api("POST", `/v1/sites/${siteId}/products/batch`, { products: attempt.products }, attempt.key);
+      if (!attempt.products.every(p => result?.products?.some(saved => saved.sku === p.sku))) throw new Error("No pude confirmar que se guardaran todas las publicaciones.");
+      const count = attempt.products.length;
+      const next = attempt.direct;
+      attempt = null;
+      expanded = freshRow();
+      rows.splice(0, rows.length, expanded);
+      paint();
+      status.textContent = `${count} ${count === 1 ? "publicación guardada" : "publicaciones guardadas"} en el catálogo.`;
+      toast(status.textContent);
+      await reload(next);
+    } catch (err) {
+      if (err?.status >= 400 && err.status < 500 && err.code !== "IDEMPOTENCY_IN_PROGRESS") attempt = null;
+      status.textContent = err?.message || "La carga se interrumpió. Intenta de nuevo.";
+    } finally {
+      running = false;
+      save.disabled = Boolean(attempt?.direct);
+      if (advance) {
+        advance.disabled = Boolean(attempt && !attempt.direct);
+        advance.textContent = attempt?.direct ? "Reintentar guardado" : "Guardar";
+      }
+      fields.disabled = Boolean(attempt);
+      save.textContent = attempt && !attempt.direct ? "Reintentar guardado" : "Revisar lote";
+    }
+  }
+
+  paint();
+  return h("div", { class: "batch-catalog" }, h("p", { class: "meta" },
+    `Agrega hasta 10 ${fixedKind === "SERVICE" ? "servicios" : fixedKind === "PRODUCT" ? "productos" : "productos o servicios"}, con hasta 10 fotos por publicación.`),
+    fields, save, advance, status);
 }
 
 export function catalogImportBlock(deps) {
@@ -313,7 +588,8 @@ export function catalogImportBlock(deps) {
   });
   fileInput = h("input", { type: "file", class: "sr", accept: ".csv,text/csv,text/plain", "aria-label": "Elegir archivo CSV con el catálogo", onchange: readFile });
 
-  const panel = h("div", { class: "cargar-panel", hidden: true, id: "cargar-panel" },
+  const csvPanel = h("details", { class: "cargar-panel" },
+    h("summary", {}, "Usar un archivo CSV"),
     h("p", { class: "meta", style: "margin:0" }, "Una fila por producto. Nada se guarda hasta que confirmes."),
     h("label", { class: "cargar-file" }, icon("doc"), h("span", {}, "Elegir archivo CSV (teléfono o PC)"), fileInput),
     h("label", { class: "cargar-paste" }, h("span", { class: "eyebrow" }, "…o pégalo aquí"), csvBox),
@@ -330,9 +606,12 @@ export function catalogImportBlock(deps) {
         h("li", {}, "Claves y códigos de barras ", h("b", {}, "conservan los ceros iniciales"), " (en Excel, esas celdas como Texto)."))),
     h("p", { class: "meta", style: "margin:0" }, "Se validan precios, existencia y códigos de barras; nada se inventa."));
 
+  const panel = h("div", { class: "cargar-panel", hidden: !deps.fixedKind, id: "cargar-panel" },
+    deps.uploadPhoto ? quickCatalogBatch(deps) : null, deps.fixedKind ? null : csvPanel);
+  if (!deps.uploadPhoto) csvPanel.open = true;
   const toggle = h("button", {
     type: "button", class: "primary compact", "aria-expanded": "false", "aria-controls": "cargar-panel",
-    onclick: () => { const open = panel.hidden; panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); if (open) panel.querySelector(".cargar-file")?.focus(); },
+    onclick: () => { const open = panel.hidden; panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); if (open) (panel.querySelector(".batch-item input") || panel.querySelector("summary"))?.focus(); },
   }, icon("box"), "Cargar varios");
 
   const tplBtn = h("button", { type: "button", class: "ghost", onclick: () => { downloadTemplate(h); toast("Plantilla descargada (CSV UTF-8, compatible con Excel)"); } }, icon("doc"), "Plantilla");
@@ -362,6 +641,10 @@ export function catalogImportBlock(deps) {
       throw err; // run() enseña el error original
     }
     if (myGen !== gen) return; // respuesta vieja: el contenido ya cambió
+    if (r.total_rows > BATCH_LIMIT) {
+      invalidate("Divide tu archivo en lotes de hasta 10 publicaciones.");
+      return;
+    }
     revisado = { csv: norm.csv, r, key: "ui-" + crypto.randomUUID() }; // key: UNA por previsualización
     phase = "ready";
     renderPreview(r);
@@ -477,6 +760,6 @@ export function catalogImportBlock(deps) {
   }
 
   return h("div", { class: "cargar" },
-    h("div", { class: "cargar-bar" }, toggle, tplBtn),
+    deps.fixedKind ? null : h("div", { class: "cargar-bar" }, toggle, tplBtn),
     panel);
 }

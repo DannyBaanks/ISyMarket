@@ -37,6 +37,12 @@ export interface ShippingSpec {
   notes: string;
 }
 
+export interface DeliveryZone {
+  kind: "address" | "postal";
+  center: string;
+  radius_km?: number;
+}
+
 export interface SiteSpec {
   name: string;
   tagline: string;
@@ -46,10 +52,11 @@ export interface SiteSpec {
   logo_url?: string | null;
   logo_ascii?: string;
   cover_art?: keyof typeof COVER_ART;
+  business_giro?: string;
   palette?: PaletteSpec | null;
   animations?: "subtle" | "none";
   shipping?: ShippingSpec | null;
-  contact: { whatsapp: string; phone: string; email: string; address: string; website?: string; instagram?: string; facebook?: string; tiktok?: string };
+  contact: { whatsapp: string; phone: string; email: string; address: string; delivery_zones?: DeliveryZone[]; website?: string; instagram?: string; facebook?: string; tiktok?: string };
   faq: Array<{ q: string; a: string }>;
 }
 
@@ -243,10 +250,27 @@ export function validateSpec(body: Record<string, unknown>): SiteSpec {
       return { q: text(o.q, `faq[${i}].q`, 160, 1), a: text(o.a, `faq[${i}].a`, 600, 1) };
     }),
   };
+  if (c.delivery_zones !== undefined) {
+    if (!Array.isArray(c.delivery_zones) || c.delivery_zones.length > 10) throw invalid("contact.delivery_zones must contain at most 10 zones");
+    out.contact.delivery_zones = c.delivery_zones.map((raw, i): DeliveryZone => {
+      const zone = (raw ?? {}) as Record<string, unknown>;
+      const kind = zone.kind;
+      const center = text(zone.center, "contact.delivery_zones[" + i + "].center", 100, 2);
+      const radius = zone.radius_km;
+      if (kind === "postal" && /^[0-9]{5}$/.test(center) && radius === undefined) return { kind, center };
+      if ((kind !== "address" && kind !== "postal") || (kind === "postal" && !/^[0-9]{5}$/.test(center)) ||
+        typeof radius !== "number" || !Number.isFinite(radius) || radius < 0.1 || radius > 100) {
+        throw invalid("Each delivery zone needs a point of origin and radius from 0.1 to 100 km");
+      }
+      return { kind, center, radius_km: radius };
+    });
+  }
   if (body.cover_art != null && body.cover_art !== "") {
     if (typeof body.cover_art !== "string" || !Object.hasOwn(COVER_ART, body.cover_art)) throw invalid("unknown cover_art");
     out.cover_art = body.cover_art as keyof typeof COVER_ART;
   }
+  const giro = text(body.business_giro, "business_giro", 120);
+  if (giro) out.business_giro = giro;
   for (const {key, href} of contactLinks(c as SiteSpec["contact"])) out.contact[key] = href;
   const ascii = text(body.logo_ascii, "logo_ascii", 16);
   if (ascii && !/^[ -~]+$/.test(ascii)) throw invalid("logo_ascii must be printable ASCII");
@@ -329,7 +353,7 @@ export function buildAppFiles(slug: string, spec: SiteSpec, products: ProductRow
           const variantHint = p.variants?.length
             ? " · " + p.variants.map((v) => `${v.label}: ${v.options.join(" / ")}`).join(" · ")
             : "";
-          const shipHint = p.shippable === false ? " · Solo en tienda" : "";
+          const shipHint = p.shippable === false && !(p.kind === "SERVICE" && p.delivery_options?.length) ? " · Solo en tienda" : "";
           const kindHint = p.kind === "SERVICE" ? " · Servicio" : p.condition === "USED" ? " · Usado" : "";
           // Entrega acordable (HOME|MEET) y subcategoría: informativas, mismo estilo de hint
           // que los demás. Filas legacy sin estos campos salen exactamente igual que antes.
