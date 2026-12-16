@@ -52,7 +52,11 @@ public final class Caja extends Activity {
         wifi=new MenuWifi(screen);
         vivo=new EnVivo(screen);
         web.setBackgroundColor(Color.rgb(7,62,53));
-        web.setOnApplyWindowInsetsListener((v,insets)->{
+        // WebView ignores its own padding for fixed HTML controls on Android 15.
+        android.widget.FrameLayout viewport=new android.widget.FrameLayout(this);
+        viewport.setBackgroundColor(Color.rgb(7,62,53));
+        viewport.addView(web);
+        viewport.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
             return insets.consumeSystemWindowInsets();
@@ -104,7 +108,7 @@ public final class Caja extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(),"CajaAndroid");
-        setContentView(web);
+        setContentView(viewport);
         web.loadUrl(LOCAL+"index.html");
     }
 

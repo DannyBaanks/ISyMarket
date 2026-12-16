@@ -2,7 +2,7 @@
 
 ## Instalar o actualizar
 
-Descarga el APK desde las [versiones del proyecto](https://github.com/nodannybaanks/ISyMarket/releases) en un Android 8 o posterior con WebView actualizado. Es una compilación de prueba firmada con la clave de depuración local. El paquete es `mx.isymarket.caja.demo` y la versión interna es 9.
+Descarga el APK desde las [versiones del proyecto](https://github.com/nodannybaanks/ISyMarket/releases) en un Android 8 o posterior con WebView actualizado. Es una compilación de prueba firmada con la clave de depuración local. El paquete es `mx.isymarket.caja.demo` y la versión interna es 10.
 
 Si ya tienes la 0.2, elige **Actualizar**. Si Android indica una firma incompatible, conserva la instalación y los datos actuales. Pide al equipo una compilación con la misma firma. El permiso de instalación del navegador se puede quitar al terminar.
 
