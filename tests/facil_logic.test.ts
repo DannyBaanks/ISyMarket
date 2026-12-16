@@ -71,16 +71,16 @@ describe("Modo Fácil pure logic", () => {
     const incomplete = computePublishChecklist({ name: "Panadería Sol", products: [], contact: {} });
     expect(incomplete.canPublish).toBe(false);
     expect(incomplete.requiredDone).toBe(1);
-    expect(incomplete.totalRequired).toBe(3);
+    expect(incomplete.totalRequired).toBe(4);
 
     const ready = computePublishChecklist({
       name: "Panadería Sol",
       tagline: "Pan de masa madre",
       products: [{ name: "Concha", price_cents: 2500, active: true }],
-      contact: { whatsapp: "55 1234 5678" },
+      contact: { whatsapp: "5512345678", email: "pan@example.org" },
     });
     expect(ready.canPublish).toBe(true);
-    expect(ready.requiredDone).toBe(3);
+    expect(ready.requiredDone).toBe(4);
     expect(cleanWhatsAppDigits("+52 55-1234-5678")).toBe("525512345678");
     expect(buildWhatsAppShareUrl("Panadería Sol", "https://example.com/s/pan-sol/")).toContain("https://wa.me/?text=");
   });
@@ -245,6 +245,7 @@ describe("Modo Fácil pure logic", () => {
     // Con país: la lada se antepone salvo que ya venga.
     expect(whatsappFullNumber("55 1234 5678", "mx")).toBe("525512345678");
     expect(whatsappFullNumber("415 555 2671", "us")).toBe("14155552671");
+    expect(whatsappFullNumber("52 1234 5678", "mx")).toBe("525212345678");
     expect(whatsappFullNumber("14155552671", "us")).toBe("14155552671");
     expect(whatsappFullNumber("2234 5678", "gt")).toBe("50222345678");
     expect(whatsappFullNumber("612 345 678", "es")).toBe("34612345678");
@@ -259,8 +260,8 @@ describe("Modo Fácil pure logic", () => {
     const htmlGt = renderLocalPreviewHtml({ name: "Café Antigua", contact: { whatsapp: "22345678", whatsapp_country: "gt" }, products: [{ name: "Café", price_cents: 2000, active: true }] });
     expect(htmlGt).toContain("https://wa.me/50222345678");
 
-    // El checklist acepta el país: 8 dígitos locales de Guatemala ya son contacto válido.
-    const gtCheck = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678", whatsapp_country: "gt" } });
+    // Se requiere correo y una longitud válida para el país elegido.
+    const gtCheck = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678", whatsapp_country: "gt", email: "pan@example.org" } });
     expect(gtCheck.canPublish).toBe(true);
     const gtNoCountry = computePublishChecklist({ name: "Café Antigua", tagline: "Café de altura", products: [{ name: "Café", price_cents: 2000, active: true }], contact: { whatsapp: "22345678" } });
     expect(gtNoCountry.canPublish).toBe(false);
@@ -382,3 +383,19 @@ describe("Horario por días (tipo Google My Business)", () => {
   });
 });
 
+
+test("Las zonas admiten CP solo o un punto con radio", async () => {
+  const { validDeliveryZones } = await import("../src/web/facil_logic.js");
+  const { validateSpec } = await import("../src/commerce/sitegen");
+  const zones = validDeliveryZones([
+    { kind: "postal", center: "06720", radius_km: "" },
+    { kind: "address", center: "Colonia Centro", radius_km: "3.5" },
+    { kind: "address", center: "Colonia Norte", radius_km: "" },
+    { kind: "postal", center: "0672", radius_km: 2 },
+  ]);
+  expect(zones).toEqual([
+    { kind: "postal", center: "06720" },
+    { kind: "address", center: "Colonia Centro", radius_km: 3.5 },
+  ]);
+  expect(validateSpec({ name: "Mi tienda", contact: { delivery_zones: zones } }).contact.delivery_zones).toEqual(zones);
+});

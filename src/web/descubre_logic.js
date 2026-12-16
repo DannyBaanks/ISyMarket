@@ -87,10 +87,8 @@ export const WIZARD_QUESTIONS = [
   },
 ];
 
-// Cierre del asistente: tras las preguntas NO se muestra ni se habla ningún
-// texto de «Ya casi» (se repetía con la pantalla creada); la voz que sí suena
-// aquí es el título de la propuesta (PROPOSAL_TITLE, dicha con sayDalia).
-export const PROPOSAL_TITLE = "Esta es tu página ideal";
+// El resumen es visual: al terminar las preguntas CoDIA deja de hablar.
+export const PROPOSAL_TITLE = "Resumen";
 export const PROPOSAL_NOTE = "Nada se publica solo: queda en borrador y la retocamos juntos cuando quieras.";
 export const CREATE_CTA = "Crear mi página";
 export const CREATE_ACCOUNT_CTA = "Crear mi cuenta";
@@ -107,7 +105,7 @@ export const TRANSCRIBE_NOTE = "Verifica que los datos se transcriban conforme l
 export const PROHIBITED_REPLY = "Mmm, eso todavía no lo podemos atender (autos, casas, alquileres…). Cuéntame qué más vendes.";
 export const MIN_CHARS_REPLY = "Escríbeme qué ofreces, aunque sea con dos letras.";
 export const SUGGESTION_TAG = "Sugerencia de CoDIA";
-export const PENDING_CLASSIFICATION = "Clasificación pendiente de revisión";
+export const PENDING_CLASSIFICATION = "Otra";
 export const SUGGEST_CHIPS_TITLE = "¿Cuál se parece más a lo tuyo? Toca una o deja tu giro como está.";
 export const CP_CONFIRM_HELP = "Tú decides si haces entregas a domicilio";
 export const LOCAL_DELIVERY_NOTE = "Si cuentas con quien entregue, puedes activar Entrega local cuando quieras desde Mi negocio. Así los clientes de tu zona podrán recibir sus pedidos.";
@@ -359,7 +357,7 @@ export function zoneDisplay(zone) {
 // revisados de la taxonomía, o una palabra distintiva (5+ letras) bien anclada.
 // Distinguir exacta de cercana: «Arte y manualidades» no es una identificación
 // exacta de «Artes gráficas»; si no hay categoría adecuada, se declara el giro,
-// queda «Clasificación pendiente de revisión» y se registra en la cola del equipo.
+// se muestra «Otra» en el resumen.
 
 const STOPWORDS = new Set([
   "sin", "con", "para", "por", "del", "los", "las", "una", "unos", "unas", "que",
@@ -373,7 +371,7 @@ const STOPWORDS = new Set([
  *  - { exact: true,  category, subcategory }  coincidencia clara y directa
  *  - { exact: false, category, subcategory }  coincidencia cercana (sólo sugerencia)
  *  - null                                     sin coincidencia clara: giro declarado
- *    se conserva y la clasificación queda pendiente de revisión.
+ *    se conserva y la categoría del resumen queda como «Otra».
  */
 export function classifyGiro(text) {
   const q = norm(text);
@@ -437,6 +435,13 @@ export function classifyGiro(text) {
   if (!best) return null;
   return { exact: false, category: best.category, subcategory: best.subcategory };
 }
+
+// Referencias sugeridas para el resumen. Se muestran sin aplicarlas a la tienda.
+const STORE_IDEAS = {
+  antojitos: { template: "Fuego & Mesa", products: ["Orden de tacos", "Quesadillas", "Agua fresca"] },
+  cafe: { template: "Bruma / Café", products: ["Café de la casa", "Pan dulce", "Bebida fría"] },
+  despensa: { template: "La Esquina", products: ["Arroz", "Frijol", "Aceite"] },
+};
 
 /** Etiqueta legible de una clasificación: «Papelería, arte y regalos · Arte y manualidades». */
 export function classificationLabel(resolved) {
@@ -639,6 +644,7 @@ export function buildProposal(answers, override = null, queueDecision = null) {
   };
 
   const payments = labelsOf("payments", answers?.payments);
+  const ideas = STORE_IDEAS[resolved?.subcategory?.id] || STORE_IDEAS[resolved?.category?.id] || null;
   const suggestion = resolved ? { categoryId: resolved.category.id, subcategoryId: resolved.subcategory?.id ?? null, label: classificationLabel(resolved), exact: Boolean(resolved.exact) } : null;
   const summary = [
     { k: "Tu página se llama", v: name },
@@ -648,7 +654,6 @@ export function buildProposal(answers, override = null, queueDecision = null) {
       k: "Giro en ISyMarket",
       v: suggestion ? suggestion.label : PENDING_CLASSIFICATION,
       note: suggestion ? SUGGESTION_TAG : "",
-      pending: !suggestion,
     },
     {
       k: "Ubicación",
@@ -664,7 +669,7 @@ export function buildProposal(answers, override = null, queueDecision = null) {
       payoutNote: PAYOUT_PENDING_NOTE,
     },
   ];
-  return { draft, summary, category: resolved?.category || null, subcategory: resolved?.subcategory || null, suggestion };
+  return { draft, summary, category: resolved?.category || null, subcategory: resolved?.subcategory || null, suggestion, ideas };
 }
 
 // ---------- Migración de borradores antiguos ----------
@@ -764,22 +769,9 @@ export function validateQuestion(q, answers, resolvedWhat, showChoices) {
 /** Guion hablado de la pregunta fija: lo que CoDIA dice en voz alta.
  * La ayuda visible (`q.help`) no se dicta ya: se lee en pantalla mientras
  * CoDIA pregunta; el botón «volver a escuchar» repite este guion. */
-export function questionSpeech(q, answers) {
-  // Bienvenida fluida: la pregunta, sin dictar la ayuda que ya está en pantalla.
-  if (q.id === "what") return "Cuéntame, ¿qué producto o servicio ofreces?";
-  // Pagos: las mismas cinco opciones, en forma conversacional (sin «formas reales»).
-  if (q.id === "payments") {
-    return "¿Cómo te pagan hoy? ¿En efectivo, por transferencia, con CoDi o con terminal? También puedes decir ninguna de las anteriores.";
-  }
-  const say = [q.title];
-  if (q.id === "slogan") say.push("Si no tiene, no te apures: lo inventamos juntos o lo dejamos para después.");
-  if (q.id === "name") say.push("Si todavía no tiene nombre, te ayudo a bautizarlo.");
-  if (q.id === "zone") say.push("Dímelo con sus cinco dígitos; si no lo sabes, te ayudo.");
-  if (q.id === "customers") say.push("Por ejemplo, vecinos, familias u otros negocios. Dímelo con tus palabras o elige una opción.");
-  if (q.id === "goals") say.push(`Puedes elegir varias: ${q.options.map((o) => o.label).join(", ")}.`);
-  return say.filter(Boolean).join(" ");
+export function questionSpeech(q) {
+  return String(q?.title ?? "").match(/¿[^?]+\?/u)?.[0] || "";
 }
-
 // ---------- Alta idempotente (B1) ----------
 //
 // Un alta puede cortarse a la mitad (timeout, red del celular). El reintento NO debe crear una

@@ -78,7 +78,7 @@ export const BUSINESS_PRESETS = [
     defaultTheme: "editorial-luxury",
     defaultAccent: "#b45309",
     tagline: "Preparado al momento con ingredientes frescos todos los días",
-    about: "Cocinamos con receta de casa y porciones generosas. Haz tu pedido en línea para recoger en mostrador o recibir cerca de nuestra zona.",
+    about: "Cocinamos con sazón de casa y porciones generosas. Haz tu pedido en línea para recoger en mostrador o recibir cerca de nuestra zona.",
     faq: [
       { q: "¿Hacen envíos a domicilio?", a: "Sí, entregamos en la zona y también puedes pasar a recoger sin fila." },
       { q: "¿Cómo puedo pagar?", a: "Puedes pagar al entregar o con CoDi directo a nuestra cuenta." },
@@ -284,6 +284,8 @@ export function cleanWhatsAppDigits(raw) {
 /* ---------- WhatsApp con lada y país ---------- */
 
 /** Países con lada para pedir por WhatsApp. México primero: es el predeterminado. */
+export const EMAIL_DOMAINS = ["gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "live.com", "outlook.es", "hotmail.es"];
+
 export const WHATSAPP_COUNTRIES = [
   { id: "mx", label: "México", cc: "52", localLens: [10, 11], example: "55 1234 5678" },
   { id: "us", label: "Estados Unidos / Canadá", cc: "1", localLens: [10], example: "415 555 2671" },
@@ -319,7 +321,7 @@ export function whatsappFullNumber(raw, countryId) {
     return wa.length === 10 ? "52" + wa : wa;
   }
   const country = whatsappCountry(countryId);
-  if (wa.startsWith(country.cc)) return wa;
+  if (wa.startsWith(country.cc) && !country.localLens.includes(wa.length)) return wa;
   const full = country.cc + wa;
   return full.length >= 10 && full.length <= 15 ? full : "";
 }
@@ -427,6 +429,13 @@ export function clampCropPan({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty 
 }
 
 /** Geometría de la foto dentro del marco (píxeles de pantalla). */
+// Una sola geometría para la vista y el archivo final, sin perder bordes.
+export function fitPhoto(frameW, frameH, imgW, imgH) {
+  const scale = Math.min(frameW / imgW, frameH / imgH);
+  const dispW = imgW * scale, dispH = imgH * scale;
+  return { dispW, dispH, left: (frameW - dispW) / 2, top: (frameH - dispH) / 2 };
+}
+
 export function cropDisplayMetrics({ frameW, frameH, imgW, imgH, zoom = 1, tx = 0, ty = 0 }) {
   const z = clampCropZoom(zoom);
   const p = clampCropPan({ frameW, frameH, imgW, imgH, zoom: z, tx, ty });
@@ -903,6 +912,7 @@ export function productsSyncFingerprint(products) {
       String(p.description || ""),
       p.shippable !== false,
       String(p.image_url || ""),
+      Array.isArray(p.image_urls) ? p.image_urls : [],
       normalizeOfferKind(p.kind) === "service" ? "SERVICE" : "PRODUCT",
       Number.isInteger(p.stock_qty) ? Number(p.stock_qty) : null,
       p.condition === "usado" ? "usado" : "nuevo",
@@ -928,22 +938,38 @@ export function buildWhatsAppShareUrl(storeName, storeUrl) {
 /**
  * Computes a beginner-friendly pre-publish readiness checklist.
  */
+export function validDeliveryZones(zones) {
+  if (!Array.isArray(zones)) return [];
+  return zones.slice(0, 10).flatMap(zone => {
+    const kind = zone?.kind === "postal" ? "postal" : "address";
+    const center = String(zone?.center ?? "").trim();
+    const noRadius = zone?.radius_km == null || zone.radius_km === "";
+    const radius_km = Number(zone?.radius_km);
+    const centerOk = kind === "postal" ? /^[0-9]{5}$/.test(center) : center.length >= 2 && center.length <= 100;
+    if (!centerOk) return [];
+    if (kind === "postal" && noRadius) return [{ kind, center }];
+    return Number.isFinite(radius_km) && radius_km >= 0.1 && radius_km <= 100 ? [{ kind, center, radius_km }] : [];
+  });
+}
+
 export function computePublishChecklist(draft) {
+  const c = draft?.contact || {};
+  const waOk = whatsappCountry(c.whatsapp_country).localLens.includes(cleanWhatsAppDigits(c.whatsapp).length);
+  const emailOk = /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(String(c.email || "").trim());
   const nameOk = String(draft?.name || "").trim().length >= 2;
   const taglineOk = String(draft?.tagline || "").trim().length >= 4;
   const activeProducts = Array.isArray(draft?.products)
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productsOk = activeProducts.length >= 1;
-  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
-  const contactOk = Boolean(waFull) || String(draft?.contact?.email || "").includes("@");
   const hasPhoto = Boolean(draft?.logo_url || draft?.cover_url || activeProducts.some((p) => p.image_url));
 
   const items = [
     { id: "name", label: "Nombre de tu negocio", done: nameOk, required: true, step: 1 },
+    { id: "whatsapp", label: "WhatsApp con lada", done: waOk, required: true, step: 1 },
+    { id: "email", label: "Correo electrónico", done: emailOk, required: true, step: 1 },
     { id: "tagline", label: "Descripción corta de qué vendes", done: taglineOk, required: false, step: 1 },
-    { id: "products", label: `Al menos 1 producto con precio (${activeProducts.length} listo${activeProducts.length === 1 ? "" : "s"})`, done: productsOk, required: true, step: 3 },
-    { id: "contact", label: "Tu WhatsApp o correo de contacto", done: contactOk, required: true, step: 4 },
+    { id: "products", label: `Al menos 1 producto o servicio con precio (${activeProducts.length} listo${activeProducts.length === 1 ? "" : "s"})`, done: productsOk, required: true, step: 3 },
     { id: "photo", label: "Al menos 1 foto o logo (recomendado)", done: hasPhoto, required: false, step: 2 },
   ];
 
@@ -968,8 +994,6 @@ export function computeOnboardingTasks(draft, meta = {}) {
     ? draft.products.filter((p) => p && p.active !== false && Number(p.price_cents) > 0)
     : [];
   const productDone = activeProducts.length >= 1;
-  const waFull = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
-  const contactOrPublishDone = Boolean(meta.published || waFull);
 
   const tasks = [
     {
@@ -993,7 +1017,7 @@ export function computeOnboardingTasks(draft, meta = {}) {
       step: 2,
       target: ".color-grid",
       title: "Elige estilo y color de tu tienda",
-      tip: "Toca un color o pídelo con tus palabras en «Pide un cambio», abajo del formulario: «cambia el tema a azul».",
+      tip: "Elige el estilo y el color de los botones.",
       done: styleDone,
     },
     {
@@ -1001,16 +1025,16 @@ export function computeOnboardingTasks(draft, meta = {}) {
       step: 3,
       target: "#add-product-btn",
       title: "Agrega tu primer producto",
-      tip: "Solo necesitas nombre y precio en pesos. También puedes cargar 3 ejemplos con un clic.",
+      tip: "Elige cómo agregar tu primera publicación.",
       done: productDone,
     },
     {
       id: "publish",
       step: 4,
-      target: "#f-wa",
-      title: "Pon tu WhatsApp y publica",
-      tip: "Escribe tus 10 dígitos de WhatsApp, revisa la lista y publica tu página con código QR.",
-      done: contactOrPublishDone,
+      target: "#publish-now-btn",
+      title: "Publica tu tienda",
+      tip: "Revisa la lista y publica tu página.",
+      done: Boolean(meta.published),
     },
   ];
 
@@ -1126,7 +1150,7 @@ function safeImgUrl(url) {
  * Renders a deterministic, XSS-safe standalone HTML storefront preview matching ISyMarket's layout.
  * Used for instant zero-latency preview in /facil (even offline or before server sync).
  */
-export function renderLocalPreviewHtml(draft) {
+export function renderLocalPreviewHtml(draft, publishedSlug = null) {
   const style = STYLE_OPTIONS.find((s) => s.id === draft?.theme) || STYLE_OPTIONS[0];
   const accent = safeCssColor(draft?.accent, "#0f766e");
   const btnSpec = BUTTON_SIZE_OPTIONS[draft?.buttonSize] || BUTTON_SIZE_OPTIONS.md;
@@ -1143,9 +1167,14 @@ export function renderLocalPreviewHtml(draft) {
   const coverFrame = clampPhotoFraming(draft?.framing?.cover);
   const frameCss = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.zoom});transform-origin:${f.x}% ${f.y}%`;
   const wa = whatsappFullNumber(draft?.contact?.whatsapp || "", draft?.contact?.whatsapp_country);
+  const orderPath = typeof publishedSlug === "string" && /^[a-z0-9-]+$/.test(publishedSlug) ? "/tienda/" + publishedSlug : "";
   const waHref = wa
     ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hola ${draft?.name || ""}, quiero hacer un pedido.`)}`
-    : "#contacto";
+    : "#productos";
+  const orderLink = sku => {
+    const href = orderPath ? orderPath + (sku ? "?sku=" + encodeURIComponent(sku) : "") : waHref;
+    return href.startsWith("#") ? 'href="#productos"' : `href="${escHtml(href)}" target="_blank" rel="noopener noreferrer"`;
+  };
 
   const products = (Array.isArray(draft?.products) ? draft.products : []).filter((p) => p && p.active !== false);
   const cards = products.map((p, i) => {
@@ -1157,7 +1186,7 @@ export function renderLocalPreviewHtml(draft) {
       ? `<div class="chips">${p.variants.map((v) => `<span class="chip">${escHtml(v.label)}: ${escHtml((v.options || []).join(" / "))}</span>`).join("")}</div>`
       : "";
     const pickup = p.shippable === false ? `<div class="chips"><span class="chip dash">Solo en tienda</span></div>` : "";
-    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))}</strong><a class="btn-sm" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Pedir</a></div></div></article>`;
+    return `<article class="card"><div class="card-media">${media}</div><div class="card-body"><div class="cat">${escHtml(p.category || "Producto")}</div><h3>${escHtml(p.name)}</h3>${p.description ? `<p>${escHtml(p.description)}</p>` : ""}${vars}${pickup}<div class="card-foot"><strong>${escHtml(formatMxn(p.price_cents))}</strong><a class="btn-sm" ${orderLink(p.sku)}>Pedir</a></div></div></article>`;
   }).join("\n");
 
   const faqItems = (Array.isArray(draft?.faq) ? draft.faq : [])
@@ -1166,10 +1195,12 @@ export function renderLocalPreviewHtml(draft) {
     .join("\n");
 
   const contactBits = [
-    wa ? `WhatsApp: ${escHtml(wa)}` : "",
+    ...validDeliveryZones(draft?.contact?.delivery_zones).map(zone => "Entrega: " + escHtml((zone.radius_km ? zone.radius_km + " km desde " : "") + (zone.kind === "postal" ? "CP " : "") + zone.center)),
+    wa ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener noreferrer">WhatsApp · ${escHtml(wa)}</a>` : "",
+    draft?.contact?.phone ? `<a href="tel:${cleanWhatsAppDigits(draft.contact.phone)}">${escHtml(draft.contact.phone)}</a>` : "",
     draft?.contact?.address ? `Ubicación: ${escHtml(draft.contact.address)}` : "",
     draft?.contact?.hours ? `Horario: ${escHtml(draft.contact.hours)}` : "",
-    draft?.contact?.email ? `Correo: ${escHtml(draft.contact.email)}` : "",
+    draft?.contact?.email ? `<a href="mailto:${escHtml(encodeURIComponent(draft.contact.email).replace("%40", "@"))}">${escHtml(draft.contact.email)}</a>` : "",
   ].filter(Boolean);
 
   return `<!doctype html>
@@ -1198,11 +1229,11 @@ h1,h2,h3{font-family:"Fraunces",Georgia,serif;line-height:1.18;margin:0 0 .45rem
 .lead{color:${muted};font-size:1.02rem;margin:0 0 14px}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .cover{margin:0;border-radius:14px;overflow:hidden}
-.cover img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.cover img{width:100%;aspect-ratio:4/3;object-fit:contain;display:block}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-top:12px}
 .card{background:${style.surface};border:1px solid ${border};border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
 .card-media{aspect-ratio:4/3;background:${style.bg};overflow:hidden}
-.p-img{width:100%;height:100%;object-fit:cover;display:block}
+.p-img{width:100%;height:100%;object-fit:contain;display:block}
 .p-ph{width:100%;height:100%;display:grid;place-items:center;padding:16px;text-align:center;color:${muted};font-weight:600;font-size:.92rem}
 .card-body{padding:14px;display:flex;flex-direction:column;gap:6px;flex:1}
 .cat{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:${muted}}
@@ -1224,13 +1255,13 @@ ${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
 <main class="wrap">
   <header class="head">
     <div class="brand">${logoUrl ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${name}" style="${frameCss(logoFrame)}">` : `<span class="mark">${escHtml((draft?.name?.trim() || "T").slice(0, 1).toUpperCase())}</span>`}<span>${name}</span></div>
-    <nav class="nav"><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a></nav>
+    <nav class="nav"><a href="/#comprar" target="_blank" rel="noopener noreferrer">Comprar en ISyMarket</a><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" ${orderLink()}>Hacer pedido</a></nav>
   </header>
   <section class="hero" data-shop-hero>
     <div>
       <h1>${name}</h1>
       <p class="lead">${tagline}</p>
-      <div class="actions"><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" href="${escHtml(waHref)}" target="_blank" rel="noopener noreferrer">Hacer pedido</a><a class="btn-ghost" href="#productos">Ver productos</a></div>
+      <div class="actions"><a class="btn" data-btn-size="${escHtml(draft?.buttonSize || "md")}" ${orderLink()}>Hacer pedido</a><a class="btn-ghost" href="#productos">Ver productos</a></div>
     </div>
     ${coverUrl ? `<figure class="cover"><img src="${escHtml(coverUrl)}" alt="${name}" style="${frameCss(coverFrame)}"></figure>` : `<figure class="print-cover">${paperPrint(style.id, draft?.name, draft?.cover_art)}</figure>`}
   </section>
@@ -1243,7 +1274,7 @@ ${promoText ? `<div class="promo-strip" data-promo="1">${promoText}</div>` : ""}
   ${faqItems ? `<section class="box"><h2>Preguntas frecuentes</h2>${faqItems}</section>` : ""}
   <section id="contacto" class="box">
     <h2>Contacto y entregas</h2>
-    ${contactBits.length ? contactBits.map((b) => `<p>${b}</p>`).join("") : `<p class="muted">Agrega tu WhatsApp en el Paso 4 para que tus clientes puedan escribirte con un toque.</p>`}
+    ${contactBits.length ? contactBits.map((b) => `<p>${b}</p>`).join("") : `<p class="muted">Consulta el catálogo para ver qué ofrece esta tienda.</p>`}
   </section>
   <footer class="foot">${name} · Hecho con ISyMarket</footer>
 </main>

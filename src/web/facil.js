@@ -1,8 +1,7 @@
-import { COVER_ART, paperPrint } from "./escaparate.js";
+import { COVER_ART, MARKET_COVER_ART, STYLE_COVER_ART, marketCoverUrl, styleStorefrontPrint } from "./escaparate.js";
 // CoDIA en las fotos del perfil: la misma IA de las fotos de producto
 // (la red la dispara el clic del comerciante; el canvas nunca llama a IA).
-import { assistProductPhoto, applyAssistMaskToCanvas, previewDataUrl } from "./product_photo_assist.js";
-import { enhanceProductPhotoCanvas } from "./product_photo_enhance.js";
+const photoAssist = () => import("./product_photo_assist.js");
 // Carga masiva del catálogo: el mismo bloque de la portada (catalog_import.js),
 // sin modificaciones; todo lo que cambia de página en página llega en deps.
 import { catalogImportBlock } from "./catalog_import.js";
@@ -15,12 +14,12 @@ import {
   BUTTON_SIZE_OPTIONS,
   COLOR_PALETTES,
   STYLE_OPTIONS,
-  applyProposedActionsToDraft,
   buildWhatsAppShareUrl,
   cleanWhatsAppDigits,
   splitWhatsAppNumber,
-  WHATSAPP_COUNTRIES,
   WHATSAPP_DEFAULT_COUNTRY,
+  WHATSAPP_COUNTRIES,
+  EMAIL_DOMAINS,
   whatsappCountry,
   whatsappFullNumber,
   clampCropPan,
@@ -31,6 +30,7 @@ import {
   suggestProfileCrop,
   computeOnboardingTasks,
   computePublishChecklist,
+  validDeliveryZones,
   conditionLabel,
   defaultPhotoFraming,
   FIXTURE_PAYOUT,
@@ -49,7 +49,6 @@ import {
   daysInMonth,
   WEEKDAY_LABELS,
   MONTHS_SHORT,
-  parseOpenFoodFactsProduct,
   parsePriceToCents,
   parseStockAmount,
   parseVariantsLine,
@@ -61,6 +60,7 @@ import {
   pickHolidayAlert,
   holidayShortLabel,
   holidayCountdownText,
+  fitPhoto,
 } from "./facil_logic.js";
 
 const STUDIO_STORE_KEY = "ism.studio.v1";
@@ -119,16 +119,11 @@ const state = {
   editSection: "perfil",
   photoGuideOpen: false,
   photoInfoRole: null, // ⓘ activo por foto: "logo" | "cover" | null
-  productsHelpOpen: false, // tarjeta «Consejos de CoDIA» en Productos
   profileCrop: null, // encuadre activo: { role, src, w, h, zoom, tx, ty, saving }
   productsFingerprint: null, // huella del catálogo: Perfil solo se guarda si NO cambió
   newOfferKind: "product",
   presetTouched: false,
   styleTouched: false,
-  converseInput: "",
-  converseBusy: false,
-  converseError: "",
-  converseResult: null, // { reply, engine, actions, insights, blocked_reason }
   payoutSummary: null, // { configured, clabe_last4, pey_bank_account_id, holder_name, codi_status }
   payoutInput: { clabe: "", peyAccountId: "", holderName: "" },
   fixturePayoutPrefilled: false,
@@ -144,7 +139,7 @@ const state = {
     logo_url: "",
     cover_url: "",
     cover_art: "",
-    contact: { whatsapp: "", whatsapp_country: WHATSAPP_DEFAULT_COUNTRY, address: "", hours: "", email: "" },
+    contact: { whatsapp: "", whatsapp_country: WHATSAPP_DEFAULT_COUNTRY, address: "", hours: "", email: "", phone: "" },
     framing: {
       logo: { zoom: 1, x: 50, y: 50 },
       cover: { zoom: 1, x: 50, y: 50 },
@@ -169,11 +164,15 @@ function toast(msg, kind = "") {
   toastTimer = setTimeout(() => el.classList.remove("show"), kind === "error" ? 6000 : 3000);
 }
 
-function loadLocalState() {
+function loadLocalState(requestedSite, fromCodia) {
+  let studioForSite = null;
   try {
     const studioRaw = JSON.parse(localStorage.getItem(STUDIO_STORE_KEY) || "null");
     if (studioRaw?.account?.token) state.account = studioRaw.account;
     if (studioRaw?.activeSiteId) state.siteId = studioRaw.activeSiteId;
+    if (fromCodia && requestedSite && studioRaw?.activeSiteId === requestedSite && studioRaw.account?.token) {
+      studioForSite = studioRaw.account;
+    }
   } catch {}
   // Sesión de la portada (/entrar · app.js): «ism.current» + «ism.accounts».
   // Adopción aditiva: si hay una sesión activa, el editor carga el sitio de ESA
@@ -181,18 +180,20 @@ function loadLocalState() {
   try {
     const handle = localStorage.getItem("ism.current") || "";
     const cur = handle ? (JSON.parse(localStorage.getItem("ism.accounts") || "{}") || {})[handle] : null;
-    if (cur?.token && (!state.account || state.account.handle !== handle)) {
+    if (cur?.token && state.account?.token !== cur.token) {
       let name = handle;
       try {
         const meta = JSON.parse(localStorage.getItem("ism.accountMeta") || "{}") || {};
         name = meta?.[handle]?.providerName || (state.account?.handle === handle ? state.account.name : handle);
       } catch {}
-      state.account = { handle, name, token: cur.token, providerId: cur.id || state.account?.providerId || "" };
+      state.account = { handle, name, token: cur.token, providerId: cur.id || (state.account?.handle === handle ? state.account.providerId : "") };
     }
   } catch {}
 
   try {
+    if (studioForSite && studioForSite.token !== state.account?.token) state.codiaAccount = studioForSite;
     const draftRaw = JSON.parse(localStorage.getItem(FACIL_DRAFT_KEY) || "null");
+    if (requestedSite && draftRaw?.siteId !== requestedSite) return false;
     if (draftRaw && typeof draftRaw === "object") {
       if (draftRaw.draft) state.draft = { ...state.draft, ...draftRaw.draft, contact: { ...state.draft.contact, ...(draftRaw.draft.contact || {}) }, framing: { ...state.draft.framing, ...(draftRaw.draft.framing || {}) } };
       if (draftRaw.siteId && !state.siteId) state.siteId = draftRaw.siteId;
@@ -260,8 +261,9 @@ function undoLastChange() {
   toast("Cambio deshecho");
 }
 
-async function api(method, path, body, tokenOverride) {
+async function api(method, path, body, tokenOverride, idempotencyKey) {
   const headers = { "content-type": "application/json" };
+  if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   const tok = tokenOverride !== undefined ? tokenOverride : state.account?.token;
   if (tok) headers.authorization = `Bearer ${tok}`;
   const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -320,35 +322,92 @@ function importConfirmDialog({ title, body, confirm: confirmLabel, danger = fals
 }
 
 /** API del bloque con flush previo del autoguardado (ver comentario de sección). */
-async function importApi(method, path, body) {
-  await syncToServer({ createIfMissing: Boolean(state.account?.token || state.config.dev_signup) });
-  return api(method, path, body);
+async function importApi(method, path, body, idempotencyKey) {
+  if (!path.endsWith("/products/batch")) {
+    const synced = await syncToServer({ createIfMissing: Boolean(state.account?.token || state.config.dev_signup) });
+    if (!synced) throw new Error("No pude guardar los cambios previos del catálogo.");
+  }
+  return api(method, path, body, undefined, idempotencyKey);
 }
 
-let catalogImportWidget = null; // { siteId, el }: el bloque se crea UNA vez por sitio
-function getCatalogImportWidget() {
+const catalogImportWidgets = new Map();
+let catalogImportSite = null;
+let wizardBatchKind = null;
+
+function advanceToPublish() {
+  state.step = 4;
+  saveLocalState();
+  renderAll();
+  $(".step-head h1")?.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+function getCatalogImportWidget(fixedKind = null) {
   const siteId = state.siteId;
-  if (!siteId || !state.account?.token) return null;
-  if (catalogImportWidget && catalogImportWidget.siteId !== siteId) catalogImportWidget = null;
-  if (!catalogImportWidget) {
-    catalogImportWidget = {
-      siteId,
-      el: catalogImportBlock({
+  if (!siteId || !state.account?.token) {
+    if (fixedKind || state.editMode || !state.config.dev_signup) return null;
+    return h("button", { type: "button", class: "btn-secondary", onclick: runImportHandler(async () => {
+      if (!await syncToServer({ createIfMissing: true })) {
+        toast("Escribe el nombre de tu tienda antes de cargar publicaciones.", "error");
+        return;
+      }
+      renderAll();
+      const toggle = getCatalogImportWidget()?.querySelector("[aria-controls='cargar-panel']");
+      if (toggle?.getAttribute("aria-expanded") === "false") toggle.click();
+    }) }, "Cargar varios");
+  }
+  if (catalogImportSite !== siteId) {
+    catalogImportWidgets.clear();
+    catalogImportSite = siteId;
+  }
+  if (!catalogImportWidgets.has(fixedKind)) {
+    catalogImportWidgets.set(fixedKind, catalogImportBlock({
         siteId,
+        fixedKind,
+        editPhoto: editCatalogPhoto,
+        photoHelp,
+        prepareFile: resizeLargePhoto,
         // Se evalúa en CADA preview/commit: siempre ve el catálogo vigente.
         existingSkus: () => new Set((state.draft.products || []).map((p) => String(p?.sku ?? "").trim().toUpperCase()).filter(Boolean)),
         dirtyCount: () => (state.editingProductIdx !== null || state.pendingDeleteIdx !== null ? 1 : 0),
-        reload: async () => {
+        reload: async (advance = false) => {
           // Tras importar: se trae LO QUE QUEDÓ en el servidor; se descarta
           // cualquier ficha a medio editar para no revivir datos viejos.
           state.editingProductIdx = null;
           state.productDraft = null;
           state.productError = "";
           state.pendingDeleteIdx = null;
-          await hydrateExistingSite(state.siteId);
-          renderAll();
+          const loaded = await hydrateExistingSite(siteId);
+          const current = fixedKind && wizardBatchKind === fixedKind && state.siteId === siteId;
+          if (current) wizardBatchKind = null;
+          if (current && advance && loaded && state.editMode && state.editSection === "productos") {
+            selectEditSection("cobro");
+            $(".step-head h1")?.focus({ preventScroll: true });
+            window.scrollTo(0, 0);
+          } else if (current && advance && loaded && !state.editMode && state.step === 3) {
+            advanceToPublish();
+          } else {
+            renderAll();
+            if (!loaded) toast("Lote guardado. Recarga para ver los cambios.", "error");
+          }
         },
         api: importApi,
+        aiConfigured: () => Boolean(state.config.ai_editor?.configured),
+        prepareBatch: async () => {
+          const synced = await syncToServer({ createIfMissing: false });
+          if (synced !== siteId || !state.account?.token) throw new Error("No pude guardar los cambios previos de esta tienda.");
+        },
+        privateSku: state.config.seller_skus,
+        uploadPhoto: (fixedKind || (!state.editMode && state.config.catalog_batch)) ? async (file) => {
+          const data = new FormData();
+          data.append("file", file);
+          data.append("role", "product");
+          const result = await fetch(`/v1/sites/${siteId}/media`, {
+            method: "POST", headers: { authorization: `Bearer ${state.account.token}` }, body: data,
+          });
+          const payload = await result.json().catch(() => ({}));
+          if (!result.ok || !payload.url) throw new Error(payload.error?.message || "No se pudo subir la foto.");
+          return payload.url;
+        } : null,
         h,
         fill: fillImportEl,
         icon: () => null, // facil.css no pinta .i-*: el bloque queda limpio sin iconos
@@ -356,10 +415,9 @@ function getCatalogImportWidget() {
         run: runImportHandler,
         confirmDialog: importConfirmDialog,
         fmtMoney: (cents) => formatMxn(cents),
-      }),
-    };
+    }));
   }
-  return catalogImportWidget.el;
+  return catalogImportWidgets.get(fixedKind);
 }
 
 async function ensureServerAccount() {
@@ -388,25 +446,45 @@ function setSaveStatus(mode, text) {
   }
 }
 
+const compactPreview = matchMedia("(max-width: 980px)");
+compactPreview.addEventListener("change", () => schedulePreview());
 let previewEpoch = 0;
+function storefrontDraft() {
+  const draft = state.draft;
+  return !state.editMode && !draft.cover_art ? { ...draft, cover_art: STYLE_COVER_ART } : draft;
+}
+
 async function updatePreview() {
   const frame = $("#live-preview-frame");
   if (!frame) return;
   const epoch = ++previewEpoch;
   const titleEl = $("#preview-title");
   if (titleEl) titleEl.textContent = state.draft.name?.trim() ? `Vista previa · ${state.draft.name.trim()}` : "Así se ve tu página";
+  const draft = storefrontDraft();
   let html;
   try {
     if (state.config.browser_demo && state.siteId && localStorage.getItem("ism.pages.editor.v1." + state.siteId)) {
       const { previewDraft } = await import("./pages_editor.js");
       if (epoch !== previewEpoch) return;
-      html = previewDraft({ id: state.siteId, slug: state.slug, spec: state.draft, products: state.draft.products });
+      html = previewDraft({ id: state.siteId, slug: state.slug, spec: draft, products: draft.products });
     }
   } catch {
     if (epoch !== previewEpoch) return;
     toast("No se pudo cargar el diseño guardado. Abre el editor visual para revisarlo.");
   }
-  html ??= renderLocalPreviewHtml(state.draft);
+  html ??= renderLocalPreviewHtml(draft, state.published && !state.config.browser_demo ? state.slug : null);
+  if ((!state.editMode || state.fromCodia) && compactPreview.matches) {
+    html = html.replace("</head>", `<style>
+      .wrap{padding-top:8px}
+      .wrap>.head{margin-bottom:8px}
+      .wrap>.head .nav{display:none}
+      :is(.hero,.ism-hero)[data-shop-hero]{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+      :is(.hero,.ism-hero)[data-shop-hero]>div:first-child{padding:12px}
+      :is(.hero,.ism-hero)[data-shop-hero] h1{font-size:clamp(1.2rem,5vw,1.8rem);margin-bottom:6px}
+      [data-shop-hero] .lead{font-size:.82rem;margin-bottom:8px}
+      [data-shop-hero]>figure{align-self:start}
+    </style></head>`);
+  }
   if (frame.srcdoc !== html) frame.srcdoc = html;
 }
 
@@ -434,6 +512,10 @@ function buildServerProductsPayload() {
       if (p.image_url && (p.image_url.startsWith("/media/") || p.image_url.startsWith("https://"))) {
         item.image_url = p.image_url;
       }
+      if (Array.isArray(p.image_urls)) {
+        item.image_urls = p.image_urls.filter(url => /^\/media\/|^https:\/\//.test(url));
+        if (item.image_urls.length) item.image_url = item.image_urls[0];
+      }
       if (Array.isArray(p.variants) && p.variants.length) {
         item.variants = p.variants;
       }
@@ -455,11 +537,15 @@ const visualFields = () => {
 };
 let previousVisual;
 
-async function syncToServerNow({ createIfMissing = false } = {}) {
+async function syncToServerNow({ createIfMissing = false, strict = false } = {}) {
   const visual = visualFields();
   const name = visual.name.trim();
+  if (!state.editMode && state.step === 1 && document.querySelector(".business-contact input:invalid")) {
+    setSaveStatus("local", "Guardado aquí");
+    return null;
+  }
   if (name.length < 2) return null;
-  const acc = await ensureServerAccount().catch(() => null);
+  const acc = await ensureServerAccount().catch(error => { if (strict) throw error; return null; });
   if (!acc) {
     setSaveStatus("local", "Guardado aquí");
     return null;
@@ -473,12 +559,16 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
   setSaveStatus("saving", "Guardando…");
   try {
     const style = STYLE_OPTIONS.find((s) => s.id === state.draft.theme) || STYLE_OPTIONS[0];
+    const coverArt = storefrontDraft().cover_art || "";
+    const hasCoverArt = coverArt === STYLE_COVER_ART ? state.config.style_cover_art
+      : !marketCoverUrl(coverArt) || state.config.market_cover_art;
     const specPayload = {
       name: name.slice(0, 80),
       tagline: (state.draft.tagline.trim() || "Pedidos en línea").slice(0, 140),
       about: state.draft.about.trim().slice(0, 800),
       theme: style.id,
-      cover_art: state.draft.cover_art || "",
+      cover_art: hasCoverArt ? coverArt : "",
+      business_giro: (state.draft.business_giro || "").trim(),
       accent: state.draft.accent || "#0f766e",
       palette: {
         bg: style.bg,
@@ -487,11 +577,15 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
         accent: state.draft.accent || "#0f766e",
       },
       contact: {
+        ...state.publicLinks,
         whatsapp: whatsappFullNumber(state.draft.contact.whatsapp, state.draft.contact.whatsapp_country) || cleanWhatsAppDigits(state.draft.contact.whatsapp),
+        // Teléfono fijo/de llamadas: sólo dígitos; el server lo valida en sitegen.
+        phone: cleanWhatsAppDigits(state.draft.contact.phone || ""),
         email: state.draft.contact.email.trim(),
         // Dirección y horario viajan juntos en contact.address; el servidor
         // exige ≤160: la dirección manda y el horario se recorta por cláusulas
         // completas (nunca a medias, jamás se pierde la dirección).
+        delivery_zones: validDeliveryZones(state.draft.contact.delivery_zones),
         address: mergeContactAddress(state.draft.contact.address.trim(), state.draft.contact.hours.trim()),
       },
       faq: (state.draft.faq || []).filter((f) => f?.q && f?.a).slice(0, 6),
@@ -562,7 +656,7 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
       if (header && changed("name")) docOps.push({ op: "node.set_text", node_id: header.id, field: "brand", value: name });
       if (hero && changed("tagline")) docOps.push({ op: "node.set_text", node_id: hero.id, field: "tagline", value: specPayload.tagline });
       const btnSpec = BUTTON_SIZE_OPTIONS[state.draft.buttonSize] || BUTTON_SIZE_OPTIONS.md;
-      docOps.push({
+      if (!shop?.template_id) docOps.push({
         op: "tokens.set",
         tokens: {
           ...palette,
@@ -601,11 +695,11 @@ async function syncToServerNow({ createIfMissing = false } = {}) {
     if (!state.editMode) await syncPayoutAccountIfNeeded(acc, { strict: false });
 
     saveLocalState();
-    setSaveStatus("saved", "Guardado");
+    if (!syncTimer) setSaveStatus("saved", "Guardado");
     return state.siteId;
   } catch (err) {
     setSaveStatus("error", "Guardado aquí");
-    if (createIfMissing) throw err;
+    if (createIfMissing || strict) throw err;
     return null;
   }
 }
@@ -621,6 +715,8 @@ function syncToServer(options = {}) {
 
 function scheduleServerSync() {
   saveLocalState();
+  if (state.account?.token) setSaveStatus("saving", "Guardando…");
+  if (state.step === 4 && !state.editMode) updateChecklistBanner();
   schedulePreview();
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
@@ -628,12 +724,29 @@ function scheduleServerSync() {
   }, 550);
 }
 
+// Solo se reduce la copia de subida si excede el límite real de la API.
+async function resizeLargePhoto(file) {
+  if (file.size <= 5 * 1024 * 1024) return file;
+  const message = "No se pudo reducir la foto. Usa JPG, PNG o WebP de hasta 5 MB.";
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.88));
+    if (!blob || blob.size > 5 * 1024 * 1024) throw new Error(message);
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + (blob.type === "image/png" ? ".png" : ".webp"), { type: blob.type });
+  } catch { throw new Error(message); }
+  finally { bitmap?.close(); }
+}
+
 async function handleImageFile(file, role) {
   if (!file) return "";
-  if (file.size > 5 * 1024 * 1024) {
-    toast("La foto es muy pesada (máximo 5 MB).");
-    return "";
-  }
+  try { file = await resizeLargePhoto(file); }
+  catch (error) { toast(error.message, "error"); return ""; }
   const heic = isHeicFile(file);
   if (state.config.browser_demo && role === "hero" && !heic && file.size > 160_000) {
     // Browser-only snapshots live in localStorage alongside the working draft.
@@ -778,27 +891,6 @@ function applyPreset(presetId) {
   renderAll();
 }
 
-function loadSampleProductsForPreset() {
-  const p = getPresetById(state.draft.presetId);
-  pushUndoSnapshot();
-  const existingSkus = (state.draft.products || []).map((x) => x.sku).filter(Boolean);
-  const samples = p.sampleProducts.map((sp, i) => ({
-    sku: generateSku(sp.name, i, existingSkus),
-    name: sp.name,
-    price_cents: sp.price_cents,
-    category: sp.category,
-    description: sp.description,
-    variants: sp.variants || [],
-    shippable: sp.shippable !== false,
-    image_url: "",
-    active: true,
-  }));
-  state.draft.products = [...(state.draft.products || []), ...samples];
-  scheduleServerSync();
-  renderAll();
-  toast("Se agregaron 3 productos de ejemplo. Tócalos para cambiarles el precio o nombre.");
-}
-
 // Cuenta ficticia única que la demo estática (GitHub Pages) reconoce como
 // configuración de cobro. Debe coincidir con DEMO_PAYOUT de scripts/pages_demo_shim.js;
 // holder y últimos 4 dígitos derivan de la CLABE sintética de facil_logic (FIXTURE_PAYOUT).
@@ -912,6 +1004,22 @@ async function refreshPayoutAccountStatus() {
 
 async function publishStoreNow() {
   if (state.publishing) return;
+  if (wizardBatchKind || state.editingProductIdx !== null) {
+    toast("Guarda o cancela la ficha antes de publicar.");
+    return;
+  }
+  if (state.fromCodia && !state.draft.products.some(p => p.active !== false && p.price_cents > 0)) {
+    selectEditSection("productos");
+    toast("Agrega un producto o servicio con precio antes de publicar.", "error");
+    return;
+  }
+  if (!state.editMode || state.fromCodia) {
+    const zones = state.draft.contact.delivery_zones || [];
+    if (validDeliveryZones(zones).length !== zones.length) {
+      toast("Completa cada zona con un CP o una dirección y su radio.");
+      return;
+    }
+  }
   if (!state.editMode) {
     const clabeCheck = validateClabe(state.payoutInput.clabe);
     if (!clabeCheck.empty && !clabeCheck.valid) {
@@ -946,7 +1054,7 @@ async function publishStoreNow() {
   if (btn) { btn.disabled = true; btn.textContent = "Publicando tu página…"; }
 
   try {
-    const siteId = await syncToServer({ createIfMissing: !state.editMode });
+    const siteId = await syncToServer({ createIfMissing: !state.editMode, strict: true });
     if (!siteId || !state.account?.token) {
       if (state.editMode) throw new Error("No se pudieron guardar los cambios de tu tienda.");
       // Server doesn't allow anonymous signup and user hasn't entered a token yet
@@ -972,9 +1080,18 @@ async function publishStoreNow() {
     renderAll();
     window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     toast(state.config.browser_demo ? "Tu tienda de prueba está lista en este navegador." : state.editMode ? "¡Listo! Tu vitrina ya muestra los cambios." : "¡Listo! Tu página ya está publicada.");
-  } catch {
-    state.publishError = "No se pudo publicar ahora. Revisa tu conexión e inténtalo de nuevo.";
-    if (state.editMode) toast(state.publishError);
+  } catch (error) {
+    const status = error?.status;
+    state.publishError = status === 401 ? "La sesión venció. Vuelve a entrar desde Mi negocio."
+      : status === 403 || status === 404 ? "Abre Mi negocio con la cuenta que creó esta tienda."
+      : status === 429 ? "Hay demasiadas solicitudes. Espera un minuto antes de volver a publicar."
+      : status === 409 ? "Hay cambios pendientes. Espera a que termine el guardado y vuelve a publicar."
+      : error?.code === "BUILD_FAILED" ? "El servidor no pudo generar tu página. Revisa la vista previa."
+      : status === 400 || status === 422 ? "Revisa los datos de la tienda. " + error.message.slice(0, 180)
+      : status ? "El servidor no pudo completar la publicación (HTTP " + status + ")."
+      : error instanceof TypeError && /fetch|network/i.test(error.message) ? "No se pudo contactar con el servidor de la tienda. Comprueba que la demo esté encendida."
+      : "No se pudo completar el guardado. Revisa el nombre del negocio y tu sesión.";
+    if (state.editMode) toast(state.publishError, "error");
   } finally {
     state.publishing = false;
     renderAll();
@@ -1021,7 +1138,7 @@ function downloadPrintableQrPoster(storeName, storeUrl) {
 }
 
 function downloadOfflineHtml() {
-  const html = renderLocalPreviewHtml(state.draft);
+  const html = renderLocalPreviewHtml(storefrontDraft());
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -1036,15 +1153,185 @@ function downloadOfflineHtml() {
  * Step Renderers
  * ============================================================================ */
 
+function renderGiroSearch() {
+  const normalize = (value) => value.trim().toLocaleLowerCase("es-MX").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const choices = h("div", { id: "f-giro-options", class: "giro-options", role: "listbox", "aria-label": "Giros sugeridos", hidden: true });
+  let matches = [];
+  let active = -1;
+  const input = h("input", {
+    id: "f-giro", class: "input", value: state.draft.business_giro || "",
+    placeholder: "Ej. Taquería", maxlength: 120, autocomplete: "off",
+    role: "combobox", "aria-autocomplete": "list", "aria-controls": "f-giro-options", "aria-expanded": "false",
+    oninput: () => {
+      const draft = state.draft;
+      const suggestion = draft.giro_suggestion;
+      if (suggestion && input.value !== draft.business_giro) {
+        const preset = getPresetById(suggestion);
+        if (draft.tagline === preset.tagline) draft.tagline = "";
+        if (draft.about === preset.about) draft.about = "";
+        if (JSON.stringify(draft.faq) === JSON.stringify(preset.faq)) draft.faq = [];
+        draft.giro_suggestion = "";
+      }
+      draft.business_giro = input.value;
+      scheduleServerSync();
+      const prefix = normalize(input.value);
+      matches = prefix ? BUSINESS_PRESETS.flatMap((preset) => {
+        const label = [preset.title, ...preset.examples.split(",").map((part) => part.trim())]
+          .find((name) => normalize(name).startsWith(prefix));
+        return label ? [{ preset, label }] : [];
+      }).slice(0, 5) : [];
+      active = -1;
+      paint();
+    },
+    onkeydown: (event) => {
+      if (event.key === "Escape") { close(); return; }
+      if (!matches.length) return;
+      if (event.key === "Enter" && active >= 0) {
+        event.preventDefault();
+        choose(matches[active]);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        active = active === -1 ? (event.key === "ArrowDown" ? 0 : matches.length - 1)
+          : (active + matches.length + (event.key === "ArrowDown" ? 1 : -1)) % matches.length;
+        paint();
+      }
+    },
+    onblur: close,
+  });
+  function close() {
+    matches = [];
+    active = -1;
+    paint();
+  }
+  function choose({ preset, label }) {
+    state.draft.business_giro = label;
+    state.draft.giro_suggestion = preset.id;
+    applyPreset(preset.id);
+    $("#f-giro")?.focus({ preventScroll: true });
+  }
+  function paint() {
+    choices.hidden = !matches.length;
+    input.setAttribute("aria-expanded", String(matches.length > 0));
+    if (active < 0) input.removeAttribute("aria-activedescendant");
+    else input.setAttribute("aria-activedescendant", `f-giro-option-${active}`);
+    choices.replaceChildren(...matches.map((match, index) => h("button", {
+      id: `f-giro-option-${index}`, type: "button", role: "option", tabindex: "-1",
+      "aria-selected": String(index === active),
+      onpointerdown: (event) => event.preventDefault(),
+      onclick: () => choose(match),
+    }, match.label)));
+  }
+  return h("div", { class: "field giro-search" }, h("label", { for: "f-giro" }, "¿A qué te dedicas?"), input, choices);
+}
+
+function canLeaveContact(step) {
+  if (state.editMode || state.step !== 1 || step <= 1) return true;
+  const invalid = document.querySelector(".business-contact input:invalid");
+  if (!invalid) return true;
+  invalid.reportValidity();
+  invalid.focus();
+  return false;
+}
+
+function businessContactFields(contact) {
+  const country = h("select", { id: "f-wa-country", class: "input", "aria-label": "País y lada de WhatsApp" },
+    WHATSAPP_COUNTRIES.map(c => h("option", { value: c.id, selected: c.id === contact.whatsapp_country }, "+" + c.cc + " · " + c.label)));
+  const phone = h("input", { id: "f-wa", class: "input", required: true, type: "tel", inputmode: "tel",
+    autocomplete: "tel-national", maxlength: 24, value: contact.whatsapp, placeholder: whatsappCountry(country.value).example });
+  function updatePhone(event) {
+    const digits = cleanWhatsAppDigits(phone.value);
+    const selected = whatsappCountry(country.value);
+    const pasted = splitWhatsAppNumber(digits, "");
+    if (pasted.country && (phone.value.trim().startsWith("+") ||
+        (pasted.country === selected.id && !selected.localLens.includes(digits.length)))) {
+      country.value = pasted.country;
+      phone.value = pasted.local;
+    }
+    const c = whatsappCountry(country.value);
+    phone.placeholder = c.example;
+    contact.whatsapp_country = c.id;
+    contact.whatsapp = cleanWhatsAppDigits(phone.value);
+    phone.setCustomValidity(phone.value && !c.localLens.includes(contact.whatsapp.length)
+      ? "Revisa el número de WhatsApp de " + c.label + ". Ejemplo " + c.example : "");
+    if (event) scheduleServerSync();
+  }
+  updatePhone();
+  country.addEventListener("change", updatePhone);
+  phone.addEventListener("input", updatePhone);
+
+  const domains = EMAIL_DOMAINS;
+  const list = h("div", { id: "email-domains", class: "email-domains", role: "listbox", hidden: true, "aria-label": "Correos sugeridos" });
+  const email = h("input", { id: "f-email", class: "input", required: true, type: "email", maxlength: 120,
+    autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "nombre@gmail.com",
+    value: contact.email, role: "combobox", "aria-autocomplete": "list", "aria-controls": list.id, "aria-expanded": "false" });
+  let current = -1;
+  function close() {
+    current = -1;
+    list.hidden = true;
+    email.setAttribute("aria-expanded", "false");
+    email.removeAttribute("aria-activedescendant");
+  }
+  function saveEmail(sync = true) {
+    contact.email = email.value.trim();
+    email.setCustomValidity(contact.email && !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(contact.email)
+      ? "Escribe un correo completo, por ejemplo nombre@gmail.com." : "");
+    if (sync) scheduleServerSync();
+  }
+  saveEmail(false);
+  function choose(value) {
+    email.value = value;
+    saveEmail();
+    close();
+  }
+  function suggest() {
+    close();
+    const [name, prefix = "", extra] = email.value.trim().split("@");
+    if (!name || /\s/.test(name) || extra !== undefined || domains.includes(prefix.toLowerCase())) return;
+    const matches = domains.filter(domain => domain.startsWith(prefix.toLowerCase()) && name.length + domain.length < 120);
+    if (!matches.length) return;
+    list.replaceChildren(...matches.map((domain, i) => {
+      const value = name + "@" + domain;
+      return h("div", { role: "option", id: "email-option-" + i, "aria-selected": "false",
+        onmousedown: e => e.preventDefault(), onclick: () => choose(value) }, name, h("strong", {}, "@" + domain));
+    }));
+    list.hidden = false;
+    email.setAttribute("aria-expanded", "true");
+  }
+  email.addEventListener("input", () => { saveEmail(); suggest(); });
+  email.addEventListener("focus", suggest);
+  email.addEventListener("blur", close);
+  email.addEventListener("keydown", e => {
+    if (e.key === "Escape") return close();
+    if (e.key === "Enter" && !list.hidden && current >= 0) {
+      e.preventDefault();
+      return choose(list.children[current].textContent);
+    }
+    if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    if (list.hidden) suggest();
+    if (list.hidden) return;
+    e.preventDefault();
+    const n = list.children.length;
+    list.children[current]?.setAttribute("aria-selected", "false");
+    current = e.key === "ArrowDown" ? (current + 1) % n : current <= 0 ? n - 1 : current - 1;
+    const option = list.children[current];
+    option.setAttribute("aria-selected", "true");
+    email.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
+  });
+  return h("div", { class: "business-contact" },
+    h("div", { class: "field" }, h("label", { for: phone.id }, "🔒 WhatsApp"),
+      h("div", { class: "wa-country-row" }, country, phone)),
+    h("div", { class: "field" }, h("label", { for: email.id }, "🔒 Correo electrónico"), email, list),
+    h("p", { class: "field-hint" }, "Ambos datos son obligatorios y se mostrarán en tu tienda al publicar."));
+}
+
 function renderStep1() {
   const d = state.draft;
   const listeningName = state.listeningField === "name";
-  const listeningTag = state.listeningField === "tagline";
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
       h("h1", { tabindex: "-1" }, "Cuéntanos de tu negocio"),
-      h("p", {}, "No necesitas saber nada de computadoras ni diseño. Solo escribe o dicta tu nombre y elige a qué te dedicas."),
     ),
 
     h("div", { class: "field" },
@@ -1074,45 +1361,8 @@ function renderStep1() {
       ),
     ),
 
-    h("div", { class: "field" },
-      h("label", {}, "¿A qué te dedicas?"),
-      h("span", { class: "field-help" }, "Al elegir tu giro, preparamos textos, colores y ejemplos listos para editar."),
-      h("div", { class: "preset-grid", role: "group", "aria-label": "Giro del negocio" },
-        ...BUSINESS_PRESETS.map((p) =>
-          h("button", {
-            type: "button",
-            class: "choice-card" + (d.presetId === p.id ? " on" : ""),
-            "aria-pressed": d.presetId === p.id ? "true" : "false",
-            onclick: () => applyPreset(p.id),
-          },
-            h("strong", {}, p.title),
-            h("span", {}, p.examples),
-          ),
-        ),
-      ),
-    ),
-
-    h("div", { class: "field" },
-      h("label", { for: "f-tagline" }, "En una frase corta, ¿qué hace especial a tu negocio?"),
-      h("div", { class: "input-with-mic" },
-        h("input", {
-          id: "f-tagline",
-          class: "input",
-          placeholder: "Ej. Recién horneado",
-          value: d.tagline,
-          oninput: (e) => {
-            state.draft.tagline = e.target.value;
-            scheduleServerSync();
-          },
-        }),
-        h("button", {
-          type: "button",
-          class: "mic-btn" + (listeningTag ? " listening" : ""),
-          "aria-label": "Dictar frase corta con voz",
-          onclick: () => startVoiceInput("tagline", (txt) => { state.draft.tagline = txt; }),
-        }, listeningTag ? "Escuchando…" : "Dictar"),
-      ),
-    ),
+    renderGiroSearch(),
+    businessContactFields(d.contact),
   );
 }
 
@@ -1123,6 +1373,9 @@ function renderStep1() {
  * ---------------------------------------------------------------------------------- */
 
 const PROFILE_PHOTO_META = {
+  product: { title: "Foto de catálogo", uploadRole: "product", square: true, alt: "Foto de catálogo",
+    info: { shape: "Cuadrada (1:1)", px: "ideal 1200 × 1200 px",
+      tip: "Usa luz natural y un fondo sencillo. La primera foto es la portada. Puedes añadir hasta 10 por publicación." } },
   logo: {
     title: "Foto de perfil", help: "Se ve junto al nombre de tu tienda.", uploadRole: "logo", square: true, alt: "Foto de perfil de tu tienda", short: "Perfil",
     // Recomendaciones ⓘ honestas: el marco del recorte es cuadrado y el editor
@@ -1198,7 +1451,7 @@ async function preparePhotoForCrop(role, file) {
 }
 
 function openProfileCrop(role, decoded) {
-  state.profileCrop = { role, src: decoded.src, w: decoded.w, h: decoded.h, zoom: 1, tx: 0, ty: 0, saving: false };
+  state.profileCrop = { role, src: decoded.src, w: decoded.w, h: decoded.h, fit: true, zoom: 1, tx: 0, ty: 0, saving: false };
   renderStep();
   requestAnimationFrame(() => $("#crop-stage")?.focus({ preventScroll: true }));
 }
@@ -1223,7 +1476,8 @@ function applyCropToStage() {
   const img = $("#crop-img");
   if (!crop || !stage || !img) return;
   const rect = stage.getBoundingClientRect();
-  const m = cropDisplayMetrics({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
+  stage.classList.toggle("whole-photo", !!crop.fit);
+  const m = crop.fit ? fitPhoto(rect.width, rect.height, crop.w, crop.h) : cropDisplayMetrics({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
   img.style.width = `${m.dispW}px`;
   img.style.height = `${m.dispH}px`;
   img.style.left = `${m.left}px`;
@@ -1235,6 +1489,8 @@ function cropStepZoom(factor) {
   const crop = state.profileCrop;
   if (!crop) return;
   const rect = $("#crop-stage")?.getBoundingClientRect();
+  if (crop.zoom === 1 && factor < 1) return resetProfileCrop();
+  crop.fit = false;
   const next = cropZoomAbout({
     frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
     zoom: crop.zoom, tx: crop.tx, ty: crop.ty,
@@ -1248,6 +1504,7 @@ function cropPanBy(dx, dy) {
   const crop = state.profileCrop;
   if (!crop) return;
   const rect = $("#crop-stage")?.getBoundingClientRect();
+  if (crop.fit) return;
   const p = clampCropPan({
     frameW: rect?.width || 0, frameH: rect?.height || 0, imgW: crop.w, imgH: crop.h,
     zoom: crop.zoom, tx: crop.tx + dx, ty: crop.ty + dy,
@@ -1260,17 +1517,39 @@ function cropPanBy(dx, dy) {
 function resetProfileCrop() {
   const crop = state.profileCrop;
   if (!crop) return;
+  crop.fit = true;
   crop.zoom = 1;
   crop.tx = 0;
   crop.ty = 0;
   applyCropToStage();
 }
 
+async function editCatalogPhoto(photo, apply) {
+  if (state.profileCrop) return;
+  const decoded = typeof photo === "string"
+    ? await decodeUrlForCrop(photo)
+    : await preparePhotoForCrop("product", photo);
+  if (!decoded?.w || state.profileCrop) {
+    if (!decoded?.w) toast("No pudimos abrir esta foto.");
+    return;
+  }
+  const dialog = h("dialog", { class: "catalog-photo-dialog", "aria-label": "Encuadre de foto" });
+  state.profileCrop = { role: "product", src: decoded.src, w: decoded.w, h: decoded.h,
+    fit: true, zoom: 1, tx: 0, ty: 0, saving: false, dialog, apply };
+  dialog.append(renderCropEditor());
+  dialog.addEventListener("cancel", e => { e.preventDefault(); cancelProfileCrop(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  applyCropToStage();
+  $("#crop-stage")?.focus();
+}
+
 function cancelProfileCrop() {
   const crop = state.profileCrop;
   if (typeof crop?.src === "string" && crop.src.startsWith("blob:")) URL.revokeObjectURL(crop.src);
   state.profileCrop = null;
-  renderStep();
+  if (crop?.dialog) crop.dialog.remove();
+  else renderStep();
 }
 
 /** Guarda el recorte visible: recorta los píxeles reales y lo sube como foto final. */
@@ -1282,7 +1561,7 @@ async function saveProfileCrop() {
   const rect = stage?.getBoundingClientRect();
   if (!stage || !img || !rect?.width) { cancelProfileCrop(); return; }
   const src = cropSourceRect({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, zoom: crop.zoom, tx: crop.tx, ty: crop.ty });
-  const outW = Math.max(1, Math.min(1600, Math.round(src.w)));
+  const outW = Math.max(1, Math.min(1600, Math.round(crop.fit ? Math.max(crop.w, crop.h * rect.width / rect.height) : src.w)));
   const outH = Math.max(1, Math.round(outW * (rect.height / rect.width)));
   crop.saving = true;
   const saveBtn = $("#crop-save-btn");
@@ -1291,12 +1570,28 @@ async function saveProfileCrop() {
     const canvas = document.createElement("canvas");
     canvas.width = outW;
     canvas.height = outH;
-    canvas.getContext("2d")?.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, outW, outH);
+    const ctx = canvas.getContext("2d");
+    await img.decode();
+    if (crop.fit) {
+      const m = fitPhoto(outW, outH, crop.w, crop.h);
+      if (!crop.hasAlpha) {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, outW, outH);
+      }
+      ctx.drawImage(img, m.left, m.top, m.dispW, m.dispH);
+    } else {
+      ctx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, outW, outH);
+    }
     // «Quitar fondo» deja transparencia: se guarda PNG; el resto, JPG ligero.
     const asPng = !!crop.hasAlpha;
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, asPng ? "image/png" : "image/jpeg", asPng ? undefined : 0.88));
     if (!blob) throw new Error("recorte vacío");
     const file = new File([blob], asPng ? "recorte.png" : "recorte.jpg", { type: asPng ? "image/png" : "image/jpeg" });
+    if (crop.apply) {
+      await crop.apply(file);
+      if (state.profileCrop === crop) cancelProfileCrop();
+      return;
+    }
     const uploaded = await handleImageFile(file, PROFILE_PHOTO_META[crop.role].uploadRole);
     if (!uploaded) throw new Error("no se pudo subir el recorte");
     pushUndoSnapshot();
@@ -1310,7 +1605,7 @@ async function saveProfileCrop() {
     toast(crop.role === "logo" ? "Foto de perfil actualizada" : "Foto de portada actualizada");
   } catch {
     crop.saving = false;
-    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Guardar recorte"; }
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Guardar foto"; }
     toast("No se pudo guardar el recorte. Inténtalo de nuevo.");
   }
 }
@@ -1328,6 +1623,7 @@ async function adoptCropCanvas(canvas, { png = false } = {}) {
   const img = $("#crop-img");
   if (!crop || !img) return;
   const asPng = png || !!crop.hasAlpha;
+  const { previewDataUrl } = await photoAssist();
   const dataUrl = previewDataUrl(canvas, { max: 1600, type: asPng ? "image/png" : "image/jpeg" });
   if (!dataUrl) throw new Error("No pudimos preparar la foto.");
   await new Promise((resolve) => {
@@ -1363,6 +1659,7 @@ async function codiaAnalyzeCrop() {
     if (!siteId) throw new Error("Guarda tu tienda primero para que CoDIA pueda analizar tus fotos.");
     const img = $("#crop-img");
     if (!img) throw new Error("Abre la foto para que CoDIA pueda analizarla.");
+    const { assistProductPhoto } = await photoAssist();
     const res = await assistProductPhoto(img, { siteId, authFetch: assistFetch });
     if (state.profileCrop === crop) crop.assist = res; // se guarda sólo si sigue abierta
     return res;
@@ -1381,6 +1678,7 @@ async function codiaEnhanceCrop() {
   crop.enhanceBusy = true;
   if (btn) { btn.disabled = true; btn.textContent = "Mejorando…"; }
   try {
+    const { enhanceProductPhotoCanvas } = await import("./product_photo_enhance.js");
     const { canvas } = enhanceProductPhotoCanvas(img);
     await adoptCropCanvas(canvas);
     crop.enhanced = true;
@@ -1411,6 +1709,7 @@ async function codiaSuggestCrop() {
     const rect = $("#crop-stage")?.getBoundingClientRect();
     if (!rect?.width) return;
     const s = suggestProfileCrop({ frameW: rect.width, frameH: rect.height, imgW: crop.w, imgH: crop.h, bounds: res.boundsSource });
+    crop.fit = false;
     crop.zoom = s.zoom;
     crop.tx = s.tx;
     crop.ty = s.ty;
@@ -1442,6 +1741,7 @@ async function codiaRemoveBg() {
     }
     const img = $("#crop-img");
     if (!img) return;
+    const { applyAssistMaskToCanvas } = await photoAssist();
     await adoptCropCanvas(applyAssistMaskToCanvas(img, res.mask), { png: true });
     crop.hasAlpha = true;
     toast("Fondo quitado: guarda el recorte y tu perfil se verá limpio.");
@@ -1483,8 +1783,10 @@ function profilePhotoPickControl(role) {
       const f = e.target.files?.[0];
       e.target.value = "";
       if (!f) return;
-      if (f.size > 5 * 1024 * 1024) { toast("La foto es muy pesada (máximo 5 MB)."); return; }
-      const decoded = await preparePhotoForCrop(role, f);
+      let prepared;
+      try { prepared = await resizeLargePhoto(f); }
+      catch (error) { toast(error.message, "error"); return; }
+      const decoded = await preparePhotoForCrop(role, prepared);
       if (!decoded?.w) {
         // Nunca se aplica la foto completa a ciegas: sin encuadre no hay cambio.
         toast("No pudimos abrir esa foto para encuadrarla. Prueba con un JPG o PNG.");
@@ -1532,6 +1834,22 @@ function renderProfileHeroComposition() {
 }
 
 /** Tarjeta ⓘ de una foto (rol): forma, píxeles recomendados, formatos y encuadre. */
+function photoHelp(role, number = "") {
+  const { title, info } = PROFILE_PHOTO_META[role];
+  const label = (title + " " + number).trim();
+  return h("button", { type: "button", class: "photo-help", "aria-label": "Información de " + label,
+    onclick: () => {
+      const close = h("button", { type: "button", class: "btn-secondary", onclick: () => dialog.close() }, "Cerrar");
+      const dialog = h("dialog", { class: "facil-confirm photo-help-dialog", "aria-label": label },
+        h("strong", {}, label), h("p", {}, info.shape + " · " + info.px + "."),
+        h("p", {}, "JPG, PNG, WebP o HEIC/HEIF. Hasta 5 MB por foto al subir. Si pesa más, intentamos reducirla en tu dispositivo."),
+        h("p", {}, info.tip), close);
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    } }, "ⓘ");
+}
+
 function renderPhotoInfoCard() {
   const role = state.photoInfoRole;
   if (!role) return null;
@@ -1631,7 +1949,7 @@ function renderCropEditor() {
     // en el aria-label del marco y en este párrafo sr-only: cero texto visual.
     h("strong", { class: "crop-title" }, `Encuadra tu ${meta.title.toLowerCase()}`),
     h("p", { class: "sr-only" }, "Arrastra la foto para moverla; pellizca con dos dedos o usa la rueda para acercar. Con teclado: flechas mueven, + y − acercan, 0 restablece, Esc cancela. También puedes pedir a CoDIA el encuadre, mejorar la foto o quitar el fondo."),
-    stage,
+    stage, photoHelp(crop.role),
     h("div", { class: "crop-tools", role: "group", "aria-label": "Utilidades de CoDIA para esta foto" },
       h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-enhance-btn", onclick: () => { codiaEnhanceCrop(); } }, "Mejorar foto"),
       h("button", { type: "button", class: "btn-secondary btn-sm", id: "crop-frame-btn", onclick: () => { codiaSuggestCrop(); } }, "Encuadre de CoDIA"),
@@ -1642,11 +1960,11 @@ function renderCropEditor() {
     h("div", { class: "crop-controls" },
       h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Alejar la foto", onclick: () => cropStepZoom(1 / 1.25) }, "−"),
       h("button", { type: "button", class: "btn-secondary crop-zoom", "aria-label": "Acercar la foto", onclick: () => cropStepZoom(1.25) }, "+"),
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: resetProfileCrop }, "Restablecer"),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: resetProfileCrop }, "Foto completa"),
     ),
     h("div", { class: "upload-actions crop-actions" },
       h("button", { type: "button", class: "btn-secondary", onclick: cancelProfileCrop }, "Cancelar"),
-      h("button", { type: "button", class: "btn-primary", id: "crop-save-btn", onclick: saveProfileCrop }, "Guardar recorte"),
+      h("button", { type: "button", class: "btn-primary", id: "crop-save-btn", onclick: saveProfileCrop }, "Guardar foto"),
     ),
   );
 }
@@ -1919,10 +2237,7 @@ function hoursEditor(contact, { inputId, onChange }) {
 /** Panel Perfil: fotos + los datos públicos que de verdad muestra la tienda. */
 
 /** Versión para mostrar en confirmaciones: completa con lada («+52 55 …») o tal cual. */
-function whatsappDisplay(contact) {
-  const wa = whatsappFullNumber(contact?.whatsapp, contact?.whatsapp_country);
-  return wa ? "+" + wa : (cleanWhatsAppDigits(contact?.whatsapp || "") || "No indicado");
-}
+
 
 /* ---------- Alerta de festivos fijos (plus de Diego) --------------------
  * Una semana antes de cada festivo fijo del calendario mexicano, el negocio
@@ -2047,61 +2362,22 @@ function holidayAlertCard(contact, { onChange } = {}) {
   );
 }
 
-/** Campo WhatsApp con país: se elige la lada y se escribe el número local;
- *  la lada se antepone sola al armar el enlace del chat. */
-function whatsappField(contact, { phoneId, countryId, onChange }) {
-  const current = contact.whatsapp_country || WHATSAPP_DEFAULT_COUNTRY;
-  const country = whatsappCountry(current);
-  return h("div", { class: "field" },
-    h("label", { for: phoneId }, "WhatsApp (lada y país)"),
-    h("div", { class: "wa-country-row" },
-      h("select", {
-        id: countryId,
-        class: "input select",
-        "aria-label": "País de tu WhatsApp",
-        onchange: (e) => {
-          contact.whatsapp_country = e.target.value;
-          const input = document.getElementById(phoneId);
-          if (input) input.placeholder = `Ej. ${whatsappCountry(contact.whatsapp_country).example}`;
-          onChange?.();
-        },
-      },
-        ...WHATSAPP_COUNTRIES.map((c) =>
-          h("option", { value: c.id, selected: c.id === current }, `${c.label} +${c.cc}`),
-        ),
-      ),
-      h("input", {
-        id: phoneId,
-        class: "input",
-        type: "tel",
-        inputmode: "tel",
-        maxlength: 16,
-        placeholder: `Ej. ${country.example}`,
-        value: contact.whatsapp || "",
-        oninput: (e) => {
-          contact.whatsapp = e.target.value;
-          onChange?.();
-        },
-      }),
-    ),
-    h("p", { class: "field-hint" }, "Elige tu país y escribe tu número sin la lada internacional: se agrega sola al abrir el chat."),
-  );
-}
-function profilePhotoTools() {
-  const d = state.draft;
-  const removePhoto = (role) => () => {
+function removePhoto(role) {
+    const d = state.draft;
     pushUndoSnapshot();
     if (role === "logo") d.logo_url = "";
     else d.cover_url = "";
     d.framing = { ...(d.framing || {}), [role]: defaultPhotoFraming() };
     scheduleServerSync();
     renderStep();
-  };
+}
+function profilePhotoTools() {
+  const d = state.draft;
   return h("div", { class: "edit-toolbar profile-photo-tools" },
       d.cover_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("cover") }, "Reencuadrar portada") : null,
       d.logo_url ? h("button", { type: "button", class: "text-action", onclick: () => reframeExistingPhoto("logo") }, "Reencuadrar foto") : null,
-      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("cover") }, "Quitar portada") : null,
-      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: removePhoto("logo") }, "Quitar foto") : null,
+      d.cover_url ? h("button", { type: "button", class: "text-action", onclick: () => removePhoto("cover") }, "Quitar portada") : null,
+      d.logo_url ? h("button", { type: "button", class: "text-action", onclick: () => removePhoto("logo") }, "Quitar foto") : null,
       h("button", {
         type: "button",
         class: "text-action",
@@ -2123,29 +2399,96 @@ function renderEditProfile() {
     renderPhotoInfoCard(),
     profilePhotoTools(),
     renderPhotoGuideCard(),
+    state.fromCodia && !state.customTemplate ? h("details", {
+      class: "catalog-more profile-style", open: !!state.styleOpen,
+      ontoggle: e => { if (e.target.isConnected) state.styleOpen = e.target.open; },
+    }, h("summary", {}, "Estilo de tu página"),
+      h("div", { class: "profile-fields" }, ...storeStyleFields(false))) : null,
     h("div", { class: "profile-fields" },
       profileField("Nombre de tu tienda", "pf-name", d.name, { maxlength: 80, oninput: bind((v) => { d.name = v; }) }),
       profileField("Descripción corta", "pf-tagline", d.tagline, { maxlength: 140, placeholder: "La frase principal de tu tienda", oninput: bind((v) => { d.tagline = v; }) }),
       profileField("Sobre tu negocio", "pf-about", d.about, { maxlength: 800, textarea: true, placeholder: "Cuenta qué vendes o qué hace especial a tu negocio", oninput: bind((v) => { d.about = v; }) }),
       profileField("Aviso o promoción breve", "pf-promo", d.promoBanner, { maxlength: 120, placeholder: "p. ej. Hoy: 2×1 en cafés de olla", oninput: bind((v) => { d.promoBanner = v; }) }),
-      // Correo y WhatsApp no se editan aquí (pedido de Diego): solo en el
-      // asistente, paso 4. El valor ya guardado se conserva intacto.
-      profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
+      // Correo y WhatsApp no se editan aquí (pedido de Diego): viven en
+      // «Textos y estilo» de Mi negocio y, para la cuenta, en el resumen de
+      // descubre. El valor ya guardado se conserva intacto.
+      state.fromCodia ? deliveryZonesEditor(d.contact) : profileField("Dirección", "pf-address", d.contact.address, { maxlength: 120, placeholder: "Calle y colonia", oninput: bind((v) => { d.contact.address = v; }) }),
       holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
       hoursEditor(d.contact, { inputId: "pf-hours", onChange: () => scheduleServerSync() }),
+    ),
+    state.publishError ? h("p", { role: "alert" }, state.publishError) : null,
+    h("div", { class: "edit-save-row" },
+      state.fromCodia && !state.config.browser_demo && state.siteId
+        ? h("a", { class: "btn-secondary", href: "/#pedidos/" + encodeURIComponent(state.siteId) }, "Caja y pedidos") : null,
+      h("button", {
+        type: "button",
+        class: "btn-primary",
+        id: "pf-save-btn",
+        disabled: state.publishing,
+        onclick: publishStoreNow,
+      }, state.publishing ? "Guardando…" : state.fromCodia ? (state.published ? "Publicar cambios" : "Publicar mi tienda") : "Guardar cambios"),
     ),
   );
 }
 
 
-function renderStep2() {
-  const d = state.draft;
+function renderWizardPhotos() {
+  return h("section", { class: "card-box wizard-photos", "aria-labelledby": "wizard-photos-title" },
+    h("h2", { id: "wizard-photos-title" }, "Tus fotos (opcional)"),
+    state.profileCrop ? renderCropEditor() : h("div", { class: "wizard-photo-actions" },
+      ...["logo", "cover"].map((role) => {
+        const picker = profilePhotoPickControl(role);
+        const hasPhoto = Boolean(role === "logo" ? state.draft.logo_url : state.draft.cover_url);
+        return h("div", { class: "wizard-photo-control" },
+          h("button", { type: "button", class: "btn-secondary", onclick: () => picker.input.click() },
+            `${hasPhoto ? "Cambiar" : "Agregar"} foto de ${role === "logo" ? "perfil" : "portada"}`),
+          picker.input, photoHelp(role),
+          hasPhoto ? h("button", { type: "button", class: "text-action", onclick: () => removePhoto(role) },
+            `Quitar foto de ${role === "logo" ? "perfil" : "portada"}`) : null);
+      })));
+}
 
+function renderStep2() {
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
       h("h1", { tabindex: "-1" }, "Elige el estilo y tus fotos"),
-      h("p", {}, "Toca un estilo y un color para ver cómo cambia tu página al instante. Si aún no tienes fotos, puedes subirlas después."),
     ),
+
+    ...storeStyleFields(true),
+  );
+}
+
+function storeStyleFields(includePhotos) {
+  const d = state.draft;
+  return [
+    h("div", { class: "field" },
+      h("label", {}, "Tipo de ilustración"),
+      h("div", { class: "art-grid market-art-grid", role: "group", "aria-label": "Tipo de ilustración" },
+        ...Object.entries(MARKET_COVER_ART).map(([key, label]) =>
+          h("button", {
+            type: "button", "aria-pressed": String((d.cover_art || "") === key),
+            onclick: () => {
+              pushUndoSnapshot();
+              state.draft.cover_art = key;
+              scheduleServerSync();
+              renderAll();
+              $(".art-grid [aria-pressed=true]")?.focus({ preventScroll: true });
+            },
+          }, h("img", { alt: "", src: marketCoverUrl(key), loading: "lazy" }), h("span", {}, label)),
+        ),
+      ),
+      d.cover_art && d.cover_art !== STYLE_COVER_ART && !d.cover_url ? h("button", {
+        type: "button", class: "text-action", onclick: () => {
+          pushUndoSnapshot();
+          d.cover_art = STYLE_COVER_ART;
+          scheduleServerSync();
+          renderAll();
+        },
+      }, "Usar ilustración del estilo") : null,
+      !state.config.market_cover_art ? h("span", { class: "field-help" }, "Puedes probar estas portadas aquí. Para publicarlas, actualiza el servidor.")
+        : d.cover_url ? h("span", { class: "field-help" }, "Tu foto de portada está visible. Si la quitas, se verá la ilustración elegida.") : null,
+    ),
+    includePhotos ? renderWizardPhotos() : null,
 
     h("div", { class: "field" },
       h("label", {}, "Estilo de tu página"),
@@ -2159,36 +2502,18 @@ function renderStep2() {
               pushUndoSnapshot();
               state.styleTouched = true;
               state.draft.theme = st.id;
+              if (!state.draft.cover_art) state.draft.cover_art = STYLE_COVER_ART;
               scheduleServerSync();
               renderAll();
             },
           },
-            h("img", { class: "style-print", alt: "", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(st.id)) }),
+            h("img", { class: "style-print", alt: "", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(styleStorefrontPrint(st.id)) }),
             h("strong", {}, st.label),
-            h("span", {}, st.desc),
           ),
         ),
       ),
     ),
 
-    !d.cover_url && h("div", { class: "field" },
-      h("label", {}, "Ilustración de portada"),
-      h("div", { class: "art-grid", role: "group", "aria-label": "Ilustración de portada" },
-        ...[["", "Auto"], ...Object.entries(COVER_ART)].map(([key, label]) =>
-          h("button", {
-            type: "button", "aria-pressed": String((d.cover_art || "") === key),
-            onclick: () => {
-              pushUndoSnapshot();
-              state.draft.cover_art = key;
-              scheduleServerSync();
-              renderAll();
-              $(".art-grid [aria-pressed=true]")?.focus({ preventScroll: true });
-            },
-          }, key ? h("img", { alt: "", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(paperPrint(d.theme, d.name, key)) }) : null, label),
-        ),
-      ),
-      h("span", { class: "field-help" }, "Si subes una foto de portada, aparecerá en lugar del dibujo."),
-    ),
 
     h("div", { class: "field" },
       h("label", {}, "Color principal de tus botones"),
@@ -2236,16 +2561,7 @@ function renderStep2() {
       ),
     ),
 
-    h("div", { class: "field" },
-      h("label", {}, "Tus fotos (opcional)"),
-      state.profileCrop
-        ? renderCropEditor()
-        : renderProfileHeroComposition(),
-      !state.profileCrop && (d.cover_url || d.logo_url) ? profilePhotoTools() : null,
-      !state.profileCrop ? renderPhotoInfoCard() : null,
-      !state.profileCrop && (d.cover_url || d.logo_url) ? renderPhotoGuideCard() : null,
-    ),
-  );
+  ];
 }
 
 /* ---------- Categoría asistida en la ficha (punto 38) -------------------
@@ -2255,7 +2571,6 @@ function renderStep2() {
  * (catalog_suggestions.js): NADA se aplica solo, cada «Usar» es un clic
  * explícito del comerciante.
  * ---------------------------------------------------------------------- */
-const PRODUCT_CATEGORY_OTHER = "__otra__";
 const PRODUCT_CATEGORY_LABELS = CATEGORIES.map((c) => c.label);
 // Variantes típicas por subcategoría/categoría de la taxonomía: solo donde
 // el giro de verdad las usa. Nada fuera del estante, nada inventado.
@@ -2288,19 +2603,20 @@ function renderProductEditorForm() {
       description: existing?.description || "",
       variants: existing?.variants?.[0]?.options?.join(", ") || "",
       image: existing?.image_url || "",
+      gallery: [...(existing?.image_urls || (existing?.image_url ? [existing.image_url] : []))],
       pickup: existing?.shippable === false,
       stock: Number.isInteger(existing?.stock_qty) ? String(existing.stock_qty) : "",
       condition: existing?.condition === "usado" ? "usado" : "nuevo",
     };
   }
   const pd = state.productDraft;
-  const editMode = state.editMode;
+  const canChangeKind = state.editMode && !isNew;
   let tempImage = pd.image;
 
-  const nameInp = h("input", { id: "p-name", class: "input", placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; paintSuggestions(); } });
+  const nameInp = h("input", { id: "p-name", class: "input", required: true, minlength: 2, placeholder: "Ej. 4 tacos al pastor", value: pd.name, oninput: (e) => { pd.name = e.target.value; paintSuggestions(); } });
   const priceInp = h("input", {
     id: "p-price",
-    class: "input",
+    class: "input", required: true,
     inputmode: "decimal",
     placeholder: "Ej. 85 o 0.01",
     value: pd.price,
@@ -2310,52 +2626,18 @@ function renderProductEditorForm() {
   // Un valor heredado que no calce con ningún estante queda en «Otra…»
   // visible en el campo de texto: sin pérdida, siempre editable.
   const initialCat = String(pd.category || "");
-  const catIsPreset = PRODUCT_CATEGORY_LABELS.includes(initialCat);
-  const catCustomInp = h("input", {
-    id: "p-cat-custom",
-    class: "input",
-    "aria-label": "Otra categoría (escríbela)",
-    placeholder: "Escribe tu categoría",
-    maxlength: 40,
-    value: catIsPreset ? "" : initialCat,
-    hidden: !initialCat || catIsPreset,
-    oninput: (e) => { pd.category = e.target.value; },
-  });
+  const categoryOptions = [...PRODUCT_CATEGORY_LABELS, "Otra"];
+  if (!isNew && initialCat && !categoryOptions.includes(initialCat)) categoryOptions.push(initialCat);
+  const normalizeCategory = (value) => categoryOptions.includes(value) ? value : "Otra";
   const catSel = h("select", {
-    id: "p-cat",
-    class: "input",
-    onchange: (e) => {
-      const v = e.target.value;
-      if (v === PRODUCT_CATEGORY_OTHER) {
-        catCustomInp.hidden = false;
-        pd.category = catCustomInp.value;
-        catCustomInp.focus();
-      } else {
-        catCustomInp.hidden = true;
-        catCustomInp.value = "";
-        pd.category = v;
-      }
-      paintSuggestions();
-    },
+    id: "p-cat", class: "input", required: true,
+    onchange: (e) => { pd.category = e.target.value; pd.categoryChosen = true; paintSuggestions(); },
   },
-    h("option", { value: "", selected: !initialCat }, "Sin categoría"),
-    ...PRODUCT_CATEGORY_LABELS.map((label) => h("option", { value: label, selected: initialCat === label }, label)),
-    h("option", { value: PRODUCT_CATEGORY_OTHER, selected: Boolean(initialCat) && !catIsPreset }, "Otra (la escribo yo)"),
+    h("option", { value: "", selected: !initialCat }, "Selecciona una categoría"),
+    ...categoryOptions.map((label) => h("option", { value: label, selected: !!initialCat && normalizeCategory(initialCat) === label }, label)),
   );
-  const readCategory = () => (catSel.value === PRODUCT_CATEGORY_OTHER ? catCustomInp.value : catSel.value);
-  const setCategory = (value) => {
-    const v = String(value || "").trim();
-    pd.category = v;
-    if (PRODUCT_CATEGORY_LABELS.includes(v)) {
-      catSel.value = v;
-      catCustomInp.hidden = true;
-      catCustomInp.value = "";
-    } else {
-      catSel.value = PRODUCT_CATEGORY_OTHER;
-      catCustomInp.hidden = false;
-      catCustomInp.value = v;
-    }
-  };
+  const readCategory = () => catSel.value;
+  const setCategory = (value) => { catSel.value = normalizeCategory(value); pd.category = catSel.value; };
   const descInp = h("textarea", { id: "p-desc", class: "textarea", placeholder: "Cuenta brevemente qué incluye o de qué está hecho (opcional)", value: pd.description, oninput: (e) => { pd.description = e.target.value; paintSuggestions(); } });
   const varsInp = h("input", { id: "p-vars", class: "input", placeholder: "Ej. Chico, Mediano, Grande", value: pd.variants, oninput: (e) => { pd.variants = e.target.value; } });
   const pickupChk = h("input", { type: "checkbox", id: "p-pickup", checked: pd.pickup, onchange: (e) => { pd.pickup = e.target.checked; } });
@@ -2373,6 +2655,9 @@ function renderProductEditorForm() {
       tagline: state.draft.tagline || "",
     });
     const rows = [];
+    if (isNew && !pd.categoryChosen && pd.name.trim().length >= 2) {
+      setCategory(sg.category || "Otra");
+    }
     const currentCat = String(pd.category || "").trim();
     if (sg.category && PRODUCT_CATEGORY_LABELS.includes(sg.category) && sg.category !== currentCat) {
       const detail = sg.subcategory && sg.subcategory !== sg.category ? ` — ${sg.subcategory}` : "";
@@ -2406,9 +2691,9 @@ function renderProductEditorForm() {
 
   const stockInp = h("input", {
     id: "p-stock",
-    class: "input",
+    class: "input", required: pd.kind === "product",
     inputmode: "numeric",
-    placeholder: "Ej. 12 (vacío = sin límite)",
+    placeholder: "Ej. 12",
     value: pd.stock,
     oninput: (e) => { pd.stock = e.target.value; },
   });
@@ -2416,7 +2701,7 @@ function renderProductEditorForm() {
     ...PRODUCT_CONDITIONS.map((c) => h("option", { value: c.id, selected: pd.condition === c.id }, c.label)),
   );
   const stockConditionHost = h("div", { class: "form-two stock-condition", id: "p-stock-condition", hidden: pd.kind === "service" },
-    h("div", { class: "field" }, h("label", { for: "p-stock" }, "Stock disponible (opcional)"), stockInp),
+    h("div", { class: "field" }, h("label", { for: "p-stock" }, "🔒 Stock disponible"), stockInp),
     h("div", { class: "field" }, h("label", { for: "p-condition" }, "Condición"), conditionSel),
   );
   const pickupHost = h("label", { class: "check-line", hidden: pd.kind === "service" }, pickupChk, h("span", {}, "Solo para recoger en tienda o consumo en local"));
@@ -2429,11 +2714,12 @@ function renderProductEditorForm() {
       onchange: () => {
         pd.kind = "product";
         state.newOfferKind = "product";
+        stockInp.required = true;
         stockConditionHost.hidden = false;
         pickupHost.hidden = false;
         paintSuggestions();
       },
-    }), h("span", {}, "Producto (lleva stock y condición)")),
+    }), h("span", {}, "Producto")),
     h("label", { class: "check-line" }, h("input", {
       type: "radio",
       name: "p-kind",
@@ -2446,11 +2732,12 @@ function renderProductEditorForm() {
         pd.condition = "nuevo";
         stockInp.value = "";
         conditionSel.value = "nuevo";
+        stockInp.required = false;
         stockConditionHost.hidden = true;
         pickupHost.hidden = true;
         paintSuggestions();
       },
-    }), h("span", {}, "Servicio (sin stock ni condición)")),
+    }), h("span", {}, "Servicio")),
   );
 
   const syncDraftFields = () => {
@@ -2468,47 +2755,31 @@ function renderProductEditorForm() {
     });
   };
 
+  const gallery = pd.gallery;
   const photoFile = h("input", {
-    type: "file",
+    type: "file", multiple: true, "aria-label": "Agregar fotos", hidden: true,
     accept: "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif",
-    hidden: true,
     onchange: async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      const url = await handleImageFile(f, "product");
-      if (url) {
-        tempImage = url;
+      const files = [...(e.target.files || [])];
+      e.target.value = "";
+      if (files.length + gallery.length > 10) { toast("Puedes agregar hasta 10 fotos."); return; }
+      photoFile.disabled = pd.photoUploading = true;
+      try {
+        for (const file of files) {
+          const url = await handleImageFile(file, "product");
+          if (state.productDraft !== pd) return;
+          if (url) gallery.push(url);
+        }
+        tempImage = gallery[0] || "";
         syncDraftFields();
         renderStep();
-        toast("Foto lista");
-      }
-    },
-  });
-  const imgUrlInp = h("input", {
-    id: "p-img-url",
-    class: "input",
-    type: "url",
-    placeholder: "https://…",
-    value: tempImage.startsWith("data:") ? "" : tempImage,
-    oninput: (e) => {
-      const v = e.target.value.trim();
-      if (!v || /^(\/media\/|https?:\/\/)/i.test(v)) {
-        tempImage = v;
-        pd.image = v;
-        const wrap = $("#p-thumb-wrap");
-        if (wrap) {
-          wrap.replaceChildren(
-            v
-              ? h("img", { class: "upload-thumb", src: v, alt: "Foto del producto" })
-              : h("span", { class: "field-help" }, "Una foto real del producto aumenta tus ventas."),
-          );
-        }
-      }
+      } finally { photoFile.disabled = pd.photoUploading = false; }
     },
   });
 
-  const saveProduct = (e) => {
+  const saveProduct = async (e) => {
     e.preventDefault();
+    if (pd.photoUploading) { toast("Espera a que terminen de cargarse las fotos."); return; }
     const kind = normalizeOfferKind(pd.kind);
     const keepDraft = () => Object.assign(pd, {
       name: nameInp.value,
@@ -2539,9 +2810,9 @@ function renderProductEditorForm() {
       return;
     }
     const stockCheck = parseStockAmount(kind === "service" ? "" : stockInp.value);
-    if (!stockCheck.ok) {
+    if (!stockCheck.ok || (kind === "product" && stockCheck.amount === null)) {
       keepDraft();
-      state.productError = stockCheck.error;
+      state.productError = stockCheck.error || "Escribe el stock disponible.";
       renderStep();
       requestAnimationFrame(() => $("#p-stock")?.focus());
       return;
@@ -2550,6 +2821,8 @@ function renderProductEditorForm() {
     pushUndoSnapshot();
     const existingSkus = state.draft.products.map((x) => x.sku).filter(Boolean);
     const nextItem = {
+      ...existing,
+      image_urls: [...gallery],
       sku: existing?.sku || generateSku(cleanName, state.draft.products.length, existingSkus),
       name: cleanName.slice(0, 80),
       price_cents: parsedPrice.cents,
@@ -2572,169 +2845,129 @@ function renderProductEditorForm() {
     state.newOfferKind = "product";
     scheduleServerSync();
     renderAll();
+    if (isNew && !state.editMode && state.step === 3) {
+      if (state.account?.token || state.config.dev_signup) {
+        const saved = await syncToServer({ createIfMissing: true }).catch(() => null);
+        if (!saved) return toast("La ficha quedó en este navegador. Revisa el guardado antes de publicar.", "error");
+      }
+      if (state.step !== 3 || state.editingProductIdx !== null || wizardBatchKind) return;
+      advanceToPublish();
+    }
     toast(isNew ? (kind === "service" ? "Servicio agregado" : "Producto agregado") : "Ficha actualizada");
   };
-
-  const offQueryInp = h("input", {
-    id: "p-off-query",
-    class: "input",
-    placeholder: "Ej. leche lala",
-  });
-  const offStatus = h("span", { class: "field-help", id: "p-off-status", "aria-live": "polite" });
-  const offResults = h("div", { class: "off-results", id: "p-off-results" });
-  const applyOffItem = (item) => {
-    nameInp.value = item.name;
-    pd.name = item.name;
-    if (item.category) setCategory(item.category);
-    if (item.description && !descInp.value.trim()) { descInp.value = item.description; pd.description = item.description; }
-    if (item.image_url) {
-      tempImage = item.image_url;
-      pd.image = item.image_url;
-      imgUrlInp.value = item.image_url;
-      const wrap = $("#p-thumb-wrap");
-      if (wrap) wrap.replaceChildren(h("img", { class: "upload-thumb", src: item.image_url, alt: "Foto del producto" }));
-    }
-    offResults.replaceChildren();
-    offStatus.textContent = `Cargado desde Open Food Facts (${item.name}). Solo ajusta el precio.`;
-    priceInp.focus();
-    paintSuggestions();
-  };
-  const offSearchBtn = h("button", {
-    type: "button",
-    class: "btn-secondary btn-sm",
-    onclick: async () => {
-      const q = offQueryInp.value.trim();
-      if (q.length < 2) { offStatus.textContent = "Escribe un código de barras o al menos 2 letras."; return; }
-      offSearchBtn.disabled = true;
-      offStatus.textContent = "Buscando en Open Food Facts…";
-      offResults.replaceChildren();
-      try {
-        const isBarcode = /^\d{8,14}$/.test(q);
-        const url = isBarcode
-          ? `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(q)}.json?fields=code,product_name,product_name_es,generic_name,generic_name_es,brands,quantity,categories,image_front_small_url,image_front_url,image_small_url,image_url`
-          : `https://mx.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=4&fields=code,product_name,product_name_es,generic_name,generic_name_es,brands,quantity,categories,image_front_small_url,image_front_url,image_small_url,image_url`;
-        const res = await fetch(url, { headers: { accept: "application/json" } });
-        if (!res.ok) throw new Error("No se pudo consultar Open Food Facts.");
-        const data = await res.json();
-        const items = isBarcode
-          ? [parseOpenFoodFactsProduct(data?.product)].filter(Boolean)
-          : (Array.isArray(data?.products) ? data.products.map(parseOpenFoodFactsProduct).filter(Boolean).slice(0, 4) : []);
-        if (!items.length) {
-          offStatus.textContent = "No encontramos coincidencias. Puedes escribir el producto manualmente.";
-          return;
-        }
-        if (items.length === 1) { applyOffItem(items[0]); return; }
-        offStatus.textContent = `Encontramos ${items.length} productos — toca uno para rellenar nombre y foto:`;
-        offResults.replaceChildren(...items.map((it) =>
-          h("button", { type: "button", class: "off-item", onclick: () => applyOffItem(it) },
-            it.image_url ? h("img", { src: it.image_url, alt: "", class: "off-thumb", referrerpolicy: "no-referrer" }) : h("span", { class: "off-thumb-ph", "aria-hidden": "true" }, "—"),
-            h("span", { class: "off-meta" }, h("strong", {}, it.name), h("small", {}, it.category)),
-          ),
-        ));
-      } catch {
-        offStatus.textContent = "No pudimos conectar con Open Food Facts ahora. Puedes llenar los campos a mano.";
-      } finally {
-        offSearchBtn.disabled = false;
-      }
-    },
-  }, "Buscar");
 
   return h("form", { class: "product-form", onsubmit: saveProduct },
     h("strong", {}, isNew ? (pd.kind === "service" ? "Nuevo servicio" : "Nuevo producto") : `Editando: ${existing?.name || "Producto"}`),
     state.productError ? h("div", { class: "input-error", role: "alert" }, state.productError) : null,
-    h("div", { class: "field" },
-      h("label", {}, "¿Qué vas a guardar?"),
-      kindRadios,
-    ),
-    editMode ? null : h("div", { class: "field off-box" },
-      h("label", { for: "p-off-query" }, "Autocompletar con Open Food Facts (abarrotes / código de barras · opcional)"),
-      h("div", { class: "off-row" }, offQueryInp, offSearchBtn),
-      offStatus,
-      offResults,
-    ),
+    canChangeKind ? h("div", { class: "field" }, kindRadios) : null,
     h("div", { class: "form-two" },
-      h("div", { class: "field" }, h("label", { for: "p-name" }, "Nombre"), nameInp),
-      h("div", { class: "field" }, h("label", { for: "p-price" }, "Precio ($ MXN)"), priceInp),
+      h("div", { class: "field" }, h("label", { for: "p-name" }, "🔒 Nombre"), nameInp),
+      h("div", { class: "field" }, h("label", { for: "p-price" }, "🔒 Precio ($ MXN)"), priceInp),
     ),
     suggBox,
     h("div", { class: "form-two" },
-      h("div", { class: "field" }, h("label", { for: "p-cat" }, "Categoría (opcional)"), catSel, catCustomInp),
+      h("div", { class: "field" }, h("label", { for: "p-cat" }, "🔒 Categoría"), catSel),
       h("div", { class: "field" }, h("label", { for: "p-vars" }, "Variantes (opcional)"), varsInp,
         h("span", { class: "field-help" }, "Tallas, sabores, colores o presentaciones, separadas por comas.")),
     ),
     h("div", { class: "field" }, h("label", { for: "p-desc" }, "Descripción corta (opcional)"), descInp),
     stockConditionHost,
     h("div", { class: "field" },
-      h("label", {}, pd.kind === "service" ? "Foto del servicio (opcional)" : "Foto del producto (opcional)"),
-      h("div", { class: "upload-card" },
-        h("div", { id: "p-thumb-wrap" },
-          tempImage
-            ? h("img", { class: "upload-thumb", src: tempImage, alt: "Foto de la ficha" })
-            : h("span", { class: "field-help" }, editMode ? "Sube una foto desde tu dispositivo; también puedes guardar sin foto." : "Sube una foto o pega un enlace para lucir este producto."),
-        ),
-        photoFile,
-        h("div", { class: "upload-actions" },
-          h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => photoFile.click() }, tempImage ? "Cambiar foto" : "Subir foto"),
-          tempImage ? h("button", {
-            type: "button",
-            class: "btn-danger btn-sm",
-            onclick: () => {
-              tempImage = "";
-              syncDraftFields();
-              renderStep();
-            },
-          }, "Quitar") : null,
-        ),
-        editMode ? h("span", { class: "field-help" }, "JPG, PNG, WebP o HEIC/HEIF · máximo 5 MB.") : imgUrlInp,
-      ),
-    ),
+      h("div", { class: "photo-caption" }, "Fotos (" + gallery.length + "/10)", photoHelp("product")),
+      photoFile,
+      h("ul", { class: "batch-photo-list" }, ...gallery.map((url, index) => h("li", {},
+        h("img", { class: "upload-thumb", src: url, alt: "Foto " + (index + 1) }),
+        photoHelp("product", index + 1),
+        h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => editCatalogPhoto(url, async (file) => {
+          const updated = await handleImageFile(file, "product");
+          if (!updated) throw new Error("No se pudo guardar la foto.");
+          if (state.productDraft !== pd) return;
+          gallery[index] = updated;
+          tempImage = gallery[0];
+          syncDraftFields();
+          renderStep();
+        }) }, "Editar encuadre"),
+        h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => {
+          gallery.splice(index, 1);
+          tempImage = gallery[0] || "";
+          syncDraftFields();
+          renderStep();
+        } }, "Quitar")))),
+      gallery.length < 10 ? h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => photoFile.click() }, "Agregar fotos") : null),
     pickupHost,
     h("div", { class: "upload-actions" },
       h("button", { type: "submit", class: "btn-primary" }, isNew ? (pd.kind === "service" ? "Guardar servicio" : "Guardar producto") : "Guardar cambios"),
-      h("button", { type: "button", class: "btn-secondary", onclick: () => { state.editingProductIdx = null; state.productError = ""; state.newOfferKind = "product"; renderStep(); } }, "Cancelar"),
+      h("button", { type: "button", class: "btn-secondary", onclick: () => { state.editingProductIdx = null; state.productError = ""; state.newOfferKind = "product"; renderAll(); } }, "Cancelar"),
     ),
+  );
+}
+
+function wizardCatalogButtons() {
+  const openSingle = (kind) => {
+    wizardBatchKind = null;
+    state.newOfferKind = kind;
+    state.editingProductIdx = -1;
+    state.productDraft = null;
+    state.productError = "";
+    renderAll();
+    $("#p-name")?.focus();
+  };
+  const openBatch = (kind) => runImportHandler(async () => {
+    if (state.editMode && (!state.account?.token || !state.siteId)) {
+      toast("Entra con la cuenta de tu tienda para cargar el lote.", "error");
+      return;
+    }
+    if (!state.siteId && !await syncToServer({ createIfMissing: true })) {
+      toast("Escribe el nombre de tu tienda antes de cargar publicaciones.", "error");
+      return;
+    }
+    wizardBatchKind = kind;
+    renderAll();
+    $("#cargar-panel .batch-item input")?.focus();
+  });
+  const button = (label, kind, many, onclick, id) => h("button", {
+    id, type: "button", class: "btn-secondary wizard-catalog-button", onclick,
+    "aria-pressed": many ? String(wizardBatchKind === kind) : null,
+  }, h("span", { class: "catalog-balls", "aria-hidden": "true" },
+    ...Array.from({ length: many ? 5 : 1 }, () => h("i"))), label);
+  return h("div", { class: "wizard-catalog-actions", role: "group", "aria-label": "Agregar al catálogo" },
+    button("Agregar un Producto", "PRODUCT", false, () => openSingle("product"), "add-product-btn"),
+    button("Agregar un Servicio", "SERVICE", false, () => openSingle("service"), "add-service-btn"),
+    button("Agregar Productos", "PRODUCT", true, openBatch("PRODUCT"), "add-products-batch-btn"),
+    button("Agregar Servicios", "SERVICE", true, openBatch("SERVICE"), "add-services-batch-btn"));
+}
+
+function deliverySummary(p) {
+  const labels = (p.delivery_options || []).map(value => value === "HOME" ? "A domicilio" : "En persona");
+  if (labels.length) return labels.join(" o ");
+  return p.shippable === false && normalizeOfferKind(p.kind) === "product" ? "Solo en tienda" : null;
+}
+
+function catalogControls() {
+  const editing = state.editingProductIdx !== null;
+  const batch = !editing && wizardBatchKind ? getCatalogImportWidget(wizardBatchKind) : null;
+
+  return h("div", { class: "catalog-controls" },
+    h("div", { class: "step-head" }, h("h1", { tabindex: "-1" }, "Producto/Servicio")),
+    !editing ? wizardCatalogButtons() : null,
+    editing ? renderProductEditorForm() : null,
+    batch ? h("section", { "aria-label": wizardBatchKind === "PRODUCT" ? "Agregar productos" : "Agregar servicios" },
+      batch,
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => {
+        catalogImportWidgets.delete(wizardBatchKind);
+        wizardBatchKind = null;
+        renderAll();
+      } }, "Cancelar lote")) : null,
   );
 }
 
 function renderStep3() {
   const products = state.draft.products || [];
-  const preset = getPresetById(state.draft.presetId);
-  // «Cargar varios» igual que en el editor de productos: solo con sitio en el
-  // servidor (los endpoints son del sitio) y sin ficha abierta en curso.
-  const importWidget = state.editingProductIdx === null ? getCatalogImportWidget() : null;
-
+  const editing = state.editingProductIdx !== null;
   return h("div", { class: "step-container" },
-    h("div", { class: "step-head" },
-      h("h1", { tabindex: "-1" }, "Agrega lo que vendes"),
-      h("p", {}, "Solo pon el nombre y el precio en pesos. Puedes editar, pausar si se agota o subir fotos cuando quieras."),
-    ),
-
-    h("div", { class: "product-toolbar" },
-      h("button", {
-        type: "button",
-        class: "btn-primary",
-        id: "add-product-btn",
-        onclick: () => { state.editingProductIdx = -1; state.productError = ""; renderStep(); },
-      }, "Agregar producto"),
-      products.length === 0
-        ? h("button", {
-            type: "button",
-            class: "btn-secondary",
-            id: "load-samples-btn",
-            onclick: loadSampleProductsForPreset,
-          }, `Cargar ejemplos de ${preset.title.toLowerCase()}`)
-        : h("span", { class: "field-help" }, `${products.length} producto${products.length === 1 ? "" : "s"} en tu catálogo`),
-    ),
-
-    state.editingProductIdx !== null ? renderProductEditorForm() : null,
-
-    importWidget,
-
-    products.length === 0 && state.editingProductIdx === null
-      ? h("div", { class: "card-box" },
-          h("strong", {}, "Tu catálogo todavía está vacío"),
-          h("span", { class: "field-help" }, "Presiona “Agregar producto” para escribir tu primer artículo, o carga 3 ejemplos de tu giro para empezar rápido y luego editarlos."),
-        )
+    catalogControls(),
+    products.length === 0 && !editing && !wizardBatchKind
+      ? h("p", { class: "field-help" }, "Tu catálogo todavía está vacío.")
       : h("div", { class: "product-list" },
           ...products.map((p, idx) => {
             const isPaused = p.active === false;
@@ -2742,8 +2975,9 @@ function renderStep3() {
             const metaParts = [
               formatMxn(p.price_cents),
               p.category || "General",
+              sellerSkus.has(p.sku) ? `SKU · ${sellerSkus.get(p.sku)}` : null,
               isPaused ? "Agotado" : "Disponible",
-              p.shippable === false ? "Solo en tienda" : null,
+              deliverySummary(p),
             ].filter(Boolean);
             const rowPhotoInput = h("input", {
               type: "file",
@@ -2764,7 +2998,7 @@ function renderStep3() {
             });
             return h("div", { class: "product-row" + (isPaused ? " paused" : "") },
               p.image_url
-                ? h("img", { class: "product-thumb", src: p.image_url, alt: p.name })
+                ? h("div", { class: "photo-mini" }, h("img", { class: "product-thumb", src: p.image_url, alt: p.name }), photoHelp("product"))
                 : h("div", { class: "product-thumb", "aria-hidden": "true" }, (p.name || "P").slice(0, 1).toUpperCase()),
               h("div", { class: "product-info" },
                 h("strong", {}, p.name),
@@ -2822,67 +3056,22 @@ function renderStep3() {
 }
 
 /** Consejos prácticos de CoDIA para llenar fichas que venden (tarjeta plegable). */
-function renderProductsHelpCard(showImport) {
-  if (!state.productsHelpOpen) return null;
-  return h("section", { class: "photo-info-card products-help-card", id: "products-help-card", role: "region", "aria-labelledby": "products-help-title" },
-    h("div", { class: "photo-guide-head" },
-      h("h2", { id: "products-help-title" }, "Consejos de CoDIA para tus fichas"),
-      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.productsHelpOpen = false; renderStep(); } }, "Cerrar"),
-    ),
-    h("ul", {},
-      h("li", {}, h("b", {}, "Nombre claro"), ": lo que el cliente busca, sin claves raras («Concha de coco», no «CONX»)."),
-      h("li", {}, h("b", {}, "Precio completo"), ": con centavos (16.00, no 16.5). Se guarda en pesos mexicanos."),
-      h("li", {}, h("b", {}, "Foto"), ": cada ficha con foto vende más; súbela o usa «Foto con IA» en el editor de la ficha."),
-      h("li", {}, h("b", {}, "Descripción corta"), ": qué es y por qué conviene; el beneficio se lee primero."),
-      h("li", {}, h("b", {}, "Stock"), ": solo en productos físicos; los servicios van sin límite."),
-      showImport
-        ? h("li", {}, h("b", {}, "¿Muchos productos?"), " Usa «Cargar varios»: descarga la plantilla, llénala en Excel y súbela. Nada se guarda hasta confirmar.")
-        : h("li", {}, h("b", {}, "Poco a poco"), ": agrega primero tus 3–5 fichas estrella; el resto puede esperar."),
-    ),
-  );
+function renderProductsHelpCard() {
+  return h("p", { class: "field-help" },
+    "Usa un nombre claro, indica el precio en pesos y muestra lo que incluye cada publicación. Si ya tienes tu catálogo en Excel, también puedes importar un CSV.");
 }
 
 function renderEditProducts() {
   const products = state.draft.products || [];
   const editing = state.editingProductIdx !== null;
-  // «Cargar varios» solo con sitio en el servidor (los endpoints son del sitio)
-  // y sin ficha abierta en el editor: no se compite con una edición en curso.
-  const importWidget = editing ? null : getCatalogImportWidget();
   return h("div", { class: "step-container edit-panel" },
-    h("div", { class: "step-head" },
-      h("h1", { tabindex: "-1" }, "Productos y servicios"),
-      h("p", {}, "Edita una ficha a la vez; si tienes muchos productos, «Cargar varios» los sube de golpe con una plantilla de Excel. Los productos llevan stock y condición (nuevo o usado); los servicios no. Puedes guardar una ficha sin foto."),
-    ),
-    h("div", { class: "product-toolbar" },
-      h("button", {
-        type: "button",
-        class: "btn-primary",
-        id: "add-product-btn",
-        onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "product"; state.productDraft = null; state.productError = ""; renderStep(); },
-      }, "Agregar producto"),
-      h("button", {
-        type: "button",
-        class: "btn-secondary",
-        id: "add-service-btn",
-        onclick: () => { state.editingProductIdx = -1; state.newOfferKind = "service"; state.productDraft = null; state.productError = ""; renderStep(); },
-      }, "Agregar servicio"),
-      h("button", {
-        type: "button",
-        class: "btn-secondary btn-sm",
-        "aria-expanded": state.productsHelpOpen ? "true" : "false",
-        "aria-controls": "products-help-card",
-        onclick: () => { state.productsHelpOpen = !state.productsHelpOpen; renderStep(); },
-      }, state.productsHelpOpen ? "Ocultar consejos" : "Consejos de CoDIA"),
-      h("span", { class: "field-help" }, `${products.length} ficha${products.length === 1 ? "" : "s"} en tu catálogo`),
-    ),
-    renderProductsHelpCard(Boolean(importWidget)),
-    editing ? renderProductEditorForm() : null,
-    importWidget,
-    products.length === 0 && !editing
-      ? h("div", { class: "card-box" },
-          h("strong", {}, "Tu catálogo todavía está vacío"),
-          h("span", { class: "field-help" }, "Presiona “Agregar producto” o “Agregar servicio” para escribir tu primera ficha."),
-        )
+    catalogControls(),
+    !editing && !wizardBatchKind ? h("details", { class: "catalog-more" },
+      h("summary", {}, "Consejos y carga por archivo"),
+      renderProductsHelpCard(),
+      getCatalogImportWidget()) : null,
+    products.length === 0 && !editing && !wizardBatchKind
+      ? h("p", { class: "field-help" }, "Tu catálogo todavía está vacío.")
       : h("div", { class: "product-list" },
           ...products.map((p, idx) => {
             const isPaused = p.active === false;
@@ -2891,14 +3080,15 @@ function renderEditProducts() {
             const metaParts = [
               formatMxn(p.price_cents),
               p.category || "General",
+              sellerSkus.has(p.sku) ? `SKU · ${sellerSkus.get(p.sku)}` : null,
               kind === "service" ? "Servicio" : conditionLabel(p.condition),
               kind === "service" ? null : (Number.isInteger(p.stock_qty) ? `${p.stock_qty} en stock` : "Sin límite de stock"),
               isPaused ? "Agotado" : "Disponible",
-              p.shippable === false && kind === "product" ? "Solo en tienda" : null,
+              deliverySummary(p),
             ].filter(Boolean);
             return h("div", { class: "product-row" + (isPaused ? " paused" : "") },
               p.image_url
-                ? h("img", { class: "product-thumb", src: p.image_url, alt: p.name })
+                ? h("div", { class: "photo-mini" }, h("img", { class: "product-thumb", src: p.image_url, alt: p.name }), photoHelp("product"))
                 : h("div", { class: "product-thumb", "aria-hidden": "true" }, (p.name || "P").slice(0, 1).toUpperCase()),
               h("div", { class: "product-info" },
                 h("strong", {}, p.name),
@@ -2965,6 +3155,45 @@ function renderDemoPayoutCard() {
     ),
     h("p", { class: "field-help" }, "Ningún dato bancario del visitante se captura, se guarda ni se envía en esta demo."),
   );
+}
+
+function renderShopContact() {
+  const c = state.draft.contact;
+  const form = h("form", { class: "step-container edit-panel", onsubmit: async e => {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const save = e.currentTarget.querySelector("button[type=submit]");
+    save.disabled = true;
+    const wa = cleanWhatsAppDigits(data.get("whatsapp"));
+    const parts = splitWhatsAppNumber(wa);
+    const before = state.draft.contact;
+    state.draft.contact = { ...before, phone: cleanWhatsAppDigits(data.get("phone")),
+      email: String(data.get("email")).trim(), whatsapp: parts.local, whatsapp_country: parts.country || WHATSAPP_DEFAULT_COUNTRY };
+    try {
+      const saved = await syncToServer();
+      if (!saved) throw new Error();
+      saveLocalState();
+      schedulePreview();
+      toast("Contacto guardado. Publica los cambios desde Perfil.");
+    } catch {
+      state.draft.contact = before;
+      toast("Revisa los datos de contacto e intenta de nuevo.", "error");
+    } finally { save.disabled = false; }
+  } });
+  form.append(h("div", { class: "step-head" }, h("h1", { tabindex: "-1" }, "Contacto público"),
+    h("p", {}, "Solo aparece lo que guardes aquí y publiques. Deja en blanco lo que quieras ocultar.")));
+  for (const [key, label, value] of [
+    ["phone", "Teléfono del negocio", c.phone], ["email", "Correo del negocio", c.email],
+    ["whatsapp", "WhatsApp con lada internacional", whatsappFullNumber(c.whatsapp, c.whatsapp_country)]]) {
+    const email = key === "email";
+    form.append(h("label", { class: "field" }, label, h("input", { class: "input", name: key,
+      value: value || "", type: email ? "email" : "tel", autocomplete: "off",
+      maxlength: email ? 120 : 14, pattern: email ? null : "[+]?[0-9]{10,13}",
+      title: email ? null : "Escribe de 10 a 13 dígitos sin espacios" })));
+  }
+  form.append(h("button", { type: "submit", class: "btn-primary" }, "Guardar contacto"),
+    h("button", { type: "button", class: "btn-secondary", onclick: () => selectEditSection("perfil") }, "Ir a Perfil para publicar"));
+  return form;
 }
 
 function renderEditPayment() {
@@ -3074,16 +3303,59 @@ function renderEditPayment() {
   );
 }
 
+function renderChecklistItems(check) {
+  return [
+    h("h2", {}, "Lista antes de publicar (" + check.requiredDone + " de " + check.totalRequired + ")"),
+    h("ul", { class: "checklist" }, ...check.items.map(item => h("li", { class: "check-item" },
+      h("span", { class: "check-label" }, item.label),
+      item.done ? h("span", { class: "check-state ok" }, "Listo")
+        : item.required ? h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => {
+          state.step = item.step;
+          renderAll();
+          window.scrollTo(0, 0);
+        } }, "🔒 Completar") : null))),
+  ];
+}
+
+function deliveryZonesEditor(contact) {
+  const zones = contact.delivery_zones ??= [];
+  const zoneInputs = zones.map((zone, index) => {
+    const bind = (key) => e => {
+      zone[key] = e.target.value;
+      scheduleServerSync();
+    };
+    const setType = e => { zone.kind = e.target.value; scheduleServerSync(); renderStep(); };
+    return h("fieldset", { class: "card-box" },
+      h("legend", {}, "Zona " + (index + 1)),
+      h("div", { class: "form-two" },
+        h("label", { class: "field" }, "Punto de partida",
+          h("select", { class: "input", "aria-label": "Punto de partida", onchange: setType },
+            h("option", { value: "address", selected: zone.kind === "address" }, "Dirección o colonia"),
+            h("option", { value: "postal", selected: zone.kind === "postal" }, "Código postal"))),
+        h("label", { class: "field" }, zone.kind === "postal" ? "CP de 5 dígitos" : "Dirección o colonia",
+          h("input", { class: "input", value: zone.center, maxlength: zone.kind === "postal" ? 5 : 100,
+            inputmode: zone.kind === "postal" ? "numeric" : "text", oninput: bind("center") })),
+        h("label", { class: "field" }, zone.kind === "postal" ? "Radio en km (opcional)" : "Radio en km",
+          h("input", { class: "input", type: "number", min: 0.1, step: 0.1, max: 100, value: zone.radius_km, oninput: bind("radius_km") }))),
+      h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { zones.splice(index, 1); scheduleServerSync(); renderStep(); } }, "Quitar zona"));
+  });
+  return h("div", { class: "field" },
+    h("label", { for: "f-addr" }, "Dirección del negocio"),
+    h("input", { id: "f-addr", class: "input", maxlength: 120, value: contact.address,
+      oninput: e => { contact.address = e.target.value; scheduleServerSync(); } }),
+    h("h3", {}, "Zonas de entrega"),
+    ...zoneInputs,
+    zones.length < 10 ? h("button", { type: "button", class: "btn-secondary", onclick: () => {
+      zones.push({ kind: "postal", center: "", radius_km: "" });
+      saveLocalState();
+      renderStep();
+    } }, "Agregar zona de entrega") : null);
+}
+
 function renderStep4() {
   const d = state.draft;
   const check = computePublishChecklist(d);
   const canLivePublish = Boolean(state.account?.token || state.config.dev_signup);
-
-  const paymentExplain = state.config.payments_mode === "live"
-    ? "Cobro con CoDi / Pey disponible: Pey procesa el pago e ISyMarket no retiene el dinero."
-    : state.config.payments_mode === "fixture"
-      ? "Pedidos por WhatsApp activos desde hoy. También tienes disponible el simulador de cobros CoDi para probar cómo pagan tus clientes."
-      : "Tus clientes pueden ver tu catálogo y enviarte su pedido directo a tu WhatsApp para pagar al entregar o por transferencia.";
 
   const tokenInput = h("input", { id: "f-token", class: "input", placeholder: "Pega tu clave de acceso (ism_...)" });
 
@@ -3105,6 +3377,9 @@ function renderStep4() {
             !state.config.browser_demo && h("a", { class: "btn-wa", href: buildWhatsAppShareUrl(d.name, state.publishedUrl), target: "_blank", rel: "noopener noreferrer" }, "Compartir por WhatsApp"),
             !state.config.browser_demo && h("button", { type: "button", class: "btn-primary", onclick: () => downloadPrintableQrPoster(d.name, state.publishedUrl) }, "Descargar QR para imprimir"),
             h("a", { class: "btn-secondary", href: state.publishedUrl, target: "_blank", rel: "noopener noreferrer" }, state.config.browser_demo ? "Abrir aquí" : "Abrir mi página"),
+            state.codiaWizard && state.siteId ? h("a", { class: "btn-secondary",
+              href: "/facil?" + new URLSearchParams({ site: state.siteId, editar: "1", desde: "codia", seccion: "perfil" }),
+            }, "Administrar mi tienda") : null,
             state.slug ? h("a", { class: "btn-secondary", href: `/tienda/${state.slug}`, target: "_blank", rel: "noopener noreferrer" }, "Ver checkout CoDi / Pey") : null,
             !state.config.browser_demo && h("button", {
               type: "button",
@@ -3121,33 +3396,17 @@ function renderStep4() {
 
   return h("div", { class: "step-container" },
     h("div", { class: "step-head" },
-      h("h1", { tabindex: "-1" }, "Contacto y publicar"),
-      h("p", {}, "Pon tu WhatsApp para recibir pedidos, revisa que todo esté completo y publica tu página con un botón."),
+      h("h1", { tabindex: "-1" }, "Contacto y publicación"),
     ),
 
     publishedCard,
     state.publishError ? h("div", { class: "card-box", role: "alert" }, h("strong", {}, state.publishError), h("button", { type: "button", class: "btn-secondary", onclick: publishStoreNow }, "Reintentar")) : null,
 
     h("div", { class: "card-box" },
-      h("h2", {}, "¿Cómo te contactan tus clientes?"),
-      whatsappField(d.contact, {
-        phoneId: "f-wa",
-        countryId: "f-wa-country",
-        onChange: () => { scheduleServerSync(); updateChecklistBanner(); renderGuideOverlay(); },
-      }),
+      h("h2", {}, "Ubicación y horario"),
       holidayAlertCard(d.contact, { onChange: () => scheduleServerSync() }),
       hoursEditor(d.contact, { inputId: "f-hours", onChange: () => scheduleServerSync() }),
-      h("div", { class: "field" },
-        h("label", { for: "f-addr" }, "Dirección, colonia o zona de entrega (opcional)"),
-        h("input", {
-          id: "f-addr",
-          class: "input",
-          placeholder: "Ej. Colonia Centro, 3 km",
-          value: d.contact.address,
-          oninput: (e) => { state.draft.contact.address = e.target.value; scheduleServerSync(); },
-        }),
-      ),
-      h("p", { class: "field-help" }, paymentExplain),
+      deliveryZonesEditor(d.contact),
     ),
 
     (() => {
@@ -3157,7 +3416,7 @@ function renderStep4() {
         ? (clabeStatus.valid ? `CLABE válida (terminación ••••${clabeStatus.last4})` : clabeStatus.error)
         : (state.payoutSummary?.configured
             ? `Cuenta activa en Paso 4: ${state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`}${state.payoutSummary.holder_name ? ` · ${state.payoutSummary.holder_name}` : ""} · ${state.payoutSummary.codi_status === "ACTIVE" ? (state.config.payments_mode === "live" ? "Activa en Pey" : "Lista en modo fixture") : "Pendiente de validación Banxico"}`
-            : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.");
+            : "Puedes agregar tu CLABE después de publicar.");
       const hintNode = h("p", { id: "f-clabe-hint", class: "field-help" }, hintText);
       return h("div", { class: "card-box", id: "payout-account-box" },
         h("h2", {}, "¿A qué cuenta cae el dinero? (CoDi / Pey · opcional)"),
@@ -3181,7 +3440,7 @@ function renderStep4() {
                 const c = validateClabe(e.target.value);
                 hintNode.textContent = !c.empty
                   ? (c.valid ? `CLABE válida (terminación ••••${c.last4})` : c.error)
-                  : "Opcional: puedes publicar hoy con pedidos por WhatsApp y agregar tu CLABE después.";
+                  : "Puedes agregar tu CLABE después de publicar.";
                 if (c.valid && !c.empty) scheduleServerSync();
               },
             }),
@@ -3224,27 +3483,17 @@ function renderStep4() {
         : "Se hará pública esta información:"),
       h("ul", { class: "publish-confirm-list" },
         h("li", {}, `Negocio: ${d.name || "Sin nombre"}`),
+        d.contact.address ? h("li", {}, "Dirección: " + d.contact.address) : null,
+        d.contact.delivery_zones?.length ? h("li", {}, "Zonas de entrega: " + d.contact.delivery_zones.length) : null,
         h("li", {}, state.config.browser_demo
           ? "Disponible en esta sesión después de publicar"
           : `URL: ${state.publishedUrl || publishedStoreUrl(slugifyStoreName(d.name || "mi-tienda"))}`),
-        h("li", {}, `WhatsApp: ${whatsappDisplay(d.contact)}`),
         h("li", {}, `Cuenta destino CoDi/Pey (privada, 0% custodia): ${!validateClabe(state.payoutInput.clabe).empty && validateClabe(state.payoutInput.clabe).valid ? `CLABE ••••${validateClabe(state.payoutInput.clabe).last4}` : state.payoutSummary?.configured ? (state.payoutSummary.clabe_last4 && state.payoutSummary.clabe_last4 !== "••••" ? `CLABE ••••${state.payoutSummary.clabe_last4}` : `Cuenta Pey ${state.payoutSummary.pey_bank_account_id}`) : "Pendiente (pedidos por WhatsApp)"}`),
       ),
       h("div", { class: "upload-actions" }, h("button", { type: "button", class: "btn-primary", onclick: publishStoreNow }, "Sí, publicar"), h("button", { type: "button", class: "btn-secondary", onclick: () => { state.publishConfirmOpen = false; renderAll(); } }, "Cancelar")),
     ) : null,
     h("div", { class: "card-box", id: "publish-checklist-box" },
-      h("h2", {}, `Lista antes de publicar (${check.requiredDone} de ${check.totalRequired} esenciales)`),
-      h("ul", { class: "checklist" },
-        ...check.items.map((item) =>
-          h("li", { class: "check-item" },
-            h("span", { class: "check-label" }, item.label),
-            item.done
-              ? h("span", { class: "check-state ok" }, "Listo")
-              : h("button", { type: "button", class: "btn-secondary btn-sm", onclick: () => { state.step = item.step; renderAll(); } }, "Completar"),
-          ),
-        ),
-      ),
-      h("p", { class: "field-help" }, "Tus cambios se guardan solos. Nadie verá tu página hasta que presiones Publicar."),
+      h("div", { id: "publish-checklist-content" }, ...renderChecklistItems(check)),
       h("div", { class: "upload-actions" },
         h("button", {
           type: "button",
@@ -3290,6 +3539,7 @@ function renderStep4() {
 
 function updateChecklistBanner() {
   const check = computePublishChecklist(state.draft);
+  $("#publish-checklist-content")?.replaceChildren(...renderChecklistItems(check));
   const topBtn = $("#top-publish-cta");
   if (topBtn) {
     topBtn.textContent = state.editMode ? "Ver mi tienda" : state.published ? "Ver publicada" : "Publicar mi página";
@@ -3308,7 +3558,7 @@ function renderStep() {
       ? renderEditProducts()
       : state.editSection === "cobro"
         ? renderEditPayment()
-        : renderEditProfile();
+        : state.editSection === "contacto" ? renderShopContact() : renderEditProfile();
     container.replaceChildren(view);
     lastRenderedStep = state.editSection;
     if (state.profileCrop) requestAnimationFrame(applyCropToStage);
@@ -3338,7 +3588,9 @@ function renderChrome() {
   // El modo edición tiene su propio cromo compacto (CSS body.edit-mode).
   document.body.classList.toggle("edit-mode", state.editMode);
   if (publishEdits) {
-    publishEdits.hidden = !state.editMode;
+    // El botón «Guardar cambios» vive al final del recorrido de Perfil
+    // (pedido de Diego): la barra superior sólo lleva las secciones.
+    publishEdits.hidden = true;
     publishEdits.disabled = state.publishing;
     publishEdits.textContent = state.publishing ? "Guardando…" : "Guardar cambios";
   }
@@ -3347,13 +3599,14 @@ function renderChrome() {
     const sections = [
       { id: "perfil", label: "Perfil" },
       { id: "productos", label: "Producto/Servicio" },
+      ...(state.fromCodia ? [{ id: "contacto", label: "Contacto" }] : []),
       { id: "cobro", label: "Cobros" },
     ];
     if (counter) {
       counter.textContent = "Editar";
       counter.dataset.edit = "1";
     }
-    if (announcer) announcer.textContent = "Editar: Perfil, Producto/Servicio y Cobros";
+    if (announcer) announcer.textContent = sections.map(s => s.label).join(", ");
     if (fill) fill.style.width = "100%";
     if (nav) {
       nav.replaceChildren(...sections.map((s) => h("button", {
@@ -3368,10 +3621,16 @@ function renderChrome() {
     if (prev) prev.hidden = true;
     if (next) next.hidden = true;
     const topBtn = $("#top-publish-cta");
-    if (topBtn) topBtn.textContent = "Ver mi tienda";
+    if (topBtn) topBtn.textContent = state.published ? "Ver mi tienda" : "Preparar tienda";
     const guideBtn = $("#guide-toggle-btn");
     if (guideBtn) guideBtn.hidden = true;
   } else {
+    if (state.codiaWizard) {
+      const url = new URL(location.href);
+      url.searchParams.set("paso", String(state.step));
+      if (state.siteId) url.searchParams.set("site", state.siteId);
+      if (url.href !== location.href) history.replaceState(null, "", url);
+    }
     if (counter) {
       counter.textContent = `Paso ${state.step} de 4`;
       counter.dataset.edit = "";
@@ -3395,7 +3654,7 @@ function renderChrome() {
     }
     if (next) {
       next.hidden = state.step >= 4;
-      next.textContent = state.step === 3 ? "Ir a publicar" : "Siguiente paso";
+      next.textContent = state.step === 3 && (state.editingProductIdx !== null || wizardBatchKind) ? "🔒 Revisar mi tienda" : ["", "Elegir estilo", "Ir al catálogo", "Revisar mi tienda"][state.step];
     }
     const guideBtn = $("#guide-toggle-btn");
     if (guideBtn) guideBtn.hidden = false;
@@ -3485,6 +3744,7 @@ function renderGuideOverlay() {
   }
 
   const jumpToTask = (task) => {
+    if (!canLeaveContact(task.step)) return;
     state.guideSelectedTaskId = task.id;
     if (state.step !== task.step) {
       state.step = task.step;
@@ -3559,203 +3819,39 @@ function renderGuideOverlay() {
   applyGuideSpotlight();
 }
 
-async function submitConverseMessage(rawText) {
-  const msg = String(rawText ?? state.converseInput ?? "").trim();
-  if (msg.length < 2) {
-    state.converseError = "Escribe qué cambio quieres hacer o pregúntame algo de tu negocio.";
-    renderConverseBox();
-    return;
-  }
-  state.converseInput = msg;
-  state.converseBusy = true;
-  state.converseError = "";
-  renderConverseBox();
-
-  try {
-    const res = await api("POST", "/v1/assistant/converse", {
-      message: msg,
-      site_id: state.siteId || undefined,
-      draft: {
-        name: state.draft.name,
-        tagline: state.draft.tagline,
-        theme: state.draft.theme,
-        accent: state.draft.accent,
-        buttonSize: state.draft.buttonSize || "md",
-        promoBanner: state.draft.promoBanner || "",
-        hours: state.draft.contact?.hours || "",
-        products: (state.draft.products || []).map((p) => ({
-          name: p.name,
-          price_cents: p.price_cents,
-          category: p.category,
-          active: p.active !== false,
-        })),
-      },
-    });
-    state.converseResult = res;
-    state.converseInput = "";
-  } catch (err) {
-    state.converseError = err.message || "No se pudo procesar tu solicitud.";
-  } finally {
-    state.converseBusy = false;
-    renderConverseBox();
-  }
-}
-
-function applyConverseProposal() {
-  const actions = state.converseResult?.actions;
-  if (!Array.isArray(actions) || !actions.length) return;
-  pushUndoSnapshot();
-  const { nextDraft, applied } = applyProposedActionsToDraft(state.draft, actions);
-  state.draft = nextDraft;
-  if (actions.some((a) => a.type === "set_accent" || a.type === "set_theme" || a.type === "set_button_size")) {
-    state.styleTouched = true;
-  }
-  state.converseResult = null;
-  scheduleServerSync();
-  renderAll();
-  toast(applied.length ? `Cambio aplicado: ${applied[0]}` : "Cambios aplicados");
-}
-
-function renderConverseBox() {
-  const host = $("#converse-host");
-  if (!host) return;
-  if (state.editMode) {
-    host.replaceChildren();
-    return;
-  }
-  const listeningChat = state.listeningField === "converse";
-  const aiLabel = state.config?.ai_editor?.configured
-    ? "Asistente conversacional con IA"
-    : "Edita escribiendo o hablando";
-
-  const form = h("form", {
-    class: "converse-form",
-    onsubmit: (e) => {
-      e.preventDefault();
-      submitConverseMessage(state.converseInput);
-    },
-  },
-    h("input", {
-      id: "converse-input",
-      class: "input",
-      "aria-label": "Describe un cambio para tu página o pregunta por tu negocio",
-      placeholder: "Ej. cambia el color",
-      value: state.converseInput,
-      disabled: state.converseBusy,
-      oninput: (e) => { state.converseInput = e.target.value; },
-    }),
-    h("button", {
-      type: "button",
-      class: "mic-btn" + (listeningChat ? " listening" : ""),
-      "aria-label": "Dictar cambio con voz",
-      disabled: state.converseBusy,
-      onclick: () => startVoiceInput("converse", (txt) => {
-        state.converseInput = txt;
-        submitConverseMessage(txt);
-      }),
-    }, listeningChat ? "Escuchando…" : "Dictar"),
-    h("button", {
-      type: "submit",
-      class: "btn-primary btn-sm",
-      id: "converse-send-btn",
-      disabled: state.converseBusy,
-    }, state.converseBusy ? "Pensando…" : "Pedir"),
-  );
-
-  const suggestions = [
-    "Cambia el tema a azul",
-    "Haz los botones más grandes",
-    "Prepara promoción de fin de semana",
-    "¿Cuánto vendí hoy?",
-  ];
-
-  const res = state.converseResult;
-  const replyBlock = res
-    ? h("div", { class: "converse-reply", id: "converse-reply-box" },
-        res.blocked_reason
-          ? h("div", { class: "converse-blocked", role: "alert" }, res.reply)
-          : h("p", {}, res.reply),
-        Array.isArray(res.actions) && res.actions.length
-          ? h("div", { style: "display:flex;flex-direction:column;gap:8px" },
-              h("ul", { class: "proposal-list" },
-                ...res.actions.map((a) => h("li", {}, a.summary || a.type)),
-              ),
-              h("div", { class: "upload-actions" },
-                h("button", {
-                  type: "button",
-                  class: "btn-primary btn-sm",
-                  id: "apply-converse-btn",
-                  onclick: applyConverseProposal,
-                }, "Aplicar cambio"),
-                h("button", {
-                  type: "button",
-                  class: "btn-secondary btn-sm",
-                  onclick: () => { state.converseResult = null; renderConverseBox(); },
-                }, "Descartar"),
-              ),
-            )
-          : null,
-        Array.isArray(res.insights) && res.insights.length
-          ? h("div", { style: "display:flex;flex-direction:column;gap:8px" },
-              ...res.insights.map((ins) =>
-                h("div", { class: "insight-card" },
-                  h("strong", {}, ins.title),
-                  ...(ins.lines || []).map((line) => h("span", {}, line)),
-                ),
-              ),
-            )
-          : null,
-      )
-    : null;
-
-  const box = h("section", { class: "converse-card", "aria-label": "Asistente de edición por conversación" },
-    h("div", { class: "converse-head" },
-      h("strong", {}, "Pide un cambio con tus palabras"),
-      h("span", { class: "converse-sub" }, aiLabel),
-    ),
-    form,
-    h("div", { class: "converse-suggestions" },
-      ...suggestions.map((s) =>
-        h("button", {
-          type: "button",
-          class: "suggest-btn",
-          disabled: state.converseBusy,
-          onclick: () => submitConverseMessage(s),
-        }, s),
-      ),
-    ),
-    state.converseError ? h("div", { class: "input-error", role: "alert" }, state.converseError) : null,
-    replyBlock,
-  );
-
-  host.replaceChildren(box);
-}
-
 function renderAll() {
   renderChrome();
   renderGuideOverlay();
-  renderConverseBox();
   renderStep();
   applyGuideSpotlight();
   schedulePreview();
 }
 
+let sellerSkus = new Map();
 async function hydrateExistingSite(siteId) {
   if (!siteId || !state.account?.token) return;
   try {
-    const s = await api("GET", `/v1/sites/${siteId}`);
-    if (!s?.id) return;
+    const path = `/v1/sites/${encodeURIComponent(siteId)}?seller_skus=1`;
+    let s;
+    try {
+      s = await api("GET", path);
+    } catch (error) {
+      if (!state.codiaAccount || ![401, 403, 404].includes(error.status)) throw error;
+      // Solo se adopta la sesión de CoDIA si el servidor confirma esta tienda.
+      s = await api("GET", path, undefined, state.codiaAccount.token);
+      if (s?.id !== siteId) throw error;
+      state.account = state.codiaAccount;
+    }
+    if (s?.id !== siteId) return false;
+    sellerSkus = new Map(Object.entries(s.seller_skus || {}));
     state.siteId = s.id;
     state.slug = s.slug;
     state.published = s.status === "PUBLISHED";
-    if (state.published) state.publishedUrl = publishedStoreUrl(s.slug);
+    state.publishedUrl = state.published ? publishedStoreUrl(s.slug) : null;
     const sp = s.spec || {};
-    let cover = sp.cover_url || "";
-    if (!state.config.browser_demo) {
-      const doc = await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
-      const hero = doc?.document?.root?.children?.find(n => n.id === "hero_main");
-      cover = hero?.props?.image_url || "";
-    }
+    state.publicLinks = Object.fromEntries(["website", "instagram", "facebook", "tiktok"]
+      .filter(key => sp.contact?.[key]).map(key => [key, sp.contact[key]]));
+    const cover = state.config.browser_demo ? sp.cover_url || "" : "";
     // La dirección se guarda junto con el horario («calle · horario»): se separa
     // sin corromper jamás una dirección que traiga «·» adentro.
     const { address, hours } = splitContactAddress(sp.contact?.address || "");
@@ -3770,6 +3866,7 @@ async function hydrateExistingSite(siteId) {
       accent: sp.accent || state.draft.accent,
       logo_url: sp.logo_url || state.draft.logo_url,
       cover_art: sp.cover_art || "",
+      business_giro: sp.business_giro || "",
       cover_url: cover,
       // El recorte vive en la propia foto guardada (portada = asset hero del documento).
       framing: { logo: defaultPhotoFraming(), cover: defaultPhotoFraming() },
@@ -3777,8 +3874,10 @@ async function hydrateExistingSite(siteId) {
         whatsapp: waParts.local,
         whatsapp_country: waParts.country || WHATSAPP_DEFAULT_COUNTRY,
         address,
+        delivery_zones: sp.contact?.delivery_zones || [],
         hours,
         email: sp.contact?.email || "",
+        phone: sp.contact?.phone || "",
       },
       faq: Array.isArray(sp.faq) ? sp.faq : [],
       products: Array.isArray(s.products) ? s.products.map((p) => {
@@ -3795,7 +3894,10 @@ async function hydrateExistingSite(siteId) {
       }) : [],
     };
     // Portada y promoción publicadas viven en el documento (hero_main), no en el spec.
-    const doc = await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
+    const doc = state.config.browser_demo ? null : await api("GET", `/v1/sites/${siteId}/document`).catch(() => null);
+    state.customTemplate = Boolean(doc?.document?.template_id);
+    const savedPad = doc?.document?.tokens?.["btn-pad"];
+    state.draft.buttonSize = Object.keys(BUTTON_SIZE_OPTIONS).find(key => BUTTON_SIZE_OPTIONS[key].pad === savedPad) || "md";
     const hero = profileHeroFromDocument(doc);
     if (hero.coverUrl) state.draft.cover_url = hero.coverUrl;
     if (hero.promo) state.draft.promoBanner = hero.promo;
@@ -3807,14 +3909,33 @@ async function hydrateExistingSite(siteId) {
       // respuesta (metadatos previos arrastrados) se descarta.
       if (pa?.configured && (!state.config.browser_demo || isDemoPayoutSummary(pa))) state.payoutSummary = pa;
     }
-    saveLocalState();
+    return true;
+  } catch (error) { state.loadError = error; return false; }
+}
+
+function selectEditSection(section) {
+  // Cambiar de sección descarta el encuadre en curso (sin perder la foto actual).
+  if (typeof state.profileCrop?.src === "string" && state.profileCrop.src.startsWith("blob:")) URL.revokeObjectURL(state.profileCrop.src);
+  state.profileCrop = null;
+  state.editSection = section;
+  state.editingProductIdx = null;
+  state.productDraft = null;
+  state.productError = "";
+  state.photoGuideOpen = false;
+  state.photoInfoRole = null;
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set("seccion", state.editSection);
+    history.replaceState(null, "", url);
   } catch {}
+  renderAll();
 }
 
 async function boot() {
-  const resumeDraft = loadLocalState();
-
   const params = new URLSearchParams(location.search);
+  const codiaEntry = params.get("desde") === "codia";
+  state.codiaWizard = codiaEntry && params.get("editar") !== "1";
+  const resumeDraft = loadLocalState(params.get("site"), codiaEntry);
   const requested = STYLE_OPTIONS.find((style) => style.id === params.get("estilo"));
   if (requested && !params.has("site") && !params.has("editar")) {
     if (!resumeDraft && !state.siteId) {
@@ -3839,6 +3960,8 @@ async function boot() {
     if (!Number.isNaN(fakeToday.getTime())) holidayToday = fakeToday;
   }
   state.editMode = params.get("editar") === "1";
+  state.fromCodia = state.editMode && params.get("desde") === "codia";
+  document.body.classList.toggle("from-codia", state.fromCodia);
   if (state.editMode) {
     const navigation = $("#edit-navigation");
     const backLink = $("#edit-back");
@@ -3861,6 +3984,7 @@ async function boot() {
   const paramSection = String(params.get("seccion") || "");
   // Compat: los enlaces existentes (app.js, CoDIA) todavía traen «fotos».
   if (paramSection === "fotos") state.editSection = "perfil";
+  else if (state.fromCodia && paramSection === "contacto") state.editSection = "contacto";
   else if (["perfil", "productos", "cobro"].includes(paramSection)) state.editSection = paramSection;
   if (state.editMode) state.guideOpen = false;
 
@@ -3905,9 +4029,25 @@ async function boot() {
       if (Array.isArray(mine) && mine.length === 1 && mine[0]?.id) state.siteId = String(mine[0].id);
     } catch {}
   }
-  if (state.siteId && state.account?.token) {
-    await hydrateExistingSite(state.siteId);
-  } else if (state.editMode) {
+  const localProducts = resumeDraft && state.fromCodia ? state.draft.products : [];
+  const loaded = state.siteId && state.account?.token && await hydrateExistingSite(state.siteId);
+  if (codiaEntry && paramSite && !loaded) {
+    const message = !state.account?.token || [401,403,404].includes(state.loadError?.status)
+      ? "Abre Mi negocio con la cuenta que creó esta tienda y selecciona la tienda correcta."
+      : "No se pudo cargar la tienda. Reintenta cuando el servidor esté disponible.";
+    $("#workspace").replaceChildren(h("section", { class: "step-container", role: "alert" },
+      h("p", {}, message), h("a", { class: "btn-primary", href: "/" }, "Mi negocio"),
+      h("button", { class: "btn-secondary", onclick: () => location.reload() }, "Reintentar")));
+    return;
+  }
+  if (loaded && localProducts?.length && !state.draft.products.length) {
+    if (window.confirm("Hay fichas guardadas solo en este navegador para esta tienda. ¿Quieres recuperarlas en Producto/Servicio para revisarlas antes de publicar?")) {
+      state.draft.products = localProducts;
+      state.editSection = "productos";
+      saveLocalState();
+    }
+  } else if (loaded) saveLocalState();
+  if (!loaded && state.editMode) {
     toast("Abre la edición desde tu tienda para cargar sus datos.");
   }
 
@@ -3926,7 +4066,7 @@ async function boot() {
       const target = event.currentTarget.href;
       if (!state.siteId || !state.account?.token) return toast("Abre la edición desde tu tienda para entrar a Studio.");
       if (state.publishing) return toast("Espera a que termine la publicación.");
-      if (state.editingProductIdx !== null) return toast("Guarda o cancela la edición del producto antes de abrir Studio.");
+      if (wizardBatchKind || state.editingProductIdx !== null) return toast("Guarda o cancela la edición del catálogo antes de abrir Studio.");
       if (state.payoutInput.clabe || state.payoutInput.peyAccountId) return toast("Guarda o borra los datos pendientes de Cobro antes de abrir Studio.");
       // Finish pending edits without publishing or rewriting a store just to navigate.
       await syncQueue;
@@ -3944,7 +4084,21 @@ async function boot() {
   }
 
   // Enter the next panel at its heading, even from the bottom of a long form.
+  if (!state.editMode && state.step > 1 && computePublishChecklist(state.draft).items.some(
+    item => (item.id === "whatsapp" || item.id === "email") && !item.done
+  )) state.step = 1;
+
   const goToStep = (step) => {
+    if (!canLeaveContact(step)) return;
+    if (step > 3 && wizardBatchKind) {
+      toast("Guarda o cancela el lote antes de continuar.");
+      return;
+    }
+    if (step > 3 && state.editingProductIdx !== null) {
+      const form = $(".product-form");
+      if (form?.reportValidity()) toast("Guarda o cancela la ficha antes de continuar.");
+      return;
+    }
     state.step = step;
     renderAll();
     $(".step-head h1")?.focus({ preventScroll: true });
@@ -3955,22 +4109,12 @@ async function boot() {
   $("#step-nav")?.addEventListener("click", (e) => {
     const editBtn = e.target.closest("[data-edit-section]");
     if (editBtn && state.editMode) {
-      // Cambiar de sección descarta el encuadre en curso (sin perder la foto actual).
-      if (typeof state.profileCrop?.src === "string" && state.profileCrop.src.startsWith("blob:")) URL.revokeObjectURL(state.profileCrop.src);
-      state.profileCrop = null;
-      state.editSection = editBtn.dataset.editSection;
-      state.editingProductIdx = null;
-      state.productDraft = null;
-      state.productError = "";
-      state.photoGuideOpen = false;
-      state.photoInfoRole = null;
-      state.productsHelpOpen = false;
-      try {
-        const url = new URL(location.href);
-        url.searchParams.set("seccion", state.editSection);
-        history.replaceState(null, "", url);
-      } catch {}
-      renderAll();
+      if (wizardBatchKind || state.editingProductIdx !== null) {
+        toast("Guarda o cancela la publicación antes de cambiar de sección.");
+        $(".product-form")?.reportValidity();
+        return;
+      }
+      selectEditSection(editBtn.dataset.editSection);
       return;
     }
     const stepBtn = e.target.closest(".step-link");
@@ -3986,7 +4130,13 @@ async function boot() {
   });
   $("#top-publish-cta")?.addEventListener("click", () => {
     if (state.editMode) {
-      const target = state.publishedUrl || (state.slug ? `/tienda/${state.slug}` : "/");
+      if (!state.published || !state.publishedUrl) {
+        if (state.editingProductIdx !== null || wizardBatchKind) return toast("Guarda o cancela la ficha antes de continuar.");
+        selectEditSection(state.draft.products.some(p => p.active !== false) ? "perfil" : "productos");
+        toast("Tu tienda está en borrador. Agrega tu catálogo y publica desde Perfil.");
+        return;
+      }
+      const target = state.publishedUrl;
       window.open(target, "_blank", "noopener");
       return;
     }
@@ -4019,6 +4169,13 @@ async function boot() {
   });
 
   renderAll();
+  if (state.codiaWizard && state.step === 1) {
+    requestAnimationFrame(() => {
+      const target = document.querySelector(".business-contact input:invalid") || $("#f-wa");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+  }
 }
 
 boot();

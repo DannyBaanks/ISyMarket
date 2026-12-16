@@ -31,6 +31,7 @@ import { buildSiteCsp } from "../core/sanitize";
 */
 
 export const MAX_PRODUCTS = 200;
+export const MAX_PRODUCT_BATCH = 10;
 
 export function orderPathFor(slug: string, publicUrl?: string | null) {
   const base = publicUrl && /^https?:\/\//i.test(publicUrl.trim()) ? publicUrl.trim().replace(/\/$/, "") : "";
@@ -312,8 +313,11 @@ export function validateProducts(list: unknown, preserveOmittedMetadata = false)
 }
 
 /** Replace the whole product list (upsert by sku; skus not listed are deactivated, never deleted: orders reference them). */
-export function setProducts(db: DB, p: Principal, id: string, body: Record<string, unknown>) {
+export function setProducts(db: DB, p: Principal, id: string, body: Record<string, unknown>, adding = false) {
   requireScope(p, "site:write");
+  if (adding && (!Array.isArray(body.products) || body.products.length < 1 || body.products.length > MAX_PRODUCT_BATCH)) {
+    throw invalid(`Agrega de 1 a ${MAX_PRODUCT_BATCH} publicaciones por lote.`);
+  }
   const rows = validateProducts(body.products, true);
   return db.transaction(() => {
     const s = loadSite(db, id);
@@ -327,7 +331,20 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
     // site_product_videos (added by the upload session) is the referent for ficha videos. Until it
     // exists, any non-empty video_url fails closed: no external fallback, no silent passthrough.
     const hasVideoTable = Boolean(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'site_product_videos'").get());
-    db.query("UPDATE site_products SET active = 0, updated_at = ? WHERE site_id = ?").run(now, id);
+    let position = 0;
+    if (adding) {
+      const current = db.query<{ count: number; next: number }, [string]>(
+        "SELECT COUNT(*) AS count, COALESCE(MAX(position), -1) + 1 AS next FROM site_products WHERE site_id = ? AND active = 1",
+      ).get(id)!;
+      if (current.count + rows.length > MAX_PRODUCTS) throw invalid(`La tienda admite hasta ${MAX_PRODUCTS} publicaciones.`);
+      const hasOffer = db.query("SELECT 1 FROM merchant_offers WHERE site_id = ? AND sku = ?");
+      for (const row of rows) {
+        if (previous.has(row.sku) || hasOffer.get(id, row.sku)) throw invalid("Una clave ya existe en el catálogo. Vuelve a preparar el lote.");
+      }
+      position = current.next;
+    } else {
+      db.query("UPDATE site_products SET active = 0, updated_at = ? WHERE site_id = ?").run(now, id);
+    }
     for (const [pos, r] of rows.entries()) {
       const old = previous.get(r.sku);
       const kind = r.kind ?? old?.kind ?? "PRODUCT";
@@ -380,17 +397,26 @@ export function setProducts(db: DB, p: Principal, id: string, body: Record<strin
            delivery_options = excluded.delivery_options, variants = excluded.variants, shippable = excluded.shippable,
            kind = excluded.kind, stock_qty = excluded.stock_qty, condition = excluded.condition, video_url = excluded.video_url,
            active = 1, position = excluded.position, updated_at = excluded.updated_at`,
-      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(gallery), subcategory, JSON.stringify(delivery), JSON.stringify(r.variants), r.shippable ? 1 : 0, kind, stock, condition, videoUrl, pos, now, now);
+      ).run(newId("prd"), id, r.sku, r.name, r.description, r.category, r.price_cents, r.image_url, JSON.stringify(gallery), subcategory, JSON.stringify(delivery), JSON.stringify(r.variants), r.shippable ? 1 : 0, kind, stock, condition, videoUrl, position + pos, now, now);
+      if (adding) {
+        const ref = (body.products as Record<string, unknown>[])[pos]?.seller_sku;
+        if (ref !== undefined && ref !== "") {
+          if (p.kind !== "human" || typeof ref !== "string" || !ref.trim() || ref.trim().length > 64 || /[\x00-\x1f]/.test(ref)) {
+            throw invalid("SKU privado inválido. Usa hasta 64 caracteres.");
+          }
+          db.query("INSERT INTO seller_product_refs (site_id, sku, seller_sku) VALUES (?, ?, ?)").run(id, r.sku, ref.trim());
+        }
+      }
       // Keep existing merchant_offers synchronized bidirectionally without wiping inventory or COGS history.
       db.query(
         `UPDATE merchant_offers SET name = ?, description = ?, category = ?, price_cents = ?, image_url = ?, available = 1, revision = revision + 1, updated_at = ?
          WHERE site_id = ? AND sku = ?`,
       ).run(r.name, r.description, r.category, r.price_cents, r.image_url, now, id, r.sku);
     }
-    const activeSkus = new Set(rows.map((r) => r.sku));
+    const activeSkus = adding ? null : new Set(rows.map((r) => r.sku));
     const existingOffers = db.query("SELECT id, sku FROM merchant_offers WHERE site_id = ? AND available = 1").all(id) as Array<{ id: string; sku: string }>;
     for (const o of existingOffers) {
-      if (!activeSkus.has(o.sku)) {
+      if (activeSkus && !activeSkus.has(o.sku)) {
         db.query("UPDATE merchant_offers SET available = 0, revision = revision + 1, updated_at = ? WHERE id = ?").run(now, o.id);
       }
     }
@@ -507,6 +533,15 @@ export async function analyzeSiteMediaAssist(db: DB, p: Principal, siteId: strin
   return { mask_base64: Buffer.from(analysis.mask).toString("base64"), bounds: analysis.bounds };
 }
 
+export function getSellerSite(db: DB, p: Principal, id: string) {
+  const site = getSite(db, p, id); // checks tenant and site:read before any private lookup
+  if (p.kind !== "human") return site;
+  const refs = db.query<{ sku: string; seller_sku: string }, [string]>(
+    "SELECT r.sku, r.seller_sku FROM seller_product_refs r JOIN site_products p USING(site_id, sku) WHERE r.site_id = ? AND p.active = 1"
+  ).all(id);
+  return refs.length ? { ...site, seller_skus: Object.fromEntries(refs.map(r => [r.sku, r.seller_sku])) } : site;
+}
+
 export function getSite(db: DB, p: Principal, id: string) {
   const s = loadSite(db, id);
   requireOwner(db, p, s);
@@ -588,8 +623,8 @@ export async function buildVersion(db: DB, p: Principal, id: string, publicUrl?:
   const useLegacyWebbench = !docRow && (process.env.ISYMARKET_LEGACY_WEBBENCH === "1" || Boolean(builderSocket()));
   const compiledDoc: DocumentIR | null = docRow ? (JSON.parse(docRow.doc_json) as DocumentIR) : useLegacyWebbench ? null : migrateSpecToDocument(spec);
   const docAssetUrls = compiledDoc ? extractDocumentAssetUrls(compiledDoc) : [];
-  const credits = photoCredits(db, id, [...docAssetUrls, spec.logo_url ?? "", ...prods.map(p => p.image_url ?? "")]);
   const heroUrl = compiledDoc ? documentHeroImageUrl(compiledDoc) : null;
+  const credits = photoCredits(db, id, [...docAssetUrls, spec.logo_url ?? "", ...prods.map(p => p.image_url ?? "")]);
   const specFingerprint = compiledDoc
     ? canonical({
         ...spec,
@@ -798,9 +833,12 @@ function fileResponse(f: { mime: string; content: Uint8Array; sha256: string }, 
  * visible en la cabecera sin republish, sin tocar el snapshot y sin alterar el
  * diseño (reutiliza las variables y clases existentes de la vitrina).
  */
-function injectStoreBuyLink(html: string, slug: string): string {
-  if (/Comprar en ISyMarket/.test(html)) return html;
-  const href = `/tienda/${slug}`;
+function injectStoreBuyLink(html: string): string {
+  const href = "/#comprar";
+  // Las versiones anteriores compartían destino con Hacer pedido. Conserva la versión almacenada.
+  if (/class="ism-buy"/.test(html)) {
+    return html.replace(/(<a class="ism-buy" href=")[^"]*(")/, "$1" + href + "$2");
+  }
   const link = `<a class="ism-buy" href="${href}" target="_top" style="color:var(--color-accent,#2563eb);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:3px 8px;border-radius:8px">Comprar en ISyMarket</a>`;
   const nav = /<nav\b[^>]*class="[^"]*\bism-nav\b[^"]*"[^>]*>/i.exec(html) || /<nav\b[^>]*>/i.exec(html);
   if (nav) {
@@ -823,7 +861,7 @@ export function servePublicFile(db: DB, slug: string, path: string): Response | 
     | null;
   if (!f) return null;
   if (!/text\/html/i.test(f.mime)) return fileResponse(f);
-  const html = injectStoreBuyLink(new TextDecoder().decode(f.content), slug);
+  const html = injectStoreBuyLink(new TextDecoder().decode(f.content));
   const bytes = new TextEncoder().encode(html);
   return fileResponse({ mime: f.mime, content: bytes, sha256: sha256Hex(bytes) });
 }
@@ -959,6 +997,13 @@ export function publicCatalog(db: DB, slug: string) {
       ? { enabled: true, radius_m: s.vecinito_radius_m, capacity: s.vecinito_capacity, prep_minutes: s.vecinito_prep_minutes, hours: s.vecinito_hours ?? null }
       : { enabled: false },
     site_url: `/s/${s.slug}/`,
+    // Solo canales comerciales de la versión publicada. Nunca la cuenta ni el borrador.
+    contact: {
+      phone: snap.spec.contact?.phone || "",
+      email: snap.spec.contact?.email || "",
+      whatsapp: snap.spec.contact?.whatsapp || "",
+      address: snap.spec.contact?.address || "",
+    },
     site_version_id: snap.versionId,
     published_version: snap.n,
     currency: "MXN",

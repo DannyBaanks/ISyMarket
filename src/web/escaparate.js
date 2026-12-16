@@ -5,10 +5,10 @@ const flower = (x,y,r,c,eye) => `<g transform="translate(${x} ${y}) scale(${r})"
 ${repeat(10,i=>`<ellipse cy="-41" rx="18" ry="33" transform="rotate(${i*36})"/>`)}
 <circle r="25" fill="${eye}"/></g>`;
 const cream="#fff1cf", ink="#192932";
-const plates = {
-  shop: `<rect width="600" height="440" fill="#ffb99d"/>
+function shopFacade(sky = "#ffb99d", ground = "#146357", awning = "") {
+  return `<rect width="600" height="440" fill="${sky}"/>
     <circle cx="313" cy="215" r="202" fill="#ffdf80"/>
-    <path d="M0 339L600 310V440H0Z" fill="#146357"/>
+    <path d="M0 339L600 310V440H0Z" fill="${ground}"/>
     <ellipse cx="298" cy="382" rx="245" ry="32" fill="#0c413e"/>
     <path d="M121 103H490V384H121Z" fill="${cream}"/>
     <path d="M147 200H340V339H147ZM365 200H466V384H365Z" fill="#164b54"/>
@@ -18,8 +18,11 @@ const plates = {
     <circle cx="381" cy="333" r="6" fill="#f4c33c"/>
     <path d="M114 346H355" stroke="#f45b38" stroke-width="13"/>
     ${repeat(4,i=>`<path d="M${157+i*44} 330v-${39+i%2*19}h37V330Z" fill="${["#fe7252","#ffd565","#6cb9a8","#ff94af"][i]}"/>`)}
-    ${repeat(8,i=>`<path d="M${121+i*46} 72h46L${143+i*54} 158a27 27 0 0 1-54 0Z" fill="${i%2?"#fff5dd":"#e34b32"}"/>`)}
-    ${flower(510,289,.55,"#ff7564",cream)}${star(71,250,.88,cream)}${star(533,80,1.25,cream)}`,
+    ${awning || repeat(8,i=>`<path d="M${121+i*46} 72h46L${143+i*54} 158a27 27 0 0 1-54 0Z" fill="${i%2?"#fff5dd":"#e34b32"}"/>`)}
+    ${flower(510,289,.55,"#ff7564",cream)}${star(71,250,.88,cream)}${star(533,80,1.25,cream)}`;
+}
+const plates = {
+  shop: shopFacade(),
   coffee: `<rect width="600" height="440" fill="#ffa58b"/>
     <circle cx="315" cy="205" r="179" fill="#ffdb73"/>
     <path fill="#f65c33" d="M0 242Q240 191 600 297V440H0Z"/>
@@ -78,12 +81,83 @@ export function printKey(theme, subject="") {
   if (/vinilo|discos|m[uú]sica|lado b/i.test(subject)) return "orbit";
   return theme === "technical-dark" || theme === "dark" ? "orbit" : theme === "editorial-luxury" ? "coffee" : "shop";
 }
+export const MARKET_COVER_ART = Object.freeze({
+  "mercado-local": "Tienda local",
+  "mercado-futurista": "Tienda futurista",
+  "mercado-moderna": "Tienda moderna",
+  "mercado-antigua": "Tienda antigua",
+  "mercado-clasica": "Tienda clásica",
+});
+export const STYLE_COVER_ART = "fachada-del-estilo";
 export const COVER_ART = Object.freeze({
+  ...MARKET_COVER_ART,
+  [STYLE_COVER_ART]: "Fachada del estilo",
   shop: "Local", coffee: "Café", garden: "Flores", tacos: "Tacos", orbit: "Discos",
 });
+const marketFacades = {
+  "mercado-local": () => printSvg(plates.shop),
+  "mercado-futurista": () => marketVariant("#30345b", "#66d6c4", "#795888",
+    "M93 168Q107 77 226 69H402Q491 69 526 154L496 184H114Z"),
+  "mercado-moderna": () => marketVariant("#f2b79c", "#c77a4d", "#24695d",
+    "M100 108H514V180H100Z"),
+  "mercado-antigua": () => marketVariant("#edb98b", "#b95b47", "#64775d",
+    "M93 177v-35h83q29 0 50-35q29-49 79-49q50 0 79 49q21 35 49 35h77v35Z"),
+  "mercado-clasica": () => marketVariant("#f6b5a0", "#2c6382", "#386c57",
+    "M86 145L301 62L516 145V174H86Z"),
+};
+
+function marketVariant(sky, roof, ground, roofShape) {
+  const awning = '<path d="' + roofShape + '" fill="' + roof + '"/>' +
+    '<path d="M130 175H477" stroke="#fff1cf" stroke-width="8" stroke-linecap="round"/>';
+  return printSvg(shopFacade(sky, ground, awning));
+}
+
+export function marketCoverUrl(choice) {
+  return Object.hasOwn(marketFacades, choice)
+    ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(marketFacades[choice]())
+    : "";
+}
+function printSvg(art) {
+  return '<svg class="local-print" aria-hidden="true" focusable="false" viewBox="0 0 600 440" xmlns="http://www.w3.org/2000/svg">' + art + "</svg>";
+}
+
 export function paperPrint(theme, subject="", choice="") {
+  if (choice === STYLE_COVER_ART) return styleStorefrontPrint(theme);
+  const cover = marketCoverUrl(choice);
+  if (cover) return `<img class="local-print" src="${cover}" alt="">`;
   const key = typeof choice === "string" && Object.hasOwn(COVER_ART, choice) ? choice : printKey(theme,subject);
-  return `<svg class="local-print" aria-hidden="true" focusable="false" viewBox="0 0 600 440" xmlns="http://www.w3.org/2000/svg">${plates[key]}</svg>`;
+  return printSvg(plates[key]);
+}
+
+// Tarjetas del selector de estilos. Comparten la fachada del mercado; las
+// variantes no cambian las ilustraciones de las tiendas ya guardadas.
+const STYLE_SHOP_PALETTES = {
+  "editorial-luxury": {
+    "#ffb99d": "#efb780", "#ffdf80": "#ffe1a4", "#146357": "#855342",
+    "#0c413e": "#5b3630", "#fff1cf": "#ffedc7", "#164b54": "#326760",
+    "#78cabb": "#9dd1b4", "#102e3c": "#204641", "#f4c33c": "#c9893f",
+    "#f45b38": "#b8573a", "#e34b32": "#ad5339", "#fff5dd": "#ffe1aa",
+    "#fe7252": "#ef8256", "#ffd565": "#ebba63", "#6cb9a8": "#8fbb87",
+    "#ff94af": "#eeb694", "#ff7564": "#e58c52",
+  },
+  "technical-dark": {
+    "#ffb99d": "#282b4b", "#ffdf80": "#eac275", "#146357": "#184649",
+    "#0c413e": "#102b34", "#fff1cf": "#d7d9cb", "#164b54": "#173c4e",
+    "#78cabb": "#64b6a7", "#102e3c": "#1c2542", "#f4c33c": "#f8c567",
+    "#f45b38": "#efa25d", "#e34b32": "#225685", "#fff5dd": "#f4e6bf",
+    "#fe7252": "#f88066", "#ffd565": "#ffcb65", "#6cb9a8": "#72bdad",
+    "#ff94af": "#e298ac", "#ff7564": "#dc7c91",
+  },
+};
+
+export function styleStorefrontPrint(style) {
+  const palette = Object.hasOwn(STYLE_SHOP_PALETTES, style) ? STYLE_SHOP_PALETTES[style] : null;
+  if (!palette) return paperPrint("clean-commerce", "", "shop");
+  const facade = plates.shop.replace(/#[0-9a-f]{6}/g, (color) => palette[color] ?? color);
+  // Azulejos en la parte baja del mostrador.
+  const tile = style === "technical-dark" ? "#225685" : "#326760";
+  const tiles = repeat(8, (i) => `<path d="M${151 + i * 23} 364l6-6 6 6-6 6Z" fill="${tile}"/>`);
+  return printSvg(facade + tiles);
 }
 
 // Shared by the Modo Fácil iframe and the server-side Studio compiler.

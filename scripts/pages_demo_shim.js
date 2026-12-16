@@ -155,7 +155,18 @@
     };
   }
 
+  function withoutSellerRef({ seller_sku, ...product }) { return product; }
+
   function migrate(s) {
+    // Las referencias del vendedor nunca viajan con las fichas ni sus versiones.
+    for (const site of s.sites || []) {
+      for (const product of site.products || []) {
+        if (product.seller_sku) {
+          ((s.sellerRefs ||= {})[site.id] ||= {})[product.sku] = product.seller_sku;
+          delete product.seller_sku;
+        }
+      }
+    }
     s.customers ||= {};
     s.orders ||= {};
     s.sites ||= [];
@@ -399,6 +410,10 @@
       return jsonRes({
         dev_signup: true,
         browser_demo: true,
+        catalog_batch: true,
+        seller_skus: true,
+        market_cover_art: true,
+        style_cover_art: true,
         payments_real: false,
         payments_mode: "fixture",
         demo_store: "tacos-lupe",
@@ -530,7 +545,7 @@
       const id = rnd("sit");
       const created = nowIso();
       const orderUrl = u("tienda.html?slug=" + encodeURIComponent(slug));
-      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: orderUrl, spec: { name: body.name || "Mi negocio", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", cover_url: body.cover_url || "", cover_art: body.cover_art || "", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
+      const site = { id, owner_id: me.id, provider_id: body.provider_id || state.providers[0]?.id, slug, status: "DRAFT", url: null, order_url: orderUrl, spec: { name: body.name || "Mi negocio", business_giro: body.business_giro || "", tagline: body.tagline || "", about: body.about || "", theme: body.theme || "clean-commerce", cover_url: body.cover_url || "", cover_art: body.cover_art || "", accent: body.accent || "#0d5c50", contact: body.contact || {}, faq: body.faq || [] }, products: [], versions: [], orders: [], n: 0, published_version: 0, published_version_id: null, created_at: created, updated_at: created };
       state.sites.unshift(site); save(state); return jsonRes(site, 201);
     }
     if (p === "/v1/studio/templates" && method === "GET") {
@@ -543,12 +558,57 @@
     if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);
       if (s) await loadCatalogFiles(s);
+      if (s && s.owner_id === me.id && parsed.searchParams.get("seller_skus") === "1") {
+        return jsonRes({ ...s, seller_skus: state.sellerRefs?.[s.id] || {} });
+      }
       return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
+    }
+    if ((m = /^\/v1\/sites\/([^/]+)\/products\/batch$/.exec(p)) && method === "POST") {
+      const site = state.sites.find(x => x.id === m[1] && x.owner_id === me.id);
+      const rows = body.products;
+      if (!site) return jsonRes({ error: "not_found" }, 404);
+      if (!Array.isArray(rows) || rows.length < 1 || rows.length > 10) {
+        return jsonRes({ error: { message: "Agrega de 1 a 10 publicaciones por lote." } }, 400);
+      }
+      const keys = new Set();
+      for (const row of rows) {
+        const photos = row?.image_urls;
+        if (!/^LOTE-[0-9A-Z-]{18}$/.test(row?.sku) || keys.has(row.sku) ||
+            typeof row.name !== "string" || !row.name.trim() || row.name.length > 80 ||
+            !Number.isInteger(row.price_cents) || row.price_cents < 1 || row.price_cents > 10_000_000 ||
+            !["PRODUCT", "SERVICE"].includes(row.kind) || !Array.isArray(photos) || photos.length > 10 ||
+            photos.some(url => !/^\/media\/med_[a-zA-Z0-9_-]{8,40}\.(jpg|png|webp)$/.test(String(url))) ||
+            (photos[0] || "") !== row.image_url) {
+          return jsonRes({ error: { message: "Revisa los datos y las fotos del lote." } }, 400);
+        }
+        if (row.seller_sku != null && (typeof row.seller_sku !== "string" || row.seller_sku.length > 64)) {
+          return jsonRes({ error: { message: "Revisa el SKU privado." } }, 400);
+        }
+        keys.add(row.sku);
+      }
+      const current = site.products || [];
+      const overlap = current.filter(row => keys.has(row.sku));
+      if (overlap.length) {
+        if (rows.every(row => overlap.some(saved => Object.keys(row).every(key => JSON.stringify(key === "seller_sku" ? state.sellerRefs?.[site.id]?.[row.sku] : saved[key]) === JSON.stringify(row[key]))))) {
+          return jsonRes({ products: current }, 201);
+        }
+        return jsonRes({ error: { message: "Una de las publicaciones ya está en el catálogo." } }, 409);
+      }
+      if (current.filter(row => row.active !== false).length + rows.length > 200) {
+        return jsonRes({ error: { message: "La tienda admite hasta 200 publicaciones." } }, 400);
+      }
+      for (const row of rows) {
+        if (row.seller_sku) ((state.sellerRefs ||= {})[site.id] ||= {})[row.sku] = row.seller_sku;
+      }
+      site.products = [...current, ...rows.map(row => ({ ...withoutSellerRef(row), active: true, shippable: row.kind === "PRODUCT", variants: [] }))];
+      site.updated_at = nowIso();
+      if (!save(state)) return jsonRes({ error: { message: "No hay espacio para guardar el catálogo." } }, 507);
+      return jsonRes({ products: site.products }, 201);
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/products$/.exec(p)) && method === "POST") {
       const s = state.sites.find((x) => x.id === m[1]);
       if (!s) return jsonRes({ error: "not_found" }, 404);
-      s.products = body.products || []; s.updated_at = nowIso();
+      s.products = (body.products || []).map(withoutSellerRef); s.updated_at = nowIso();
       if (!save(state)) return jsonRes({ error: { message: "No hay espacio para guardar el catálogo en el navegador." } }, 507);
       return jsonRes({ products: s.products });
     }
@@ -616,11 +676,6 @@
     if ((m = /^\/v1\/sites\/([^/]+)\/orders$/.exec(p)) && method === "GET") {
       const s = state.sites.find((x) => x.id === m[1]);
       return jsonRes(Object.values(state.orders).filter((o) => o.site_id === s?.id).map(orderView));
-    }
-    if ((m = /^\/v1\/sites\/([^/]+)$/.exec(p)) && method === "GET") {
-      const s = state.sites.find((x) => x.id === m[1]);
-      if (s) await loadCatalogFiles(s);
-      return s ? jsonRes(s) : jsonRes({ error: "not_found" }, 404);
     }
     // The dashboard's numbers. Everything here derives from the orders this demo already
     // holds, and it keeps the same honesty as the server: nothing confirmed by a bank is
@@ -752,7 +807,9 @@
         // Dynamic demo stores share one screen for the shop window and the cart.
         ...(slug !== "tacos-lupe" ? { storefront: { theme: s.spec.theme, cover_url: s.spec.cover_url, cover_art: s.spec.cover_art } } : {}),
         delivery: { pickup: true, delivery: true, fee_cents: 2500 },
-        products: (s.products || []).filter((x) => x.active !== false),
+        contact: { email: s.spec.contact?.email || "", phone: s.spec.contact?.phone || "",
+          whatsapp: s.spec.contact?.whatsapp || "", address: s.spec.contact?.address || "" },
+        products: (s.products || []).filter((x) => x.active !== false).map(withoutSellerRef),
       });
     }
     if ((m = /^\/v1\/sites\/([^/]+)\/accounting\/reconcile$/.exec(p)) && method === "GET") {

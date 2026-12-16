@@ -1104,11 +1104,9 @@ function renderNodeHtml(
         ? `<span class="ism-logo-mark ism-logo-ascii" aria-hidden="true">${esc(spec.logo_ascii)}</span>`
         : typeof p.logo_url === "string" && p.logo_url ? `<img class="ism-logo" src="${esc(p.logo_url)}" alt="${brand}">` : `<span class="ism-logo-mark" aria-hidden="true">${esc((String(p.brand || spec.name)).slice(0, 1).toUpperCase())}</span>`;
       const cta = esc(p.cta_label || "Hacer pedido");
-      // «Comprar en ISyMarket»: salida fija de la vitrina al catálogo interno del MISMO negocio
-      // (orderPath, p.ej. /tienda/<slug>). Misma pestaña, visible al abrir la vitrina directa,
-      // sin depender del historial. Comparte destino con «Hacer pedido».
+      const directory = orderPath.replace(/\/tienda\/[^/]+$/, "/#comprar");
       const buySvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16M5 10l1-5h12l1 5M6 10v9h12v-9M10 19v-5h4v5"/></svg>`;
-      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span data-edit-field="brand">${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a class="ism-buy" href="${esc(orderPath)}" target="_top">${buySvg}Comprar en ISyMarket</a><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
+      return `<header class="ism-header" ${attrs}><div class="ism-brand">${logo}<span data-edit-field="brand">${brand}</span></div><nav class="ism-nav" aria-label="Principal"><a class="ism-buy" href="${esc(directory)}" target="_top">${buySvg}Comprar en ISyMarket</a><a href="#productos">Productos</a><a href="#contacto">Contacto</a><a class="ism-btn" href="${esc(orderPath)}" target="_top">${cta}</a></nav></header>`;
     }
     case "hero": {
       const eyebrow = p.eyebrow ? `<div class="ism-eyebrow" data-edit-field="eyebrow">${esc(p.eyebrow)}</div>` : "";
@@ -1139,7 +1137,7 @@ function renderNodeHtml(
           const varBadges = prod.variants?.length
             ? `<div class="ism-var-list">${prod.variants.map((v) => `<span class="ism-chip">${esc(v.label)}: ${esc(v.options.join(" / "))}</span>`).join("")}</div>`
             : "";
-          const shipBadge = prod.shippable === false ? `<span class="ism-chip ism-chip-pickup">Solo en tienda</span>` : "";
+          const shipBadge = prod.shippable === false && !(prod.kind === "SERVICE" && prod.delivery_options?.length) ? `<span class="ism-chip ism-chip-pickup">Solo en tienda</span>` : "";
           const kindBadge = prod.kind === "SERVICE" ? `<span class="ism-chip">Servicio</span>` : prod.condition === "USED" ? `<span class="ism-chip">Usado</span>` : "";
           // Subcategoría (máx. 40) y entrega acordable (HOME|MEET): datos informativos del
           // catálogo nuevo; en filas viejas no existen y la tarjeta sale igual que antes.
@@ -1174,10 +1172,10 @@ function renderNodeHtml(
     }
     case "contact": {
       const links: string[] = [`<a class="ism-btn" href="${esc(orderPath)}" target="_top">Pedir y pagar con CoDi</a>`];
-      const wa = String(spec.contact.whatsapp || p.whatsapp || "");
-      const ph = String(spec.contact.phone || p.phone || "");
-      const em = String(spec.contact.email || p.email || "");
-      const addr = String(p.address || spec.contact.address || "");
+      const wa = String(spec.contact.whatsapp ?? p.whatsapp ?? "");
+      const ph = String(spec.contact.phone ?? p.phone ?? "");
+      const em = String(spec.contact.email ?? p.email ?? "");
+      const addr = String(spec.contact.address ?? p.address ?? "");
       const icon = (mark: string) => `<span class="ism-social-mark" aria-hidden="true">${mark}</span>`;
       if (wa) links.push(`<a class="ism-btn-ghost" href="${whatsappHref(wa)}" target="_blank" rel="noopener noreferrer">${icon("...")}WhatsApp</a>`);
       const marks = { website: "www", instagram: "@", facebook: "f", tiktok: "♪" };
@@ -1186,10 +1184,14 @@ function renderNodeHtml(
       }
       if (ph) links.push(`<a class="ism-btn-ghost" href="tel:${esc(ph)}">${esc(ph)}</a>`);
       if (em) links.push(`<a class="ism-btn-ghost" href="mailto:${esc(em)}">${esc(em)}</a>`);
+      const zones = spec.contact.delivery_zones ?? [];
+      const localCoverage = zones.length
+        ? "<p>Zonas de entrega</p><ul>" + zones.map(zone => "<li>" + esc((zone.radius_km ? zone.radius_km + " km desde " : "") + (zone.kind === "postal" ? "CP " : "") + zone.center) + "</li>").join("") + "</ul>"
+        : "";
       const shipNote = spec.shipping?.delivery_enabled
         ? `<p class="ism-muted">Envío a domicilio disponible${spec.shipping.zones?.length ? ` (${esc(spec.shipping.zones.join(", "))})` : ""}${spec.shipping.notes ? ` · ${esc(spec.shipping.notes)}` : ""}</p>`
         : "";
-      return `<section id="contacto" class="ism-contact" ${attrs}><h2 data-edit-field="heading">${esc(p.heading || "Contacto")}</h2>${addr ? `<p>${esc(addr)}</p>` : ""}${shipNote}<div class="ism-actions">${links.join("")}</div></section>`;
+      return `<section id="contacto" class="ism-contact" ${attrs}><h2 data-edit-field="heading">${esc(p.heading || "Contacto")}</h2>${addr ? `<p>${esc(addr)}</p>` : ""}${localCoverage}${shipNote}<div class="ism-actions">${links.join("")}</div></section>`;
     }
     case "footer":
       return `<footer class="ism-footer" ${attrs}><p data-edit-field="line"><strong>${esc(p.line || `${spec.name} — ISyMarket`)}</strong></p><p class="ism-muted" data-edit-field="note">${esc(p.note || "Pagos con CoDi, confirmados por Pey. ISyMarket no guarda tu dinero.")}</p></footer>`;
@@ -1340,7 +1342,7 @@ a.ism-buy:hover{text-decoration:underline;text-underline-offset:4px}
 .ism-eyebrow{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:var(--color-accent,#2563eb);font-weight:700;margin-bottom:8px}
 .ism-lead{font-size:1.08rem;color:var(--color-muted,#6b7280);max-width:52ch}
 .ism-hero-media{margin:0;border-radius:var(--radius-card,14px);overflow:hidden}
-.ism-hero-media img{width:100%;aspect-ratio:4/3;object-fit:cover}
+.ism-hero-media img{width:100%;aspect-ratio:4/3;object-fit:contain}
 .ism-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .ism-nav a.ism-btn,.ism-btn,.ism-btn-sm{display:inline-flex;align-items:center;justify-content:center;padding:var(--btn-pad,10px 18px);border-radius:var(--btn-radius,10px);background:var(--color-accent,#2563eb);color:var(--accent-text,#fff);text-decoration:none;font-weight:600;font-size:var(--btn-font-size,.94rem);border:0}
 .ism-btn-sm{padding:var(--btn-sm-pad,7px 13px);font-size:var(--btn-sm-font-size,.86rem)}
@@ -1349,7 +1351,7 @@ a.ism-buy:hover{text-decoration:underline;text-underline-offset:4px}
 .ism-grid{display:grid;grid-template-columns:repeat(var(--ism-grid-cols,${doc.breakpoints.desktop.columns}),minmax(0,1fr));gap:18px;margin-top:14px}
 .ism-card{background:var(--color-surface,#f8f9fa);border:1px solid var(--color-border,#e5e7eb);border-radius:var(--radius-card,14px);overflow:hidden;display:flex;flex-direction:column}
 .ism-card-media{aspect-ratio:4/3;background:var(--color-bg,#fff);overflow:hidden}
-.ism-prod-img{width:100%;height:100%;object-fit:cover}
+.ism-prod-img{width:100%;height:100%;object-fit:contain}
 .ism-prod-ph,.ism-ph{width:100%;height:100%;min-height:150px;display:grid;place-items:center;padding:16px;text-align:center;color:var(--color-muted,#6b7280);background:var(--color-bg,#fff);font-weight:600}
 .ism-card-body{padding:14px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
 .ism-card-cat{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--color-muted,#6b7280)}
