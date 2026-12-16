@@ -7,6 +7,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.nfc.NfcAdapter;
 import android.os.Bundle;
+import android.net.Uri;
+import android.content.ActivityNotFoundException;
+import java.util.Collections;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -21,10 +24,33 @@ public final class Caja extends Activity {
     private WebView web;
     private SpeechRecognizer speech;
     private String active;
+    private Pantalla screen;
+    private Cuenta cuenta;
+    private MenuWifi wifi;
+    private EnVivo vivo;
+    private Permanente permanente;
+    private ValueCallback<Uri[]> picker;
+    private boolean pendingOrders;
+    private static final String INDEX=LOCAL+"index.html";
+    private void orders(Intent intent){
+        if(Intent.ACTION_VIEW.equals(intent.getAction())&&"isymarket-caja://pedidos".equals(intent.getDataString()))
+            pendingOrders=true;
+        if(pendingOrders&&screen.ready){
+            pendingOrders=false;
+            screen.emit("abrirPedidos");
+            permanente.resume();
+        }
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);orders(intent);}
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web=new WebView(this);
+        screen=new Pantalla(this,web);
+        cuenta=new Cuenta(screen);
+        permanente=new Permanente(screen);
+        wifi=new MenuWifi(screen);
+        vivo=new EnVivo(screen);
         web.setBackgroundColor(Color.rgb(7,62,53));
         web.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
@@ -37,7 +63,24 @@ public final class Caja extends Activity {
         prefs.setAllowFileAccess(false);
         prefs.setAllowContentAccess(false);
         prefs.setBlockNetworkLoads(true);
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,FileChooserParams params){
+                if(!INDEX.equals(v.getUrl())||picker!=null)return false;
+                picker=callback;
+                Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try{startActivityForResult(open,18);}
+                catch(ActivityNotFoundException e){picker=null;callback.onReceiveValue(null);}
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){
+                if(INDEX.equals(url)){
+                    screen.ready=true;
+                    orders(getIntent());
+                    permanente.resume();
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r){ return true; }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
                 String uri=r.getUrl().toString();
@@ -48,7 +91,12 @@ public final class Caja extends Activity {
                             file.endsWith(".svg")?"image/svg+xml":file.endsWith(".jpg")?"image/jpeg":file.endsWith(".png")?"image/png":
                             file.endsWith(".woff2")?"font/woff2":file.endsWith(".mp3")?"audio/mpeg":
                             file.endsWith(".webmanifest")?"application/manifest+json":"text/html";
-                        try{return new WebResourceResponse(type,null,getAssets().open(file));}
+                        try{
+                            WebResourceResponse response=new WebResourceResponse(type,null,getAssets().open(file));
+                            if(file.equals("index.html"))response.setResponseHeaders(Collections.singletonMap(
+                                "Content-Security-Policy","default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"));
+                            return response;
+                        }
                         catch(IOException ignored){}
                     }
                 }
@@ -61,6 +109,15 @@ public final class Caja extends Activity {
     }
 
     private final class Bridge {
+        private void post(Runnable action){
+            screen.ui(()->{if(INDEX.equals(web.getUrl()))action.run();});
+        }
+        @JavascriptInterface public void cuenta(String action){post(()->cuenta.account(action));}
+        @JavascriptInterface public void respaldo(String action,String body){post(()->cuenta.backup(action,body));}
+        @JavascriptInterface public void tienda(String menu){post(()->wifi.start(menu));}
+        @JavascriptInterface public void vivo(String slug,String menu){post(()->vivo.start(slug,menu));}
+        @JavascriptInterface public void permanente(String action,String menu){post(()->permanente.run(action,menu));}
+        @JavascriptInterface public void avisos(String action){post(()->permanente.run(action,""));}
         @JavascriptInterface public String nfc(){
             NfcAdapter a=NfcAdapter.getDefaultAdapter(Caja.this);
             return a==null?"none":a.isEnabled()?"on":"off";
@@ -123,8 +180,30 @@ public final class Caja extends Activity {
             current.startListening(i);
         }catch(RuntimeException e){deliver(null,"error");}
     }
-    @Override protected void onStop(){stopVoice();super.onStop();}
-    @Override protected void onDestroy(){stopVoice();web.destroy();super.onDestroy();}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=18||picker==null)return;
+        Uri uri=data!=null&&result==RESULT_OK?data.getData():null;
+        ValueCallback<Uri[]> callback=picker;
+        picker=null;
+        boolean ok=false;
+        try{
+            if(uri!=null&&"content".equals(uri.getScheme())){
+                String type=getContentResolver().getType(uri);
+                ok=type!=null&&type.startsWith("image/");
+            }
+        }catch(SecurityException ignored){}
+        callback.onReceiveValue(ok?new Uri[]{uri}:null);
+    }
+    @Override protected void onStart(){super.onStart();screen.visible=true;permanente.resume();}
+    @Override protected void onStop(){
+        screen.visible=false;stopVoice();wifi.stop();vivo.stop("");permanente.pause();super.onStop();
+    }
+    @Override protected void onDestroy(){
+        screen.destroyed=true;stopVoice();wifi.close();vivo.close();permanente.close();cuenta.close();
+        if(picker!=null)picker.onReceiveValue(null);
+        web.removeJavascriptInterface("CajaAndroid");web.destroy();super.onDestroy();
+    }
     @Override public void onBackPressed(){
         web.evaluateJavascript("window.cerrarModal && window.cerrarModal()",r->{if(!"true".equals(r))finish();});
     }
